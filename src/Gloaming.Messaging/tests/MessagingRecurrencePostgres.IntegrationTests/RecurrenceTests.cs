@@ -22,8 +22,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
 {
     private const string InvalidProgress = "Unsupported or invalid retained recurrence progress.";
     private const string Row = "row_to_json(intents)::text";
-    private const string Shape =
-        "Keep the RecurringIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresRecurrence maps; a context may only add indexes, check constraints and annotations.";
     private const string Filtered = "Recurrence generations accept no query filters.";
     private const string OccurrencesFiltered =
         "Remove the query filters declared on DueIntentRecord: release locks a bounded batch before EF filters apply. Select work by scope key and restrict rows with PostgreSQL row-level security.";
@@ -1023,14 +1021,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("generation-filter", Filtered)]
     [InlineData("finite-filter", OccurrencesFiltered)]
-    [InlineData("key", Shape)]
-    [InlineData("revision-token", Shape)]
-    [InlineData("revision-type", Shape)]
-    [InlineData("progress-type", Shape)]
-    [InlineData("column", Shape)]
-    [InlineData("scope-collation", Shape)]
-    [InlineData("definition-length", Shape)]
-    [InlineData("state-check-constraint", Shape)]
     public void UnsupportedRecurrenceModelsFailBeforeAnyConnection(string fault, string message)
     {
         using var database = new FaultyDatabase(
@@ -1312,30 +1302,6 @@ public sealed class RecurrenceTests(PostgreSqlFixture postgres)
                     finite.HasQueryFilter("wrong-finite", value =>
                         value.State == DueIntentState.Pending
                     );
-                    break;
-                case "key":
-                    row.HasKey(value => new { value.ScopeKey, value.ScheduleId });
-                    break;
-                case "revision-token":
-                    row.Property(value => value.Revision).IsConcurrencyToken(false);
-                    break;
-                case "revision-type":
-                    row.Property(value => value.Revision).HasColumnType("numeric");
-                    break;
-                case "progress-type":
-                    row.Property(value => value.Progress).HasColumnType("jsonb");
-                    break;
-                case "column":
-                    row.Property(value => value.Progress).HasColumnName("different");
-                    break;
-                case "scope-collation":
-                    row.Property(value => value.ScopeKey).UseCollation("default");
-                    break;
-                case "definition-length":
-                    row.Property(value => value.Definition).HasMaxLength(1024);
-                    break;
-                case "state-check-constraint":
-                    row.Metadata.RemoveCheckConstraint("ck_recurrence_state");
                     break;
             }
         }

@@ -1,0 +1,49 @@
+#nullable enable
+abstract Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.Evolve(TState? state, System.Collections.Generic.IReadOnlyList<TEvent!>! events) -> TState!
+abstract Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.ValidateCandidate(TState! candidate) -> void
+Gloaming.EventSourcing.AggregateRebuildResult
+Gloaming.EventSourcing.AggregateRebuildResult.<Clone>$() -> Gloaming.EventSourcing.AggregateRebuildResult!
+Gloaming.EventSourcing.AggregateRebuildResult.AggregateRebuildResult(long Version, System.DateTimeOffset RecordedAt) -> void
+Gloaming.EventSourcing.AggregateRebuildResult.Deconstruct(out long Version, out System.DateTimeOffset RecordedAt) -> void
+Gloaming.EventSourcing.AggregateRebuildResult.Equals(Gloaming.EventSourcing.AggregateRebuildResult? other) -> bool
+Gloaming.EventSourcing.AggregateRebuildResult.RecordedAt.get -> System.DateTimeOffset
+Gloaming.EventSourcing.AggregateRebuildResult.RecordedAt.init -> void
+Gloaming.EventSourcing.AggregateRebuildResult.Version.get -> long
+Gloaming.EventSourcing.AggregateRebuildResult.Version.init -> void
+Gloaming.EventSourcing.EventAppendResult
+Gloaming.EventSourcing.EventAppendResult.<Clone>$() -> Gloaming.EventSourcing.EventAppendResult!
+Gloaming.EventSourcing.EventAppendResult.Deconstruct(out long Version, out System.DateTimeOffset RecordedAt) -> void
+Gloaming.EventSourcing.EventAppendResult.Equals(Gloaming.EventSourcing.EventAppendResult? other) -> bool
+Gloaming.EventSourcing.EventAppendResult.EventAppendResult(long Version, System.DateTimeOffset RecordedAt) -> void
+Gloaming.EventSourcing.EventAppendResult.RecordedAt.get -> System.DateTimeOffset
+Gloaming.EventSourcing.EventAppendResult.RecordedAt.init -> void
+Gloaming.EventSourcing.EventAppendResult.Version.get -> long
+Gloaming.EventSourcing.EventAppendResult.Version.init -> void
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.ApplyChanges(System.Collections.Generic.IReadOnlyList<TEvent!>! events) -> void
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.EventSourcedAggregate(System.Guid id, long observedVersion, TState? observedState) -> void
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.ExpectedVersion.get -> long
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.Id.get -> System.Guid
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.PendingEvents.get -> System.Collections.Generic.IReadOnlyList<TEvent!>!
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.State.get -> TState?
+Gloaming.EventSourcing.EventSourcedAggregate<TState, TEvent>.Version.get -> long
+Gloaming.EventSourcing.IAggregateRebuilder<TAggregate>
+Gloaming.EventSourcing.IAggregateRebuilder<TAggregate>.RebuildAsync(System.Guid id, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.AggregateRebuildResult?>!
+Gloaming.EventSourcing.IEventSourcedAggregate<TEvent>
+Gloaming.EventSourcing.IEventSourcedAggregate<TEvent>.ExpectedVersion.get -> long
+Gloaming.EventSourcing.IEventSourcedAggregate<TEvent>.Id.get -> System.Guid
+Gloaming.EventSourcing.IEventSourcedAggregate<TEvent>.PendingEvents.get -> System.Collections.Generic.IReadOnlyList<TEvent!>!
+Gloaming.EventSourcing.IEventSourcedAggregate<TEvent>.Version.get -> long
+Gloaming.EventSourcing.IEventStore<TAggregate>
+Gloaming.EventSourcing.IEventStore<TAggregate>.AppendAsync(TAggregate! aggregate, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.EventAppendResult!>!
+Gloaming.EventSourcing.IEventStore<TAggregate>.GetForWritingAsync(System.Guid id, long? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TAggregate?>!
+override Gloaming.EventSourcing.AggregateRebuildResult.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.AggregateRebuildResult.GetHashCode() -> int
+override Gloaming.EventSourcing.AggregateRebuildResult.ToString() -> string!
+override Gloaming.EventSourcing.EventAppendResult.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.EventAppendResult.GetHashCode() -> int
+override Gloaming.EventSourcing.EventAppendResult.ToString() -> string!
+static Gloaming.EventSourcing.AggregateRebuildResult.operator !=(Gloaming.EventSourcing.AggregateRebuildResult? left, Gloaming.EventSourcing.AggregateRebuildResult? right) -> bool
+static Gloaming.EventSourcing.AggregateRebuildResult.operator ==(Gloaming.EventSourcing.AggregateRebuildResult? left, Gloaming.EventSourcing.AggregateRebuildResult? right) -> bool
+static Gloaming.EventSourcing.EventAppendResult.operator !=(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool
+static Gloaming.EventSourcing.EventAppendResult.operator ==(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool

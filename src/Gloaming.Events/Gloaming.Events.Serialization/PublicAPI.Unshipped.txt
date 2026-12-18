@@ -1,0 +1,39 @@
+#nullable enable
+abstract Gloaming.Events.Serialization.JsonEventUpcaster.Upcast(System.Text.Json.JsonElement payload) -> System.Text.Json.JsonElement
+Gloaming.Events.Serialization.EventDecodingException
+Gloaming.Events.Serialization.EventDecodingException.EventName.get -> string!
+Gloaming.Events.Serialization.EventDecodingException.Failure.get -> Gloaming.Events.Serialization.EventDecodingFailure
+Gloaming.Events.Serialization.EventDecodingException.SchemaVersion.get -> int
+Gloaming.Events.Serialization.EventDecodingFailure
+Gloaming.Events.Serialization.EventDecodingFailure.InvalidPayload = 2 -> Gloaming.Events.Serialization.EventDecodingFailure
+Gloaming.Events.Serialization.EventDecodingFailure.UnknownEvent = 1 -> Gloaming.Events.Serialization.EventDecodingFailure
+Gloaming.Events.Serialization.EventRegistration<TEvent>
+Gloaming.Events.Serialization.EventRegistration<TEvent>.EventName.get -> string!
+Gloaming.Events.Serialization.EventRegistration<TEvent>.SchemaVersion.get -> int
+Gloaming.Events.Serialization.JsonEventCodec<TEvent>
+Gloaming.Events.Serialization.JsonEventCodec<TEvent>.Deserialize(string! eventName, int schemaVersion, System.Text.Json.JsonElement payload) -> TEvent!
+Gloaming.Events.Serialization.JsonEventCodec<TEvent>.JsonEventCodec(System.Text.Json.JsonSerializerOptions! options, System.Collections.Generic.IEnumerable<Gloaming.Events.Serialization.EventRegistration<TEvent!>!>! registrations, System.Collections.Generic.IEnumerable<Gloaming.Events.Serialization.JsonEventUpcaster!>? upcasters = null) -> void
+Gloaming.Events.Serialization.JsonEventCodec<TEvent>.Serialize(TEvent! event) -> Gloaming.Events.Serialization.SerializedEvent!
+Gloaming.Events.Serialization.JsonEventUpcaster
+Gloaming.Events.Serialization.JsonEventUpcaster.EventName.get -> string!
+Gloaming.Events.Serialization.JsonEventUpcaster.FromSchemaVersion.get -> int
+Gloaming.Events.Serialization.JsonEventUpcaster.JsonEventUpcaster(string! eventName, int fromSchemaVersion, int toSchemaVersion) -> void
+Gloaming.Events.Serialization.JsonEventUpcaster.ToSchemaVersion.get -> int
+Gloaming.Events.Serialization.SerializedEvent
+Gloaming.Events.Serialization.SerializedEvent.<Clone>$() -> Gloaming.Events.Serialization.SerializedEvent!
+Gloaming.Events.Serialization.SerializedEvent.Deconstruct(out string! EventName, out int SchemaVersion, out System.Text.Json.JsonElement Payload) -> void
+Gloaming.Events.Serialization.SerializedEvent.Equals(Gloaming.Events.Serialization.SerializedEvent? other) -> bool
+Gloaming.Events.Serialization.SerializedEvent.EventName.get -> string!
+Gloaming.Events.Serialization.SerializedEvent.EventName.init -> void
+Gloaming.Events.Serialization.SerializedEvent.Payload.get -> System.Text.Json.JsonElement
+Gloaming.Events.Serialization.SerializedEvent.Payload.init -> void
+Gloaming.Events.Serialization.SerializedEvent.SchemaVersion.get -> int
+Gloaming.Events.Serialization.SerializedEvent.SchemaVersion.init -> void
+Gloaming.Events.Serialization.SerializedEvent.SerializedEvent(string! EventName, int SchemaVersion, System.Text.Json.JsonElement Payload) -> void
+override Gloaming.Events.Serialization.SerializedEvent.Equals(object? obj) -> bool
+override Gloaming.Events.Serialization.SerializedEvent.GetHashCode() -> int
+override Gloaming.Events.Serialization.SerializedEvent.ToString() -> string!
+static Gloaming.Events.Serialization.EventRegistration<TEvent>.For<TConcrete>(string! eventName, int schemaVersion) -> Gloaming.Events.Serialization.EventRegistration<TEvent!>!
+static Gloaming.Events.Serialization.JsonEventUpcaster.PassThrough(string! eventName, int fromSchemaVersion, int toSchemaVersion) -> Gloaming.Events.Serialization.JsonEventUpcaster!
+static Gloaming.Events.Serialization.SerializedEvent.operator !=(Gloaming.Events.Serialization.SerializedEvent? left, Gloaming.Events.Serialization.SerializedEvent? right) -> bool
+static Gloaming.Events.Serialization.SerializedEvent.operator ==(Gloaming.Events.Serialization.SerializedEvent? left, Gloaming.Events.Serialization.SerializedEvent? right) -> bool

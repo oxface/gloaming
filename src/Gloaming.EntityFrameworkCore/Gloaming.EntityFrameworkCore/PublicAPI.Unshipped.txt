@@ -1,0 +1,58 @@
+#nullable enable
+const Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.MaxKeyLength = 200 -> int
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.Add(TProposal! proposal) -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.Fail() -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.Proposals.get -> System.Collections.Generic.IReadOnlyList<TProposal!>!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.RequireTransaction() -> Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.Verify(System.Func<System.Collections.Generic.IReadOnlyList<TProposal!>!, System.Collections.Generic.IEnumerable<Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!>!>! inspect) -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.VerifyAsync(System.Func<System.Collections.Generic.IReadOnlyList<TProposal!>!, System.Collections.Generic.IEnumerable<Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!>!>! inspect, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction.Native = 2 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction.NativeReadCommitted = 3 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction.Pinned = 1 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransactions
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StagedParticipation<TProposal>
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StagedParticipation<TProposal>.For(Microsoft.EntityFrameworkCore.DbContext! database) -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal!>!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StagedParticipation<TProposal>.StagedParticipation(string! name, Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction requirement) -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.<Clone>$() -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Comparison.get -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison?
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Comparison.init -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Deconstruct(out Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry! Entry, out Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison? Comparison, out Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead Read) -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Entry.get -> Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Entry.init -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Equals(Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? other) -> bool
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Read.get -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Read.init -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.StoredParticipant(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry! Entry, Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison? Comparison = null, Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead Read = Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead.AllColumns) -> void
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipants
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead.AllColumns = 1 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead.KeyAndGenerated = 2 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredRead
+Gloaming.EntityFrameworkCore.CapabilityConfiguration
+Gloaming.EntityFrameworkCore.CapabilityPhase
+Gloaming.EntityFrameworkCore.CapabilityPhase.Prepare = 1 -> Gloaming.EntityFrameworkCore.CapabilityPhase
+Gloaming.EntityFrameworkCore.CapabilityPhase.Validate = 2 -> Gloaming.EntityFrameworkCore.CapabilityPhase
+override Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Equals(object? obj) -> bool
+override Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.GetHashCode() -> int
+override Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.ToString() -> string!
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matches(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! actual, Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! expected, Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison? comparison = null) -> bool
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.MatchesExceptGenerated(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! actual, Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! expected, Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison? comparison = null) -> bool
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransactions.Current(Microsoft.EntityFrameworkCore.DbContext! database, Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction requirement) -> Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireKey(string! value, string! paramName) -> void
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked<TRecord>(Microsoft.EntityFrameworkCore.DbContext! database, System.Func<TRecord!, string!>! partitionOf, System.Func<string!>! partitionKey) -> void
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.operator !=(Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? left, Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? right) -> bool
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.operator ==(Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? left, Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? right) -> bool
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipants.Verify(string! name, System.Collections.Generic.IEnumerable<Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!>! unchanged) -> void
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipants.VerifyAsync(string! name, System.Collections.Generic.IEnumerable<Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!>! unchanged, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.ConfigureGloamingCapabilities<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.ConfigureGloamingCapabilities<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.RequireGloamingCapability(this Microsoft.EntityFrameworkCore.Metadata.IMutableModel! model, string! key, string! registration) -> void
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.RequireGloamingCapability(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.RequiresGloamingCapability(this Microsoft.EntityFrameworkCore.Metadata.IReadOnlyModel! model, string! key) -> bool
+static Gloaming.EntityFrameworkCore.CapabilityConfiguration.TryAddGloamingCapability<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! key, Gloaming.EntityFrameworkCore.CapabilityPhase phase, System.Action<System.IServiceProvider!, TContext!>! execute, System.Func<System.IServiceProvider!, TContext!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>? executeAsync = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+virtual Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison.Invoke(Microsoft.EntityFrameworkCore.Metadata.IProperty! property, object? actual, object? expected) -> bool?

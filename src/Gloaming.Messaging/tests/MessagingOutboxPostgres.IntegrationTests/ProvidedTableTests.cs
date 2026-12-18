@@ -1,24 +1,17 @@
 using System.Data;
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 // The provided outbox table is identified by a StorageTable and created from the package DDL; no
-// EF model maps it. The table identity, the DDL and the generic provided-table check of the
-// EF-mapped Messaging tables are proven here.
+// EF model maps it. These proofs cover the identity rules and the DDL's shape.
 public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 {
-    private const string DueIntents =
-        "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.";
-
     // 31 two-byte characters and one one-byte character: 63 UTF-8 bytes.
     private static readonly string WidestName = new string('é', 31) + "x";
 
@@ -207,104 +200,6 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         );
     }
 
-    // The provided-table check that EF-mapped Messaging tables still run, shown on the
-    // due-intent mapping now that the outbox has no EF mapping. The due-intent and workflow
-    // suites prove the other drift kinds.
-    [Theory]
-    [InlineData("value-generation")]
-    [InlineData("column-default")]
-    [InlineData("shared-table")]
-    [InlineData("pre-convention-length")]
-    [InlineData("concurrent-route")]
-    public void ProvidedTableDriftFailsBeforeAnyConnection(string fault)
-    {
-        using var database = Faulty(fault);
-        Assert.Equal(
-            DueIntents,
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<DueIntentRecord>(
-                        database,
-                        nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
-                        model => model.ConfigurePostgresDueIntents("fixed")
-                    )
-                )
-                .Message
-        );
-    }
-
-    [Fact]
-    public void ExtensionPackagesNameTheirConfigurationInTheFailure()
-    {
-        using var database = Faulty("route-length");
-        Assert.Equal(
-            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigureExtensionDueIntents maps; a context may only add indexes, check constraints and annotations.",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<DueIntentRecord>(
-                        database,
-                        "ConfigureExtensionDueIntents",
-                        model => model.ConfigurePostgresDueIntents("fixed")
-                    )
-                )
-                .Message
-        );
-    }
-
-    [Fact]
-    public void TenantOwnershipPassesOnlyWhereTheCallerNamesTheTenantProperty()
-    {
-        using var database = Faulty("required-concurrent-tenant");
-        ProvidedTable.RequireMapping<DueIntentRecord>(
-            database,
-            "ConfigureExtensionDueIntents",
-            model => model.ConfigurePostgresDueIntents("fixed"),
-            nameof(DueIntentRecord.TenantKey)
-        );
-
-        // The passing check above is remembered for its tenant property only.
-        Assert.Throws<InvalidOperationException>(() =>
-            ProvidedTable.RequireMapping<DueIntentRecord>(
-                database,
-                "ConfigureExtensionDueIntents",
-                model => model.ConfigurePostgresDueIntents("fixed")
-            )
-        );
-    }
-
-    [Fact]
-    public void ARecordTheContextDoesNotMapFails()
-    {
-        using var database = Faulty("none");
-        Assert.Equal(
-            "Keep the ContributionSetRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    ProvidedTable.RequireMapping<ContributionSetRecord>(
-                        database,
-                        nameof(PostgresContributionConfiguration.ConfigurePostgresContributions),
-                        model => model.ConfigurePostgresContributions("fixed")
-                    )
-                )
-                .Message
-        );
-    }
-
-    [Fact]
-    public void AConfigurationThatDoesNotMapTheRecordIsRejected()
-    {
-        using var database = Faulty("none");
-        Assert.Equal(
-            "configure",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    ProvidedTable.RequireMapping<DueIntentRecord>(database, "ConfigureNothing", _ =>
-                    { })
-                )
-                .ParamName
-        );
-    }
-
     private static async Task<string[]> TextsAsync(string connection, string sql)
     {
         await using var database = new NpgsqlConnection(connection);
@@ -315,92 +210,5 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         while (await reader.ReadAsync(Token))
             texts.Add(reader.GetString(0));
         return [.. texts];
-    }
-
-    private static FaultyDatabase Faulty(string fault) =>
-        new(
-            new DbContextOptionsBuilder<FaultyDatabase>()
-                .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                .ReplaceService<IModelCacheKeyFactory, FaultyModelKey>()
-                .Options,
-            fault
-        );
-
-    private sealed class FaultyDatabase(DbContextOptions<FaultyDatabase> options, string fault)
-        : DbContext(options)
-    {
-        internal string Fault => fault;
-
-        protected override void ConfigureConventions(ModelConfigurationBuilder configuration)
-        {
-            if (fault == "pre-convention-length")
-                configuration.Properties<string>().HaveMaxLength(200);
-        }
-
-        protected override void OnModelCreating(ModelBuilder model)
-        {
-            var due = model.ConfigurePostgresDueIntents("fixed");
-            switch (fault)
-            {
-                case "value-generation":
-                    due.Property(row => row.MessageId).ValueGeneratedOnAdd();
-                    break;
-                case "column-default":
-                    due.Property(row => row.SchemaVersion).HasDefaultValue(1);
-                    break;
-                case "shared-table":
-                    model.Entity<DueIntentNote>(note =>
-                    {
-                        note.ToTable("due_intents", "fixed");
-                        note.HasKey(row => new
-                        {
-                            row.ScopeKey,
-                            row.ScheduleId,
-                            row.OccurrenceId,
-                        });
-                        note.Property(row => row.ScopeKey)
-                            .HasColumnName("scope_key")
-                            .HasMaxLength(256)
-                            .UseCollation("C");
-                        note.Property(row => row.ScheduleId).HasColumnName("schedule_id");
-                        note.Property(row => row.OccurrenceId).HasColumnName("occurrence_id");
-                        note.HasOne<DueIntentRecord>()
-                            .WithOne()
-                            .HasForeignKey<DueIntentNote>(row => new
-                            {
-                                row.ScopeKey,
-                                row.ScheduleId,
-                                row.OccurrenceId,
-                            });
-                    });
-                    break;
-                case "route-length":
-                    due.Property(row => row.RouteKey).HasMaxLength(64);
-                    break;
-                case "concurrent-route":
-                    due.Property(row => row.RouteKey).IsConcurrencyToken();
-                    break;
-                case "required-concurrent-tenant":
-                    due.Property(row => row.TenantKey).IsRequired().IsConcurrencyToken();
-                    break;
-            }
-        }
-    }
-
-    private sealed class DueIntentNote
-    {
-        public string ScopeKey { get; set; } = "";
-
-        public Guid ScheduleId { get; set; }
-
-        public Guid OccurrenceId { get; set; }
-
-        public string Note { get; set; } = "";
-    }
-
-    private sealed class FaultyModelKey : IModelCacheKeyFactory
-    {
-        public object Create(DbContext context, bool designTime) =>
-            (context.GetType(), ((FaultyDatabase)context).Fault, designTime);
     }
 }

@@ -256,7 +256,7 @@ stays free of DI.
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, Microsoft.Data.Sqlite | The same for SQLite. |
-| [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, the Hosting delegate bodies, and `ProvidedTable.RequireMapping`. It references no database package. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the Hosting delegate bodies. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers and the three registration helpers. |
 
 The storage packages reference no EF package, `Gloaming.Messaging` and Hosting name no EF package
@@ -264,7 +264,7 @@ or driver, and no package depends on Dapper: a Dapper caller uses its own extens
 the same connection. `tests/Architecture.Tests/PackageDependencyTests.cs` enforces these rules.
 
 `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps what stays PostgreSQL- and EF-only: due
-intents and contribution sets, which check their mapping with `ProvidedTable.RequireMapping`.
+intents and contribution sets.
 Due intents, contribution sets and Workflows take the consumer's `IOutbox<TStore>`, call
 `EnqueueAsync` on the context's transaction and track no outbox row; recurrence stages finite due
 intents, which due-intent release enqueues the same way. None depends on a storage package.

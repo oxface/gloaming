@@ -43,10 +43,10 @@ commit without the staged changes ([enqueue](../docs/outbox.md#enqueue)). The ou
 
 ## Provided tables
 
-Every table this package and the recurrence package provide keeps what its `Configure*` method
-maps. Constructing an operation, or resolving a registered one, applies the
-[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check)
-to it, once per model and without opening a connection.
+Map each table this package and the recurrence package provide with its `Configure*` method, and
+deploy it as mapped. The operations read the schema and table names from the context's model and
+don't compare the rest of the mapping with the `Configure*` method: the mapping is the consumer's
+code, and a changed column fails at the first statement that uses it.
 
 Occurrence, contribution and recurrence records reject query filters, and the contribution and
 recurrence operations also require unfiltered occurrence records. Restrict their rows with

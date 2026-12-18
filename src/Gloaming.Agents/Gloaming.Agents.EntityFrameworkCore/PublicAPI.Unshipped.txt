@@ -1,0 +1,34 @@
+#nullable enable
+Gloaming.Agents.EntityFrameworkCore.AgentHistoryCapabilityRegistration
+Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelExtensions
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentHistorySnapshot() -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentKey.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentKey.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.ConversationKey.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.ConversationKey.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.Id.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.Id.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.Messages.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.Messages.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.ParentId.get -> string?
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.ParentId.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.PartitionKey.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.PartitionKey.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.SessionKey.get -> string!
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.SessionKey.init -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.AgentHistorySnapshotTooLargeException(int bytes, int maxBytes) -> void
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.Bytes.get -> int
+Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.MaxBytes.get -> int
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.EfChatHistoryProvider(TContext! database, string! partitionKey, string! conversationKey, string! agentKey, Microsoft.Extensions.AI.IChatReducer? reducer = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, int maxSnapshotBytes = 8388608) -> void
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.Head.get -> string?
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.Head.set -> void
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.HistoryState() -> void
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.SessionKey.get -> string!
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.SessionKey.set -> void
+override Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.StateKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static Gloaming.Agents.EntityFrameworkCore.AgentHistoryCapabilityRegistration.AddAgentHistoryValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelExtensions.ConfigureAgentHistory(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_history") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot!>!

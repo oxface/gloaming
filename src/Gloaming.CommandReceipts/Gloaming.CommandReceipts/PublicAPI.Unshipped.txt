@@ -1,0 +1,29 @@
+#nullable enable
+Gloaming.CommandReceipts.CommandReceiptConflictException
+Gloaming.CommandReceipts.CommandReceiptConflictException.CommandReceiptConflictException() -> void
+Gloaming.CommandReceipts.CommandReceiptContent
+Gloaming.CommandReceipts.CommandReceiptContent.<Clone>$() -> Gloaming.CommandReceipts.CommandReceiptContent!
+Gloaming.CommandReceipts.CommandReceiptContent.CommandReceiptContent(int formatVersion, string! payload) -> void
+Gloaming.CommandReceipts.CommandReceiptContent.Equals(Gloaming.CommandReceipts.CommandReceiptContent? other) -> bool
+Gloaming.CommandReceipts.CommandReceiptContent.FormatVersion.get -> int
+Gloaming.CommandReceipts.CommandReceiptContent.Payload.get -> string!
+Gloaming.CommandReceipts.CommandReceiptKey
+Gloaming.CommandReceipts.CommandReceiptKey.<Clone>$() -> Gloaming.CommandReceipts.CommandReceiptKey!
+Gloaming.CommandReceipts.CommandReceiptKey.CommandReceiptKey(string! scopeKey, string! operation, System.Guid operationId) -> void
+Gloaming.CommandReceipts.CommandReceiptKey.Equals(Gloaming.CommandReceipts.CommandReceiptKey? other) -> bool
+Gloaming.CommandReceipts.CommandReceiptKey.Operation.get -> string!
+Gloaming.CommandReceipts.CommandReceiptKey.OperationId.get -> System.Guid
+Gloaming.CommandReceipts.CommandReceiptKey.ScopeKey.get -> string!
+Gloaming.CommandReceipts.CommandReceiptRules
+override Gloaming.CommandReceipts.CommandReceiptContent.Equals(object? obj) -> bool
+override Gloaming.CommandReceipts.CommandReceiptContent.GetHashCode() -> int
+override Gloaming.CommandReceipts.CommandReceiptContent.ToString() -> string!
+override Gloaming.CommandReceipts.CommandReceiptKey.Equals(object? obj) -> bool
+override Gloaming.CommandReceipts.CommandReceiptKey.GetHashCode() -> int
+override Gloaming.CommandReceipts.CommandReceiptKey.ToString() -> string!
+static Gloaming.CommandReceipts.CommandReceiptContent.operator !=(Gloaming.CommandReceipts.CommandReceiptContent? left, Gloaming.CommandReceipts.CommandReceiptContent? right) -> bool
+static Gloaming.CommandReceipts.CommandReceiptContent.operator ==(Gloaming.CommandReceipts.CommandReceiptContent? left, Gloaming.CommandReceipts.CommandReceiptContent? right) -> bool
+static Gloaming.CommandReceipts.CommandReceiptKey.operator !=(Gloaming.CommandReceipts.CommandReceiptKey? left, Gloaming.CommandReceipts.CommandReceiptKey? right) -> bool
+static Gloaming.CommandReceipts.CommandReceiptKey.operator ==(Gloaming.CommandReceipts.CommandReceiptKey? left, Gloaming.CommandReceipts.CommandReceiptKey? right) -> bool
+static Gloaming.CommandReceipts.CommandReceiptRules.Replay(string! input, string! retainedInput, int formatVersion, string! retainedPayload) -> Gloaming.CommandReceipts.CommandReceiptContent!
+static Gloaming.CommandReceipts.CommandReceiptRules.ValidateInput(string! input, string? paramName = null) -> void
