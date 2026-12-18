@@ -52,8 +52,10 @@ and JSON encoding belong to the module; persisted CLR names are not the event co
 
 Configure the complete stream key, event/header mappings and one required inline aggregate
 state. Registered aggregate writes stage the accepted events, head and inline state together.
-Install every required sync/async save validation. Save/commit stays with the selected operation
-owner; the store is not an automatic unit of work.
+Register `AddEventStreamValidation<TContext>()` and install the save coordinator
+(`ConfigureGloamingCapabilities<TContext>(provider)`) on every options instance that builds a
+context that saves; without it no event-stream guard runs. Save/commit stays with the selected
+operation owner; the store is not an automatic unit of work.
 
 Ordinary aggregate loading uses validated inline state at the current head.
 Explicit history reading and complete regeneration are separate operations; production reads
