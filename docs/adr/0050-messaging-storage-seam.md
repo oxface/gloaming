@@ -1,13 +1,17 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Implemented.
+Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the shared
+sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging` and
+the receipt store base in `Gloaming.CommandReceipts`; until they land, each database package
+carries its own copy of those sequences, a known exception to
+[0049](0049-package-boundaries-without-friend-access.md)'s rule against copies.
 
 ## Context
 
 Gloaming supports SQL Server and SQLite beside PostgreSQL, and data access without EF, mostly
 Dapper. That is two axes: data access (EF, ADO.NET) and database (PostgreSQL, SQL Server,
 SQLite). Six package sets must not follow from it, and each database package must stay a
-standalone utility: no public provider interface that Gloaming calls.
+standalone utility: a consumer never calls, implements or registers a storage step.
 
 Before this decision Messaging was EF-shaped in ways that only partly needed EF. The contracts
 sat in the EF package, and nine interfaces used EF only for `where TDbContext : DbContext`, the
@@ -112,13 +116,20 @@ dispatch call. Skipping the per-transaction check is acceptable for these reason
 - The dispatcher's commands never reach the lane's command check: they are ADO.NET commands on
   the connection, which EF's command interceptors don't see. Only the open and transaction
   checks could reach them, and the open check stays.
-- No tenant setting that the dispatcher needs is skipped. On a `UseRls` context whose model
-  selects RLS tables, transaction setup writes the operation's tenant, so a tenantless
-  dispatcher there would fail at its first transaction, or at the open under
-  `RlsScope.TransactionOrConnection`. A dispatcher inside a tenant operation gets no EF-set
-  tenant value at native transaction begin; the database enforces installed RLS policies under
-  the caller's login, so a dispatch lane must use a login and policies that authorize its
-  intended rows without EF's transaction setup.
+- Skipping EF's transaction hooks also skips tenant setup: the dispatcher gets a tenant setting
+  only from the open. On a `UseRls` context whose model selects RLS tables, the tenant
+  interceptor writes the operation's tenant when EF begins a transaction, and at the open only
+  under `RlsScope.TransactionOrConnection`. Under the default `RlsScope.Transaction` a
+  dispatcher on such a context therefore runs with an empty setting whether or not the
+  operation has a tenant: tenant policies on the outbox table hide every row, and each call
+  returns `NoWork` without an error. Under `RlsScope.TransactionOrConnection` a tenantless open
+  fails with `TenantRequiredException` before the dispatcher receives the connection, and an
+  open with a tenant dispatches only that tenant's rows. Dispatch on a row-security lane, or on
+  a context without `UseRls` whose login the outbox policies authorize for its intended rows:
+  the database enforces installed RLS policies under the caller's login, without EF's
+  transaction setup.
+  [`RlsContextDispatchTests`](../../tests/ContextComposition.Tests/RlsContextDispatchTests.cs)
+  pins both scopes.
 - A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
   login is its own connection string.
 
@@ -133,18 +144,78 @@ Two shapes that keep the check were rejected:
 Both add surface to repeat, within one dispatch call, a check whose remaining failures are the
 consumer's own statements or the operator's changes.
 
-### What counts as a provider interface
+### Shared sequences, and no provider interface
 
-A provider interface here is an interface or delegate through which Gloaming code drives a
-database package's storage steps. None exists. The role interfaces are operations the consumer
-calls whole; a database package implements them, and the consumer chooses and registers that
-implementation. The only Gloaming callers of a role are the optional parts the consumer
-installs: the Hosting workers call `IOutboxDispatcher` and `IInboxProcessor`, and Workflows,
-due intents and contribution sets call `IOutbox`, the way the dispatcher calls the consumer's
-`IMessagePublisher`. Recurrence takes the outbox only to build its finite due intents, which it
-stages and suppresses but never enqueues; due-intent release enqueues them. A Hosting worker's
-delegate is the consumer's own code; the EF adapter only offers ready-made bodies for a context
-and calls neither Hosting nor a database package.
+A database package owns its SQL and is usable alone. No storage step is publicly callable, no
+consumer implements or registers one, and there is no cross-database SQL-dialect layer. A
+sequence that is the same on every database lives once, in the lowest neutral package, as an
+abstract base class whose protected steps Gloaming's database packages implement; a capability
+EF Core can express fully gets no database package.
+
+For Messaging, the outbox dispatch sequence and the inbox processing sequence live in
+`Gloaming.Messaging` as two abstract bases (pending, as the status line says): the base holds
+the control flow, the failure decisions, instrumentation, logging and exception wrapping, and
+each step is one database's statements, for example claiming one row, completing it, or
+reading and recording its failure counts under the row or database lock. Each database
+package's dispatcher and processor stays a sealed public class with its own constructor and
+registration, so the consumer constructs and registers the same types; only the steps are
+protected. The receipt sequence (lock, read, compare; retain) lives in
+`Gloaming.CommandReceipts` the same way. Enqueue, intake, retention, diagnostics and DDL each
+issue one statement or use a mechanism that differs per database, so each database package
+keeps its own. The dead-letter readers and the registration helpers are mostly identical too,
+but what they share is statement text, row mapping and the type they construct, not a sequence
+of steps; they stay per database for now. The rules all of these share are public API in
+`Gloaming.Messaging`, listed below.
+
+A provider interface here is a supported public interface, delegate or step through which a
+caller drives a database package's storage steps or a consumer supplies its own. None exists.
+The role interfaces are operations the consumer calls whole; a database package implements
+them, and the consumer chooses and registers that implementation. The only Gloaming callers of
+a role are the optional parts the consumer installs: the Hosting workers call
+`IOutboxDispatcher` and `IInboxProcessor`, and Workflows, due intents and contribution sets call
+`IOutbox`, the way the dispatcher calls the consumer's `IMessagePublisher`. Recurrence takes the
+outbox only to build its finite due intents, which it stages and suppresses but never enqueues;
+due-intent release enqueues them. A Hosting worker's delegate is the consumer's own code; the EF
+adapter only offers ready-made bodies for a context and calls neither Hosting nor a database
+package.
+
+Protected members are visible to any assembly that derives from a base, so nothing stops a
+third party from deriving a dispatcher for its own database: the bases are a provider seam in
+fact. They are not a supported extension point. Their documentation must say so, and their step
+signatures may change in any release. Unlike the `.Internal` API that
+[0049](0049-package-boundaries-without-friend-access.md) rejects, a change to a step is a
+public, versioned change to a shipped type, recorded as breaking like any other; what the bases
+withhold is a promise of stability to third-party derivations. Gloaming's own database packages
+change with a base in the same release.
+
+Rejected:
+
+- **Public step interfaces**, one per capability, that a neutral sealed class calls, such as
+  an `IRlsDialect` that would carry each database's row-security setup statements and
+  verifier. They need the same step-level seam as the bases, so they save no code, but every
+  step becomes a public operation: a caller could claim a row without completing it or record a
+  failure for a claim it doesn't hold, so each step would need its own guards, documentation
+  and proofs, against the consumer's own calls. A consumer could also implement and register a
+  step, which makes it a persistence-provider layer that Gloaming would then support. And the
+  consumer's constructors and registrations would change, or a wrapper class per database and
+  role would remain.
+- **A copy of each sequence in each database package.** It breaks
+  [0049](0049-package-boundaries-without-friend-access.md)'s rule against copies: every change
+  to cancellation, the publication deadline, failure accounting or logging is made in each
+  package, and only the shared behaviour suite, run on each database, detects drift. The
+  measurement below shows how much is copied.
+- **A sequencing helper that takes each storage step as a delegate.** It is a public step
+  interface in another form.
+- **A cross-database SQL-dialect object** (quoting, lock hints, clock, row limits) that
+  neutral code composes statements from. The databases differ in steps, not only in strings:
+  PostgreSQL and SQL Server lock the row with a separate statement before the fenced
+  completion, while SQLite completes in one statement under the database write lock;
+  PostgreSQL intake repeats insert and compare up to three times, while SQL Server intake takes
+  a key-range lock and compares the retained envelope in .NET.
+
+Row security stays PostgreSQL-only for now. A port follows this rule, but its steps would serve
+several classes (the tenant interceptor, the lane check and policy deployment), which one base
+cannot serve, so that port settles its own shape.
 
 ### The store key and the contracts in `Gloaming.Messaging`
 
@@ -160,6 +231,8 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   failures, the dead-letter records, pages and queries, the two accounting exceptions,
   `OutboxCompletionException`, `OutboxBacklogSnapshot` and `MessagingFailureCodes`;
 - `StorageTable`, the validated schema and table identity;
+- the abstract dispatcher and processor bases that hold the shared sequences (pending, as the
+  status line says);
 - the shared rules that each database package calls and that never call back:
   `MessagingFailureRules` normalizes failure decisions and validates retry delays;
   `RetainedEnvelope` rebuilds retained envelopes through current admission;
@@ -186,7 +259,7 @@ stays free of DI.
 
 | Package | References | Contents |
 | --- | --- | --- |
-| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts and rules above. |
+| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts, rules and sequence bases (pending) above. |
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, Microsoft.Data.Sqlite | The same for SQLite. |
@@ -205,12 +278,33 @@ intents, which due-intent release enqueues the same way. None depends on a stora
 Workflows stays provider-neutral EF, keeps its JSON column type parameter, and runs on all three
 databases.
 
-The repeated part: each database package writes its own dispatch and processing sequence, about
-90 lines once instrumentation, logging and exception wrapping are counted. The statements and
-transaction steps differ per database (row locks and `SKIP LOCKED`, `UPDLOCK` and `READPAST`, a
-database write lock), so this is each database's own code, not one mechanism copied; the rules
-are shared as public API. The alternative, a sequencing helper in `Gloaming.Messaging` that takes
-each storage step as a delegate, would be a provider interface and is rejected.
+The copies, measured at `1c5aa006` before the bases: the dispatcher and processor files hold
+669 non-blank lines on PostgreSQL, 690 on SQL Server and 660 on SQLite. Of these, 619 SQL
+Server lines (90%) and 569 SQLite lines (86%) match a PostgreSQL line, and 552 lines are the
+same in all three, 358 of them neither comments nor punctuation alone. Across the three
+Messaging storage packages, 1,622 of SQL Server's 2,017 non-blank lines (80%) and 1,489 of
+SQLite's 1,952 (76%) match PostgreSQL's 1,918, and 1,414 are the same in all three, 896 of them
+neither comments nor punctuation alone. What differs is each step's statements, parameter
+binding and row mapping, and the isolation each database begins with; the control flow around
+them is the same. The counts come from a prefix-normalized GNU `diff` (its longest common
+subsequence, so a line counts once and in order), run in bash from the repository root; `code`
+counts lines that are neither comments nor punctuation alone:
+
+```bash
+(cd src/Gloaming.Messaging
+# One package's files in role order: provider names replaced, indentation and blank lines dropped.
+n() { p=$1; shift; (cd Gloaming.Messaging.$p && ls $@ | sed "s/^$p//" | sort |
+  while read -r f; do cat "$p$f" 2>/dev/null || cat "$f"; done) |
+  sed -E 's/Postgres|SqlServer|Sqlite/Db/g; s/^[[:space:]]+//' | grep -v '^$'; }
+same() { diff --unchanged-line-format=%L --old-line-format= --new-line-format= "$1" "$2"; }
+for f in '*OutboxDispatcher.cs *InboxProcessor.cs' '*.cs'; do
+  all=$(same <(same <(n Postgres $f) <(n SqlServer $f)) <(n Sqlite $f))
+  echo "$f: lines $(n Postgres $f | wc -l) $(n SqlServer $f | wc -l) $(n Sqlite $f | wc -l);" \
+    "same as PostgreSQL $(same <(n Postgres $f) <(n SqlServer $f) | wc -l)" \
+    "$(same <(n Postgres $f) <(n Sqlite $f) | wc -l); in all three $(wc -l <<<"$all")," \
+    "code $(grep -v '^//' <<<"$all" | grep -c '[[:alpha:]]')"
+done)
+```
 
 **Schema.** Each database package publishes its DDL as SQL text for a table identity. The
 consumer puts the literal SQL into a migration it owns: `migrationBuilder.Sql(...)` for EF, or a
@@ -317,8 +411,8 @@ options, follow the same pattern ([database support](../compatibility.md#databas
 ### SQLite limits
 
 Guaranteed, as on the other databases: enqueue is atomic with the caller's writes; each message
-is published at least once and completed once under concurrent workers; the lease fences late
-completion; failures are counted and dead-lettered; a receipt key executes once.
+is published at least once and completed once under concurrent workers; the lease token fences
+late completion after a reclaim; failures are counted and dead-lettered; a receipt key executes once.
 
 Not guaranteed (the [package README](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
 states them):
@@ -373,8 +467,10 @@ Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict t
 `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which references EF.
 The core package exists because the three database packages share those types and the receipt
 rules ([0049](0049-package-boundaries-without-friend-access.md)): the text rule for comparison
-input and results, and the replay decision. Each database package keeps its own SQL, lock and
-type mapping. [0023](0023-logical-command-receipts.md) owns the receipt contract; the
+input and results, and the replay decision. The acquire and retain sequence lives there once,
+as a store base whose protected steps are each database's statements (pending, as the status
+line says); each database package keeps its own SQL, lock and type mapping.
+[0023](0023-logical-command-receipts.md) owns the receipt contract; the
 [package README](../../src/Gloaming.CommandReceipts/README.md) owns its setup.
 
 ### Scope

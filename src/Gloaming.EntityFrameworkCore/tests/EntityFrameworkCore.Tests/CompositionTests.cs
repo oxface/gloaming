@@ -192,7 +192,6 @@ public sealed class CompositionTests
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<TrackedContext>();
         database.Attach(database.Item);
-        database.ChangeTracker.AutoDetectChangesEnabled = false;
 
         // A rejected validation stops before SQL; native persistence is proved by adopters.
         await Assert.ThrowsAsync<ValidationStopped>(() => SaveAsync(database, synchronous));
@@ -347,14 +346,9 @@ public sealed class CompositionTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public async Task SaveCoordinatorAddsOneScanForValidatorsReadingEntries(
-        bool synchronous,
-        bool autoDetect
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveCoordinatorAddsOneScanForValidatorsReadingEntries(bool synchronous)
     {
         var services = new ServiceCollection();
         var scans = new List<string>();
@@ -401,11 +395,86 @@ public sealed class CompositionTests
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<TrackedContext>();
         database.Attach(database.Item);
-        database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
 
         await Assert.ThrowsAsync<ValidationStopped>(() => SaveAsync(database, synchronous));
         Assert.Equal(["scan", "validate-first", "validate-last"], scans);
-        Assert.Equal(autoDetect, database.ChangeTracker.AutoDetectChangesEnabled);
+        Assert.True(database.ChangeTracker.AutoDetectChangesEnabled);
+    }
+
+    // With automatic detection off, native EF writes only the states the tracker already holds.
+    // The save coordinator detects nothing either: validators see the same states, and an edit
+    // nobody detected is neither validated nor saved until the consumer detects it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WithAutomaticDetectionOffTheSaveCoordinatorDetectsNothing(bool synchronous)
+    {
+        var services = new ServiceCollection();
+        var seen = new List<EntityState>();
+        services.TryAddGloamingCapability<ValidatedContext>(
+            "validate",
+            CapabilityPhase.Validate,
+            (_, context) =>
+            {
+                var state = context.Entry(context.Item).State;
+                seen.Add(state);
+                if (state != EntityState.Unchanged)
+                    throw new ValidationStopped();
+            }
+        );
+        AddContext<ValidatedContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ValidatedContext>();
+        database.Attach(database.Item);
+        database.ChangeTracker.AutoDetectChangesEnabled = false;
+        database.Item.Value = 3;
+        int scans = 0;
+        database.ChangeTracker.DetectingAllChanges += (_, _) => scans++;
+
+        // Nothing is detected, so EF finds nothing to write and opens no connection.
+        int saved = synchronous ? database.SaveChanges() : await database.SaveChangesAsync(Token);
+        Assert.Equal(0, saved);
+        Assert.Equal([EntityState.Unchanged], seen);
+        Assert.Equal(0, scans);
+        Assert.Equal(EntityState.Unchanged, database.Entry(database.Item).State);
+        Assert.False(database.ChangeTracker.AutoDetectChangesEnabled);
+
+        // Once the consumer detects the edit, the validator sees it.
+        database.ChangeTracker.DetectChanges();
+        await Assert.ThrowsAsync<ValidationStopped>(() => SaveAsync(database, synchronous));
+        Assert.Equal([EntityState.Unchanged, EntityState.Modified], seen);
+    }
+
+    // A plan without Validate bindings needs no detected proposal: EF's own pass, when automatic
+    // detection is on, is the save's only scan.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task PreparationOnlyPlansAddNoScan(bool synchronous, bool autoDetect)
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        services.TryAddGloamingCapability<PreparedContext>(
+            "prepare",
+            CapabilityPhase.Prepare,
+            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        );
+        AddContext<PreparedContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<PreparedContext>();
+        database.Attach(database.Item);
+        database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        int scans = 0;
+        database.ChangeTracker.DetectingAllChanges += (_, _) => scans++;
+
+        int saved = synchronous ? database.SaveChanges() : await database.SaveChangesAsync(Token);
+        Assert.Equal(0, saved);
+        Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+        Assert.Equal(autoDetect ? 1 : 0, scans);
     }
 
     // A factory, pooled or not, builds every context from one options instance and so shares one
@@ -525,6 +594,30 @@ public sealed class CompositionTests
                 .RequireGloamingCapability("validate-last", "AddValidateLast")
                 .RequireGloamingCapability("prepare-first", "AddPrepareFirst")
                 .RequireGloamingCapability("prepare-last", "AddPrepareLast");
+        }
+    }
+
+    private sealed class ValidatedContext(DbContextOptions<ValidatedContext> options)
+        : DbContext(options)
+    {
+        internal Item Item { get; } = new();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Item>().HasKey(item => item.Id);
+            modelBuilder.RequireGloamingCapability("validate", "AddValidate");
+        }
+    }
+
+    private sealed class PreparedContext(DbContextOptions<PreparedContext> options)
+        : DbContext(options)
+    {
+        internal Item Item { get; } = new();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Item>().HasKey(item => item.Id);
+            modelBuilder.RequireGloamingCapability("prepare", "AddPrepare");
         }
     }
 

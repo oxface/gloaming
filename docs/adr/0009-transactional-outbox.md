@@ -43,12 +43,19 @@ cancellation is a request, not a charge. A publisher that honours it by throwing
 like any publication failure: when the fence holds, the policy decides and the result is
 `FailureRecorded`; when the fence is gone, the policy is not consulted, nothing is charged and the
 result is `ClaimLost`. So a cooperating publisher slower than the lease is charged and retried by
-policy instead of republished on every expiry ahead of later work; the last quarter leaves time
-for fenced accounting. A publisher that ignores its token can outlast the lease, and a successor
-may publish again. Completion and failure accounting each lock the row in a new short
-transaction (SQLite takes its write lock), and the final UPDATE rechecks identity, token,
-undispatched and non-dead-lettered state and an unexpired lease by database time. Waiting for
-the lock does not renew the lease; a lost fence changes nothing and returns `ClaimLost`.
+policy instead of republished on every expiry ahead of later work; the last quarter leaves time to
+record the outcome before the row can be claimed again.
+
+The lease token is the fence; expiry only permits a successor. Every claim writes a fresh token, so
+a matching token proves that no successor has claimed the row. Completion is one UPDATE on identity
+and token; the published recovery-state check allows a token only on an undispatched,
+non-dead-lettered row. Failure accounting locks the row by identity and token in its own short
+transaction to read the policy counts (SQLite takes its write lock), then writes under the same
+predicate. On PostgreSQL and SQL Server a successor's claim skips the locked row; on SQLite it waits
+for the write lock. A statement that waits on a successor's uncommitted claim evaluates the token
+against the row that claim commits. A publisher that ignores its token can outlast the lease: its
+outcome still commits while no successor has claimed the row. Once one has, the late outcome
+changes nothing and returns `ClaimLost`, and the successor may publish again.
 
 ### Failure accounting and results
 

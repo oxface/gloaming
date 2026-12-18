@@ -111,7 +111,9 @@ staged evidence:
   dispatches the events the registered sources and the operation sink hold at that save, which
   need not be tracked entities, and requires a current EF transaction only when events are
   pending. It runs before change detection, so its reactions' writes join that save, and
-  nothing it accepts is carried to a later save as evidence;
+  nothing it accepts is carried to a later save as evidence. With automatic detection off the
+  save coordinator detects nothing, so a reaction that edits a tracked entity detects that edit
+  itself;
 - the agent and conversation stores save their own rows in the call that stages them
   ([0031](0031-native-agent-persistence.md)). The namespace also holds `PartitionedRecords`,
   their shared append-only partition rule.

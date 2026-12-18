@@ -39,7 +39,7 @@ delivery ID or `GetHashCode` is not an entity key. PostgreSQL's `hashtextextende
 ```csharp
 await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 string key = $"orders:fulfilment:{tenantId:D}:{orderId:D}";
-await db.Database.ExecuteSqlInterpolatedAsync(
+await db.Database.ExecuteSqlAsync(
     $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken);
 
 // Now load and decide using this transaction. Save selected effects/outbox, then commit.

@@ -115,7 +115,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             OnPublish = async (_, token) =>
             {
                 if (outcome == "claim_lost")
-                    await OutboxProof.ExpireAsync(connection);
+                    await OutboxProof.SupersedeAsync(connection);
                 else
                 {
                     cancellation.Cancel();

@@ -50,9 +50,12 @@ is needed.
 
 Begin the caller transaction, execute operations, save through any native SaveChanges overload, then
 commit after saving returns. Pending events require an active context transaction. The adapter never
-creates or commits one. Shared preparation drains every downstream wave, then detects changes and
-runs selected feature validators before one native save. Register the relevant tenant, audit,
-messaging, workflow and event-stream validation capabilities separately.
+creates or commits one. Shared preparation drains every downstream wave; then the save coordinator
+runs the selected feature validators before one native save, after one change-detection pass when
+automatic change detection is on. With automatic detection off nothing detects a
+reaction's direct edit to a tracked entity for it: the reaction calls `DetectChanges()` itself, or
+an edit to an `Unchanged` entity is neither validated nor saved. Register the relevant tenant,
+audit, messaging, workflow and event-stream validation capabilities separately.
 
 Capture order is preserved across selected sources and the operation sink; handler order is stable
 within an event. It does not infer business dependencies. Use explicit application orchestration for

@@ -308,12 +308,12 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         ValidateKey(key);
         var scope = WorkflowScope.For(database);
         scope.RequireTransaction();
-        database.ChangeTracker.DetectChanges();
         var tracked = database
             .ChangeTracker.Entries<WorkflowInstanceRecord>()
             .SingleOrDefault(entry =>
                 entry.Entity.WorkflowType == definition.WorkflowType && entry.Entity.Id == key.Id
             );
+        tracked?.DetectChanges();
         if (
             tracked is not null
             && (

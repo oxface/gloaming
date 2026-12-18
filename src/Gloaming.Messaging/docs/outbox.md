@@ -50,15 +50,17 @@ its own short transactions there. It never opens, closes or disposes the connect
 2. Rebuilds the envelope through current admission and calls the publisher outside any
    transaction, holding no row lock during network work.
 3. Records completion, or a failure observation, in another short transaction that requires the
-   same token, an undispatched row and an unexpired lease, so a stale publisher cannot complete or
-   defer a successor's claim.
+   claim's lease token. Every claim writes a fresh token, so a stale publisher cannot complete or
+   defer a successor's claim. Expiry only permits a successor: an expired lease that nobody has
+   claimed again still records the outcome.
 
 The dispatcher cancels the publisher's token after three quarters of `LeaseDuration`, measured
 from before the claim. If the publisher throws `OperationCanceledException` on that budget and the
 caller has not cancelled, the dispatcher records a `TimeoutException` as a publication failure.
-The remaining quarter leaves time for fenced accounting. Cancellation cannot stop a publisher that
-ignores its token; if it outlasts the lease, its result is `ClaimLost` and a successor may publish
-again. Give the transport client a deadline well below three quarters of the lease; the
+The remaining quarter leaves time to record the outcome before the row can be claimed again.
+Cancellation cannot stop a publisher that ignores its token; if it outlasts the lease and a
+successor claims the row, its result is `ClaimLost` and the successor may publish again. Give the
+transport client a deadline well below three quarters of the lease; the
 [Delivery sample](../samples/Delivery/README.md#guarantees-and-limits) pairs a 30-second lease
 with a five-second publication deadline.
 
@@ -67,7 +69,7 @@ with a five-second publication deadline.
 | `NoWork` | No row was claimable at that moment. It does not mean the backlog is empty. |
 | `Published` | The transport accepted the message and the fenced completion committed. |
 | `FailureRecorded` | A publication or envelope-rebuild failure was recorded under the claim's fence. |
-| `ClaimLost` | The claim expired or changed before the outcome could be recorded, whether publication returned or failed. It can follow acceptance. |
+| `ClaimLost` | The row no longer carried the claim's lease token, normally because a successor claimed it, so this attempt recorded nothing, whether publication returned or failed. It can follow acceptance. |
 | An exception | No durable outcome is known. |
 
 There is no hidden producer or transport retry. [Outbox recovery](outbox-recovery.md) states how

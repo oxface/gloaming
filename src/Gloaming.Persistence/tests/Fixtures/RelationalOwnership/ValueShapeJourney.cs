@@ -234,8 +234,14 @@ public static class ValueShapeJourney
             return context;
         }
 
-        Task<int> Save(ValueShapesContext context, bool asynchronous) =>
-            asynchronous ? context.SaveChangesAsync(token) : Task.FromResult(context.SaveChanges());
+        // Automatic detection is off, so the consumer detects its edits before each save.
+        Task<int> Save(ValueShapesContext context, bool asynchronous)
+        {
+            context.ChangeTracker.DetectChanges();
+            return asynchronous
+                ? context.SaveChangesAsync(token)
+                : Task.FromResult(context.SaveChanges());
+        }
     }
 
     private static void Require(bool condition, string message)

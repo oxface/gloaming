@@ -9,18 +9,18 @@ in a Messaging test fixture. Whether a `Gloaming.Messaging.Kafka` package is wor
 decided after a consumer's adoption shows what is reusable. Confluent's client owns most of its
 own lifecycle, so the reusable part would be the adapters themselves rather than a session
 wrapper like the
-[RabbitMQ package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
+[RabbitMQ package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
 
 The adapter pair is compiled code in the
-[Delivery sample](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/README.md),
+[Delivery sample](../src/Gloaming.Messaging/samples/Delivery/README.md),
 next to its RabbitMQ adapters:
 
-- [`KafkaExportPublisher`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaExportPublisher.cs)
+- [`KafkaExportPublisher`](../src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaExportPublisher.cs)
   publishes a retained outbox message and returns only when the broker reports it persisted.
-- [`KafkaRenderReceiver`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaRenderReceiver.cs)
+- [`KafkaRenderReceiver`](../src/Gloaming.Messaging/samples/Delivery/Worker/Transport/KafkaRenderReceiver.cs)
   admits a record, commits its inbox intake and only then commits the record's position.
 
-The [Kafka proofs](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs)
+The [Kafka proofs](../src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs)
 run both against a real broker and PostgreSQL in containers. Copy the two files into the
 application and replace the sample's route, header names, producer mapping and render command
 with its own. The record format, topic names and sample values are illustrative choices.
@@ -30,7 +30,7 @@ with its own. The record format, topic names and sample values are illustrative 
 Enqueue `OutgoingMessage` in the producer module's ordinary native transaction. Save business
 state and outbox work, then commit. Dispatch runs independently and claims work before invoking
 the publisher; no producer database transaction spans Kafka I/O. See the
-[PostgreSQL messaging contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md).
+[PostgreSQL messaging contract](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md).
 
 The host owns one native producer for its selected lifetime. `KafkaExportPublisher.CreateProducer`
 builds it from the host's `ProducerConfig` and sets the two settings the publisher relies on:
@@ -104,10 +104,10 @@ separately through `IInboxProcessor<TContext>`, one step per fresh scope and tra
 caller, with atomic local effects and completion. Do not hold Kafka intake across slow external work.
 
 The receiving module names its inbox table with a `StorageTable`, as the sample's
-[`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
+[`RenderDbContext`](../src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
 does, and its migration creates the table from the storage package's DDL without requiring an EF
 mapping.
-[`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
+[`RenderServices`](../src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
 registers the inbox, its processor and the handler. The sending module names its outbox table the
 same way and enqueues with `EnqueueAsync` on the transaction it
 began through the context. Neither context needs a save override. Production
@@ -131,7 +131,7 @@ fail-stop/restart, backoff and readiness.
 ## Reject or retain poison work deliberately
 
 Malformed or conflicting records have not entered accepted intake. The library's
-[inbox dead letters](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox-recovery.md) instead describe failures
+[inbox dead letters](../src/Gloaming.Messaging/docs/inbox-recovery.md) instead describe failures
 after accepted intake; they cannot dispose an undecodable Kafka record.
 
 The sample fails stop: `Parse` throws `InvalidDataException`, `RunAsync` stops without

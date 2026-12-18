@@ -208,8 +208,8 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
         Exception? failure
     );
 
-    // Publication may use three quarters of the lease. The rest keeps the failure record inside
-    // the lease that fences it, so a slow publisher is charged instead of republished forever.
+    // Publication may use three quarters of the lease. The rest leaves time to record the outcome
+    // before the row can be claimed again, so a slow publisher is charged instead of republished.
     private CancellationTokenSource PublicationDeadline(
         long claimStarted,
         CancellationToken cancellationToken
@@ -344,33 +344,18 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
             IsolationLevel.ReadCommitted,
             CancellationToken.None
         );
-        // Establish the row lock before the final expiry predicate. A lock wait must not
-        // allow a lease that expired while waiting to complete with an earlier clock value.
-        await using (
-            var locked = SqlServerSql.Command(
-                transaction,
-                $"""
-                SELECT message_id FROM {table} WITH (UPDLOCK, ROWLOCK)
-                WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-                  AND dead_lettered_at IS NULL AND lease_until > {SqlServerSql.Now}
-                """
-            )
-        )
-        {
-            SqlServerSql.Parameter(locked, "id", claim.Message.MessageId);
-            SqlServerSql.Parameter(locked, "token", claim.Token);
-            if (await locked.ExecuteScalarAsync(CancellationToken.None) is null)
-                return false;
-        }
-
+        // The token is the fence: every claim writes a fresh one, so it still matches only if no
+        // successor has claimed the row, whether or not the lease has expired. A token is set only
+        // on an undispatched, non-dead-lettered row (the recovery-state check). An UPDATE reads its
+        // target rows under update locks even with READ_COMMITTED_SNAPSHOT on, so waiting on a
+        // successor's uncommitted claim evaluates the predicate on the row it commits.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
             UPDATE {table}
             SET dispatched_at = {SqlServerSql.Now}, lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > {SqlServerSql.Now}
+            WHERE message_id = @id AND lease_token = @token
             """
         );
         SqlServerSql.Parameter(command, "id", claim.Message.MessageId);
@@ -419,8 +404,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
                 transaction,
                 $"""
                 SELECT failure_count, failures_since_redrive FROM {table} WITH (UPDLOCK, ROWLOCK)
-                WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-                  AND dead_lettered_at IS NULL AND lease_until > {SqlServerSql.Now}
+                WHERE message_id = @id AND lease_token = @token
                 """
             )
         )
@@ -437,7 +421,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
 
         var failure = MessagingFailureRules.Normalize(decide(failureCount, failuresSinceRedrive));
 
-        // Locking the row does not renew its lease. Recheck expiry at the final write.
+        // The row lock keeps the token: a successor's claim skips the locked row.
         await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
@@ -447,8 +431,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
                 dead_lettered_at = CASE WHEN @deadLetter = 1 THEN {SqlServerSql.Now} ELSE NULL END,
                 available_at = {available},
                 lease_token = NULL, lease_until = NULL
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > {SqlServerSql.Now}
+            WHERE message_id = @id AND lease_token = @token
             """;
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "token", token);

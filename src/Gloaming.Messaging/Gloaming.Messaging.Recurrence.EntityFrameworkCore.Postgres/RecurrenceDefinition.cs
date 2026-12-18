@@ -88,12 +88,12 @@ public sealed class RecurrenceDefinition
                 Format = format,
                 Zone = zone?.Id,
                 RulesVersion = rulesVersion,
-                // A conservative mismatch detector for the actual immutable object used below;
+                // A conservative mismatch detector for the rules of the zone object used below;
                 // not a portable zone snapshot or an attestation of the host's tzdata source.
-                ZoneFingerprint = zone is null ? null : Hash(zone.ToSerializedString()),
+                ZoneFingerprint = zone is null ? null : Hash(ZoneRules(zone)),
                 // An interval is tick arithmetic, so neither the runtime nor Cronos can move its
                 // occurrences. No definition retains the runtime version: for cron the zone hash
-                // covers the zone object the runtime loaded, without stopping at every patch.
+                // covers the rules of the zone the runtime loaded, without stopping at every patch.
                 Evaluator = cron is null
                     ? null
                     : typeof(CronExpression)
@@ -124,7 +124,7 @@ public sealed class RecurrenceDefinition
     }
 
     /// <summary>Uses forward Cronos evaluation with an explicit zone, caller-attested rules version, syntax and anchor.</summary>
-    /// <remarks>The consumer pins and verifies its actual time-zone data source. The serialized-zone fingerprint is a conservative mismatch check, not portable rule restoration.</remarks>
+    /// <remarks>The consumer pins and verifies its actual time-zone data source. The zone fingerprint covers the zone ID, base offset and adjustment rules, not the localized names; it is a conservative mismatch check, not portable rule restoration.</remarks>
     public static RecurrenceDefinition Cron(
         string version,
         DateTimeOffset anchor,
@@ -162,6 +162,42 @@ public sealed class RecurrenceDefinition
         if (instant.Offset != TimeSpan.Zero || instant.Ticks % 10 != 0)
             throw new ArgumentException("Use an explicit UTC instant at microsecond precision.");
     }
+
+    // Only what places an occurrence. The display, standard and daylight names are left out:
+    // runtimes localize them from the UI culture and ICU data at first use. JSON numbers are
+    // culture-invariant. A rule's internal flag that fixes its offset for the whole period (Unix
+    // zones set it) has no public accessor and is left out; the host's zone source sets it, and a
+    // change of source is attested as a rules change (README).
+    private static string ZoneRules(TimeZoneInfo zone) =>
+        JsonSerializer.Serialize(
+            new
+            {
+                zone.Id,
+                BaseUtcOffset = zone.BaseUtcOffset.Ticks,
+                Rules = zone.GetAdjustmentRules()
+                    .Select(rule =>
+                        (long[])
+                            [
+                                rule.DateStart.Ticks,
+                                rule.DateEnd.Ticks,
+                                rule.DaylightDelta.Ticks,
+                                rule.BaseUtcOffsetDelta.Ticks,
+                                .. Transition(rule.DaylightTransitionStart),
+                                .. Transition(rule.DaylightTransitionEnd),
+                            ]
+                    ),
+            }
+        );
+
+    private static long[] Transition(TimeZoneInfo.TransitionTime time) =>
+        [
+            time.TimeOfDay.Ticks,
+            time.IsFixedDateRule ? 1 : 0,
+            time.Month,
+            time.Week,
+            time.Day,
+            (long)time.DayOfWeek,
+        ];
 
     internal static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

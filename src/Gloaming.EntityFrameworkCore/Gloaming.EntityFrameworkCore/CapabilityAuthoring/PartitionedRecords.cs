@@ -32,7 +32,7 @@ public static class PartitionedRecords
     /// isn't the admitted one.
     /// </summary>
     /// <typeparam name="TRecord">The append-only record type.</typeparam>
-    /// <param name="database">The saving context, whose changes are already detected.</param>
+    /// <param name="database">The saving context, as a Validate binding receives it.</param>
     /// <param name="partitionOf">Returns a record's partition key.</param>
     /// <param name="partitionKey">
     /// Returns the context's admitted partition key. It is called once, and only when the save

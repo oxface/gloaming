@@ -198,6 +198,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         loaded.ObservedStream.Version = append.NextVersion;
         loaded.ObservedStream.UpdatedAt = append.RecordedAt;
         loaded.ObservedStream.ConcurrencyStamp = Guid.NewGuid();
+        // Detect only the header this append changed; the consumer's own edits stay as they are.
+        database.Entry(loaded.ObservedStream).DetectChanges();
         database.Set<TStoredEventRecord>().AddRange(append.Rows);
         if (state is not null)
             inlineStatePersistence!.AddOrUpdate(loaded.PersistedStateRow, state);

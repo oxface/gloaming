@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Gloaming.Persistence.TestSupport;
 
 // Runs the tenant guard through the public save path without a database: a native save runs the
-// save coordinator, which detects changes once and runs the guard with automatic detection
-// suspended, and an interceptor stops the save where EF would open the connection. Saves that
-// reach a database are proven by the database-backed ownership suites.
+// save coordinator, which detects changes once when automatic detection is on and runs the guard
+// with it suspended, and an interceptor stops the save where EF would open the connection. Saves
+// that reach a database are proven by the database-backed ownership suites.
 public static class ModelOnlySave
 {
     // Options for this database's EF provider that never open a connection.

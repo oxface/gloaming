@@ -52,7 +52,7 @@ public sealed class PostgresRecurringIntents<TContext>
     }
 
     /// <summary>Locks one generation, checks its exact definition and stages bounded progress plus immutable finite occurrences.</summary>
-    /// <remarks>Use each generation once per fresh operation context. observedAt is explicit UTC; regression fails closed. The envelope factory must be pure and return the supplied delivery ID. No save or commit is performed.</remarks>
+    /// <remarks>Use each generation once per fresh operation context. observedAt is explicit UTC; an observation earlier than the retained one plans at the retained one. The envelope factory must be pure and return the supplied delivery ID. No save or commit is performed.</remarks>
     public async Task<RecurrencePlan> PlanAsync(
         RecurringIntentKey key,
         RecurrenceDefinition definition,
@@ -76,11 +76,11 @@ public sealed class PostgresRecurringIntents<TContext>
                     "The retained recurrence definition, evaluator or rule version differs. Stop it and explicitly select a new generation."
                 );
 
+            // Decisions depend only on the highest observation, so a trailing clock plans at the
+            // retained one and never moves it back.
             var cursor = row.Cursor();
-            if (cursor.Observed is { } previous && observedAt < previous)
-                throw new InvalidOperationException(
-                    "The recurrence clock regressed. Wait for the retained observation or explicitly replace the generation."
-                );
+            if (cursor.Observed is { } previous && previous > observedAt)
+                observedAt = previous;
 
             if (row.State != RecurringIntentState.Active)
                 return new(0, 0, false);

@@ -358,7 +358,11 @@ each context:
 1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox or
    receipt call; the save coordinator runs the remaining guards once their capability is
    registered. Keep the context's own checks: they now run before the Gloaming guards rather
-   than between them.
+   than between them. With automatic detection off, Gloaming no longer detects your changes:
+   neither the save coordinator nor any Gloaming guard scans the tracker, and staging operations
+   detect only the rows they change. An undetected edit to an `Unchanged` entry is neither
+   validated nor saved. Call `ChangeTracker.DetectChanges()` before your own checks and before
+   saving, as native EF requires.
 2. Register every capability its model declares, in every composition that registers the
    context. Each registration's type argument is its context.
 3. Install the save coordinator on every options instance that builds a context that saves.

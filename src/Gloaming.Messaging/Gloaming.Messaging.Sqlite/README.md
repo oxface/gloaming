@@ -152,7 +152,8 @@ surrogate fails at registration rather than when the dispatcher is first resolve
 
 Each call claims the oldest eligible message with one `UPDATE … RETURNING` in a short `IMMEDIATE`
 transaction. Completion and failure accounting each run in another short transaction under the
-write lock and recheck the fence.
+write lock and match the row by message ID and lease token alone, so an expired lease that no
+successor claimed still records the outcome.
 
 ## Inbox intake and processing
 

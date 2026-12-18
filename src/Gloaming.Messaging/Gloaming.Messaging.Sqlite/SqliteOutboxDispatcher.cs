@@ -208,8 +208,8 @@ public sealed partial class SqliteOutboxDispatcher<TStore> : IOutboxDispatcher<T
         Exception? failure
     );
 
-    // Publication may use three quarters of the lease. The rest keeps the failure record inside
-    // the lease that fences it, so a slow publisher is charged instead of republished forever.
+    // Publication may use three quarters of the lease. The rest leaves time to record the outcome
+    // before the row can be claimed again, so a slow publisher is charged instead of republished.
     private CancellationTokenSource PublicationDeadline(
         long claimStarted,
         CancellationToken cancellationToken
@@ -333,15 +333,16 @@ public sealed partial class SqliteOutboxDispatcher<TStore> : IOutboxDispatcher<T
     private async Task<bool> CompleteAsync(DbConnection connection, Claim claim)
     {
         await using var transaction = await BeginAsync(connection, CancellationToken.None);
-        // The lease fence: the same token on an undispatched row whose lease has not expired.
+        // The token is the fence: every claim writes a fresh one, so it still matches only if no
+        // successor has claimed the row, whether or not the lease has expired. A token is set only
+        // on an undispatched, non-dead-lettered row (the recovery-state check).
         await using var command = SqliteSql.Command(
             transaction,
             $"""
             UPDATE {table}
             SET dispatched_at = {SqliteSql.Now}, lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > {SqliteSql.Now}
+            WHERE message_id = @id AND lease_token = @token
             """
         );
         SqliteSql.Parameter(command, "id", claim.Message.MessageId);
@@ -387,8 +388,7 @@ public sealed partial class SqliteOutboxDispatcher<TStore> : IOutboxDispatcher<T
                 transaction,
                 $"""
                 SELECT failure_count, failures_since_redrive FROM {table}
-                WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-                  AND dead_lettered_at IS NULL AND lease_until > {SqliteSql.Now}
+                WHERE message_id = @id AND lease_token = @token
                 """
             )
         )
@@ -405,7 +405,7 @@ public sealed partial class SqliteOutboxDispatcher<TStore> : IOutboxDispatcher<T
 
         var failure = MessagingFailureRules.Normalize(decide(failureCount, failuresSinceRedrive));
 
-        // The policy ran on the host clock; recheck expiry at the write.
+        // The write lock taken at BEGIN keeps the token until this transaction ends.
         await using var command = SqliteSql.Command(
             transaction,
             $"""
@@ -415,8 +415,7 @@ public sealed partial class SqliteOutboxDispatcher<TStore> : IOutboxDispatcher<T
                 dead_lettered_at = CASE WHEN @deadLetter THEN {SqliteSql.Now} ELSE NULL END,
                 available_at = CASE WHEN @deadLetter THEN available_at ELSE {SqliteSql.Now} + @delay END,
                 lease_token = NULL, lease_until = NULL
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > {SqliteSql.Now}
+            WHERE message_id = @id AND lease_token = @token
             """
         );
         SqliteSql.Parameter(command, "id", messageId);

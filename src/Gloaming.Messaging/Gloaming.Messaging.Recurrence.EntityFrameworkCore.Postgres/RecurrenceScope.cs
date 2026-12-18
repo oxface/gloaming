@@ -23,13 +23,14 @@ internal sealed class RecurrenceScope
 
     internal void Record(DbContext database, RecurringIntentRecord row, bool inserted)
     {
-        database.ChangeTracker.DetectChanges();
+        var entry = database.Entry(row);
+        entry.DetectChanges();
         scope.Add(
             new(
                 row,
                 inserted,
-                database.Entry(row).CurrentValues.Clone(),
-                inserted ? null : database.Entry(row).OriginalValues.Clone()
+                entry.CurrentValues.Clone(),
+                inserted ? null : entry.OriginalValues.Clone()
             )
         );
     }

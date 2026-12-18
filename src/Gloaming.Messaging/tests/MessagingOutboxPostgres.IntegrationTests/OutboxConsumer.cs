@@ -187,6 +187,14 @@ internal static class OutboxProof
             connection,
             "UPDATE messages.pending SET lease_until = clock_timestamp() - interval '1 second' WHERE lease_token IS NOT NULL"
         );
+
+    // Replaces the token as a successor's claim would, without its Attempts and Revision
+    // increments. The replacement lease has already ended, so the next dispatcher can claim the row.
+    internal static Task SupersedeAsync(string connection) =>
+        SqlAsync(
+            connection,
+            "UPDATE messages.pending SET lease_token = gen_random_uuid(), lease_until = clock_timestamp() - interval '1 second' WHERE lease_token IS NOT NULL"
+        );
 }
 
 // Proofs that dispatch on a particular context and publisher instance resolve the dispatcher that

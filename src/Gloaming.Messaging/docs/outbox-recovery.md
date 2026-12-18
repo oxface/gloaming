@@ -62,16 +62,18 @@ store requires native repair.
 
 A publication cancelled by the [publication budget](outbox.md#dispatch) is an ordinary failure,
 so it is charged, the policy decides and the row's availability moves. After a publisher
-exception, a short transaction locks the still-current unexpired claim, reads counts and invokes
-policy. Its final UPDATE rechecks the [dispatch fence](outbox.md#dispatch) and the row's
-non-dead-lettered state; lock acquisition does not renew the lease. It increments failure
-counts/revision, records safe code/database time, sets delayed availability or dead-letter time,
-and clears the lease atomically. Lost or expired claims make no accounting change. The dispatcher
+exception, a short transaction locks the row that still carries the claim's lease token, reads
+counts and invokes policy, whether or not the lease has expired: the token is the
+[dispatch fence](outbox.md#dispatch), and no successor can claim the row while it is locked. The
+final UPDATE, under the same token, increments failure counts/revision, records safe
+code/database time, sets delayed availability or dead-letter time, and clears the lease
+atomically. A claim whose token a successor replaced makes no accounting change. The dispatcher
 logs the publication failure once, whether the result is `FailureRecorded` or `ClaimLost`.
 
-A lease can expire while completion or accounting waits for a row lock; both recheck the fence
-after that wait. On PostgreSQL and SQL Server competing dispatchers skip locked rows and can
-process unrelated work during accounting; on SQLite every step waits for the database write lock
+A successor can claim the row while completion or accounting waits for its row lock; the waiting
+statement then evaluates the token against the row the successor commits and changes nothing. On
+PostgreSQL and SQL Server competing dispatchers skip locked rows and can process unrelated work
+during accounting; on SQLite every step waits for the database write lock
 ([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
 
 Publication cancellation retains the claim for expiry. Successful acceptance followed by
@@ -102,7 +104,7 @@ the completion transaction throws `OutboxCompletionException`. MessageId identif
 work and InnerException preserves the original error. It means completion was not confirmed;
 the transaction may already have committed. It never invokes publication policy, consumes the
 failure budget, marks a dead letter or releases the lease with a compensating write.
-ClaimLost remains an ordinary result for a lost/expired fence; it does not fault the worker.
+ClaimLost remains an ordinary result for a claim a successor replaced; it does not fault the worker.
 
 Publication-stage requested cancellation throws `OperationCanceledException` and retains the
 claim. Once the publisher has returned or thrown, completion and failure accounting run with

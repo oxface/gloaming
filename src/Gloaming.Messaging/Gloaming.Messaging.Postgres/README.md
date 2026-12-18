@@ -255,8 +255,10 @@ or unpaired UTF-16 surrogates, which Npgsql's strict UTF-8 refuses. The
 ## Outbox dispatch
 
 Each claim runs in a short ReadCommitted transaction: `FOR UPDATE SKIP LOCKED` skips locked
-candidates, and the claim commits before publication. Completion and failure accounting each
-lock the row in another short transaction and recheck the fence in their final `UPDATE`.
+candidates, and the claim commits before publication. Completion is one `UPDATE` on the message ID
+and lease token in another short transaction; failure accounting locks the row by the same pair
+with `FOR UPDATE`, then writes under it. The token is the fence, so an expired lease that no
+successor claimed still records the outcome.
 
 ## Inbox intake and processing
 
