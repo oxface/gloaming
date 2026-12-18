@@ -1,0 +1,35 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>oxface/workflows"],
+  "ignorePaths": ["**/node_modules/**"],
+  "customManagers": [
+    {
+      "description": "Testcontainers builders name their image as a tag plus digest literal; updating it with the workflow images keeps one reference per image name.",
+      "customType": "regex",
+      "managerFilePatterns": ["/\\.cs$/"],
+      "matchStrings": [
+        "\"(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "An Agent Framework or AI evaluation release can raise the Microsoft.Extensions major, so they move with the .NET release train.",
+      "matchPackageNames": [
+        "Microsoft.Agents.AI",
+        "Microsoft.Agents.AI.*",
+        "Microsoft.Extensions.AI",
+        "Microsoft.Extensions.AI.*"
+      ],
+      "groupName": "dotnet"
+    },
+    {
+      "description": "Minor and patch updates of every npm manifest arrive in one PR; Nx keeps its own.",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["!nx", "!@nx/*"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm tools"
+    }
+  ]
+}

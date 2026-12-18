@@ -12,11 +12,12 @@ patch in the same feature band when that version is absent. CI installs the spec
 instead of resolving a moving latest-patch channel. Update the version in global.json to
 change the SDK installed by CI. The SDK major matches the libraries' target framework: the
 net11.0 tests run on the runtime that the .NET 11 SDK installs, so a new SDK major comes with
-the retarget. Dependabot proposes the .NET release-train packages (Microsoft.Extensions, ASP.NET
+the retarget. Renovate proposes the .NET release-train packages (Microsoft.Extensions, ASP.NET
 Core, EF Core, Npgsql and `dotnet-ef`) in one group with the agent-framework and AI Evaluation
-packages, but only versions that fit the current target framework. A new .NET major is
-therefore one manual retarget PR that moves the SDK, the target framework, every pin and the
-code fixes together ([dependency updates](../eng/repository/README.md#dependency-updates)).
+packages; their majors arrive in a separate pull request with the SDK major. Renovate changes no
+target framework or code, so that pull request is where the manual retarget is added: the target
+framework, references that the new shared framework contains, and the code fixes
+([dependency updates](../eng/repository/README.md#dependency-updates)).
 
 The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own
 NuGet configuration adds and restores every solution package from NuGet.org, so an extra or
@@ -158,7 +159,7 @@ dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 ~~~
 
 CSharpier checks all C# from the root, including the PackageSmoke consumer, and
-runs in every CI repository check. Formatter upgrades are deliberate: Dependabot ignores
+runs in every CI repository check. Formatter upgrades are deliberate: Renovate does not update
 CSharpier, so a version bump lands with its reformat in one PR.
 
 Inspect Nx's MSBuild graph with `npm run graph`. See the
