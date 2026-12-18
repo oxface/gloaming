@@ -97,25 +97,16 @@ caller's transaction, which only the caller's commit makes durable; after a roll
 processed mark nor the failure count persists. For both, an exception means the outcome is
 unknown, and the Hosting workers' fault handling follows that contract.
 
-**The dispatcher's transactions skip EF's transaction interceptors.** An RLS lane verifies its
-login when EF opens the connection and again when EF begins a transaction; the per-transaction
-check and every other EF transaction hook don't run for the dispatcher. Enqueue, intake and the
-processing step keep them, because they run on a transaction the caller began through the
-context. The open-time check remains: `EfMessaging.OpenDispatchConnectionAsync` requires the
-context's connection to be closed and opens it through the context, so a lane verifies the login
-before the dispatcher receives the connection, and its record lasts until the connection
-closes. The Hosting worker resolves a fresh scope, and so opens and verifies a connection, per
-dispatch call. Skipping the per-transaction check is acceptable for these reasons:
+**The dispatcher's transactions skip EF's transaction interceptors.**
+`EfMessaging.OpenDispatchConnectionAsync` requires the context's connection to be closed and
+opens it through the context, so EF's connection interceptors run before the dispatcher
+receives the connection. The dispatcher then begins its own transactions on it with ADO.NET, so
+EF's transaction interceptors don't run for them, and its ADO.NET commands never reach EF's
+command interceptors. Enqueue, intake and the processing step keep the transaction hooks,
+because they run on a transaction the caller began through the context. The Hosting worker
+resolves a fresh scope, and so opens a connection, per dispatch call. Skipping the transaction
+hooks is acceptable for these reasons:
 
-- The per-transaction check would catch two things within one dispatch call. One is a change
-  of `current_user` on that connection (`SET ROLE`, `RESET ROLE`, `set_config('role', …)`);
-  the dispatcher issues none of these, so only the consumer's own statements could. The other
-  is a change to the login's attributes or grants from another session (`REVOKE`,
-  `ALTER ROLE … BYPASSRLS`). That is the operator's change, and its window is one dispatch
-  call. Neither is outside the consumer's control, which is what a guard must protect against.
-- The dispatcher's commands never reach the lane's command check: they are ADO.NET commands on
-  the connection, which EF's command interceptors don't see. Only the open and transaction
-  checks could reach them, and the open check stays.
 - Skipping EF's transaction hooks also skips tenant setup: the dispatcher gets a tenant setting
   only from the open. On a `UseRls` context whose model selects RLS tables, the tenant
   interceptor writes the operation's tenant when EF begins a transaction, and at the open only
@@ -130,19 +121,21 @@ dispatch call. Skipping the per-transaction check is acceptable for these reason
   transaction setup.
   [`RlsContextDispatchTests`](../../tests/ContextComposition.Tests/RlsContextDispatchTests.cs)
   pins both scopes.
-- A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
-  login is its own connection string.
+- Gloaming installs nothing on a row-security lane, so the lane loses nothing: the exempt policy
+  authorizes the lane login's rows whichever API begins the transaction, and
+  `TenantRowSecurityInventory.VerifyLaneAsync` checks that login at deployment
+  ([0041](0041-postgres-tenant-row-security-scope.md)).
 
-Two shapes that keep the check were rejected:
+Two shapes that would run EF's transaction hooks were rejected:
 
 - **A consumer delegate that begins each dispatcher transaction through the context.** EF's
   wrapper stays current after its native transaction ends, so the delegate would also have to
   return the EF wrapper and the dispatcher would have to dispose it.
-- **A callback after each ADO.NET begin.** The lane's verification is internal to its
-  interceptor, so the callback would need it as new public RLS API.
+- **A callback after each ADO.NET begin.** Tenant setup is internal to the RLS interceptor, so
+  the callback would need it as new public RLS API.
 
-Both add surface to repeat, within one dispatch call, a check whose remaining failures are the
-consumer's own statements or the operator's changes.
+Both add surface so that the default `RlsScope.Transaction` reaches the dispatcher, where
+connection scope already sets the tenant at the open.
 
 ### Shared sequences, and no provider interface
 
@@ -214,8 +207,8 @@ Rejected:
   a key-range lock and compares the retained envelope in .NET.
 
 Row security stays PostgreSQL-only for now. A port follows this rule, but its steps would serve
-several classes (the tenant interceptor, the lane check and policy deployment), which one base
-cannot serve, so that port settles its own shape.
+both the tenant interceptor and policy deployment and verification, which one base cannot serve,
+so that port settles its own shape.
 
 ### The store key and the contracts in `Gloaming.Messaging`
 

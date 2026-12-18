@@ -5,8 +5,6 @@ Gloaming.Messaging.EntityFrameworkCore.EfInboxHandler<TContext>.Database.get -> 
 Gloaming.Messaging.EntityFrameworkCore.EfInboxHandler<TContext>.EfInboxHandler(TContext! database) -> void
 Gloaming.Messaging.EntityFrameworkCore.EfInboxHandler<TContext>.HandleAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.EntityFrameworkCore.EfMessaging
-Gloaming.Messaging.EntityFrameworkCore.ProvidedTable
 static Gloaming.Messaging.EntityFrameworkCore.EfMessaging.OpenDispatchConnectionAsync(this Microsoft.EntityFrameworkCore.DbContext! database, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 static Gloaming.Messaging.EntityFrameworkCore.EfMessaging.OpenDispatchConnectionAsync<TContext>(System.IServiceProvider! services, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 static Gloaming.Messaging.EntityFrameworkCore.EfMessaging.ProcessInTransactionAsync<TContext>(System.IServiceProvider! services, System.Func<System.Data.Common.DbTransaction!, System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!>! step, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
-static Gloaming.Messaging.EntityFrameworkCore.ProvidedTable.RequireMapping<TRecord>(Microsoft.EntityFrameworkCore.DbContext! database, string! configurationName, System.Action<Microsoft.EntityFrameworkCore.ModelBuilder!>! configure, string? tenantProperty = null) -> void

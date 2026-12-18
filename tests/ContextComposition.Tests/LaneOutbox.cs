@@ -3,18 +3,15 @@ using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Persistence.EntityFrameworkCore.Postgres;
-using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.ContextCompositionTests;
 
 // The dispatcher's lane context and store key. It maps nothing: the dispatcher reads and writes
-// the outbox with ADO.NET, so the context supplies only the connection and the lane interceptor.
+// the outbox with ADO.NET, so the context supplies only the lane login's connection.
 internal sealed class DispatchLane(DbContextOptions<DispatchLane> options) : DbContext(options);
 
 // One outbox table from the package DDL under tenant row security, with the policies
@@ -41,7 +38,7 @@ internal sealed class LaneOutbox : IAsyncDisposable
         Runtime = runtime;
     }
 
-    // The exempt role, an unquoted lowercase name as the lane registration requires.
+    // The exempt role, an unquoted lowercase name as the lane verifier requires.
     internal string Role { get; }
 
     // Connection string of the lane login, a member of the exempt role with INHERIT.
@@ -230,45 +227,16 @@ internal sealed record StoredRow(
     bool Dispatched
 );
 
-// One tenantless operation scope of the lane context. The consumer binds the connection; the
-// counter observes every transaction EF begins for the context.
+// One operation scope of the lane context: an ordinary context on the connection string the
+// consumer binds, with nothing installed by Gloaming.
 internal sealed class LaneScope : IAsyncDisposable
 {
-    private readonly ServiceProvider _provider;
-    private readonly AsyncServiceScope _scope;
+    internal LaneScope(string connection) =>
+        Database = new(new DbContextOptionsBuilder<DispatchLane>().UseNpgsql(connection).Options);
 
-    internal LaneScope(string connection, string exemptRole)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddPostgresRowSecurityLane<DispatchLane>(exemptRole);
-        services.AddDbContext<DispatchLane>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .UseRlsLane<DispatchLane>(provider)
-                    .AddInterceptors(Transactions)
-        );
-        _provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true }
-        );
-        _scope = _provider.CreateAsyncScope();
-        _scope
-            .ServiceProvider.GetRequiredService<TenantContextAccessor>()
-            .Initialize(TenantContext.Tenantless());
-    }
+    internal DispatchLane Database { get; }
 
-    internal DispatchLane Database => _scope.ServiceProvider.GetRequiredService<DispatchLane>();
-    internal TransactionCounter Transactions { get; } = new();
-
-    public async ValueTask DisposeAsync()
-    {
-        await _scope.DisposeAsync();
-        await _provider.DisposeAsync();
-    }
+    public ValueTask DisposeAsync() => Database.DisposeAsync();
 }
 
 // Counts the transactions EF is about to begin, before any other interceptor can refuse them.

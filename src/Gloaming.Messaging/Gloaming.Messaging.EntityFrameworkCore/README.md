@@ -22,11 +22,12 @@ run, and passes `GetDbTransaction()`, as the [enqueue example](../docs/outbox.md
 
 The outbox dispatcher begins its own transactions on an open connection.
 `database.OpenDispatchConnectionAsync(cancellationToken)` opens the context's closed connection
-through EF, so EF's connection interceptors, such as a row-security lane's login check, run
-before the dispatcher sends anything. It requires a closed connection and no context, enlisted or
-ambient transaction, and otherwise throws `InvalidOperationException`. The connection stays open
-until the context closes it or is disposed. The dispatcher begins its transactions on it with
-ADO.NET, so EF's transaction interceptors don't run for them
+through EF, so EF's connection interceptors, such as `UseRls` tenant setup under
+`RlsScope.TransactionOrConnection`, run before the dispatcher sends anything. It requires a
+closed connection and no context, enlisted or ambient transaction, and otherwise throws
+`InvalidOperationException`. The connection stays open until the context closes it or is
+disposed. The dispatcher begins its transactions on it with ADO.NET, so EF's transaction
+interceptors don't run for them
 ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)). On a `UseRls` context under the
 default `RlsScope.Transaction` no tenant setup reaches the dispatcher, so tenant policies on the
 outbox table hide every row and dispatch returns `NoWork`. Dispatch on a row-security lane, or

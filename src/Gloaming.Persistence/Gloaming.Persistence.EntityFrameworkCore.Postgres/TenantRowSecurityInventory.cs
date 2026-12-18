@@ -10,7 +10,8 @@ using NpgsqlTypes;
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 
 /// <summary>Deployment of tenant row security selected in a DbContext model: apply the policies
-/// with the migration authority, then verify them with the restricted runtime login.</summary>
+/// with the migration authority, then verify them with the restricted runtime login and each
+/// tenantless lane's login.</summary>
 public static class TenantRowSecurityInventory
 {
     /// <summary>Deploys row security for every table the context selects with <c>WithRls</c> or
@@ -205,6 +206,74 @@ public static class TenantRowSecurityInventory
             );
 
         return verified;
+    }
+
+    /// <summary>Connects with a tenantless lane's login and certifies the login's side of the lane:
+    /// the exempt role exists, and the login holds its privileges (<c>pg_has_role(current_user,
+    /// role, 'USAGE')</c>, which is how PostgreSQL decides whether a <c>TO</c> role policy applies)
+    /// and is neither a superuser nor <c>BYPASSRLS</c>, which skip row security on every table. The
+    /// <c>gloaming_tenant_exempt</c> policies themselves are certified by
+    /// <see cref="VerifyAsync"/>, from the tenant context's model; run both at deployment or
+    /// startup, this one with the lane context's connection string. Nothing checks the lane's
+    /// login at runtime: a login without the role fails closed, with permission errors or empty
+    /// reads and rejected writes, without naming the cause.</summary>
+    /// <param name="laneConnection">The connection string the lane context uses.</param>
+    /// <param name="exemptRole">The exempt role the tenant context's model declares: an unquoted
+    /// lowercase PostgreSQL role name.</param>
+    /// <param name="cancellationToken">Cancels the open and the check.</param>
+    /// <exception cref="ArgumentException"><paramref name="exemptRole"/> is not an unquoted
+    /// lowercase role name other than <c>public</c>, <c>none</c> or a <c>pg_</c> role.</exception>
+    /// <exception cref="InvalidOperationException">Verification detects a violation; each names
+    /// the login or role and the rule.</exception>
+    public static async Task VerifyLaneAsync(
+        string laneConnection,
+        string exemptRole,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(laneConnection);
+        TenantRowSecurityExtensions.ValidateRole(exemptRole, nameof(exemptRole));
+
+        await using var connection = new NpgsqlConnection(laneConnection);
+        await connection.OpenAsync(cancellationToken);
+        // Every name is qualified, including the operator, so the login's search path can't
+        // substitute its own objects.
+        await using var command = RlsCommands.Command(
+            """
+            SELECT r.rolname::pg_catalog.text, r.rolsuper, r.rolbypassrls,
+                pg_catalog.to_regrole(@role) IS NOT NULL,
+                COALESCE(pg_catalog.pg_has_role(r.oid, pg_catalog.to_regrole(@role), 'USAGE'), false)
+            FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) current_user
+            """,
+            connection
+        );
+        command.Parameters.AddWithValue("role", exemptRole);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            throw new InvalidOperationException(
+                "PostgreSQL row security lane verification failed: the lane login was not found."
+            );
+
+        string login = RlsCommands.Name(reader.GetString(0));
+        var violations = new List<string>();
+        if (reader.GetBoolean(1))
+            violations.Add($"role {login}: is a superuser, which bypasses row security.");
+
+        if (reader.GetBoolean(2))
+            violations.Add($"role {login}: has BYPASSRLS, which bypasses row security.");
+
+        if (!reader.GetBoolean(3))
+            violations.Add($"exempt role {exemptRole} does not exist.");
+        else if (!reader.GetBoolean(4))
+            violations.Add(
+                $"role {login}: does not hold the privileges of exempt role {exemptRole}; grant the role to the lane login with INHERIT."
+            );
+
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL row security lane verification failed:"
+                    + string.Concat(violations.Select(violation => "\n- " + violation))
+            );
     }
 
     // A deployed policy whose column passed its checks, awaiting PostgreSQL's rendering of the
