@@ -14,7 +14,7 @@ after the producer was acknowledged, often on every later attempt:
 - **Compact numbers that render huge.** JSONB stores a JSON number as `numeric` and renders it
   in full positional form, so `[1e131000, ...]` is small at intake, yet every read renders about
   131,000 digits per number and can exhaust worker memory or PostgreSQL's 1 GB text limit.
-  Admission bounds each number's digits; the [consequences](#consequences) say what remains.
+  Admission bounds each number's digits and how much longer than its text it renders.
 - **Unstorable values.** A number outside the `numeric` range, a `\u0000` or unpaired surrogate
   escape, or invalid UTF-8 failed at the insert as a storage error, which a receiver cannot tell
   from an outage: the Delivery sample stopped intake and the redelivered message stopped it again.
@@ -50,6 +50,9 @@ serializer allowed more ([admission rule](../../src/Gloaming.Json/README.md#admi
   limits of `numeric`, or with an exponent beyond ±1,073,741,822, which `numeric` input refuses
   whatever the digits (PostgreSQL 16 and later beyond ±1,073,741,823, earlier versions from that
   value);
+- a number whose positional form, the way JSONB stores and renders it, is more than 32
+  characters longer than its JSON text, such as `1e36` or `1e131000`
+  ([number expansion](#number-expansion));
 - an escaped NUL or an escaped surrogate outside a high-low pair, in a string or property name;
 - invalid UTF-8 anywhere in the value, which `System.Text.Json` does not validate inside strings;
 - an object that repeats a property name at any nesting level, compared ordinally after decoding
@@ -105,10 +108,34 @@ Envelope and value construction don't bound size. The outbox, inbox, event store
 refuse before they touch the transaction or track anything, so the caller's transaction stays
 usable; due-intent and contribution refusals fail that operation context, as their other
 refusals do. Readers of retained rows don't measure size, so a lower budget never makes stored
-rows unreadable. Due-intent release and contribution completion enqueue the payload as
-PostgreSQL renders it, which the outbox measures again, so a payload staged within the default
-budget can fail its release when its rendering exceeds the outbox's budget (see the
-[consequences](#consequences)).
+rows unreadable.
+
+### Number expansion
+
+A store measures the text as written, but JSONB renders every number in positional form:
+`1e131000`, 8 bytes, renders as 131,001 characters on every read, so a value within any budget
+could render thousands of times larger. Admission
+therefore bounds each number's expansion with a fixed constant beside its other rules, not a
+setting: its positional form may be at most 32 characters longer than its JSON text. The
+rejection names the subject, never the number.
+
+The constant follows what serializers write. `System.Text.Json` writes integers, `decimal`
+values and every `double` of magnitude from 1e-4 up to, not including, 1e17 positionally, so
+they never expand; others it writes with an exponent. At 32, every `double` and `float` of
+magnitude from 1e-35 up to, not including, 1e37 is admitted, and a value of more than a few
+bytes renders at most about 7.6 times its text (a large array of `1e35`; a lone `1e35` renders
+9 times). Admitting every `double`, down to `double.Epsilon` (320 characters longer), would
+allow about 55 times. Values beyond the bound can be written as strings.
+
+### Relays of retained payloads
+
+Due-intent release and contribution completion read a retained payload back from JSONB and
+enqueue it into the outbox, which measures it against its own budget. They remove the whitespace
+PostgreSQL's rendering adds outside strings before enqueueing, so a payload staged within the
+budget is enqueued at about its staged length: numbers written with an exponent can still be up
+to 32 characters longer each. Release treats an outbox size refusal like an occurrence it cannot
+rebuild: it logs a warning, leaves the occurrence Pending and releases the rest of its scope. A
+completing addition or timeout whose notice the outbox refuses fails that call.
 
 ### Where it applies
 
@@ -185,19 +212,19 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   an `EventStore` journal needs a page byte limit above the events table's budget. For payloads
   without exponent notation, one and a half times the budget plus 2 KiB covers the supplied
   `StoredEventRecord`, plus any consumer columns; a budget above about 10 MiB can admit events
-  that no page holds
+  that no page holds, and with exponent notation, which renders up to about 7.6 times as long,
+  a budget above about 2 MiB
   ([feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns)).
-- On PostgreSQL the budget bounds the text written, not the rendering every read returns. JSONB
-  renders each number in full positional form, so a value within the budget whose numbers use
-  large exponents renders many times larger (`1e131071`, 8 bytes, renders as 131,072 digits), and
-  a row whose rendering passes PostgreSQL's 1 GB text limit fails every read. The `numeric`
-  limits bound each number, not their count. Consumers that accept exponent notation from
-  untrusted producers bound it before admission.
-- A due intent or contribution notice is staged within the default budget but released as
-  PostgreSQL renders it, and the outbox measures that rendering against its own budget. A payload
-  of more than about two thirds of the budget, or one whose numbers use exponent notation, can
-  render beyond it; the release, or the addition that completes the set, then fails on every
-  attempt.
+- On PostgreSQL the budget bounds the text written, and the expansion bound limits what every
+  read renders from it: at most about 7.6 times the text. A store budget above about 134 MiB can
+  therefore admit a row whose rendering passes PostgreSQL's 1 GB text limit and fails every read.
+  The expansion bound also rejects numbers serializers can write, such as `double.MaxValue` and
+  `double.Epsilon`; producers that need them write them as strings.
+- A due intent or contribution notice is staged within the default budget and enqueued without
+  the rendering's whitespace, so it reaches an outbox with the same budget unless its numbers
+  are written with exponents or the outbox's budget is lower. An occurrence the outbox refuses
+  stays Pending until it is suppressed or repaired or the outbox's budget is raised; a
+  completing addition or timeout the outbox refuses fails on every attempt until then.
 - Consumers still bound raw transport bodies, request sizes, collection counts and their own
   decoder limits before parsing; the store's budget applies only to the parsed value it writes.
   Workflow input, state and ledgers have no size budget. Admission does not classify sensitive

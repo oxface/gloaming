@@ -19,7 +19,7 @@ public sealed class BudgetTests
     // Each sample is padded to exactly the budget; one more byte is refused.
     [Theory]
     [InlineData("1")]
-    [InlineData("1e131071")]
+    [InlineData("1e35")]
     [InlineData("\"\\u00e9\\n\\/\\u0001\"")]
     [InlineData("\"é\"")]
     [InlineData("{ \"b\" : 1,\"a\":[ true , false,null ] }")]

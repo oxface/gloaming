@@ -174,6 +174,86 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedInbox(0));
     }
 
+    // A store measures a payload as written, and PostgreSQL renders every number positionally.
+    // So admission refuses a number whose positional form is more than 32 characters longer
+    // than written (1e131000: 8 bytes that render 131,001 digits) before any store sees it, and
+    // every store keeps a number at that bound through both directions.
+    [Fact]
+    public async Task ExponentHeavyNumbersAreRefusedAtAdmissionAndNumbersAtTheBoundAreKept()
+    {
+        await using var harness = await HarnessAsync();
+        const string expansion =
+            "The message payload contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.";
+        foreach (string heavy in new[] { "[1e131000]", """{"amount":1e36}""", "[-1e-36]" })
+        {
+            Assert.Equal(
+                expansion,
+                Assert
+                    .Throws<JsonException>(() =>
+                        new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, Json(heavy))
+                    )
+                    .Message
+            );
+            Assert.Equal(
+                expansion,
+                Assert
+                    .Throws<JsonException>(() =>
+                        new IncomingMessage(
+                            Guid.NewGuid(),
+                            Producer,
+                            "orders.placed",
+                            1,
+                            Json(heavy)
+                        )
+                    )
+                    .Message
+            );
+        }
+
+        JsonElement bound = Json("""{"amount":1e35,"rate":-1e-35}""");
+        var outgoing = new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, bound);
+        var incoming = new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, bound);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(transaction.Transaction, outgoing, Token);
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await harness.Inbox.ReceiveAsync(
+                    transaction.Transaction,
+                    Subscription,
+                    incoming,
+                    Token
+                )
+            );
+            await transaction.CommitAsync();
+        }
+
+        var publisher = new RecordingPublisher();
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await harness
+                .Dispatcher(publisher)
+                .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
+        );
+        var published = Assert.Single(publisher.Messages).Payload;
+        Assert.True(JsonElement.DeepEquals(bound, published), published.GetRawText());
+
+        var handler = new RecordingHandler();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            await transaction.CommitAsync();
+        }
+
+        var handled = Assert.Single(handler.Handled).Payload;
+        Assert.True(JsonElement.DeepEquals(bound, handled), handled.GetRawText());
+    }
+
     // A JSON value of exactly the given UTF-8 length, with whitespace and an escape.
     private static JsonElement Sized(int bytes)
     {

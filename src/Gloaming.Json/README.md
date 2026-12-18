@@ -38,11 +38,30 @@ check for it themselves. An undefined `JsonElement` or a blank subject throws
 
 JSONB stores each number as PostgreSQL `numeric`, which holds at most 131,072 digits before
 the decimal point and 16,383 after it. Admission applies both limits to the number's
-positional form: `1e131071` and `1e-16383` are admitted, while `1e131072`, `1e-16384` and
+positional form: a `1` followed by 131,071 zeros is admitted, while `1e131072`, `1e-16384` and
 `0e-16384` are rejected. PostgreSQL's numeric input also refuses a large exponent whatever the
 digits: version 16 and later refuse one beyond ±1,073,741,823, and earlier versions refuse
 that value too. Admission accepts exponents up to ±1,073,741,822, so `0e1073741822` is admitted
-and `0e1073741823` is rejected. JSONB strings are PostgreSQL text, which cannot hold NUL, and
+and `0e1073741823` is rejected.
+
+JSONB also renders each number in that positional form on every read, so a few bytes of
+exponent become many digits: `1e131000`, 8 bytes, renders as 131,001 characters. A store
+measures the text as written ([size budget](#size-budget)), so admission also bounds the
+expansion: a number's positional form may be at most 32 characters longer than its JSON text.
+`1e35` (36 characters) and `1e-35` (37) are admitted; `1e36`, `1e-36` and `1e131000` are
+rejected with `The receipt payload contains a number whose positional form, as PostgreSQL
+renders it, is more than 32 characters longer than its JSON text.` The constant is fixed.
+`System.Text.Json` writes integers, `decimal` values and every `double` of magnitude from 1e-4
+up to, not including, 1e17 positionally, so they never expand. The bound also admits every
+`double` and `float` of magnitude from 1e-35 up to, not including, 1e37, written with an
+exponent. Beyond that range it rejects those whose exponent form is short enough to expand
+more, such as `1e37`, `double.MaxValue` (286 characters longer) and `double.Epsilon` (320
+longer); a consumer that needs them writes them as strings. A bound of 320 would admit every
+`double`, but would let an array of short exponents (`[1e324,…]`) render about 55 times its
+size; at 32, a value of more than a few bytes renders at most about 7.6 times its size
+(`[1e35,…]`), and a lone `1e35` 9 times.
+
+JSONB strings are PostgreSQL text, which cannot hold NUL, and
 JSONB accepts an escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
 and unpaired surrogate escapes such as `\ud800` in strings and property names. Raw control
 characters are already invalid JSON. `System.Text.Json` parses invalid UTF-8 inside a string or
@@ -79,14 +98,16 @@ Readers of stored rows don't measure size, so lowering a budget doesn't make ret
 unreadable.
 
 PostgreSQL reads return the text JSONB renders, not the text that was measured. That rendering
-adds a space after each separator and writes every number in full positional form, so
-`1e131071`, 8 bytes, renders as 131,072 digits. A value within the budget can therefore render
-many times larger on PostgreSQL, and when the rendering passes PostgreSQL's 1 GB text limit,
-every read of the row fails. Bound exponent notation in values from untrusted producers before
-admitting them to a PostgreSQL store. Due-intent release and contribution completion enqueue
-the rendering they read into the outbox, which measures it again: a payload staged within the
-default budget whose rendering exceeds the outbox's budget fails that release on every attempt
-([due intents](../Gloaming.Messaging/docs/due-intents.md)).
+adds a space after each separator and writes every number in positional form, at most 32
+characters longer than written ([admission rule](#admission-rule)), so a value within the
+budget renders at most about 7.6 times as long, as a large array of `1e35` does. A store budget
+above about 134 MiB can
+therefore admit a value whose rendering passes PostgreSQL's 1 GB text limit, which fails every
+read of the row. Due-intent release and contribution completion read a retained value back and
+enqueue it into the outbox without the whitespace the rendering adds; the outbox measures that
+text against its own budget. A release whose payload the outbox refuses leaves that occurrence
+Pending and releases the rest of its scope; a completing addition or timeout whose notice it
+refuses fails ([due intents](../Gloaming.Messaging/docs/due-intents.md)).
 
 ## Text admission
 
@@ -142,7 +163,8 @@ var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth 
 
 The [admission suite](tests/Json.Tests/Json.Tests.csproj) checks depth, ownership, argument
 errors, repeated property names, the size budget at its boundary, each numeric and string limit
-edge, and each text admission edge. It needs no infrastructure:
+edge, the number expansion bound, including doubles as `System.Text.Json` writes them, and each
+text admission edge. It needs no infrastructure:
 
 ```sh
 dotnet test --project src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj
@@ -154,10 +176,15 @@ check that the server stores the admitted limits and refuses representative reje
 [Messaging storage behaviour](../Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.Payloads.cs)
 proves on PostgreSQL, SQL Server and SQLite that the outbox and inbox write a payload of exactly
 their budget, default or configured, and refuse one byte more before writing; the audit suites
-prove the same for audit details. The EventSourcing suites prove it for a configured events
+prove the same for audit details. The same storage behaviour shows that envelope construction
+refuses a number beyond the expansion bound and that the outbox and inbox keep a number at the
+bound through dispatch and processing on all three databases. The EventSourcing suites prove a
+configured events
 table budget on all three databases and refuse one byte over the default; the PostgreSQL suite
 also appends one of exactly the default. The PostgreSQL due-intent and contribution suites stage
-a payload of exactly the default and refuse one byte more.
+a payload of exactly the default and refuse one byte more, release and complete a payload one
+byte under the default through an outbox with the default budget, and leave an occurrence whose
+payload the outbox refuses Pending while the rest of its scope is released.
 The Messaging and EventSourcing provider suites prove that inbox intake, outbox staging and event
 appends reject inadmissible payloads before writing them, and the Messaging suites that intake
 and staging reject inadmissible envelope text and round-trip text at the length bound. The audit

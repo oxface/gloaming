@@ -135,13 +135,15 @@ page byte budget is independent of this nesting bound.
 [admit](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#payload-admission) only payloads
 of at most 64 containers, so the rows they write fit the nesting bound, and at most the events
 table's budget of JSON text, 1 MiB unless set. PostgreSQL renders a stored payload with a space
-after each separator and every number in full positional form, so the captured payload can be
-larger than the text the budget measured: `1e131071`, 8 bytes, renders as 131,072 digits. An
+after each separator and every number in positional form, so the captured payload can be
+larger than the text the budget measured: admission lets a number render at most 32 characters
+longer than written, so `1e35`, 4 bytes, renders as 36 digits. An
 envelope also adds the row's other columns to the payload. Choose a byte limit that covers the
 rendered payloads your producers write plus those columns; for the supplied `StoredEventRecord`
 envelope and payloads without exponent notation, one and a half times the budget plus 2 KiB
 suffices. The page limit is at most 16 MiB, so an events table budget above about 10 MiB can
-admit events no page holds.
+admit events no page holds; with exponent notation, which renders up to about 7.6 times as
+long, a budget above about 2 MiB can.
 Other writers, including EF saves that bypass the guard,
 are not admitted; the producer must keep their payloads within the same bounds, which
 [`JsonAdmission.Admit` and `JsonAdmission.AdmitSize`](../../Gloaming.Json/README.md) apply, and
