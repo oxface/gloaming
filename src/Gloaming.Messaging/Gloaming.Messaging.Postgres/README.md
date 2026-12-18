@@ -273,7 +273,9 @@ wait for each other.
 
 The processing step locks one eligible delivery with `FOR UPDATE SKIP LOCKED`, ordered by
 available time, received time and key, and holds the row lock until the caller's transaction
-ends.
+ends. The handler, like an outbox publisher, receives the payload as JSONB renders it without
+the whitespace that rendering adds
+([payload size across a hop](../Gloaming.Messaging/README.md#payload-size-across-a-hop)).
 
 ## Tenancy and row security
 

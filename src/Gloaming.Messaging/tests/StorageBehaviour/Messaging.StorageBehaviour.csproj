@@ -4,6 +4,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.assert" />
     <PackageReference Include="xunit.v3.extensibility.core" />
     <Using Include="Xunit" />

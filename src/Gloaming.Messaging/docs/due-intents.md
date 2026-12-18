@@ -123,8 +123,10 @@ value, and an occurrence whose payload the outbox refuses as longer than its bud
 and logged the same way ([size budget](../../Gloaming.Json/README.md#size-budget)).
 If none of the selected candidates can be released, `InvalidDataException` identifies the first
 invalid occurrence. Roll back and dispose the failed context, then suppress the occurrence by
-complete key or repair it. If the scan limit is reached with no valid work, suppression is
-necessary before that call can reach healthy work farther back. No automatic cancellation occurs.
+complete key or repair it; for an occurrence the outbox refuses, raising the outbox's
+`maximumPayloadBytes` also lets it release. If the scan limit is reached with no valid work,
+suppression is necessary before that call can reach healthy work farther back. No automatic
+cancellation occurs.
 
 Suppress takes the same row lock and returns a proposal until the caller commits. It checks
 identity and lifecycle, not envelope validity, so it also cancels an occurrence that release

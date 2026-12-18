@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.Postgres;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -41,6 +42,12 @@ public static class PostgresBilling
 
         public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
             new PostgresInbox<TStore>(PostgresBilling.Inbox, maximumPayloadBytes);
+
+        public override void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddPostgresOutbox<TStore>(PostgresBilling.Outbox, maximumPayloadBytes);
+
+        public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
+            services.AddPostgresInbox<TStore>(PostgresBilling.Inbox, maximumPayloadBytes);
 
         public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
             new PostgresOutboxDeadLetters<TStore>(PostgresBilling.Outbox);

@@ -44,12 +44,12 @@ outbox work. Cancellation does not withdraw a record the producer already queued
 
 The value is the retained payload JSON with no wrapper, so the core's 64-level payload
 admission holds unchanged through broker bytes. The outbox accepts payloads up to its budget,
-1 MiB unless set, and on PostgreSQL publishes the payload as JSONB renders it, which adds a space
-after each separator and expands numbers in exponent notation by up to 32 characters each. With
-headers, that can exceed
-Kafka's default record size limit of about 1 MB; such a record fails on every attempt until the
-application raises the broker, topic and producer limits or lowers the outbox's
-`maximumPayloadBytes` to about two thirds of the record limit and bounds exponent notation.
+1 MiB unless set. On PostgreSQL it publishes the payload without the whitespace JSONB renders,
+but with every number in positional form, so each number written with an exponent is up to 32
+characters longer than measured. With headers, that can exceed Kafka's default record size limit
+of about 1 MB; such a record fails on every attempt until the application raises the broker,
+topic and producer limits or lowers the outbox's `maximumPayloadBytes` below the record limit,
+leaving room for headers and any exponent expansion.
 Keep application payload admission and transport byte budgets consistent
 before durable staging; another transport contract may impose stricter consumer-owned limits.
 
@@ -135,11 +135,12 @@ Malformed or conflicting records have not entered accepted intake. The library's
 [inbox dead letters](../src/Gloaming.Messaging/docs/inbox-recovery.md) instead describe failures
 after accepted intake; they cannot dispose an undecodable Kafka record.
 
-The sample fails stop: `Parse` throws `InvalidDataException`, `RunAsync` stops without
-committing that record's position, and later valid work in the partition stays unacknowledged
-until the deployment acts. That holds only while a restart replays the record: with no
-committed position and a reset policy such as the default `Latest`, a restarted member starts
-after it and the record is skipped without any decision. An application may select a
+The sample fails stop: `Parse` throws `InvalidDataException` for an invalid envelope, or inbox
+intake throws `JsonException` for a payload beyond the inbox's budget; either way `RunAsync`
+stops without committing that record's position, and later valid work in the partition stays
+unacknowledged until the deployment acts. That holds only while a restart replays the record:
+with no committed position and a reset policy such as the default `Latest`, a restarted member
+starts after it and the record is skipped without any decision. An application may select a
 different explicit policy: commit a receiver-owned quarantine record before committing that
 position. Distinguish controlled reasons such as invalid envelopes and identity/content
 conflicts; database/storage failures still propagate.

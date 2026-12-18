@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
+using Gloaming.Json;
 using Microsoft.Extensions.Logging;
 using IsolationLevel = System.Data.IsolationLevel;
 
@@ -440,7 +441,7 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
                 RouteKey,
                 MessageName,
                 SchemaVersion,
-                Payload,
+                JsonbRendering.Compact(Payload),
                 TenantKey,
                 CorrelationId,
                 CausationId,
