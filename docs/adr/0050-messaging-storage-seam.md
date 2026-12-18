@@ -1,10 +1,10 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the shared
-sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging` and
-the receipt store base in `Gloaming.CommandReceipts`; until they land, each database package
-carries its own copy of those sequences, a known exception to
-[0049](0049-package-boundaries-without-friend-access.md)'s rule against copies.
+Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the Messaging shared
+sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging`;
+until they land, each Messaging database package carries its own copy of those sequences, a
+known exception to [0049](0049-package-boundaries-without-friend-access.md)'s rule against
+copies. The receipt store base in `Gloaming.CommandReceipts` is in effect.
 
 ## Context
 
@@ -463,13 +463,16 @@ All three release with the caller's transaction. Acquire takes the caller's tran
 serializes with the lock; retain inserts on that transaction. Receipts take no part in staged
 participation or save validation.
 
-Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types, and
-`Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which references EF.
-The core package exists because the three database packages share those types and the receipt
-rules ([0049](0049-package-boundaries-without-friend-access.md)): the text rule for comparison
-input and results, and the replay decision. The acquire and retain sequence lives there once,
-as a store base whose protected steps are each database's statements (pending, as the status
-line says); each database package keeps its own SQL, lock and type mapping.
+Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types and the
+store base, and `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which
+references EF. The core package exists because the three database packages share those types
+and the acquire and retain sequence ([0049](0049-package-boundaries-without-friend-access.md)).
+The sequence lives there once, in the abstract `CommandReceiptStore`: it validates the input,
+takes the lock, reads, compares and replays, or inserts the receipt. Its protected steps are each
+database's statements (the lock, with the isolation check where the database needs one; the
+read; the insert), so each database package keeps its own SQL, lock and type mapping. The text
+rule for key text, comparison input and results is internal to the core package: the base and
+the key and content types apply it.
 [0023](0023-logical-command-receipts.md) owns the receipt contract; the
 [package README](../../src/Gloaming.CommandReceipts/README.md) owns its setup.
 

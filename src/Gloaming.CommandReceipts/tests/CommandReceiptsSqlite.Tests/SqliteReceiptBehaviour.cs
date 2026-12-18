@@ -57,20 +57,7 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
         return ((SqliteConnection)connection).BeginTransaction(deferred);
     }
 
-    public override Task<CommandReceiptContent?> AcquireAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken
-    ) => Store.AcquireAsync(transaction, key, input, cancellationToken);
-
-    public override Task RetainAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken
-    ) => Store.RetainAsync(transaction, key, input, result, cancellationToken);
+    public override CommandReceiptStore Receipts => Store;
 
     // SQLite exposes no lock waits; a blocked writer stays blocked, so a short wait shows it.
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>

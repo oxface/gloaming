@@ -40,7 +40,12 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
                         {
                             await using var connection = await H.OpenAsync(Token);
                             await using var transaction = await H.BeginAsync(connection, Token);
-                            var retained = await H.AcquireAsync(transaction, key, "input", Token);
+                            var retained = await H.Receipts.AcquireAsync(
+                                transaction,
+                                key,
+                                "input",
+                                Token
+                            );
                             if (retained is null)
                             {
                                 Interlocked.Increment(ref executions);
@@ -48,7 +53,13 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
                                 // Hold the key while the other attempts queue behind it.
                                 await Task.Delay(50, Token);
                                 retained = new(1, "order-42");
-                                await H.RetainAsync(transaction, key, "input", retained, Token);
+                                await H.Receipts.RetainAsync(
+                                    transaction,
+                                    key,
+                                    "input",
+                                    retained,
+                                    Token
+                                );
                             }
 
                             await transaction.CommitAsync(Token);
@@ -115,13 +126,13 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
             AssertRefused(
                 "input",
                 await Assert.ThrowsAsync<ArgumentException>(() =>
-                    H.AcquireAsync(transaction, key, input, Token)
+                    H.Receipts.AcquireAsync(transaction, key, input, Token)
                 )
             );
             AssertRefused(
                 "input",
                 await Assert.ThrowsAsync<ArgumentException>(() =>
-                    H.RetainAsync(transaction, key, input, new(1, "result"), Token)
+                    H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
                 )
             );
             await transaction.CommitAsync(Token);
@@ -139,7 +150,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await using (var connection = await H.OpenAsync(Token))
         {
             await using var transaction = await H.BeginAsync(connection, Token);
-            Assert.Null(await H.AcquireAsync(transaction, key, "input", Token));
+            Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
             await InsertEffectAsync(transaction);
             AssertRefused(
                 "payload",
@@ -186,11 +197,17 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await using (var connection = await H.OpenAsync(Token))
         {
             await using var transaction = await H.BeginAsync(connection, Token);
-            Assert.Null(await H.AcquireAsync(transaction, key, "input", Token));
+            Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
             if (retained)
             {
                 await InsertEffectAsync(transaction);
-                await H.RetainAsync(transaction, key, "input", new(1, "rolled back"), Token);
+                await H.Receipts.RetainAsync(
+                    transaction,
+                    key,
+                    "input",
+                    new(1, "rolled back"),
+                    Token
+                );
             }
 
             await transaction.RollbackAsync(Token);
@@ -233,9 +250,9 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         var held = new CommandReceiptContent(3, "held");
         await using var connection = await H.OpenAsync(Token);
         await using var transaction = await H.BeginAsync(connection, Token);
-        Assert.Null(await H.AcquireAsync(transaction, key, "input", Token));
+        Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
         await InsertEffectAsync(transaction);
-        await H.RetainAsync(transaction, key, "input", held, Token);
+        await H.Receipts.RetainAsync(transaction, key, "input", held, Token);
 
         // Microsoft.Data.Sqlite's async calls complete synchronously, so start the competitor on
         // the pool rather than on this thread.
@@ -256,10 +273,10 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await transaction.CommitAsync(Token);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            H.AcquireAsync(transaction, Key(), "input", Token)
+            H.Receipts.AcquireAsync(transaction, Key(), "input", Token)
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            H.RetainAsync(transaction, Key(), "input", new(1, "result"), Token)
+            H.Receipts.RetainAsync(transaction, Key(), "input", new(1, "result"), Token)
         );
         await transaction.DisposeAsync();
         await AssertCountsAsync(0);
@@ -303,11 +320,11 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     {
         await using var connection = await H.OpenAsync(Token);
         await using var transaction = await H.BeginAsync(connection, Token);
-        var retained = await H.AcquireAsync(transaction, key, input, Token);
+        var retained = await H.Receipts.AcquireAsync(transaction, key, input, Token);
         if (retained is null)
         {
             await InsertEffectAsync(transaction);
-            await H.RetainAsync(transaction, key, input, result, Token);
+            await H.Receipts.RetainAsync(transaction, key, input, result, Token);
         }
 
         await transaction.CommitAsync(Token);

@@ -4,8 +4,10 @@ using System.Globalization;
 namespace Gloaming.CommandReceipts.Sqlite;
 
 /// <summary>Logical-command receipts in one SQLite table, on the caller's transaction. The
-/// database write lock, taken by the first statement, serializes every attempt.</summary>
-public sealed class SqliteCommandReceipts
+/// database write lock, taken by the first statement, serializes every attempt. The transaction
+/// passed to acquire must be active and must not have read before the call unless it already
+/// holds the write lock.</summary>
+public sealed class SqliteCommandReceipts : CommandReceiptStore
 {
     private readonly string quoted;
 
@@ -21,7 +23,7 @@ public sealed class SqliteCommandReceipts
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The
     /// operation ID is lowercase <c>D</c> text.</summary>
-    public string CreateTableSql() => $"""
+    public override string CreateTableSql() => $"""
         CREATE TABLE {quoted} (
             scope_key TEXT NOT NULL,
             operation TEXT NOT NULL,
@@ -33,69 +35,51 @@ public sealed class SqliteCommandReceipts
         ) STRICT;
         """;
 
-    /// <summary>Takes the database write lock, compares retained input ordinally, and returns
-    /// the original result, or null when the caller may decide and retain. The transaction must
-    /// be active and must not have read before this call unless it already holds the write lock;
-    /// the caller owns authorization and commit.</summary>
-    public async Task<CommandReceiptContent?> AcquireAsync(
+    /// <inheritdoc />
+    protected override async Task LockAsync(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        CommandReceiptRules.ValidateInput(input);
-
-        var connection = Connection(transaction);
         // A deferred transaction takes the write lock here, before it reads, so the read sees
         // the previous writer's commit. Without the lock it could read and then fail to upgrade.
-        await using (
-            var command = Command(
-                connection,
-                transaction,
-                $"UPDATE {quoted} SET scope_key = scope_key WHERE 0"
-            )
-        )
-            await command.ExecuteNonQueryAsync(cancellationToken);
+        await using var command = Command(
+            connection,
+            transaction,
+            $"UPDATE {quoted} SET scope_key = scope_key WHERE 0"
+        );
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
 
-        await using var read = Command(
+    /// <inheritdoc />
+    protected override DbCommand ReadCommand(
+        DbConnection connection,
+        DbTransaction transaction,
+        CommandReceiptKey key
+    )
+    {
+        var read = Command(
             connection,
             transaction,
             $"SELECT format_version, input, result FROM {quoted} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
         );
         AddKey(read, key);
-        await using var reader = await read.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return CommandReceiptRules.Replay(
-            input,
-            reader.GetString(1),
-            reader.GetInt32(0),
-            reader.GetString(2)
-        );
+        return read;
     }
 
-    /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
-    /// commits with the caller's business writes; commit only when every write in the
-    /// transaction succeeded.</summary>
-    public async Task RetainAsync(
+    /// <inheritdoc />
+    protected override DbCommand InsertCommand(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken = default
+        CommandReceiptContent result
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        CommandReceiptRules.ValidateInput(input);
-        ArgumentNullException.ThrowIfNull(result);
-
-        await using var insert = Command(
-            Connection(transaction),
+        var insert = Command(
+            connection,
             transaction,
             $"INSERT INTO {quoted} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
         );
@@ -103,13 +87,8 @@ public sealed class SqliteCommandReceipts
         Add(insert, "version", result.FormatVersion);
         Add(insert, "input", input);
         Add(insert, "result", result.Payload);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        return insert;
     }
-
-    // Microsoft.Data.Sqlite clears the connection of a completed transaction.
-    private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The command receipt transaction has ended.");
 
     private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
     {
