@@ -57,16 +57,19 @@ pass without changing source or the index.
 
 ## Solution-owned orchestration
 
-Create `orchestration/local/<Application>.Local.AppHost.csproj` using `Aspire.AppHost.Sdk`,
-with a C# entrypoint, `Aspire.Hosting.AppHost` and explicit runnable project references. Include
-it in the main `.slnx`. Pin the SDK/package versions and use standard
+Create `orchestration/local/<Application>.Local.AppHost.csproj` as a `Microsoft.NET.Sdk`
+executable with a C# entrypoint and the `Aspire.Hosting.AppHost` and `Aspire.Hosting.Dotnet`
+packages; Aspire 17 made `Aspire.AppHost.Sdk` obsolete. Add runnable projects by path with
+`AddDotnetProject`, which builds them when the AppHost runs, so the AppHost needs no reference to
+them; keep them in the solution so its build still covers them. Include the AppHost in the main
+`.slnx` too. Pin the package versions and use standard
 `Properties/launchSettings.json` for dashboard/telemetry ports and environment settings.
-The [Aspire SDK](https://aspire.dev/get-started/aspire-sdk/) describes typed `Projects.*`
-metadata and CLI-bundle configuration.
+The [Aspire SDK](https://aspire.dev/get-started/aspire-sdk/) page describes the AppHost packages
+and the CLI bundle, which C# AppHosts require.
 
 When an isolated browser suite exists, add a sibling E2E AppHost and a shared orchestration
-class library. Reference the latter with `IsAspireProjectResource="false"`; runnable backend
-references remain in each AppHost. Keep entrypoints thin. Share explicit infrastructure,
+class library. Reference the latter with an ordinary `ProjectReference`; each AppHost adds the
+runnable backend by path. Keep entrypoints thin. Share explicit infrastructure,
 backend/portal and identity wiring; use named local/E2E profiles for ports, database names and
 persistence. Additional portals get application-specific resource names and wiring. Keep a
 future publishing AppHost absent until its deployment behavior is implemented.
@@ -78,9 +81,10 @@ dependencies once, then use `.WithPnpm(install: false)` for Vite resources. A ro
 pass their exact project path. Shared editor launch entries select hosts while project launch
 profiles retain runtime settings. Reconcile editor-extension and command-line tool versions.
 
-With Aspire CLI 13.6.4, the observed central `Aspire.Hosting.AppHost` version form is `13.6.4`:
-`[13.6.4]` builds but fails CLI startup version parsing. Keep the dependency lock and verify
-actual CLI startup for the selected toolchain; this is not a general change to NuGet pinning.
+With Aspire CLI 17.0.2, the observed central `Aspire.Hosting.AppHost` version form is `17.0.2`:
+`[17.0.2]` builds but fails CLI startup with "Could not parse Aspire.Hosting package version".
+Keep the dependency lock and verify actual CLI startup for the selected toolchain; this is not a
+general change to NuGet pinning.
 
 Persist local PostgreSQL, identity-provider data, key storage and generated secret parameters.
 Keep issuer/callback endpoints stable and explicitly migrate persisted identity configuration;

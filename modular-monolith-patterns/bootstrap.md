@@ -39,8 +39,8 @@ Create or adapt:
 
 Prefer C# SDK-style AppHost projects under `orchestration/local`, included in the main solution
 for project-aware editing and solution restore/build. Keep existing working orchestration when
-adapting another stack. Use explicit runnable project references; mark shared orchestration
-library references with `IsAspireProjectResource="false"`. Create sibling E2E or publishing hosts
+adapting another stack. Add runnable projects by path (`AddDotnetProject`); reference shared
+orchestration libraries with ordinary project references. Create sibling E2E or publishing hosts
 when their behavior is needed, sharing application wiring while keeping lifecycle/data ownership
 separate. Preserve secret identities, volume names and public endpoints during host conversions.
 
