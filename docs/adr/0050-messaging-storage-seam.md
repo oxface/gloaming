@@ -112,13 +112,20 @@ dispatch call. Skipping the per-transaction check is acceptable for these reason
 - The dispatcher's commands never reach the lane's command check: they are ADO.NET commands on
   the connection, which EF's command interceptors don't see. Only the open and transaction
   checks could reach them, and the open check stays.
-- No tenant setting that the dispatcher needs is skipped. On a `UseRls` context whose model
-  selects RLS tables, transaction setup writes the operation's tenant, so a tenantless
-  dispatcher there would fail at its first transaction, or at the open under
-  `RlsScope.TransactionOrConnection`. A dispatcher inside a tenant operation gets no EF-set
-  tenant value at native transaction begin; the database enforces installed RLS policies under
-  the caller's login, so a dispatch lane must use a login and policies that authorize its
-  intended rows without EF's transaction setup.
+- Skipping EF's transaction hooks also skips tenant setup: the dispatcher gets a tenant setting
+  only from the open. On a `UseRls` context whose model selects RLS tables, the tenant
+  interceptor writes the operation's tenant when EF begins a transaction, and at the open only
+  under `RlsScope.TransactionOrConnection`. Under the default `RlsScope.Transaction` a
+  dispatcher on such a context therefore runs with an empty setting whether or not the
+  operation has a tenant: tenant policies on the outbox table hide every row, and each call
+  returns `NoWork` without an error. Under `RlsScope.TransactionOrConnection` a tenantless open
+  fails with `TenantRequiredException` before the dispatcher receives the connection, and an
+  open with a tenant dispatches only that tenant's rows. Dispatch on a row-security lane, or on
+  a context without `UseRls` whose login the outbox policies authorize for its intended rows:
+  the database enforces installed RLS policies under the caller's login, without EF's
+  transaction setup.
+  [`RlsContextDispatchTests`](../../tests/ContextComposition.Tests/RlsContextDispatchTests.cs)
+  pins both scopes.
 - A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
   login is its own connection string.
 

@@ -27,7 +27,10 @@ before the dispatcher sends anything. It requires a closed connection and no con
 ambient transaction, and otherwise throws `InvalidOperationException`. The connection stays open
 until the context closes it or is disposed. The dispatcher begins its transactions on it with
 ADO.NET, so EF's transaction interceptors don't run for them
-([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)).
+([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md)). On a `UseRls` context under the
+default `RlsScope.Transaction` no tenant setup reaches the dispatcher, so tenant policies on the
+outbox table hide every row and dispatch returns `NoWork`. Dispatch on a row-security lane, or
+on a context without `UseRls` whose login the outbox policies authorize for its intended rows.
 
 ```csharp
 await using var scope = provider.CreateAsyncScope();
