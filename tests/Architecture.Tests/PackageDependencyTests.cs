@@ -85,13 +85,7 @@ public sealed class PackageDependencyTests
         ["Gloaming.Events.Serialization"] = Declares(),
         ["Gloaming.EventSourcing"] = Declares(),
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Declares(
-            projects:
-            [
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.EventSourcing",
-                "Gloaming.Events.History",
-                "Gloaming.Json",
-            ],
+            projects: ["Gloaming.EventSourcing", "Gloaming.Events.History", "Gloaming.Json"],
             packages: [EfRelational]
         ),
         // The feed's callback guard uses ParticipationTransactions.Current (ADR 0047).

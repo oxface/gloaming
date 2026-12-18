@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,9 +33,6 @@ internal static class InlineStateMapping
             .WithMany()
             .HasForeignKey(row => new { row.OrganizationKey, row.StreamId })
             .OnDelete(DeleteBehavior.Restrict);
-        model.ConfigureRequiredInlineState<EventStream, StoredEvent, StockPositionStateRow>(
-            StockPositionHistoryReader.StreamType
-        );
         current.HasTenantOwnership(
             row => row.OrganizationKey,
             requiredOrganization,

@@ -1,4 +1,3 @@
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -6,113 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
-// Composes: EventSourcing with the EntityFrameworkCore save coordinator, Tenancy, Auditing
-// and Messaging validators.
+// Composes: EventSourcing with the EntityFrameworkCore save coordinator's Tenancy and Auditing
+// validators and Messaging.
 public sealed partial class AppendTests
 {
-    [Theory]
-    [InlineData("detached", false)]
-    [InlineData("version", true)]
-    [InlineData("time", false)]
-    [InlineData("token", true)]
-    [InlineData("event", false)]
-    [InlineData("header", true)]
-    [InlineData("stamp", true)]
-    public async Task SaveRejectsIncompleteOrChangedAggregateAppendAndFreshContextRecovers(
-        string fault,
-        bool synchronous
-    )
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal((5, 20m), Proposed(await AppendAsync(write, 3, WinningBatch)));
-            database.ChangeTracker.DetectChanges();
-            var main = database
-                .ChangeTracker.Entries()
-                .Single(entry => entry.Metadata.GetTableName() == ("stock_position_current"));
-            switch (fault)
-            {
-                case "detached":
-                    main.State = EntityState.Detached;
-                    break;
-                case "version":
-                    main.Property("Version").CurrentValue = 4L;
-                    break;
-                case "time":
-                    main.Property("RecordedAt").CurrentValue = Changed.AddSeconds(1);
-                    break;
-                case "token":
-                    main.Property("Version").IsModified = false;
-                    break;
-                case "event":
-                    database
-                        .ChangeTracker.Entries()
-                        .First(entry => entry.Entity is IStoredEventRecord)
-                        .State = EntityState.Detached;
-                    break;
-                case "stamp":
-                    var header = database
-                        .ChangeTracker.Entries()
-                        .Single(entry => entry.Entity is IEventStreamRecord);
-                    header.Property("ConcurrencyStamp").CurrentValue = header
-                        .Property("ConcurrencyStamp")
-                        .OriginalValue;
-                    break;
-                case "header":
-                    database
-                        .ChangeTracker.Entries()
-                        .Single(entry => entry.Entity is IEventStreamRecord)
-                        .State = EntityState.Detached;
-                    break;
-            }
-
-            if (synchronous)
-                Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
-            else
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    database.SaveChangesAsync(Token)
-                );
-            await transaction.RollbackAsync(Token);
-        }
-
-        await AssertReadAsync(provider, (3, 5m));
-        Assert.Equal(3, await EventCountAsync(connection));
-        await using (var fresh = Scope(provider, Alpha))
-        {
-            var database = Context(fresh);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(fresh, 3, WinningBatch));
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await AssertReadAsync(provider, (5, 20m));
-    }
-
-    [Fact]
-    public async Task RegisteredSaveRequiresAnExplicitNativeTransaction()
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(write, 3, WinningBatch));
-            await transaction.RollbackAsync(Token);
-            await transaction.DisposeAsync();
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-        }
-
-        await AssertReadAsync(provider, (3, 5m));
-    }
-
     [Fact]
     public async Task AlreadyTrackedInlineStateRejectsTheEntireProposalBeforeStaging()
     {

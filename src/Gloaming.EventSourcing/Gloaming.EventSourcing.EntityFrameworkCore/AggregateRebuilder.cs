@@ -31,17 +31,6 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentNullException.ThrowIfNull(stateMapping);
         ArgumentNullException.ThrowIfNull(historyReader);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
-        if (
-            !RequiredInlineStateExtensions.IsStateRegistered(
-                database.Model,
-                typeof(TStreamRecord),
-                typeof(TInlineStateRecord),
-                streamType
-            )
-        )
-            throw new InvalidOperationException(
-                "Register the aggregate state in the native model/save contract."
-            );
         this.database = database;
         this.streamType = streamType;
         this.stateMapping = stateMapping;
@@ -59,7 +48,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// <summary>Replays one captured stream and saves its inline-state repair in the caller's transaction; the caller commits.</summary>
     /// <remarks>
     /// Call in a context that tracks no entities, inside a transaction begun through it. The
-    /// rebuild saves only the stream header and inline state, then stops tracking both. A failed
+    /// rebuild stages only the stream header and inline state, saves the context, then stops
+    /// tracking both. A failed
     /// rebuild leaves its rows tracked: discard the context and transaction.
     /// </remarks>
     public async Task<AggregateRebuildResult?> RebuildAsync(
@@ -137,7 +127,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         observedStream.ConcurrencyStamp = Guid.NewGuid();
         database.Entry(observedStream).DetectChanges();
         var state = writer.AddOrUpdate(persistedStateRow, candidate);
-        await RebuildSave.SaveAsync(database, observedStream, state, cancellationToken);
+        await database.SaveChangesAsync(cancellationToken);
         database.Entry(observedStream).State = EntityState.Detached;
         database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);

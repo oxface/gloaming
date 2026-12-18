@@ -4,7 +4,6 @@
     <PackageTags>event-sourcing;event-store;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
     <ProjectReference Include="../../Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />

@@ -43,17 +43,20 @@ defines the public surface; there is no transaction wrapper or event-discovery r
 
 ### Required main inline state
 
-A stream registered for aggregate writes has exactly one main inline state, carrying the version
-it represents. Accepted events, the header and that state advance to the same version in one
-consumer-owned native transaction; any failure rolls back all three. The registration declares
-the `event-streams` capability, whose guard, run by the
-[save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md), checks keys, that the
-context has a current EF transaction (`CurrentTransaction`, not whether its native transaction
-is still active), header, inserted event range and state metadata before SQL, from tracked
-values only. Loading for writing reads the filtered header and its state in one statement and
-requires the state to match the head exactly; it never catches up, replays, repairs or
-republishes historical effects. Raw streams and history utilities need no registration.
-Secondary inline, asynchronous and multi-stream projections need their own contract; the
+A stream written as an aggregate has exactly one main inline state, carrying the version it
+represents. `AppendAsync` stages the accepted events, the header and that state at the same
+version for one consumer-owned native save and transaction; any failure rolls back all three.
+That holds for the writes the store and the rebuilder make when every store that writes a stream
+family configures the same inline state; a store of that family without it appends and leaves the
+state behind. No save guard is registered: a save
+is an ordinary EF save, and a direct EF edit of a stream, event or state row, like raw SQL or
+another writer, is not stopped at save. Such a guard would protect only against the consumer's
+own code ([library test](../conventions/library-design.md#library-test), question 3). Loading
+for writing reads the filtered header and its state in one statement and requires the state to
+match the head exactly, so state such an edit leaves missing, behind, ahead or at another
+recorded time fails that load with `InvalidDataException`; loading never catches up, replays,
+repairs or republishes historical effects. Raw streams and history utilities need no inline
+state. Secondary inline, asynchronous and multi-stream projections need their own contract; the
 committed feed is a separate record ([0028](0028-committed-feed-and-projection-generations.md)).
 
 ### Optimistic conflicts through a header stamp
@@ -82,11 +85,11 @@ which the caller commits. It requires a transaction begun through the context an
 tracks nothing. Header and state are read in one statement, so state ahead of its header is
 corruption and fails with `InvalidDataException`.
 
-The rebuild owns its save so that nothing runs between staging a repair and saving it. The
-guard accepts inline state that changes without appended events only while that save runs and
-only when the context tracks nothing but the rebuild's header and state. There is no public
-bypass or permit framework, and the guard reads no stored values: with no staged proposal,
-lease or failure latch, it uses no [staged participation](0047-shared-staged-participation.md).
+The rebuild owns its save so that nothing runs between staging a repair and saving it. It starts
+from an empty tracker and stages only the header and state; anything consumer code or save hooks
+add before the save joins it unchecked. It uses
+no [staged participation](0047-shared-staged-participation.md): there is no staged proposal,
+lease or failure latch.
 
 ### Regeneration execution
 
@@ -115,14 +118,14 @@ queue, lease or transaction adoption is added.
 
 ## Consequences and limits
 
-Adoption costs the core plus the EF package, which references `Gloaming.EntityFrameworkCore`,
-Events.History, `Gloaming.Json`, Relational and DI abstractions but no database provider. Facts
+Adoption costs the core plus the EF package, which references Events.History, `Gloaming.Json`,
+Relational and DI abstractions but no database provider or save coordinator. Facts
 and state hold no persistence payload type; reducers stay in modules, view shapes keep their own,
 business Contracts and policy stay local, and state-stored adopters need no event-sourcing
 dependency. Ordinary reads query current main state with native EF;
 aggregate writes pay for synchronous state upkeep.
 
-Appends, inline state, rebuilding and its save, regeneration, guards and registration are proven
+Appends, inline state, rebuilding and its save, regeneration and registration are proven
 on PostgreSQL, SQL Server and SQLite; competing writers, conflict classification and retries only
 on PostgreSQL and SQL Server, as SQLite admits one writer at a time. The
 [database support](../compatibility.md#database-support) table lists each database's gaps.
@@ -135,9 +138,9 @@ retry, ambiguous-commit reconciliation or side-effect rollback. Regeneration tar
 admission, retry values, presentation, scheduling, reducer rollout, pause or drain windows and
 any operational exclusion are theirs; continuous writes can exhaust retries.
 
-Neither the stamp nor the guard undoes committed bad commands or fences writers that bypass the
-model or transaction contract (raw SQL, bulk updates, external writers, contexts without the
-guard), and regeneration repairs no bad retained facts. Replay materializes the full prefix in
+The stamp neither undoes committed bad commands nor fences writers that bypass the store (direct
+EF edits, raw SQL, bulk updates, external writers), and regeneration repairs no bad retained
+facts. Replay materializes the full prefix in
 memory and runs synchronous evolution uninterrupted, cancellable only at IO and stage boundaries;
 no large-stream, latency or mixed-version rollout guarantee follows. Scheduling, scaling,
 upcasting and secondary projection workers are separate selections with their own contracts.

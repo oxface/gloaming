@@ -91,7 +91,7 @@ own budget, `JsonAdmission.DefaultMaximumBytes` (1 MiB, 1,048,576 bytes) unless 
 | Store | Budget |
 | --- | --- |
 | Outbox and inbox stores on PostgreSQL, SQL Server and SQLite | the `maximumPayloadBytes` argument of the store's constructor and registration |
-| `EventStore` appends and the event-stream save guard | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
+| `EventStore` appends | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
 | `EfAudit` staging | the `maximumDetailsBytes` constructor argument |
 | PostgreSQL due intents and contribution sets | the default |
 
@@ -201,8 +201,7 @@ separator-heavy payload of exactly the default budget is published at that lengt
 inbox with the same budget and handed to its handler as text an outbox with the same budget
 accepts again, and that each store's registration passes a configured budget and refuses one
 that is not positive. The EventSourcing suites prove a configured events table budget on all
-three databases, through appends and through the save guard, and refuse one byte over the
-default; the PostgreSQL suite
+three databases through appends, and refuse one byte over the default; the PostgreSQL suite
 also appends one of exactly the default. The PostgreSQL due-intent and contribution suites stage
 a payload of exactly the default and refuse one byte more, release and complete a payload one
 byte under the default through an outbox with the default budget, and leave an occurrence whose

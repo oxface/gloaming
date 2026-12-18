@@ -1,12 +1,9 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Json;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -42,24 +39,15 @@ public sealed class BalanceRow : IInlineStateRecord
 
 // The options carry the database (UseLedger), so pooled and container-built contexts keep EF's
 // single-options constructor. The JSON columns are the consumer's mapping for that database.
-public class LedgerDatabase : DbContext
+public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
 {
-    private readonly TestDatabase provider;
-
-    public LedgerDatabase(DbContextOptions<LedgerDatabase> options)
-        : this((DbContextOptions)options) { }
-
-    // A derived context maps the same tables with its own events-table payload budget.
-    protected LedgerDatabase(DbContextOptions options)
-        : base(options) => provider = LedgerOptions.Provider(options);
-
-    protected virtual int MaximumPayloadBytes => JsonAdmission.DefaultMaximumBytes;
+    private readonly TestDatabase provider = LedgerOptions.Provider(options);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var model = modelBuilder;
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
-            new() { Schema = "ledger", MaximumPayloadBytes = MaximumPayloadBytes }
+            new() { Schema = "ledger" }
         );
         provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
         var balance = model.Entity<BalanceRow>();
@@ -72,45 +60,7 @@ public class LedgerDatabase : DbContext
             .OnDelete(DeleteBehavior.Restrict);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
         provider.MapJson(balance.Property(row => row.State));
-        model.ConfigureRequiredInlineState<LedgerStream, StoredEventRecord, BalanceRow>("ledger");
     }
-
-    // How many full change scans the last save ran: the save coordinator's one, plus EF's own
-    // pass when automatic detection is on.
-    public int SaveDetections { get; private set; }
-
-    public override int SaveChanges(bool acceptAllChangesOnSuccess)
-    {
-        SaveDetections = 0;
-        ChangeTracker.DetectingAllChanges += CountDetection;
-        try
-        {
-            return base.SaveChanges(acceptAllChangesOnSuccess);
-        }
-        finally
-        {
-            ChangeTracker.DetectingAllChanges -= CountDetection;
-        }
-    }
-
-    public override async Task<int> SaveChangesAsync(
-        bool acceptAllChangesOnSuccess,
-        CancellationToken cancellationToken = default
-    )
-    {
-        SaveDetections = 0;
-        ChangeTracker.DetectingAllChanges += CountDetection;
-        try
-        {
-            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        }
-        finally
-        {
-            ChangeTracker.DetectingAllChanges -= CountDetection;
-        }
-    }
-
-    private void CountDetection(object? sender, DetectChangesEventArgs e) => SaveDetections++;
 }
 
 public sealed record Movement(int Amount);
@@ -265,21 +215,13 @@ public static class RebuildConsumer
 {
     public static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    // The event-stream guard resolves no scoped service, so one provider serves every context.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddEventStreamValidation<LedgerDatabase>()
-        .BuildServiceProvider();
-
-    // Each context gets its own options, and so its own save coordinator.
     public static LedgerDatabase Open(
         TestDatabase provider,
         string connection,
         DbCommandInterceptor? commands = null
     )
     {
-        var options = new DbContextOptionsBuilder<LedgerDatabase>()
-            .UseLedger(provider, connection)
-            .ConfigureGloamingCapabilities<LedgerDatabase>(Capabilities);
+        var options = new DbContextOptionsBuilder<LedgerDatabase>().UseLedger(provider, connection);
         if (commands is not null)
             options.AddInterceptors(commands);
         return new(options.Options);
@@ -323,7 +265,7 @@ public static class RebuildConsumer
     public static string LedgerTable(TestDatabase provider, string table) =>
         provider.Table("ledger", table);
 
-    // Hand-written damage to the inline state, outside EF and its save guard.
+    // Hand-written damage to the inline state, outside EF.
     public static string SetStateSql(TestDatabase provider, string json) =>
         $"UPDATE {LedgerTable(provider, "balances")} SET {provider.Quote("State")} = '{json}'";
 

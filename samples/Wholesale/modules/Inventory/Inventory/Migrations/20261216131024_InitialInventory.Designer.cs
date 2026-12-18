@@ -23,7 +23,6 @@ partial class InitialInventory
         modelBuilder
             .HasDefaultSchema("inventory")
             .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
-            .HasAnnotation("Gloaming:Requires:event-streams", "AddEventStreamValidation")
             .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
             .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
@@ -216,15 +215,6 @@ partial class InitialInventory
                 });
 
                 b.HasAnnotation(
-                        "Gloaming:RequiredInlineStateEvents",
-                        "Gloaming.Samples.Wholesale.Inventory.StockPositions.StoredEvent"
-                    )
-                    .HasAnnotation("Gloaming:RequiredInlineStateFamily", "inventory.stock-position")
-                    .HasAnnotation(
-                        "Gloaming:RequiredInlineStateStream",
-                        "Gloaming.Samples.Wholesale.Inventory.StockPositions.EventStream"
-                    )
-                    .HasAnnotation(
                         "Gloaming:TenantContextMember",
                         "Gloaming.Samples.Wholesale.Inventory.InventoryDbContext|RequiredOrganizationKey"
                     )
