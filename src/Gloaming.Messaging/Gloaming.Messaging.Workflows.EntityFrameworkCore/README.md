@@ -27,9 +27,6 @@ the `workflows` save capability: register `AddWorkflowValidation<TDbContext>()` 
 `ConfigureGloamingCapabilities<TDbContext>(provider)`. It does not register a runner or worker.
 Registered async validation awaits native verification reads with the save cancellation token.
 The runner is proven on PostgreSQL, SQL Server and SQLite; see [Databases](#databases).
-Constructing the runner rejects a context whose workflow table differs from what
-`ConfigureWorkflows` maps, with the shared
-[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check).
 Modified process proposals must preserve all observed
 original values so native column selection cannot omit part of a proposed turn.
 For an unchanged retained process proposal,

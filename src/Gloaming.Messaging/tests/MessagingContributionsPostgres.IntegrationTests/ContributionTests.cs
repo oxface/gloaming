@@ -29,7 +29,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     private static readonly Guid SignalId = Guid.Parse("00000000-0000-0000-0000-000000000074");
     private static readonly Guid TimeoutId = Guid.Parse("00000000-0000-0000-0000-000000000075");
     private static readonly string[] AllExpected = ["a", "b"];
-    private const string Filtered = "filtered";
 
     [Fact]
     public async Task MaximumPayloadDepthSurvivesRetainedDefinitionAndCompletion()
@@ -957,20 +956,9 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("set-filter", Filtered)]
-    [InlineData("content-filter", Filtered)]
-    [InlineData("set-key", nameof(ContributionSetRecord))]
-    [InlineData("content-key", nameof(ContributionRecord))]
-    [InlineData("revision-token", nameof(ContributionSetRecord))]
-    [InlineData("completion-type", nameof(ContributionSetRecord))]
-    [InlineData("roster-type", nameof(ContributionSetRecord))]
-    [InlineData("deadline-precision", nameof(ContributionSetRecord))]
-    [InlineData("content-column", nameof(ContributionRecord))]
-    [InlineData("contributor-collation", nameof(ContributionRecord))]
-    [InlineData("foreign-key", nameof(ContributionRecord))]
-    [InlineData("name-length", nameof(ContributionRecord))]
-    [InlineData("set-check-constraint", nameof(ContributionSetRecord))]
-    public void IncompatibleContributionModelsFailBeforeAnyConnection(string fault, string record)
+    [InlineData("set-filter")]
+    [InlineData("content-filter")]
+    public void DeclaredQueryFiltersFailBeforeAnyConnection(string fault)
     {
         using var database = new FaultyDatabase(
             new DbContextOptionsBuilder<FaultyDatabase>()
@@ -980,9 +968,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             fault
         );
         Assert.Equal(
-            record == Filtered
-                ? "Contribution sets and contributions accept no query filters."
-                : $"Keep the {record} table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresContributions maps; a context may only add indexes, check constraints and annotations.",
+            "Contribution sets and contributions accept no query filters.",
             Assert
                 .Throws<InvalidOperationException>(() =>
                     new PostgresContributionSets<FaultyDatabase>(
@@ -1310,65 +1296,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
                     break;
                 case "content-filter":
                     content.HasQueryFilter("wrong-content", row => row.ContributorId != "hidden");
-                    break;
-                case "set-key":
-                    set.HasKey(row => new
-                    {
-                        row.ScopeKey,
-                        row.GenerationId,
-                        row.WorkId,
-                    });
-                    break;
-                case "content-key":
-                    content.HasKey(row => new
-                    {
-                        row.ScopeKey,
-                        row.GenerationId,
-                        row.WorkId,
-                        row.ContributorId,
-                    });
-                    break;
-                case "revision-token":
-                    set.Property(row => row.Revision).IsConcurrencyToken(false);
-                    break;
-                case "completion-type":
-                    set.Property(row => row.Completion).HasColumnType("text");
-                    break;
-                case "roster-type":
-                    set.Property(row => row.Expected).HasColumnType("text");
-                    break;
-                case "deadline-precision":
-                    set.Property(row => row.DueAt).HasPrecision(3);
-                    break;
-                case "content-column":
-                    content.Property(row => row.Name).HasColumnName("different");
-                    break;
-                case "contributor-collation":
-                    content.Property(row => row.ContributorId).UseCollation("default");
-                    break;
-                case "name-length":
-                    content.Property(row => row.Name).HasMaxLength(64);
-                    break;
-                case "set-check-constraint":
-                    set.Metadata.RemoveCheckConstraint("ck_contribution_set_revision");
-                    break;
-                case "foreign-key":
-                    content
-                        .HasOne<ContributionSetRecord>()
-                        .WithMany()
-                        .HasForeignKey(row => new
-                        {
-                            row.ScopeKey,
-                            row.WorkId,
-                            row.GenerationId,
-                        })
-                        .HasPrincipalKey(row => new
-                        {
-                            row.ScopeKey,
-                            row.GenerationId,
-                            row.WorkId,
-                        })
-                        .OnDelete(DeleteBehavior.Restrict);
                     break;
             }
         }

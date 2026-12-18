@@ -315,41 +315,4 @@ public abstract partial class WorkflowBehaviour
         );
         Assert.Equal(first, await Runner(db, methods).ReadAsync(first.Key, Token));
     }
-
-    [Fact]
-    public void MissingModelConfigurationFailsBeforeDatabaseAccess()
-    {
-        using var db = new UnconfiguredDatabase(
-            Provider
-                .Use(
-                    new DbContextOptionsBuilder<UnconfiguredDatabase>(),
-                    Provider.UnreachableConnection
-                )
-                .Options
-        );
-        Assert.Equal(
-            "ConfigureWorkflows must map the provided workflow record.",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    new EfWorkflow<UnconfiguredDatabase, SetupWorkspace, WorkspaceState>(
-                        db,
-                        new NeverOutbox(),
-                        new WorkspaceMethods().Define()
-                    )
-                )
-                .Message
-        );
-    }
-
-    private sealed class UnconfiguredDatabase(DbContextOptions<UnconfiguredDatabase> options)
-        : DbContext(options);
-
-    private sealed class NeverOutbox : IOutbox<UnconfiguredDatabase>
-    {
-        public Task EnqueueAsync(
-            System.Data.Common.DbTransaction transaction,
-            OutgoingMessage message,
-            CancellationToken cancellationToken = default
-        ) => throw new InvalidOperationException("Must not be reached.");
-    }
 }

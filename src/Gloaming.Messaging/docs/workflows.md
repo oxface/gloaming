@@ -224,15 +224,10 @@ The runner is proven on PostgreSQL, SQL Server and SQLite; the
 what differs. The EF package has no database driver dependency and takes an explicit JSON column
 type. Consumer migrations own the provided table.
 
-Constructing the runner, directly or by resolving it from `AddWorkflow`, holds the context's
-workflow table to what `ConfigureWorkflows` maps, with the shared
-[provided-table mapping check](../Gloaming.Messaging.EntityFrameworkCore/README.md#provided-table-mapping-check),
-once per model and without opening a connection. The check takes the JSON column type from the
-`InitialInput` column, so the state and ledger columns must use the same type. It accepts
-tenant ownership of `TenantKey`. Any change beyond the additions that check accepts (indexes,
-check constraints, annotations and tenant ownership), such as a different column type or a
-ledger mapped without the converter `ConfigureWorkflows` declares, throws
-`InvalidOperationException`.
+Map the workflow table with `ConfigureWorkflows` and deploy it as mapped. Constructing the runner
+opens no connection and doesn't compare the context's mapping with `ConfigureWorkflows`: the
+mapping is the consumer's code. Keep the converters `ConfigureWorkflows` declares; they set the
+read depths below.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
 plus its own wrappers. Consumer input and state are read back to 64 levels: a definition whose
