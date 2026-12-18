@@ -39,7 +39,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
                 {
                     if (claimLost)
                     {
-                        await ExpireAsync(connection);
+                        await SupersedeAsync(connection);
                         return;
                     }
 

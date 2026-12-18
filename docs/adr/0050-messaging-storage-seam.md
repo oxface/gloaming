@@ -317,8 +317,8 @@ options, follow the same pattern ([database support](../compatibility.md#databas
 ### SQLite limits
 
 Guaranteed, as on the other databases: enqueue is atomic with the caller's writes; each message
-is published at least once and completed once under concurrent workers; the lease fences late
-completion; failures are counted and dead-lettered; a receipt key executes once.
+is published at least once and completed once under concurrent workers; the lease token fences
+late completion after a reclaim; failures are counted and dead-lettered; a receipt key executes once.
 
 Not guaranteed (the [package README](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
 states them):

@@ -76,6 +76,96 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(1L, await CountAsync("billing.inbox"));
     }
 
+    // Completion and failure accounting are fenced by the lease token alone. With
+    // READ_COMMITTED_SNAPSHOT on, a finishing statement that waits on another transaction's lock
+    // while the lease expires must evaluate the token on the row that transaction commits, not on
+    // the version current when it started: a successor's claim fences the outcome, a plain lock
+    // holder does not.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task FinishingThatWaitsOutTheLeaseIsFencedOnlyByASuccessorsClaim(
+        bool publicationFails,
+        bool successorClaims
+    )
+    {
+        var message = Message();
+        await EnqueueAsync(message);
+        DbTransaction? held = null;
+        Guid? successorToken = null;
+        var publisher = new HoldingPublisher(
+            async () =>
+            {
+                held = await BeginAsync();
+                await using var command = held.Connection!.CreateCommand();
+                command.Transaction = held;
+                command.CommandText = successorClaims
+                    ? """
+                        UPDATE billing.[outbox]]messages]
+                        SET lease_token = NEWID(), lease_until = DATEADD(minute, 1, SYSDATETIMEOFFSET()),
+                            attempts = attempts + 1, revision = revision + 1
+                        OUTPUT inserted.lease_token
+                        WHERE message_id = @id
+                        """
+                    : "SELECT message_id FROM billing.[outbox]]messages] WITH (UPDLOCK, ROWLOCK) WHERE message_id = @id";
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "id";
+                parameter.Value = message.MessageId;
+                command.Parameters.Add(parameter);
+                object? value = await command.ExecuteScalarAsync(Token);
+                if (successorClaims)
+                    successorToken = (Guid)value!;
+            },
+            publicationFails
+        );
+        var attempt = new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            publisher,
+            new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+            new FixedPolicy(new OutboxFailureDecision.DeadLetter("billing.refused"))
+        ).DispatchNextAsync(await OpenAsync(), Token);
+        try
+        {
+            await WaitForBlockedSessionAsync();
+            await WaitForExpiredLeaseAsync();
+            Assert.False(attempt.IsCompleted);
+            await held!.CommitAsync(Token);
+            Assert.Equal(
+                successorClaims ? OutboxDispatchResult.ClaimLost
+                    : publicationFails ? OutboxDispatchResult.FailureRecorded
+                    : OutboxDispatchResult.Published,
+                await attempt.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
+        }
+        finally
+        {
+            if (held is not null)
+                await held.DisposeAsync();
+        }
+
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                "billing.[outbox]]messages]",
+                successorClaims
+                        ? "attempts = 2 AND failure_count = 0 AND dispatched_at IS NULL AND dead_lettered_at IS NULL"
+                    : publicationFails
+                        ? "attempts = 1 AND failure_count = 1 AND dead_lettered_at IS NOT NULL AND lease_token IS NULL"
+                    : "attempts = 1 AND failure_count = 0 AND dispatched_at IS NOT NULL AND lease_token IS NULL"
+            )
+        );
+        if (successorClaims)
+            Assert.Equal(
+                successorToken,
+                await ScalarAsync<Guid>(
+                    "SELECT lease_token FROM billing.[outbox]]messages] WHERE message_id = @id",
+                    message.MessageId
+                )
+            );
+    }
+
     // Documented limit: the key-range locks intake holds until commit can deadlock two
     // transactions that each take intakes of distinct identities in crossing key gaps.
     [Fact]
@@ -477,6 +567,24 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         }
     }
 
+    // Waits on the database clock until the committed lease of the only outbox row has ended.
+    private async Task WaitForExpiredLeaseAsync()
+    {
+        var observer = await OpenAsync();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            await using var command = observer.CreateCommand();
+            command.CommandText =
+                "SELECT COUNT(*) FROM billing.[outbox]]messages] WHERE lease_until <= SYSDATETIMEOFFSET()";
+            if ((int)(await command.ExecuteScalarAsync(timeout.Token))! > 0)
+                return;
+
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
     // Only fixed table names and predicates from this file are concatenated.
     private async Task<long> CountAsync(string table, string? where = null) =>
         await ScalarAsync<int>(
@@ -537,6 +645,17 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
     private sealed class FixedPolicy(OutboxFailureDecision decision) : IOutboxFailurePolicy<Billing>
     {
         public OutboxFailureDecision Decide(OutboxFailure failure) => decision;
+    }
+
+    // Runs the test's hold, then returns or fails as a transport would.
+    private sealed class HoldingPublisher(Func<Task> hold, bool failing) : IMessagePublisher
+    {
+        public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
+        {
+            await hold();
+            if (failing)
+                throw new InvalidOperationException("The broker refused the message.");
+        }
     }
 
     // Writes, then fails with XACT_ABORT ON, which makes SQL Server roll back the whole
