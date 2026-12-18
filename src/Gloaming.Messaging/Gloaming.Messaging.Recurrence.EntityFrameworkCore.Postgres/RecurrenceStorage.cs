@@ -1,4 +1,3 @@
-using Gloaming.Messaging.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -24,12 +23,6 @@ internal sealed class RecurrenceStorage
 
         PostgresRecurrenceConfiguration.Identifier(schema, nameof(schema));
         PostgresRecurrenceConfiguration.Identifier(table, nameof(table));
-
-        ProvidedTable.RequireMapping<RecurringIntentRecord>(
-            database,
-            nameof(PostgresRecurrenceConfiguration.ConfigurePostgresRecurrence),
-            model => model.ConfigurePostgresRecurrence(schema, table)
-        );
 
         if (entity.GetDeclaredQueryFilters().Count != 0)
             throw new InvalidOperationException("Recurrence generations accept no query filters.");

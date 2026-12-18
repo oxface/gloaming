@@ -503,37 +503,6 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("precision")]
-    [InlineData("filtered-identity")]
-    [InlineData("state-token")]
-    [InlineData("state-type")]
-    [InlineData("column")]
-    [InlineData("scope-collation")]
-    [InlineData("name-length")]
-    [InlineData("check-constraint")]
-    [InlineData("pending-index")]
-    [InlineData("required-tenant")]
-    public void UnsupportedNativeMappingsFailBeforeAnyConnection(string fault)
-    {
-        var options = new DbContextOptionsBuilder<FaultyDatabase>()
-            .UseNpgsql("Host=unused;Database=unused;Username=unused")
-            .ReplaceService<IModelCacheKeyFactory, FaultyModelKey>()
-            .Options;
-        using var database = new FaultyDatabase(options, fault);
-        Assert.Equal(
-            "Keep the DueIntentRecord table, key, columns, foreign keys, indexes and check constraints that ConfigurePostgresDueIntents maps; a context may only add indexes, check constraints and annotations.",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    new PostgresDueIntents<FaultyDatabase>(
-                        database,
-                        new PostgresOutbox<FaultyDatabase>(OutboxTable)
-                    )
-                )
-                .Message
-        );
-    }
-
-    [Theory]
     [InlineData("query-filter")]
     [InlineData("named-query-filter")]
     public async Task DeclaredQueryFiltersFailBeforeAnyConnection(string fault)
@@ -776,45 +745,6 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
             var row = model.ConfigurePostgresDueIntents("timers");
             switch (fault)
             {
-                case "precision":
-                    row.Property(value => value.DueAt).HasPrecision(3);
-                    break;
-                case "filtered-identity":
-                    row.HasIndex(value => value.MessageId).HasFilter("state = 1");
-                    break;
-                case "state-token":
-                    row.Property(value => value.State).IsConcurrencyToken(false);
-                    break;
-                case "state-type":
-                    row.Property(value => value.State).HasColumnType("text");
-                    break;
-                case "column":
-                    row.Property(value => value.MessageName).HasColumnName("different");
-                    break;
-                case "scope-collation":
-                    row.Property(value => value.ScopeKey).UseCollation("default");
-                    break;
-                case "name-length":
-                    row.Property(value => value.MessageName).HasMaxLength(64);
-                    break;
-                case "check-constraint":
-                    row.ToTable(table =>
-                        table.HasCheckConstraint("ck_due_intent_state", "state > 0")
-                    );
-                    break;
-                case "pending-index":
-                    row.HasIndex(value => new
-                        {
-                            value.ScopeKey,
-                            value.DueAt,
-                            value.ScheduleId,
-                            value.OccurrenceId,
-                        })
-                        .HasFilter(null);
-                    break;
-                case "required-tenant":
-                    row.Property(value => value.TenantKey).IsRequired().IsConcurrencyToken();
-                    break;
                 case "query-filter":
                     row.HasQueryFilter(value => value.TenantKey != "hidden");
                     break;

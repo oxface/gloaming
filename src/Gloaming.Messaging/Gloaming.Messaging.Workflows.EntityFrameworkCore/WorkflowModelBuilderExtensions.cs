@@ -41,8 +41,7 @@ public static class WorkflowModelBuilderExtensions
             .HasColumnType(jsonColumnType)
             .HasConversion(new WorkflowDocument());
         // Keep the same native JSON column/representation while bypassing a provider's
-        // default 64-level JsonElement codec for the technical ledger's wrappers. The converter
-        // has its own type, so the mapping check rejects any other ledger reader.
+        // default 64-level JsonElement codec for the technical ledger's wrappers.
         row.Property(value => value.Operations)
             .HasColumnType(jsonColumnType)
             .HasConversion(new WorkflowLedger.Converter());

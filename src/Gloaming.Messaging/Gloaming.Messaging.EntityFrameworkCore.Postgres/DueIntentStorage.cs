@@ -24,12 +24,6 @@ internal sealed class DueIntentStorage
         PostgresDueIntentConfiguration.ValidateIdentifier(schema, nameof(schema));
         PostgresDueIntentConfiguration.ValidateIdentifier(table, nameof(table));
 
-        ProvidedTable.RequireMapping<DueIntentRecord>(
-            database,
-            nameof(PostgresDueIntentConfiguration.ConfigurePostgresDueIntents),
-            model => model.ConfigurePostgresDueIntents(schema, table)
-        );
-
         // EF composes a filter around the locked batch, so hidden rows would take its slots.
         if (entity.GetDeclaredQueryFilters().Count != 0)
             throw new InvalidOperationException(
