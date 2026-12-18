@@ -195,8 +195,8 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
         Exception? failure
     );
 
-    // Publication may use three quarters of the lease. The rest keeps the failure record inside
-    // the lease that fences it, so a slow publisher is charged instead of republished forever.
+    // Publication may use three quarters of the lease. The rest leaves time to record the outcome
+    // before the row can be claimed again, so a slow publisher is charged instead of republished.
     private CancellationTokenSource PublicationDeadline(
         long claimStarted,
         CancellationToken cancellationToken
@@ -318,34 +318,17 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
             IsolationLevel.ReadCommitted,
             CancellationToken.None
         );
-        // Establish the row lock before the final expiry predicate. A lock wait must not
-        // allow a lease that expired while waiting to complete with an earlier clock value.
-        await using (
-            var locked = PostgresSql.Command(
-                transaction,
-                $"""
-                SELECT message_id FROM {table}
-                WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-                  AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
-                FOR UPDATE
-                """
-            )
-        )
-        {
-            PostgresSql.Parameter(locked, "id", claim.Message.MessageId);
-            PostgresSql.Parameter(locked, "token", claim.Token);
-            if (await locked.ExecuteScalarAsync(CancellationToken.None) is null)
-                return false;
-        }
-
+        // The token is the fence: every claim writes a fresh one, so it still matches only if no
+        // successor has claimed the row, whether or not the lease has expired. A token is set only
+        // on an undispatched, non-dead-lettered row (ck_outbox_recovery_state). Waiting on a
+        // successor's uncommitted claim re-evaluates the predicate on the row it commits.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
             UPDATE {table}
             SET dispatched_at = clock_timestamp(), lease_token = NULL, lease_until = NULL,
                 revision = revision + 1
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
+            WHERE message_id = @id AND lease_token = @token
             """
         );
         PostgresSql.Parameter(command, "id", claim.Message.MessageId);
@@ -394,8 +377,7 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
                 transaction,
                 $"""
                 SELECT failure_count, failures_since_redrive FROM {table}
-                WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-                  AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
+                WHERE message_id = @id AND lease_token = @token
                 FOR UPDATE
                 """
             )
@@ -413,7 +395,7 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
 
         var failure = MessagingFailureRules.Normalize(decide(failureCount, failuresSinceRedrive));
 
-        // Locking the row does not renew its lease. Recheck expiry at the final write.
+        // The row lock keeps the token: a successor's claim skips the locked row.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
@@ -423,8 +405,7 @@ public sealed partial class PostgresOutboxDispatcher<TStore> : IOutboxDispatcher
                 dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
                 available_at = CASE WHEN @deadLetter THEN available_at ELSE clock_timestamp() + @delay END,
                 lease_token = NULL, lease_until = NULL
-            WHERE message_id = @id AND lease_token = @token AND dispatched_at IS NULL
-              AND dead_lettered_at IS NULL AND lease_until > clock_timestamp()
+            WHERE message_id = @id AND lease_token = @token
             """
         );
         PostgresSql.Parameter(command, "id", messageId);

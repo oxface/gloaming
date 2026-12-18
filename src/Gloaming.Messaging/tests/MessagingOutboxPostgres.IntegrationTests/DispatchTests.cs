@@ -137,23 +137,6 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ExpiredClaimCannotCompleteEvenBeforeAnotherDispatcherTakesOver()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await EnqueueAsync(connection);
-        var publisher = new RecordingPublisher { OnPublish = (_, _) => ExpireAsync(connection) };
-        await using var context = Context(connection);
-        Assert.Equal(
-            OutboxDispatchResult.ClaimLost,
-            await Dispatcher(context, publisher).DispatchNextAsync(Token)
-        );
-        await using var fresh = Context(connection);
-        var row = await fresh.Set<OutboxRow>().SingleAsync(Token);
-        Assert.Null(row.DispatchedAt);
-        Assert.NotNull(row.LeaseToken);
-    }
-
-    [Fact]
     public async Task PublicationFailureUsesDatabaseRetryTimeAndPropagatesItsOriginalError()
     {
         string connection = await DatabaseAsync(postgres);

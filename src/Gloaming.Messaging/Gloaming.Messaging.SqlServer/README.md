@@ -93,8 +93,10 @@ waits follow the session's `LOCK_TIMEOUT`.
 
 - **Claims** select the next eligible row `WITH (UPDLOCK, READPAST, ROWLOCK)` through the
   pending index and lease it in the same `UPDATE … OUTPUT` statement, in place of PostgreSQL's
-  `FOR UPDATE SKIP LOCKED … RETURNING`. Completion and failure accounting lock the row with
-  `UPDLOCK` and then recheck the lease token and expiry in the final `UPDATE`, as on PostgreSQL.
+  `FOR UPDATE SKIP LOCKED … RETURNING`. Completion is one `UPDATE` on the message ID and lease
+  token; failure accounting locks the row by the same pair with `UPDLOCK`, then writes under it, as
+  on PostgreSQL. An `UPDATE` reads its target rows under update locks even with
+  `READ_COMMITTED_SNAPSHOT` on, so completion that waits on a successor's claim sees its token.
 - **Processing steps** lock one eligible delivery `WITH (UPDLOCK, READPAST, ROWLOCK)` and hold it
   until the caller's transaction ends; another step skips it.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The

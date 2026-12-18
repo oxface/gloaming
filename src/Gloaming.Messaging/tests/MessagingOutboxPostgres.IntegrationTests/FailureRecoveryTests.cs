@@ -167,11 +167,17 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         }
     }
 
+    // The finishing statement waits for a row lock another transaction holds while the lease
+    // expires. Only a successor's claim, which replaces the token, fences the outcome; on
+    // PostgreSQL the waiting statement re-evaluates the token on the row that claim commits.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExpiryWhileFinishingWaitsCannotCountStopOrCompleteTheMessage(
-        bool publicationFails
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task FinishingThatWaitsOutTheLeaseIsFencedOnlyByASuccessorsClaim(
+        bool publicationFails,
+        bool successorClaims
     )
     {
         string connection = await DatabaseAsync(postgres);
@@ -179,6 +185,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var blocker = new NpgsqlConnection(connection);
         await blocker.OpenAsync(Token);
         NpgsqlTransaction? locked = null;
+        Guid? successorToken = null;
         var publication = new IOException("publisher failure");
         var publisher = new RecordingPublisher
         {
@@ -186,11 +193,20 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             {
                 locked = await blocker.BeginTransactionAsync(token);
                 await using var command = new NpgsqlCommand(
-                    "SELECT message_id FROM messages.pending FOR UPDATE",
+                    successorClaims
+                        ? """
+                        UPDATE messages.pending
+                        SET lease_token = gen_random_uuid(), lease_until = clock_timestamp() + interval '1 minute',
+                            attempts = attempts + 1, revision = revision + 1
+                        RETURNING lease_token
+                        """
+                        : "SELECT message_id FROM messages.pending FOR UPDATE",
                     blocker,
                     locked
                 );
-                await command.ExecuteScalarAsync(token);
+                object? value = await command.ExecuteScalarAsync(token);
+                if (successorClaims)
+                    successorToken = (Guid)value!;
                 if (publicationFails)
                     throw publication;
             },
@@ -219,7 +235,12 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 "SELECT lease_until <= clock_timestamp() FROM messages.pending"
             );
             await locked!.CommitAsync(Token);
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await attempt);
+            Assert.Equal(
+                successorClaims ? OutboxDispatchResult.ClaimLost
+                    : publicationFails ? OutboxDispatchResult.FailureRecorded
+                    : OutboxDispatchResult.Published,
+                await attempt
+            );
         }
         finally
         {
@@ -228,15 +249,22 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         }
 
         var row = await ReadAsync(connection, original.MessageId);
-        Assert.Equal(1, row.Attempts);
-        Assert.Equal(0, row.FailureCount);
-        Assert.Null(row.DeadLetteredAt);
-        Assert.NotNull(row.LeaseToken);
-        await using var successor = Context(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(successor, new()).DispatchNextAsync(Token)
-        );
+        if (successorClaims)
+        {
+            Assert.Equal(2, row.Attempts);
+            Assert.Equal(0, row.FailureCount);
+            Assert.Null(row.DeadLetteredAt);
+            Assert.Null(row.DispatchedAt);
+            Assert.Equal(successorToken, row.LeaseToken);
+        }
+        else
+        {
+            Assert.Equal(1, row.Attempts);
+            Assert.Equal(publicationFails ? 1 : 0, row.FailureCount);
+            Assert.Equal(publicationFails, row.DeadLetteredAt is not null);
+            Assert.Equal(!publicationFails, row.DispatchedAt is not null);
+            Assert.Null(row.LeaseToken);
+        }
     }
 
     [Theory]

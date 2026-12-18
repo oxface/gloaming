@@ -14,7 +14,9 @@ public interface IOutboxDispatcher<TStore>
     /// dispatcher never opens, closes or disposes it.
     /// A result is a durable outcome; an exception means no durable outcome is known.
     /// A publisher exception, or a publication past three quarters of the lease, is recorded under the
-    /// claim's fence and returns FailureRecorded, or ClaimLost when the lease had already ended.
+    /// claim's fence and returns FailureRecorded, or ClaimLost when a successor had claimed the row.
+    /// The fence is the claim's lease token: an expired lease that no successor claimed still records
+    /// the outcome.
     /// Envelope rebuild failures are fenced and dead-lettered without invoking the publisher or its policy,
     /// and also return FailureRecorded.
     /// Unconfirmed completion after normal publication return throws OutboxCompletionException.
@@ -41,8 +43,9 @@ public enum OutboxDispatchResult
     /// <summary>The publisher accepted the message and the outbox completion committed.</summary>
     Published = 2,
 
-    /// <summary>The lease expired or changed before this attempt's outcome could be recorded. The row is
-    /// unchanged by this attempt, and the publisher may have accepted the message.</summary>
+    /// <summary>The row no longer carried this claim's lease token when the attempt went to record its
+    /// outcome, normally because a successor claimed it. The row is unchanged by this attempt, and the
+    /// publisher may have accepted the message.</summary>
     ClaimLost = 3,
 
     /// <summary>Publication or envelope rebuild failed and the failure was recorded under the claim's fence:

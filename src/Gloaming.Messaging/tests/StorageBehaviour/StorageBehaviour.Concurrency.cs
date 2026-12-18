@@ -7,7 +7,7 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task APublisherThatOutlivesItsLeaseLosesItsClaimWithoutAReclaim(bool lateFailure)
+    public async Task APublisherThatOutlivesItsLeaseKeepsItsClaimUntilAReclaim(bool lateFailure)
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -24,29 +24,38 @@ public abstract partial class StorageBehaviour<TStore>
         try
         {
             await late.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            // No other dispatcher reclaims: only the expired lease fences the late outcome.
+            // Expiry permits a successor, but none claims: the token still fences the outcome to
+            // this claim, so the late outcome is recorded.
             await harness.ExpireOutboxLeaseAsync(message.MessageId);
-            var expired = await ReadOutboxStateAsync(harness);
             late.Release();
             Assert.Equal(
-                OutboxDispatchResult.ClaimLost,
+                lateFailure ? OutboxDispatchResult.FailureRecorded : OutboxDispatchResult.Published,
                 await dispatch.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
-            Assert.Equal(expired, await ReadOutboxStateAsync(harness));
         }
         finally
         {
             late.Release();
         }
 
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                lateFailure
+                    ? "dead_lettered_at IS NOT NULL AND dispatched_at IS NULL AND lease_token IS NULL AND attempts = 1 AND failure_count = 1"
+                    : "dispatched_at IS NOT NULL AND dead_lettered_at IS NULL AND lease_token IS NULL AND attempts = 1 AND failure_count = 0"
+            )
+        );
         var publisher = new RecordingPublisher();
         Assert.Equal(
-            OutboxDispatchResult.Published,
+            OutboxDispatchResult.NoWork,
             await harness
                 .Dispatcher(publisher)
                 .DispatchNextAsync(await harness.DispatchConnectionAsync(), Token)
         );
-        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
+        Assert.Empty(publisher.Messages);
     }
 
     [Fact]

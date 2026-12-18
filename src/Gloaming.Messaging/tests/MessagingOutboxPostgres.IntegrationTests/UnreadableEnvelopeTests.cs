@@ -93,19 +93,20 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ExpiredClaimLeavesRebuildFailureUnrecorded()
+    public async Task ASupersededClaimLeavesRebuildFailureUnrecorded()
     {
         string connection = await DatabaseAsync(postgres);
         var unreadable = await EnqueueAsync(connection);
         await CorruptAsync(connection, unreadable.MessageId, "name");
         // The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors
         // don't see them. Npgsql tags a command only after starting its activity, so the claim is
-        // recognized when it stops, and the lease expires when the next command of this dispatch
-        // starts, after the claim committed and before accounting locks the row.
-        using var probe = new ActivitySource("Gloaming.Tests.ExpiredClaim");
+        // recognized when it stops, and a successor's claim replaces the token when the next
+        // command of this dispatch starts, after the claim committed and before accounting locks
+        // the row.
+        using var probe = new ActivitySource("Gloaming.Tests.SupersededClaim");
         ActivityTraceId trace = default;
         bool claimed = false;
-        bool leaseExpired = false;
+        bool superseded = false;
         using var listener = new ActivityListener
         {
             ShouldListenTo = source => source.Name is "Npgsql" || source == probe,
@@ -127,11 +128,11 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                     activity.Source.Name == "Npgsql"
                     && activity.TraceId == trace
                     && claimed
-                    && !leaseExpired
+                    && !superseded
                 )
                 {
-                    leaseExpired = true;
-                    ExpireAsync(connection).GetAwaiter().GetResult();
+                    superseded = true;
+                    SupersedeAsync(connection).GetAwaiter().GetResult();
                 }
             },
         };
@@ -146,23 +147,24 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             );
         }
 
-        Assert.True(leaseExpired);
+        Assert.True(superseded);
 
-        // The accounting fence rejected the expired claim; expiry alone makes it claimable.
-        var expired = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(1, expired.Attempts);
-        Assert.Equal(0, expired.FailureCount);
-        Assert.Equal(1, expired.Revision);
-        Assert.Null(expired.DeadLetteredAt);
-        Assert.Null(expired.LastFailureCode);
-        Assert.NotNull(expired.LeaseToken);
+        // The accounting fence rejected the replaced token. The successor's lease has ended, so
+        // the row is claimable.
+        var lost = await LifecycleAsync(connection, unreadable.MessageId);
+        Assert.Equal(1, lost.Attempts);
+        Assert.Equal(0, lost.FailureCount);
+        Assert.Equal(1, lost.Revision);
+        Assert.Null(lost.DeadLetteredAt);
+        Assert.Null(lost.LastFailureCode);
+        Assert.NotNull(lost.LeaseToken);
 
         await DispatchUnreadableAsync(connection, new());
         var stopped = await LifecycleAsync(connection, unreadable.MessageId);
         Assert.Equal(2, stopped.Attempts);
         Assert.Equal(1, stopped.FailureCount);
         Assert.NotNull(stopped.DeadLetteredAt);
-        Assert.NotEqual(expired.LeaseToken, stopped.LeaseToken);
+        Assert.NotEqual(lost.LeaseToken, stopped.LeaseToken);
     }
 
     [Fact]
