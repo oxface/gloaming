@@ -1,5 +1,3 @@
-using System.Text.Json;
-using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Auditing.TestSupport;
 using Gloaming.Tests.Infrastructure;
@@ -7,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Auditing.Postgres.Tests;
 
-// What the shared behaviour can't state for every database: PostgreSQL's index definition, its
-// JSONB storage and its B-tree entry limit.
+// What the shared behaviour can't state for every database: PostgreSQL's index definition and
+// its JSONB storage.
 public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
 {
     private readonly PostgreSqlDatabase _provider = new(postgres);
@@ -52,57 +50,6 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
             )
             .SingleAsync(Token);
         Assert.Equal(128, rendered);
-    }
-
-    // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, fits
-    // the subject-timeline index, which holds three of them: 2,304 bytes of the 2,704-byte
-    // B-tree entry limit.
-    [Fact]
-    public async Task TheWidestIndexedTextFitsTheBTreeEntryLimit()
-    {
-        string connection = await SetupAsync();
-        // Distinct CJK ideographs, so the indexed values do not compress below the limit.
-        string widest = string.Create(256, 0, (characters, _) =>
-        {
-            for (int index = 0; index < characters.Length; index++)
-                characters[index] = (char)(0x4E00 + (index * 7919 % 20000));
-        });
-        await using (var database = AuditDatabase.Open(_provider, connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            new EfAudit<AuditDatabase>(database).Stage(
-                new AuditEntry(
-                    Guid.NewGuid(),
-                    DateTimeOffset.UtcNow,
-                    new ActorContext(Actor.Anonymous),
-                    widest,
-                    widest,
-                    widest,
-                    widest,
-                    widest,
-                    1,
-                    JsonSerializer.SerializeToElement(new { version = 1 }),
-                    widest,
-                    widest
-                )
-            );
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var read = AuditDatabase.Open(_provider, connection);
-        Assert.Equal(
-            2304,
-            await read
-                .Database.SqlQueryRaw<int>(
-                    """
-                    SELECT octet_length(tenant_key) + octet_length(subject_type)
-                        + octet_length(subject_key) AS "Value"
-                    FROM operations.accepted_log
-                    """
-                )
-                .SingleAsync(Token)
-        );
     }
 
     private async Task<string> SetupAsync()

@@ -281,7 +281,8 @@ public abstract class TransactionTests(TestDatabase provider)
     }
 
     // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, is
-    // stored unchanged and fits the subject-timeline index.
+    // stored unchanged and fits the subject-timeline index. On PostgreSQL its three text columns
+    // take 2,304 bytes of the 2,704-byte B-tree entry limit, so the insert itself is the proof.
     [Fact]
     public async Task TextAtTheLengthBoundRoundTripsThroughTheSubjectTimelineIndex()
     {
