@@ -9,9 +9,9 @@ or cancel an obsolete publisher still running after lease expiry.
 ## Consumer failure policy
 
 ```csharp
-services.AddPostgresOutboxDispatcher<ExportDbContext, HttpCommandPublisher>(
+services.AddPostgresOutboxDispatcher<ExportDbContext, HttpExportPublisher>(
     ExportDbContext.Outbox, new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
-services.AddOutboxFailurePolicy<ExportDbContext, ExportOutboxFailurePolicy>();
+services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
 ```
 
 Implement `IOutboxFailurePolicy<TStore>.Decide(OutboxFailure)`. Return
@@ -32,9 +32,27 @@ the optional worker it then runs without pause
 Without a policy, retry continues indefinitely after the nonnegative
 `OutboxDispatchOptions.RetryDelay`, with code `publication-failed`
 (`MessagingFailureCodes.PublicationFailed`) and durable observations. There is no default
-publisher-failure threshold. [Exports' policy](../tests/Fixtures/OutboxHost/ExportOutboxFailurePolicy.cs)
-illustrates consumer HTTP classification and a three-observation cycle budget; it does not govern
-RabbitMQ.
+publisher-failure threshold. A policy for an HTTP publisher might classify transport failures and
+stop after three observations per cycle:
+
+```csharp
+public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
+{
+    public OutboxFailureDecision Decide(OutboxFailure failure) =>
+        failure.Exception switch
+        {
+            InvalidDataException => new OutboxFailureDecision.DeadLetter("export-unsupported"),
+            TimeoutException or TaskCanceledException or HttpRequestException
+            {
+                StatusCode: null or HttpStatusCode.RequestTimeout
+                    or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError,
+            } => failure.FailuresSinceRedrive < 3
+                ? new OutboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(1), "export-transient")
+                : new OutboxFailureDecision.DeadLetter("export-retry-limit"),
+            _ => new OutboxFailureDecision.DeadLetter("export-review-required"),
+        };
+}
+```
 
 ## Counts, leases and uncertain outcomes
 
@@ -144,6 +162,22 @@ var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(),
 await transaction.CommitAsync(cancellationToken);
 ```
 
+An HTTP operator endpoint is consumer code. Here the authorization policy runs before the
+endpoint resolves the store, and a stale or inapplicable request is a conflict:
+
+```csharp
+app.MapPost("/operations/outbox/{messageId:guid}/retry", async (Guid messageId,
+    long expectedRevision, ExportDbContext database,
+    IOutboxDeadLetters<ExportDbContext> deadLetters, CancellationToken cancellationToken) =>
+{
+    await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+    var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(), "exports.render",
+        messageId, expectedRevision, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return result == OutboxRetryResult.Retried ? Results.NoContent() : Results.Conflict();
+}).RequireAuthorization("outbox-operator");
+```
+
 IOutboxDeadLetters requires no producer, publisher or worker. Each operation runs SQL on the
 caller's open transaction, and the caller commits. Any transaction on the outbox's database
 works: a Dapper caller passes its own, and an EF caller passes the one it began through its
@@ -231,8 +265,7 @@ legal lifecycle protocol: a credential able to set dead_lettered_at can issue ar
 to clear it. Database grants/row security and trusted application authority remain separate
 obligations.
 
-The [outbox host fixture](../tests/Fixtures/OutboxHost/README.md) supplies fixed-route
-operator endpoints and HTTP policy. Provider/process tests cover native completion/accounting
+Provider/process tests cover native completion/accounting
 supervision, cancellation, backend loss and fresh-process recovery. Read-only
 [backlog snapshots](outbox-observability.md) and separately authorized
 [completed-outbox retention](outbox-retention.md) have their own contracts.

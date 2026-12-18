@@ -122,6 +122,22 @@ if (item is not null)
 await transaction.CommitAsync(cancellationToken);
 ```
 
+An HTTP operator endpoint is consumer code. Here the authorization policy runs before the
+endpoint resolves the store, and the request names the receipt and revision it observed:
+
+```csharp
+app.MapPost("/operations/inbox/{messageId:guid}/retry", async (Guid messageId,
+    Guid expectedReceiptId, long expectedRevision, RenderDbContext database,
+    IInboxDeadLetters<RenderDbContext> deadLetters, CancellationToken cancellationToken) =>
+{
+    await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+    var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(), "rendering.jobs",
+        "exports", messageId, expectedReceiptId, expectedRevision, cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return result == InboxRetryResult.Retried ? Results.NoContent() : Results.Conflict();
+}).RequireAuthorization("inbox-operator");
+```
+
 IInboxDeadLetters runs each operation as SQL on the caller's open transaction, and the caller
 commits. Any transaction on the inbox's database works: a Dapper caller passes its own, and an
 EF caller passes the one it began through its context, so the consumer's EF interceptor still
@@ -199,4 +215,4 @@ one. Column grants cannot distinguish trusted processor SQL
 from arbitrary SQL issued by the credential holder. Review application authority and row security
 explicitly. Restricted roles need explicit grants; finite provisioning is not a role reconciler
 and startup performs no DDL. [Sales setup](../../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md)
-and the [operator fixture](../tests/Fixtures/InboxHost/README.md) show consumers.
+shows a consumer.

@@ -127,8 +127,5 @@ supervisor. The Kafka proofs run in process against PostgreSQL and an `apache/ka
 They need Docker Engine. Tests use private databases, queues
 and topics and terminate only their own processes.
 
-HTTP/operator hosts and the finite broker journey are
-[test fixtures](../../tests/Fixtures/README.md), not advertised applications.
-Their tests cover operator auth and injected failures.
 The [workflow deployment fixture](../../tests/Fixtures/WorkflowDeployment/README.md)
 supplies literal input and reply JSON. Its test hooks are consumer proof code.
