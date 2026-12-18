@@ -67,8 +67,7 @@ not guarantee reading data stored by earlier Gloaming versions; see
 ## Develop
 
 Use the .NET SDK pinned by `global.json`, Node 24 for repository/release tools, and a
-Docker-compatible runtime for provider/process tests. Rootless Podman works through its
-user socket.
+Docker Engine for provider/process tests.
 
 **[Find and run tests](tests/README.md):** library suites live under each
 `src/Gloaming.*/tests` directory. Root `tests` covers cross-family composition and architecture;

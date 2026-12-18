@@ -4,7 +4,7 @@
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-The suite needs a container engine for PostgreSQL and RabbitMQ through Testcontainers; see
+The suite needs Docker Engine for PostgreSQL and RabbitMQ through Testcontainers; see
 [development setup](../../../docs/development.md). Shared PostgreSQL, RabbitMQ and process
 helpers come from the [test support projects](../../../tests/Support/).
 
