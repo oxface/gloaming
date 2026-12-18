@@ -17,7 +17,11 @@ public sealed record EventSourcingStorageOptions
     /// <summary>
     /// The most UTF-8 bytes of JSON text an event payload in this table can have, 1 MiB
     /// (<see cref="JsonAdmission.DefaultMaximumBytes"/>) unless set. Appends and the event-stream
-    /// save guard refuse a larger payload; it must be positive.
+    /// save guard refuse a larger payload with <see cref="System.Text.Json.JsonException"/>
+    /// (<c>The event payload exceeds &lt;n&gt; bytes of JSON text.</c>): an append refuses it
+    /// before it tracks anything, and the guard before EF sends write commands. It must be
+    /// positive; otherwise <c>ConfigureEventSourcingStorage</c> throws
+    /// <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
     public int MaximumPayloadBytes { get; init; } = JsonAdmission.DefaultMaximumBytes;
 }

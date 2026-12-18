@@ -440,8 +440,10 @@ Messages and contribution values are limited to 64 JSON containers; no data rewr
 Each store that writes them also limits their JSON text to its budget, 1 MiB of UTF-8 unless the
 store sets another, counted as given. Event store appends apply the same depth and size limits to
 event payloads; audit entries apply the depth limit to their details, and audit staging the size
-limit. None of these values can repeat a property name within an object. Readers of retained rows
-don't apply the size budget. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
+limit. None of these values can repeat a property name within an object or contain a number whose
+positional form is more than 32 characters longer than written, so values such as `1e40`, and
+`double.MaxValue` as `System.Text.Json` writes it, are refused. Readers of retained rows don't
+apply the size budget. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
 `Gloaming.Auditing.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
 as a dependency; it implements these limits and does not rewrite stored JSON
 ([durable JSON admission](adr/0034-durable-json-admission.md)).

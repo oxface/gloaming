@@ -151,6 +151,10 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     }
 
     /// <summary>Proposes the aggregate accepted pending batch, stream metadata and required inline state against its observed version; does not save or commit.</summary>
+    /// <exception cref="System.Text.Json.JsonException">
+    /// An encoded payload fails <c>Gloaming.Json</c> admission or is longer than the events
+    /// table's <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/>; nothing is tracked.
+    /// </exception>
     public Task<EventAppendResult> AppendAsync(
         TAggregate aggregate,
         CancellationToken cancellationToken = default

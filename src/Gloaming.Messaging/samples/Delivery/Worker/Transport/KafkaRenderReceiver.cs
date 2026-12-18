@@ -39,7 +39,8 @@ public sealed class KafkaRenderReceiver(
 
     /// <summary>
     /// Admits trusted transport metadata and the render command before durable intake. Every
-    /// permanent admission failure is an <see cref="InvalidDataException"/>.
+    /// permanent failure here is an <see cref="InvalidDataException"/>; inbox intake checks the
+    /// payload's size afterwards (see <see cref="ReceiveAsync"/>).
     /// </summary>
     public static IncomingMessage Parse(ConsumeResult<byte[], byte[]> record)
     {
@@ -92,7 +93,9 @@ public sealed class KafkaRenderReceiver(
     /// not: a group with no committed position then starts after the record). If the intake had
     /// committed, the inbox reports the redelivery as already received. A failure of the
     /// position commit itself leaves its outcome uncertain; either outcome is safe, because the
-    /// intake has already committed.
+    /// intake has already committed. A permanently inadmissible record fails before anything
+    /// commits: <see cref="Parse"/> throws <see cref="InvalidDataException"/>, or inbox intake
+    /// throws <see cref="System.Text.Json.JsonException"/> for a payload beyond the inbox's budget.
     /// </summary>
     public async Task<InboxReceiveResult> ReceiveAsync(
         ConsumeResult<byte[], byte[]> record,

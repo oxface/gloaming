@@ -173,8 +173,9 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 ## Payload admission
 
 Each event payload supports at most 64 nested JSON containers, only numbers and strings
-PostgreSQL JSONB can store, and no object that repeats a property name, which JSONB would
-collapse to its last value: the same rule as
+PostgreSQL JSONB can store, no object that repeats a property name, which JSONB would
+collapse to its last value, and no number whose positional form is more than 32 characters
+longer than written: the same rule as
 [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule). Its JSON text can
 also be at most the events table's budget in UTF-8 bytes, counted as given, whitespace and
@@ -189,9 +190,11 @@ model.ConfigureEventSourcingStorage<StreamRow, EventRow>(
 );
 ```
 
-`AppendAsync` rejects a violation with `JsonException` while it encodes the batch, before
-anything is tracked, even when the mapping's serializer or parser allowed more. The rule's
-limits are fixed constants, not options.
+`AppendAsync` rejects a violation, and a payload over the budget, with `JsonException` while it
+encodes the batch, before anything is tracked, even when the mapping's serializer or parser
+allowed more; the size message is `The event payload exceeds <n> bytes of JSON text.` The rule's
+limits are fixed constants, not options. `ConfigureEventSourcingStorage` throws
+`ArgumentOutOfRangeException` for a budget that is not positive.
 
 The [save guard](#model-and-save-boundary), registered as the `event-streams` capability,
 admits again every inserted row of an envelope type that
@@ -388,6 +391,10 @@ reads both in one statement; history range gaps/order, missing or extra trailing
 time regression use EventHistoryException. Expected-version mismatch, and state ahead of a
 header the caller read separately for InlineStateReader.ReadAsync, use
 DbUpdateConcurrencyException.
+An inadmissible or over-budget payload uses `JsonException` (see
+[payload admission](#payload-admission)), and a non-positive
+`EventSourcingStorageOptions.MaximumPayloadBytes` makes `ConfigureEventSourcingStorage` throw
+`ArgumentOutOfRangeException`.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
 Equal UTC recorded times are allowed.

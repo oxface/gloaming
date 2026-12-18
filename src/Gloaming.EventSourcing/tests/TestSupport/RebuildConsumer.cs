@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.Json;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
@@ -41,15 +42,24 @@ public sealed class BalanceRow : IInlineStateRecord
 
 // The options carry the database (UseLedger), so pooled and container-built contexts keep EF's
 // single-options constructor. The JSON columns are the consumer's mapping for that database.
-public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
+public class LedgerDatabase : DbContext
 {
-    private readonly TestDatabase provider = LedgerOptions.Provider(options);
+    private readonly TestDatabase provider;
+
+    public LedgerDatabase(DbContextOptions<LedgerDatabase> options)
+        : this((DbContextOptions)options) { }
+
+    // A derived context maps the same tables with its own events-table payload budget.
+    protected LedgerDatabase(DbContextOptions options)
+        : base(options) => provider = LedgerOptions.Provider(options);
+
+    protected virtual int MaximumPayloadBytes => JsonAdmission.DefaultMaximumBytes;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var model = modelBuilder;
         model.ConfigureEventSourcingStorage<LedgerStream, StoredEventRecord>(
-            new() { Schema = "ledger" }
+            new() { Schema = "ledger", MaximumPayloadBytes = MaximumPayloadBytes }
         );
         provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
         var balance = model.Entity<BalanceRow>();

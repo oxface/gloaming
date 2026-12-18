@@ -130,9 +130,9 @@ services.AddScoped<IAudit<SalesDbContext>>(provider =>
 ```
 
 The budget bounds the text written, not what a later read materializes: on PostgreSQL, JSONB
-renders numbers in exponent notation in full, up to 32 characters longer each. Admission doesn't
-decide which fields are safe to
-keep, so classify and minimize details.
+renders a space after every `,` and `:`, up to about one and a half times the text, and numbers
+written with an exponent in full, up to 32 characters longer each. Admission doesn't decide which
+fields are safe to keep, so classify and minimize details.
 
 ## Subject timeline index
 
@@ -238,8 +238,9 @@ trigger rewrites, rejects every later save in the transaction.
 | `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An added audit that `Stage` didn't create in this context lease, such as a queried row added again; an added audit saved outside its staging transaction; or any save while the staging transaction is current but its native transaction has ended. |
 | `InvalidOperationException`: `Do not change a staged audit envelope.` | A tracked audit differs from its staged entry: any change while added, including the exact details JSON text, or a difference under the comparison above once saved. |
 | `InvalidOperationException`: `An unchanged audit participant must already match stored values in the original transaction.` | A saved audit's stored row is missing or differs: EF accepted it without saving it, a savepoint rollback undid it, or the database stores a value differently. |
+| `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maximumDetailsBytes` is not positive. |
 | `ArgumentException` or a subclass | An `AuditEntry` value is missing, blank, out of range or JSON `null`, or text fails the text rule; the exception names the parameter. |
-| `JsonException` | `details` fails [details admission](#details-admission). |
+| `JsonException` | `details` fails [details admission](#details-admission), or `Stage` finds its JSON text longer than the budget: `The audit details value exceeds <n> bytes of JSON text.` |
 
 EF, provider and concurrency failures propagate unchanged; no business fault classification is
 installed.

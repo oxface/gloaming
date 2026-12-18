@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
+using Gloaming.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
@@ -24,6 +25,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
 
     private const string ValidV1 =
         "{\"ExportRequestId\":\"a1fbbfda-a359-4f29-9bc6-f8c9349f515c\",\"Pages\":3}";
+
+    private const string Oversize = "oversize";
 
     [Theory]
     [InlineData(
@@ -59,6 +62,8 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         null,
         true
     )]
+    // A well-formed, admissible envelope one byte beyond the inbox's budget.
+    [InlineData("exports", 1, Oversize)]
     public async Task PermanentlyInadmissibleBrokerWorkIsRejectedWithoutRequeueAndLaterWorkProceeds(
         string producer,
         int schema,
@@ -80,6 +85,16 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 ["x-dead-letter-routing-key"] = deadLetters,
             }
         );
+        bool oversize = json == Oversize;
+        if (oversize)
+        {
+            string prefix = ValidV1[..^1] + ",\"Note\":\"";
+            json =
+                prefix
+                + new string('x', JsonAdmission.DefaultMaximumBytes + 1 - prefix.Length - 2)
+                + "\"}";
+        }
+
         string id = Guid.NewGuid().ToString();
         var properties = new BasicProperties
         {
@@ -115,7 +130,10 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         );
         var rejected = await DeliveryAsync(channel, queue);
         Assert.Null(await intake.ReceiveAsync(rejected, Token));
-        Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
+        if (oversize)
+            Assert.Equal(id, RabbitMqRenderReceiver.Parse(rejected).MessageId.ToString());
+        else
+            Assert.Throws<InvalidDataException>(() => RabbitMqRenderReceiver.Parse(rejected));
         await using (var read = DeliveryRows.Create(receiver))
             Assert.Empty(await read.Set<InboxRow>().ToArrayAsync(Token));
         await using (var read = RenderDbContext.Create(receiver))
