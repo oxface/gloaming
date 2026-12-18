@@ -116,14 +116,15 @@ evidence. Do not reinterpret them as sortable IDs or regenerate them after evide
 ## Calendar compatibility, cancellation and deployment
 
 Definitions retain consumer version, anchor, expression/syntax or interval, missed policy/bound,
-zone ID, caller-attested rule-data version and the actual immutable zone object's serialized-text
-hash. A cron definition also retains the Cronos informational version, because Cronos computes its
-occurrences. An interval definition is UTC tick arithmetic, so it retains no evaluator version. No
-definition retains the .NET runtime version: a servicing patch, or a rolling deployment across one,
-leaves interval generations planning, and cron generations too unless it changes the serialized
-zone. Planning requires an exact match before progress changes. A changed zone, rules version or
-Cronos version therefore refuses a cron generation, including conservative serialization
-differences. There is no automatic "compatible" upgrade or silent recomputation of committed UTC
+zone ID, caller-attested rule-data version and a hash of the zone's rules: its ID, base offset and
+adjustment rules, without the display names, which the runtime localizes from the UI culture and
+ICU data. A cron definition also retains the Cronos informational version, because Cronos computes
+its occurrences. An interval definition is UTC tick arithmetic, so it retains no evaluator version.
+No definition retains the .NET runtime version: a servicing patch, or a rolling deployment across
+one, leaves interval generations planning, and cron generations too unless it changes the zone's
+rules. Planning requires an exact match before progress changes. A changed zone, rules version or
+Cronos version therefore refuses a cron generation, including a change in how the host represents
+the same rules. There is no automatic "compatible" upgrade or silent recomputation of committed UTC
 occurrences.
 
 To change such an input, pin it first (the zone data source and the Gloaming or Cronos package
@@ -134,14 +135,15 @@ transactions. Choose the new anchor and missed policy so the new generation does
 occurrences the old one already released. New generations derive new occurrence and delivery
 identities; released finite work of the old generation is unaffected.
 
-The serialized-zone hash is a conservative mismatch check, **not** a portable complete semantic
+The zone-rules hash is a conservative mismatch check, **not** a portable complete semantic
 fingerprint or a restorable frozen rules snapshot. The consumer verifies/pins the actual time-zone
 data source loaded by its host and passes its immutable artifact identity as `rulesVersion`.
 Include configured TZDIR or the platform's actual source in that attestation. The library does not
 modify process-wide zone settings, load arbitrary rule files or infer a trusted tzdata version.
 A move to another platform can load different rules under the same zone ID; attest it as a rules
-change. The provider tests change a zone's rules under the same zone ID and rules version and
-prove refusal before stored progress or occurrences change. They also prove that a stored
+change. The provider tests change each hashed part of a zone (base offset, rule dates, deltas and
+both transitions) under the same zone ID and rules version and prove refusal before stored progress
+or occurrences change; a change of display names alone still plans. They also prove that a stored
 definition carries no runtime version, that an interval's carries no Cronos version, and that a
 cron generation still refuses another Cronos version.
 

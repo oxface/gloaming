@@ -27,13 +27,14 @@ candidate. Skip and bounded earliest CatchUp are explicit alternatives. One futu
 armed. Clock regression refuses planning. The complete generation and nominal UTC instant derive
 stable versioned identities; native retained keys enforce uniqueness.
 
-Retain the definition, the caller-attested rule-data identity, the serialized zone's hash and, for
-cron definitions, the Cronos version. No definition retains the .NET runtime version: interval
-definitions are UTC tick arithmetic, and for cron the zone hash covers the zone object the runtime
-loaded, so a servicing patch refuses a cron generation only when it changes that object. An exact
-mismatch refuses planning before progress changes. Serialized zone text is a conservative object
-mismatch check, not a portable complete semantic fingerprint or frozen restorable calendar.
-Consumers pin and verify their actual host data source. Planned UTC occurrences are immutable.
+Retain the definition, the caller-attested rule-data identity, a hash of the zone's rules (ID, base
+offset and adjustment rules, without the localized display names) and, for cron definitions, the
+Cronos version. No definition retains the .NET runtime version: interval definitions are UTC tick
+arithmetic, and for cron the zone hash covers the rules of the zone the runtime loaded, so a
+servicing patch refuses a cron generation only when it changes those rules. An exact mismatch
+refuses planning before progress changes. The zone-rules hash is a conservative mismatch check, not
+a portable complete semantic fingerprint or frozen restorable calendar. Consumers pin and verify
+their actual host data source. Planned UTC occurrences are immutable.
 
 Stop disables planning and suppresses pending finite work in bounded resumable transactions.
 Released work cannot be recalled. Consumers choose current-generation relevance in their own
