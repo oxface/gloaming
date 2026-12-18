@@ -7,16 +7,9 @@ namespace Gloaming.Json.Tests;
 // suite checks these limits against an actual server; this suite checks each edge.
 public sealed class StorabilityTests
 {
+    // Zero renders as "0" whatever its exponent, so these reach the exponent bound. The limits on
+    // digits are reached within the expansion bound below.
     [Theory]
-    [InlineData("1e131071")]
-    [InlineData("-1e131071")]
-    [InlineData("9.99e131071")]
-    [InlineData("1.000e131071")]
-    [InlineData("0.1e131072")]
-    [InlineData("1e-16383")]
-    [InlineData("-1e-16383")]
-    [InlineData("1.5e-16382")]
-    [InlineData("0e-16383")]
     [InlineData("0e131073")]
     [InlineData("0e1073741822")]
     [InlineData("-0.0E+1073741822")]
@@ -42,7 +35,114 @@ public sealed class StorabilityTests
     [InlineData("0e99999999999999999999999999999999")]
     public void NumbersBeyondPostgresNumericLimitsAreRejected(string json)
     {
-        AssertRejected(json);
+        AssertOutsideNumeric(json);
+    }
+
+    // Each limit is reached with an exponent of at most 32 more digits than are written, and
+    // one more digit is outside numeric's range.
+    [Fact]
+    public void DigitsAtTheNumericLimitsWithinTheExpansionBoundAreAdmitted()
+    {
+        string integer = "1" + new string('0', 131_040);
+        AssertAccepted(integer + "e31");
+        AssertAccepted("-" + integer + "e31");
+        AssertOutsideNumeric(integer + "e32");
+
+        string fraction = "0." + new string('0', 16_350) + "1";
+        AssertAccepted(fraction + "e-32");
+        AssertAccepted("-" + fraction + "e-32");
+        AssertOutsideNumeric(fraction + "e-33");
+
+        string zero = "0." + new string('0', 16_350);
+        AssertAccepted(zero + "e-33");
+        AssertOutsideNumeric(zero + "e-34");
+    }
+
+    // PostgreSQL stores and renders every jsonb number positionally. A number may render at most
+    // 32 characters longer than written, so a store's size budget also bounds what reads render.
+    [Theory]
+    [InlineData("1e35")]
+    [InlineData("-1e35")]
+    [InlineData("1.5e36")]
+    [InlineData("1e-35")]
+    [InlineData("-1e-35")]
+    [InlineData("0e-35")]
+    [InlineData("12345e-39")]
+    [InlineData("1E+35")]
+    [InlineData("1E+36")]
+    [InlineData("0.0e-36")]
+    public void NumbersThatRenderAtMost32CharactersLongerAreAdmitted(string json)
+    {
+        AssertAccepted(json);
+    }
+
+    [Theory]
+    [InlineData("1e36")]
+    [InlineData("-1e36")]
+    [InlineData("1.5e38")]
+    [InlineData("1e-36")]
+    [InlineData("-1e-36")]
+    [InlineData("0e-36")]
+    [InlineData("0.0e-37")]
+    [InlineData("12345e-40")]
+    [InlineData("1E+37")]
+    [InlineData("1e131000")]
+    [InlineData("1e131071")]
+    [InlineData("-1e131071")]
+    [InlineData("9.99e131071")]
+    [InlineData("1.000e131071")]
+    [InlineData("0.1e131072")]
+    [InlineData("1e-16383")]
+    [InlineData("-1e-16383")]
+    [InlineData("1.5e-16382")]
+    [InlineData("0e-16383")]
+    public void NumbersThatRenderMoreThan32CharactersLongerAreRejected(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        Assert.Equal(
+            "The value contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.",
+            Assert
+                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
+                .Message
+        );
+    }
+
+    // System.Text.Json writes doubles of magnitude in [1e-4, 1e17) positionally and others with
+    // an exponent; the bound admits every double in [1e-35, 1e37), not 1e37, double.MaxValue or
+    // double.Epsilon.
+    [Theory]
+    [InlineData(1e36, true)]
+    [InlineData(-9.87654321e36, true)]
+    [InlineData(1e-35, true)]
+    [InlineData(6.02214076e23, true)]
+    [InlineData(3.4028234663852886e38, true)]
+    [InlineData(1e37, false)]
+    [InlineData(1e-36, false)]
+    [InlineData(double.MaxValue, false)]
+    [InlineData(double.Epsilon, false)]
+    public void SerializedDoublesAreAdmittedWithinTheExpansionBound(double number, bool admitted)
+    {
+        var value = JsonSerializer.SerializeToElement(number);
+
+        if (admitted)
+            Assert.Equal(value.GetRawText(), JsonAdmission.Admit(value, "value").GetRawText());
+        else
+            Assert.Throws<JsonException>(() => JsonAdmission.Admit(value, "value"));
+    }
+
+    [Fact]
+    public void ExpansionRejectionNamesTheCallersSubjectWithoutTheValue()
+    {
+        using var document = JsonDocument.Parse("{\"amount\":1e131000}");
+
+        var rejection = Assert.Throws<JsonException>(() =>
+            JsonAdmission.Admit(document.RootElement, "audit detail")
+        );
+        Assert.Equal(
+            "The audit detail contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.",
+            rejection.Message
+        );
     }
 
     // System.Text.Json parses these documents without validating the UTF-8 inside strings.
@@ -90,9 +190,9 @@ public sealed class StorabilityTests
     public void LiteralDigitsAtTheNumericLimitsAreAdmittedAndOneMoreIsRejected()
     {
         AssertAccepted("1" + new string('0', 131_071));
-        AssertRejected("1" + new string('0', 131_072));
+        AssertOutsideNumeric("1" + new string('0', 131_072));
         AssertAccepted("0." + new string('0', 16_383));
-        AssertRejected("0." + new string('0', 16_384));
+        AssertOutsideNumeric("0." + new string('0', 16_384));
     }
 
     [Fact]
@@ -160,5 +260,18 @@ public sealed class StorabilityTests
     {
         using var document = JsonDocument.Parse(Encoding.UTF8.GetBytes(json));
         Assert.ThrowsAny<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
+    }
+
+    // The numeric range is checked before the expansion bound, so these keep their own message.
+    private static void AssertOutsideNumeric(string json)
+    {
+        using var document = JsonDocument.Parse(Encoding.UTF8.GetBytes(json));
+        Assert.StartsWith(
+            "The value contains a number outside PostgreSQL's numeric range",
+            Assert
+                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
+                .Message,
+            StringComparison.Ordinal
+        );
     }
 }

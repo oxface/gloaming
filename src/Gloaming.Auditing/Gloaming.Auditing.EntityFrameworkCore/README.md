@@ -130,7 +130,8 @@ services.AddScoped<IAudit<SalesDbContext>>(provider =>
 ```
 
 The budget bounds the text written, not what a later read materializes: on PostgreSQL, JSONB
-renders numbers in exponent notation in full. Admission doesn't decide which fields are safe to
+renders numbers in exponent notation in full, up to 32 characters longer each. Admission doesn't
+decide which fields are safe to
 keep, so classify and minimize details.
 
 ## Subject timeline index
