@@ -52,10 +52,13 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Equal(Beta, row.WorkspaceKey);
     }
 
+    // With automatic detection off the guard reads the states the tracker holds. A removal is
+    // Deleted without detection, and its changed owner is still rejected; an undetected edit is
+    // left Unchanged until the consumer detects it.
     [Theory]
     [InlineData(EntityState.Modified)]
     [InlineData(EntityState.Deleted)]
-    public void ChangingOwnershipIsRejectedEvenWithAutomaticDetectionDisabled(EntityState state)
+    public void ChangingOwnershipIsRejectedOnceTheTrackerHoldsTheChange(EntityState state)
     {
         using var context = new GuidConsumerContext(Options(), Alpha);
         AccountReference row = Row(Alpha);
@@ -64,10 +67,18 @@ public abstract class OwnershipTests(TestDatabase provider)
         row.WorkspaceKey = Beta;
         if (state == EntityState.Deleted)
             context.Remove(row);
+        else
+        {
+            context.ValidateDetectedTenantChanges();
+            Assert.Equal(EntityState.Unchanged, context.Entry(row).State);
+            context.ChangeTracker.DetectChanges();
+        }
+
         var failure = Assert.Throws<TenantOwnershipException>(() =>
             context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.OwnershipChanged, failure.Reason);
+        Assert.Equal(state, context.Entry(row).State);
         Assert.False(context.ChangeTracker.AutoDetectChangesEnabled);
     }
 

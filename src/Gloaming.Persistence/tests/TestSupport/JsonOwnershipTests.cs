@@ -29,7 +29,6 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
             var row = await context.Documents.SingleAsync(Token);
             Assert.Null(row.Draft.SelectedType);
             Assert.Equal(Priority.High, row.Draft.Requirements[0].Priority);
-            context.ChangeTracker.AutoDetectChangesEnabled = false;
             row.Content = row.Content with
             {
                 Levels =
@@ -57,7 +56,6 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
             ];
             await SaveAsync(context, asynchronous);
             Assert.Equal(EntityState.Unchanged, context.Entry(row).State);
-            Assert.False(context.ChangeTracker.AutoDetectChangesEnabled);
         }
 
         await using (var context = Open(connection, "alpha"))
@@ -99,6 +97,8 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
         );
     }
 
+    // With automatic detection off, the foreign edit is neither checked nor written until the
+    // consumer detects it; then the guard rejects it.
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -123,6 +123,8 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
                 Description = "Foreign edit",
             };
 
+        Assert.Equal(0, await SaveAsync(context, asynchronous));
+        context.ChangeTracker.DetectChanges();
         var error = await Assert.ThrowsAsync<TenantOwnershipException>(() =>
             SaveAsync(context, asynchronous)
         );

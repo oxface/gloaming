@@ -356,6 +356,44 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
         await ExpectedAsync(connection, 0, 0, 0);
     }
 
+    // Staging detects only the occurrence it changes. With automatic detection off, a consumer edit
+    // nobody detected stays Unchanged and the same save doesn't write it, as in native EF.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StagingLeavesUndetectedConsumerEditsUnchanged(bool asynchronous)
+    {
+        string connection = await SetupAsync();
+        await SeedAsync(connection);
+        await using (var seed = Open(connection))
+        {
+            seed.Add(new Effect { Id = 1, Note = "stored" });
+            await seed.SaveChangesAsync(Token);
+        }
+
+        await using (var database = Open(connection))
+        {
+            database.ChangeTracker.AutoDetectChangesEnabled = false;
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var effect = await database.Set<Effect>().SingleAsync(Token);
+            effect.Note = "undetected";
+            Assert.Equal(
+                DueIntentSuppression.Suppressed,
+                await new PostgresDueIntents<ContractDatabase>(database, Outbox).SuppressAsync(
+                    Key(),
+                    Token
+                )
+            );
+            Assert.Equal(EntityState.Unchanged, database.Entry(effect).State);
+            Assert.Equal(1, await SaveAsync(database, asynchronous));
+            await transaction.CommitAsync(Token);
+        }
+
+        await ExpectedAsync(connection, 1, 0, 1, DueIntentState.Cancelled);
+        await using var read = Open(connection);
+        Assert.Equal("stored", (await read.Set<Effect>().SingleAsync(Token)).Note);
+    }
+
     private async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
@@ -626,6 +664,7 @@ public sealed class DueIntentContractTests(PostgreSqlFixture postgres)
     private sealed class Effect
     {
         public int Id { get; set; }
+        public string? Note { get; set; }
     }
 
     private sealed class FaultyDatabase(DbContextOptions<FaultyDatabase> options, string fault)

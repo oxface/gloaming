@@ -247,8 +247,14 @@ public static class RelationalOwnershipJourney
             return context;
         }
 
-        Task<int> Save(RelationalDocumentsContext context, bool asynchronous) =>
-            asynchronous ? context.SaveChangesAsync(token) : Task.FromResult(context.SaveChanges());
+        // Automatic detection is off, so the consumer detects its edits before each save.
+        Task<int> Save(RelationalDocumentsContext context, bool asynchronous)
+        {
+            context.ChangeTracker.DetectChanges();
+            return asynchronous
+                ? context.SaveChangesAsync(token)
+                : Task.FromResult(context.SaveChanges());
+        }
 
         async Task Guarded(
             RelationalDocumentsContext context,

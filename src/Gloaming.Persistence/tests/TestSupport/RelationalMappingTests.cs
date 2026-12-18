@@ -18,14 +18,13 @@ public abstract class RelationalMappingTests(TestDatabase provider)
             : new RelationalDocumentsContext(Options(), "alpha");
         var row = new RelationalDocumentRow { Id = Guid.NewGuid(), Tenant = "beta" };
         context.Attach(row);
-        context.ChangeTracker.AutoDetectChangesEnabled = false;
         row.Review.Notes.Summary = "foreign nested change";
         var failure = Assert.Throws<TenantOwnershipException>(() =>
             context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
         Assert.Equal(EntityState.Modified, context.Entry(row).State);
-        Assert.False(context.ChangeTracker.AutoDetectChangesEnabled);
+        Assert.True(context.ChangeTracker.AutoDetectChangesEnabled);
     }
 
     [Theory]

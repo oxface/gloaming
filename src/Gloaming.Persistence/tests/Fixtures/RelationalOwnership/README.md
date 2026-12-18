@@ -8,7 +8,8 @@ context configures ownership before all complex values, using the same public AP
 
 [RelationalOwnershipJourney](RelationalOwnershipJourney.cs) is an executable consumer with
 no test-framework dependency. Both native save paths run with automatic change detection
-disabled. It checks insert/reload/replacement, nullable leaves, nested-only edits, root/nested
+disabled, and the consumer calls `DetectChanges()` before each save. It checks
+insert/reload/replacement, nullable leaves, nested-only edits, root/nested
 optional absence/presence/replacement/removal, mixed JSON and JSON-only edits, named filters,
 foreign insert/attached update/delete, loaded foreign nested-only edits, tenant-key mutation,
 forged detached nested-only update/delete, same-owner detached delete and rollback. Forged
@@ -30,7 +31,8 @@ collections, converted scalar payload leaves and optional values with a discrimi
 The native and guarded DDL must match. The consumer maps one root array to jsonb on PostgreSQL;
 the other providers store primitive collections as JSON text. Provider proofs check replacement, in-place
 mutations, optional presence/removal and foreign-write/concurrency refusal with automatic
-detection disabled through both save paths and both registration orders.
+detection disabled, detected before each save, through both save paths and both registration
+orders.
 
 [Graph regressions](../../TestSupport/MappingBoundaryTests.cs) prove that EF
 accepts separate-table owned references/collections and TPH/TPT/TPC, while ownership rejects

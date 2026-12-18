@@ -78,21 +78,29 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 
 ## Execution and extension
 
-Both native sync and async paths run selected Prepare bindings, run one full change-detection
-pass, then run Validate bindings with automatic change detection suspended, so a validator's
-`Entries()` call doesn't scan the tracker again; EF's own detection still runs after the save
-coordinator when automatic detection is on. The save coordinator adds only that one pass. A
-guard that calls `DetectChanges()` itself still scans: a staged-participation scope's `Verify`
-(workflows, due intents, contributions and recurrence) does. The
+Both native sync and async paths run selected Prepare bindings, then selected Validate bindings.
+Registration order is preserved within each phase. Validators therefore see handler-created work
+even when registered first, and inspect the proposal rather than change it. Async validation
+defaults to the sync callback; asynchronous preparation supplies its own path. Domain handlers
+lacking sync support reject sync saves.
+
+When the plan has a Validate binding and automatic change detection is on, the save coordinator
+runs one full change-detection pass before the validators and suspends automatic detection while
+they run, so a validator's `Entries()` call doesn't scan the tracker again; EF's own detection
+still runs after the save coordinator. That pass is the only one the save coordinator adds, and a
+plan with Prepare bindings only adds none. Prepare bindings run with automatic detection as the
+consumer set it, so one that reads `Entries()` still scans when it is on.
+
+With automatic detection off, the save coordinator detects nothing, as native EF doesn't:
+bindings and the save see only the states the tracker already holds. An undetected edit to an
+`Unchanged` entry is neither validated nor saved; `Added` entries and properties already marked
+modified are checked and written with their current values. Call `ChangeTracker.DetectChanges()`
+before saving, as native EF requires; a reaction handler that edits tracked entities directly does
+the same. With it off, Gloaming's own staging operations detect only the rows they change
+(`Entry(row).DetectChanges()`), and staged-participation guards detect nothing. The
 [workflow composition proof](../Gloaming.Messaging/tests/WorkflowBehaviour/WorkflowBehaviour.ChangeDetection.cs)
-saves a context with automatic detection off. The workflow stages tracked changes; the
-outbox and inbox storage uses the native transaction and stages nothing in EF. Only the
-workflow capability declares a guard there, so the save scans twice: once in the save
-coordinator and once in the workflow guard. Registration order is preserved within each phase.
-Validators therefore see handler-created work even when registered first, and inspect the
-detected proposal rather than change it. Async validation defaults to the sync callback;
-asynchronous preparation supplies its own path. Domain handlers lacking sync support reject
-sync saves.
+saves a workflow turn with automatic detection on and off: the save scans the tracker twice with
+it on, once in the save coordinator and once in EF, and not at all with it off.
 
 Feature authors declare RequireGloamingCapability(key, registration) during model construction and
 register TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal,
@@ -142,8 +150,9 @@ internal sealed class ReservationParticipation
         {
             scope.RequireTransaction();
             database.Add(row);
-            database.ChangeTracker.DetectChanges();
-            scope.Add(new(row, database.Entry(row).CurrentValues.Clone()));
+            var entry = database.Entry(row);
+            entry.DetectChanges();
+            scope.Add(new(row, entry.CurrentValues.Clone()));
         }
         catch
         {
@@ -212,7 +221,9 @@ these obligations:
   as a read of a row it changed with native SQL, calls `Fail` when it rejects. A latched lease
   rejects every later staging operation and save; the caller rolls back, disposes the context and
   retries the whole operation from fresh state.
-- **Value comparison.** Clone snapshots after change detection. `ParticipantValues.Matches`
+- **Value comparison.** Clone snapshots after detecting the staged row with
+  `Entry(row).DetectChanges()`. Don't scan the whole tracker: with automatic detection off, that
+  would detect the consumer's own edits for it. `ParticipantValues.Matches`
   treats two `JsonElement` values as equal only when both are defined and structurally equal, two
   `DateTimeOffset` values only when instant and offset are equal, and other values through the
   property's value comparer. A `PropertyComparison` override decides individual properties and

@@ -144,8 +144,9 @@ public static class RequiredInlineStateExtensions
             ))
             .ToArray();
 
-    // The registered capability's guard; it reads no database. The save coordinator has already
-    // detected changes and suspended automatic detection, so Entries() doesn't scan again.
+    // The registered capability's guard; it reads no database. With automatic detection on, the
+    // save coordinator has already detected changes and suspended detection, and with it off
+    // nothing detects, so Entries() doesn't scan again either way.
     // Inserted rows of a registered envelope type need a payload that AppendAsync would admit; an
     // inadmissible one throws JsonException.
     internal static void ValidateEventStreamChanges(this DbContext database)

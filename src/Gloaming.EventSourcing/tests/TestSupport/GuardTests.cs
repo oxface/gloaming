@@ -81,49 +81,78 @@ public abstract class GuardTests(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id, 20, 3);
     }
 
-    // The save coordinator scans the tracker once per save and the event-stream guards add no
-    // scan of their own. With automatic detection off, that one scan is what makes a property
-    // edit visible; with it on, EF scans once more after the save coordinator.
+    // The event-stream guards add no scan of their own. With automatic detection on, the save
+    // coordinator scans once for them and EF once more after it. With it off nothing scans the
+    // tracker: the append and the rebuild detect the stream header they change, so the save
+    // still writes it, and a consumer edit counts only once the consumer detects it.
     [Theory]
     [InlineData("append", true)]
     [InlineData("append", false)]
     [InlineData("rebuild", true)]
     [InlineData("rebuild", false)]
-    public async Task TheGuardDetectsChangesOncePerSave(string save, bool autoDetect)
+    public async Task TheGuardScansOnlyWithAutomaticDetection(string save, bool autoDetect)
     {
         var (connection, id) = await SeedAsync(provider);
         if (save == "rebuild")
             await ExecuteAsync(provider, connection, SetStateSql(provider, "[]"));
 
-        await using var database = Open(provider, connection);
-        database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        Guid stamp = await StampAsync();
+        await using (var database = Open(provider, connection))
+        {
+            database.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            if (save == "append")
+            {
+                var store = new LedgerStore(database);
+                var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+                ledger.Move(5);
+                await store.AppendAsync(ledger, Token);
+                await database.SaveChangesAsync(Token);
+            }
+            else
+            {
+                await new LedgerRebuilder(database).RebuildAsync(id, Token);
+            }
+
+            Assert.Equal(autoDetect ? 2 : 0, database.SaveDetections);
+            await transaction.CommitAsync(Token);
+        }
 
         if (save == "append")
-        {
-            var store = new LedgerStore(database);
-            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
-            ledger.Move(5);
-            await store.AppendAsync(ledger, Token);
-            await database.SaveChangesAsync(Token);
-        }
+            await AssertCommittedAsync(provider, connection, id, 20, 3);
         else
+            await AssertCommittedAsync(provider, connection, id);
+
+        // Both writes replace the header's concurrency stamp, which only the header's own
+        // detection makes EF write when automatic detection is off.
+        Assert.NotEqual(stamp, await StampAsync());
+
+        await using var tampering = Open(provider, connection);
+        tampering.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
+        await using var tamper = await tampering.Database.BeginTransactionAsync(Token);
+        (await tampering.Set<BalanceRow>().SingleAsync(Token)).State =
+            System.Text.Json.JsonSerializer.SerializeToElement(new Balance(99));
+        if (!autoDetect)
         {
-            await new LedgerRebuilder(database).RebuildAsync(id, Token);
+            Assert.Equal(0, tampering.SaveChanges());
+            Assert.Equal(0, tampering.SaveDetections);
+            tampering.ChangeTracker.DetectChanges();
         }
 
-        Assert.Equal(autoDetect ? 2 : 1, database.SaveDetections);
-
-        database.ChangeTracker.Clear();
-        (await database.Set<BalanceRow>().SingleAsync(Token)).State =
-            System.Text.Json.JsonSerializer.SerializeToElement(new Balance(99));
-        var error = Assert.Throws<InvalidOperationException>(() => database.SaveChanges());
+        var error = Assert.Throws<InvalidOperationException>(() => tampering.SaveChanges());
         Assert.Equal(
             "Aggregate state cannot change independently of its registered append.",
             error.Message
         );
-        Assert.Equal(1, database.SaveDetections);
-        await transaction.RollbackAsync(Token);
+        Assert.Equal(autoDetect ? 1 : 0, tampering.SaveDetections);
+        await tamper.RollbackAsync(Token);
+
+        async Task<Guid> StampAsync()
+        {
+            await using var observer = Open(provider, connection);
+            var header = await observer.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
+            return header.ConcurrencyStamp;
+        }
     }
 
     private sealed class SaveReads : DbCommandInterceptor

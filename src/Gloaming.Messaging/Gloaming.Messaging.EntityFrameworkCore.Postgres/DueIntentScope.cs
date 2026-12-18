@@ -26,8 +26,9 @@ internal sealed class DueIntentScope
 
     internal void Record(DbContext database, DueIntentRecord row, bool inserted)
     {
-        database.ChangeTracker.DetectChanges();
-        scope.Add(new Proposal(row, inserted, database.Entry(row).CurrentValues.Clone()));
+        var entry = database.Entry(row);
+        entry.DetectChanges();
+        scope.Add(new Proposal(row, inserted, entry.CurrentValues.Clone()));
     }
 
     // A release inserts its outbox row at once on the transaction, so no outbox row is staged here.

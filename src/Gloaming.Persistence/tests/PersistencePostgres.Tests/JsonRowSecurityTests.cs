@@ -32,7 +32,6 @@ public sealed class JsonRowSecurityTests(PostgreSqlFixture postgres)
             var row = await alpha.Database.Notes.IgnoreQueryFilters().SingleAsync(Token);
             Assert.Equal(proof.AlphaId, row.Id);
             Assert.NotNull(row.Detail);
-            alpha.Database.ChangeTracker.AutoDetectChangesEnabled = false;
             row.Detail.Parts[0] = new("Only nested JSON changed");
             await SaveAsync(alpha.Database, asynchronous);
             await transaction.CommitAsync(Token);
