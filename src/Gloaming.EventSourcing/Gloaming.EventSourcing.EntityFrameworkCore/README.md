@@ -324,6 +324,10 @@ nonfresh contexts are rejected; there is no adoption of another operation's tran
 | Failed | Other pre-commit failure, including integrity, scope creation or SQL errors. |
 | Indeterminate | Commit was attempted but acknowledgment failed/cancelled; no automatic retry. |
 
+Cancelled requires the provider to raise OperationCanceledException: on SQL Server, a save
+cancelled while it waits on a lock can surface as SqlClient's DbUpdateException instead, which
+returns Failed with that exception in Error.
+
 The result carries Attempts, optional CapturedHead and diagnostic Error. CapturedHead alone
 never establishes durability. Cleanup errors remain available in Error without replacing an
 acknowledged Completed status; inspect Error even after completion if cleanup diagnostics matter.
