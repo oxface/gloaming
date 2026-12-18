@@ -29,10 +29,6 @@ Use these executable examples at the adopted source revision:
 - [Wholesale API](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/README.md): native authentication, actor and tenant establishment, tenant-owned module rows and guarded writes.
 - [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/samples/PersistenceDemo/README.md): separate contexts, schemas and migration histories.
 
-The Personnel example's entities and membership/permission rules are disposable test policy.
-Its direct invocation proves neither HTTP authentication nor production RLS; use it to locate
-the native persistence and transaction composition.
-
 ## 2. Establish a request before resolving protected persistence
 
 Register native authentication/authorization and implement the application's actor resolver
