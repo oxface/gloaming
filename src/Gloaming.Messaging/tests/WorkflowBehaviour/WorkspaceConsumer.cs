@@ -231,9 +231,6 @@ public abstract partial class WorkflowBehaviour(
 
     internal const string FailedState = "Dispose failed workflow operation state before recovery.";
 
-    internal const string Discarded =
-        "Discard a failed capability operation; nested saving is unsupported.";
-
     internal const string Requirement =
         "Use the original active native transaction, with no ambient or enlisted transaction, for workflow operations.";
 

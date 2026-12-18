@@ -129,7 +129,25 @@ public sealed partial class ReactionTests
             database.SaveChangesAsync(cancellation.Token)
         );
         Assert.Equal(duringHandling ? 0 : 1, Events(scope).PendingCount);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
+        if (duringHandling)
+        {
+            // The dispatcher faulted while handling, so it rejects every later save.
+            Assert.Equal(
+                "Discard a failed dispatcher; nested dispatch is unsupported.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        database.SaveChangesAsync(Token)
+                    )
+                ).Message
+            );
+        }
+        else
+        {
+            // Nothing was dispatched, so the same context saves again; the caller owns the commit.
+            await database.SaveChangesAsync(Token);
+            Assert.Equal(0, Events(scope).PendingCount);
+        }
+
         await transaction.RollbackAsync(CancellationToken.None);
         await using var observer = Provider(connection);
         await AssertStateAsync(observer, First, false, 0, 1);

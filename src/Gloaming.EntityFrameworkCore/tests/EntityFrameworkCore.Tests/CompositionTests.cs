@@ -235,10 +235,12 @@ public sealed class CompositionTests
         Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
     }
 
+    // A rejected validation changes nothing, so, as in native EF, the same context saves again once
+    // the cause is fixed: the save coordinator keeps no failure of its own.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CallbackFailureRequiresANewOperationScope(bool synchronous)
+    public async Task ARejectedValidationLeavesTheContextReusable(bool synchronous)
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
@@ -253,17 +255,13 @@ public sealed class CompositionTests
         );
         AddContext<ProbeContext>(services);
         await using var provider = services.BuildServiceProvider();
-        await using var failed = provider.CreateAsyncScope();
-        var database = failed.ServiceProvider.GetRequiredService<ProbeContext>();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ProbeContext>();
         await Assert.ThrowsAsync<ValidationStopped>(() => SaveAsync(database, synchronous));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(database, synchronous));
-        Assert.Equal(1, failed.ServiceProvider.GetRequiredService<Counter>().Count);
 
-        await using var fresh = provider.CreateAsyncScope();
-        // The new operation supplies a valid candidate instead of reusing failed state.
-        fresh.ServiceProvider.GetRequiredService<Counter>().Count = 1;
-        await SaveAsync(fresh.ServiceProvider.GetRequiredService<ProbeContext>(), synchronous);
-        Assert.Equal(2, fresh.ServiceProvider.GetRequiredService<Counter>().Count);
+        // The validator runs again and accepts.
+        await SaveAsync(database, synchronous);
+        Assert.Equal(2, scope.ServiceProvider.GetRequiredService<Counter>().Count);
     }
 
     [Theory]
@@ -311,8 +309,10 @@ public sealed class CompositionTests
         Assert.Contains("probe", failure.Message, StringComparison.Ordinal);
     }
 
+    // Cancellation between bindings stops the save before later capabilities run; the context
+    // stays reusable, so the next save runs every binding.
     [Fact]
-    public async Task AsyncCallbacksReceiveCancellationAndLaterCapabilitiesDoNotRun()
+    public async Task AsyncCallbacksReceiveCancellationAndACancelledSaveCanBeRepeated()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var services = new ServiceCollection();
@@ -323,16 +323,24 @@ public sealed class CompositionTests
             (_, _) => throw new ValidationStopped(),
             (_, _, token) =>
             {
-                Assert.Equal(cancellation.Token, token);
-                cancellation.Cancel();
-                token.ThrowIfCancellationRequested();
+                if (!cancellation.IsCancellationRequested)
+                {
+                    Assert.Equal(cancellation.Token, token);
+                    cancellation.Cancel();
+                }
+
                 return Task.CompletedTask;
             }
         );
         services.TryAddGloamingCapability<MissingContext>(
             "missing",
             CapabilityPhase.Validate,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+            (_, _) => throw new ValidationStopped(),
+            (provider, _, _) =>
+            {
+                provider.GetRequiredService<Counter>().Count++;
+                return Task.CompletedTask;
+            }
         );
         AddContext<MissingContext>(services);
         await using var provider = services.BuildServiceProvider();
@@ -341,8 +349,10 @@ public sealed class CompositionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             database.SaveChangesAsync(cancellation.Token)
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
         Assert.Equal(0, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+
+        Assert.Equal(0, await database.SaveChangesAsync(Token));
+        Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
     }
 
     [Theory]
@@ -491,10 +501,11 @@ public sealed class CompositionTests
         services.TryAddGloamingCapability<ProbeContext>(
             "probe",
             CapabilityPhase.Validate,
-            (_, _) =>
+            (_, context) =>
             {
+                // A swallowed nested save faults this lease's operation.
                 if (Interlocked.Increment(ref validations) == 1)
-                    throw new ValidationStopped();
+                    Assert.Throws<InvalidOperationException>(() => context.SaveChanges());
             },
             async (_, _, token) =>
             {
@@ -519,9 +530,12 @@ public sealed class CompositionTests
 
         await using (var failed = contexts.CreateDbContext())
         {
-            Assert.Throws<ValidationStopped>(() => failed.SaveChanges());
             Assert.Equal(
-                "Discard a failed capability operation; nested saving is unsupported.",
+                "A nested save invalidated the capability operation.",
+                Assert.Throws<InvalidOperationException>(() => failed.SaveChanges()).Message
+            );
+            Assert.Equal(
+                "Nested saving during a capability is unsupported.",
                 Assert.Throws<InvalidOperationException>(() => failed.SaveChanges()).Message
             );
         }

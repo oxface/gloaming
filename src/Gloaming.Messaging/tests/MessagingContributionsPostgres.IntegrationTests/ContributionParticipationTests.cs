@@ -19,8 +19,8 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
     protected override string Capability => "contribution";
 
     // EF's wrapper stays current when its native transaction ends underneath it. A save rejects
-    // a natively rolled-back transaction with this capability's message, and the save coordinator
-    // then rejects the next save before any guard runs.
+    // a natively rolled-back transaction with this capability's message and latches its scope,
+    // which the next save reports.
     [Fact]
     public async Task ANativelyRolledBackTransactionIsRejectedAtSaveAndLatches()
     {
@@ -35,7 +35,7 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
             await RejectedAsync(database, asynchronous: false)
         );
         Assert.Equal(
-            "Discard a failed capability operation; nested saving is unsupported.",
+            $"Dispose failed {Capability} operation state before recovery.",
             await RejectedAsync(database, asynchronous: true)
         );
         Assert.Equal(0, await CountAsync(connection));

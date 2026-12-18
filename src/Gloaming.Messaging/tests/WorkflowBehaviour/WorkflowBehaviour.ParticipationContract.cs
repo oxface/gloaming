@@ -45,9 +45,8 @@ public abstract partial class WorkflowBehaviour
         await AssertNothingStored(connection);
     }
 
-    // The save coordinator faults its own operation after a rejected save, so a later save fails
-    // there before the workflow guard runs again; the scope latch behind it is proven in
-    // EntityFrameworkCore.Tests.
+    // A rejected save latches the workflow scope, so a later save fails there even after the
+    // proposal is restored.
     [Fact]
     public async Task ARejectedSaveRejectsEveryLaterSaveInTheLease()
     {
@@ -70,7 +69,7 @@ public abstract partial class WorkflowBehaviour
 
             // Restoring the proposal doesn't recover the lease.
             version.CurrentValue = original;
-            Assert.Equal(Discarded, await RejectedSave(db, asynchronous: true));
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
             await tx.RollbackAsync(Token);
         }
 
@@ -131,9 +130,8 @@ public abstract partial class WorkflowBehaviour
     }
 
     // EF's wrapper stays current when its native transaction ends underneath it. The requirement
-    // rejects that transaction at staging and at save. A staging failure latches the scope, which
-    // the next save reports; a rejected save faults the save coordinator, which rejects the next
-    // save before any guard runs. Workflows are the only capability with the plain Native
+    // rejects that transaction at staging and at save. Either failure latches the scope, which the
+    // next save reports. Workflows are the only capability with the plain Native
     // requirement, so each native ending is proven here once per database, each at a different step.
     [Theory]
     [InlineData("commit", "stage")]
@@ -173,10 +171,7 @@ public abstract partial class WorkflowBehaviour
                     ).Message
                     : await RejectedSave(db, asynchronous: step == "save-async")
             );
-            Assert.Equal(
-                step == "stage" ? FailedState : Discarded,
-                await RejectedSave(db, asynchronous: true)
-            );
+            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
         }
 
         await AssertNothingStored(connection);
