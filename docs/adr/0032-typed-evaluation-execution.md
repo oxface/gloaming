@@ -8,11 +8,12 @@ Requiring an agent/provider in the common runner would couple those independent 
 Provide one optional typed evaluation package over native Microsoft evaluation metrics;
 MAF and native chat reporting remain explicitly selected consumer dependencies.
 
-The runner validates a finite selected matrix, creates fresh attempt state/input, executes
-typed callbacks/checks with bounded concurrency, and records complete outcomes. Strict metric
+The runner validates a finite selected matrix, creates fresh attempt state/input, runs
+consumer-implemented typed targets and checks (named interfaces shaped like the native
+`IEvaluator`) with bounded concurrency, and records complete outcomes. Strict metric
 completeness prevents missing/unknown/errored scores from passing. A shared atomic wrapper cap
 counts physical generation/judge chat attempts without configuring clients or estimating tool
-loops as one call. Callbacks own fresh application scopes and must cooperate with cancellation;
+loops as one call. Targets own fresh application scopes and must cooperate with cancellation;
 cleanup is awaited rather than abandoning running state to satisfy a wall-clock deadline.
 
 Versioned typed ledgers retain dataset/implementation/check provenance, evidence kind and

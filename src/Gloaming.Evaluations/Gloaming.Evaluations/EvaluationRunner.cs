@@ -9,7 +9,7 @@ public static class EvaluationRunner
     /// <summary>Returns the complete selected ledger, including cancellations. Callback cleanup is always awaited.</summary>
     public static async Task<EvaluationReport<TOutput>> RunAsync<TInput, TOutput>(
         EvaluationSuite<TInput, TOutput> suite,
-        IReadOnlyList<EvaluationTarget<TInput, TOutput>> targets,
+        IReadOnlyList<IEvaluationTarget<TInput, TOutput>> targets,
         EvaluationRunOptions? options = null,
         CancellationToken cancellationToken = default
     )
@@ -34,48 +34,46 @@ public static class EvaluationRunner
                 };
             })
             .ToArray();
+        // Each target's and check's identity is read once here, so the attempts, the gate and the
+        // report all use the values that were validated.
         var variants = targets
             .Select(item =>
             {
                 ArgumentNullException.ThrowIfNull(item);
-                ArgumentException.ThrowIfNullOrWhiteSpace(item.Version);
-                ArgumentNullException.ThrowIfNull(item.ExecuteAsync);
-                if (!Enum.IsDefined(item.Kind))
+
+                var version = item.Version;
+                var kind = item.Kind;
+                var declared = item.Metadata;
+                ArgumentException.ThrowIfNullOrWhiteSpace(version);
+                ArgumentNullException.ThrowIfNull(declared);
+                if (!Enum.IsDefined(kind))
                     throw new ArgumentException("Unknown execution kind.", nameof(targets));
 
-                var metadata = new Dictionary<string, string>(
-                    item.Metadata ?? new Dictionary<string, string>(),
-                    StringComparer.Ordinal
-                );
+                var metadata = new Dictionary<string, string>(declared, StringComparer.Ordinal);
                 foreach (var (key, value) in metadata)
                 {
                     ArgumentException.ThrowIfNullOrWhiteSpace(key);
                     ArgumentException.ThrowIfNullOrWhiteSpace(value);
                 }
 
-                return item with
-                {
-                    Metadata = metadata,
-                };
+                return new Target<TInput, TOutput>(item, item.Id, version, kind, metadata);
             })
             .ToArray();
         var checks = suite
             .Checks.Select(check =>
             {
                 ArgumentNullException.ThrowIfNull(check);
-                ArgumentException.ThrowIfNullOrWhiteSpace(check.Version);
-                ArgumentNullException.ThrowIfNull(check.EvaluateAsync);
-                var names = Names(check.MetricNames, "check metrics");
+
+                var version = check.Version;
+                ArgumentException.ThrowIfNullOrWhiteSpace(version);
+                var names = Names(check.EvaluationMetricNames, "check metrics");
                 if (names.Length == 0)
                     throw new ArgumentException(
                         "Checks must declare their native metrics.",
                         nameof(suite)
                     );
 
-                return check with
-                {
-                    MetricNames = names,
-                };
+                return new Check<TInput, TOutput>(check, check.Id, version, names, check.IsJudge);
             })
             .ToArray();
         Names(cases.Select(x => x.Id), "case IDs");
@@ -148,7 +146,7 @@ public static class EvaluationRunner
             DateTimeOffset.UtcNow,
             settings,
             variants
-                .Select(x => new EvaluationTargetInfo(x.Id, x.Version, x.Kind, x.Metadata!))
+                .Select(x => new EvaluationTargetInfo(x.Id, x.Version, x.Kind, x.Metadata))
                 .ToArray(),
             checks
                 .Select(x => new EvaluationCheckInfo(x.Id, x.Version, x.MetricNames, x.IsJudge))
@@ -161,9 +159,9 @@ public static class EvaluationRunner
 
     private static async Task<EvaluationAttempt<TOutput>> Attempt<TInput, TOutput>(
         EvaluationCase<TInput, TOutput> item,
-        EvaluationTarget<TInput, TOutput> target,
+        Target<TInput, TOutput> target,
         int repetition,
-        EvaluationCheck<TInput, TOutput>[] checks,
+        Check<TInput, TOutput>[] checks,
         EvaluationRunOptions options,
         EvaluationCallBudget budget,
         CancellationToken cancellationToken
@@ -184,12 +182,12 @@ public static class EvaluationRunner
         {
             operation.Token.ThrowIfCancellationRequested();
             var input = item.CreateInput();
-            output = await target.ExecuteAsync(input, execution, operation.Token);
+            output = await target.Implementation.ExecuteAsync(input, execution, operation.Token);
             outputAvailable = true;
             operation.Token.ThrowIfCancellationRequested();
             foreach (var check in checks)
             {
-                var result = await check.EvaluateAsync(
+                var result = await check.Implementation.EvaluateAsync(
                     new(input, output, item.Expected),
                     execution,
                     operation.Token
@@ -337,4 +335,20 @@ public static class EvaluationRunner
 
     private static bool Scored(EvaluationStatus status) =>
         status is EvaluationStatus.Passed or EvaluationStatus.Failed;
+
+    private sealed record Target<TInput, TOutput>(
+        IEvaluationTarget<TInput, TOutput> Implementation,
+        string Id,
+        string Version,
+        EvaluationExecutionKind Kind,
+        IReadOnlyDictionary<string, string> Metadata
+    );
+
+    private sealed record Check<TInput, TOutput>(
+        IEvaluationCheck<TInput, TOutput> Implementation,
+        string Id,
+        string Version,
+        string[] MetricNames,
+        bool IsJudge
+    );
 }

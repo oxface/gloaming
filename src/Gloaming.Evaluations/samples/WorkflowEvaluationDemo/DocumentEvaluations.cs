@@ -31,60 +31,11 @@ public static class DocumentEvaluations
                     ["whitespace"]
                 ),
             ],
-            [new("title-contract", "v1", ["ExactTitle", "TitleLength"], (observation, _, _) =>
-                {
-                    var valid = observation.Actual == observation.Expected;
-                    return new(
-                        new EvaluationResult(
-                            new BooleanMetric("ExactTitle", valid)
-                            {
-                                Interpretation = new(
-                                    valid ? EvaluationRating.Good : EvaluationRating.Unacceptable,
-                                    !valid
-                                ),
-                            },
-                            new NumericMetric("TitleLength", observation.Actual.Title.Length)
-                            {
-                                Interpretation = new(EvaluationRating.Good, false),
-                            }
-                        )
-                    );
-                })]
+            [new TitleContract()]
         );
 
-    public static EvaluationTarget<DocumentInput, DocumentOutcome>[] Targets() =>
-        [
-            new(
-                "rules",
-                "rules-v1",
-                EvaluationExecutionKind.Deterministic,
-                (input, execution, token) => RunWorkflowAsync(RulesGraph(), input, execution, token)
-            ),
-            new(
-                "agent",
-                "agent-v1",
-                EvaluationExecutionKind.Fixture,
-                async (input, execution, token) =>
-                {
-                    using var client = execution.WrapChatClient(new ScriptedClient(execution));
-                    return await RunWorkflowAsync(AgentGraph(client), input, execution, token);
-                },
-                new Dictionary<string, string>
-                {
-                    ["prompt"] = "normalize-v1",
-                    ["model"] = "scripted-local-v1",
-                }
-            ),
-            new("recorded", "recording-v1", EvaluationExecutionKind.Recorded, (input, _, _) =>
-                new(
-                    new DocumentOutcome(
-                        input.Title.Contains("Annual", StringComparison.Ordinal)
-                            ? "Annual planning"
-                            : "Meeting notes"
-                    )
-                )
-            ),
-        ];
+    public static IEvaluationTarget<DocumentInput, DocumentOutcome>[] Targets() =>
+        [new RulesTarget(), new AgentTarget(), new RecordedTarget()];
 
     public static Task<EvaluationReport<DocumentOutcome>> RunAsync(
         EvaluationRunOptions options,
@@ -126,6 +77,115 @@ public static class DocumentEvaluations
         await new JsonReportWriter(Path.Combine(directory, "agent-report.json")).WriteReportAsync(
             rows
         );
+    }
+
+    // The suite's one check: an exact title and its length, as native metrics.
+    private sealed class TitleContract : IEvaluationCheck<DocumentInput, DocumentOutcome>
+    {
+        public string Id => "title-contract";
+
+        public string Version => "v1";
+
+        public IReadOnlyCollection<string> EvaluationMetricNames { get; } =
+        ["ExactTitle", "TitleLength"];
+
+        public bool IsJudge => false;
+
+        public ValueTask<EvaluationResult> EvaluateAsync(
+            EvaluationObservation<DocumentInput, DocumentOutcome> observation,
+            EvaluationExecution execution,
+            CancellationToken cancellationToken
+        )
+        {
+            var valid = observation.Actual == observation.Expected;
+            return new(
+                new EvaluationResult(
+                    new BooleanMetric("ExactTitle", valid)
+                    {
+                        Interpretation = new(
+                            valid ? EvaluationRating.Good : EvaluationRating.Unacceptable,
+                            !valid
+                        ),
+                    },
+                    new NumericMetric("TitleLength", observation.Actual.Title.Length)
+                    {
+                        Interpretation = new(EvaluationRating.Good, false),
+                    }
+                )
+            );
+        }
+    }
+
+    // A native workflow without an agent.
+    private sealed class RulesTarget : IEvaluationTarget<DocumentInput, DocumentOutcome>
+    {
+        public string Id => "rules";
+
+        public string Version => "rules-v1";
+
+        public EvaluationExecutionKind Kind => EvaluationExecutionKind.Deterministic;
+
+        public IReadOnlyDictionary<string, string> Metadata { get; } =
+            new Dictionary<string, string>();
+
+        public ValueTask<DocumentOutcome> ExecuteAsync(
+            DocumentInput input,
+            EvaluationExecution execution,
+            CancellationToken cancellationToken
+        ) => RunWorkflowAsync(RulesGraph(), input, execution, cancellationToken);
+    }
+
+    // A native agent workflow over a scripted chat client, so the run makes no paid call.
+    private sealed class AgentTarget : IEvaluationTarget<DocumentInput, DocumentOutcome>
+    {
+        public string Id => "agent";
+
+        public string Version => "agent-v1";
+
+        public EvaluationExecutionKind Kind => EvaluationExecutionKind.Fixture;
+
+        public IReadOnlyDictionary<string, string> Metadata { get; } =
+            new Dictionary<string, string>
+            {
+                ["prompt"] = "normalize-v1",
+                ["model"] = "scripted-local-v1",
+            };
+
+        public async ValueTask<DocumentOutcome> ExecuteAsync(
+            DocumentInput input,
+            EvaluationExecution execution,
+            CancellationToken cancellationToken
+        )
+        {
+            using var client = execution.WrapChatClient(new ScriptedClient(execution));
+            return await RunWorkflowAsync(AgentGraph(client), input, execution, cancellationToken);
+        }
+    }
+
+    // Re-scores previously recorded outcomes.
+    private sealed class RecordedTarget : IEvaluationTarget<DocumentInput, DocumentOutcome>
+    {
+        public string Id => "recorded";
+
+        public string Version => "recording-v1";
+
+        public EvaluationExecutionKind Kind => EvaluationExecutionKind.Recorded;
+
+        public IReadOnlyDictionary<string, string> Metadata { get; } =
+            new Dictionary<string, string>();
+
+        public ValueTask<DocumentOutcome> ExecuteAsync(
+            DocumentInput input,
+            EvaluationExecution execution,
+            CancellationToken cancellationToken
+        ) =>
+            new(
+                new DocumentOutcome(
+                    input.Title.Contains("Annual", StringComparison.Ordinal)
+                        ? "Annual planning"
+                        : "Meeting notes"
+                )
+            );
     }
 
     private static string Normalize(string value) =>

@@ -94,16 +94,6 @@ public sealed partial class PublicApiShapeTests
         ] = Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
         ["R1 Gloaming.Evaluations.EvaluationCase<TInput,TOutput>.CreateInput: delegate"] =
             Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
-        [
-            "R1 Gloaming.Evaluations.EvaluationCheck<TInput,TOutput>..ctor(Id, Version, MetricNames, EvaluateAsync, IsJudge) parameter EvaluateAsync: delegate"
-        ] = InterfacesCard,
-        ["R1 Gloaming.Evaluations.EvaluationCheck<TInput,TOutput>.EvaluateAsync: delegate"] =
-            InterfacesCard,
-        [
-            "R1 Gloaming.Evaluations.EvaluationTarget<TInput,TOutput>..ctor(Id, Version, Kind, ExecuteAsync, Metadata) parameter ExecuteAsync: delegate"
-        ] = InterfacesCard,
-        ["R1 Gloaming.Evaluations.EvaluationTarget<TInput,TOutput>.ExecuteAsync: delegate"] =
-            InterfacesCard,
         ["R1 Gloaming.Evaluations.EvaluationRunOptions.FailureObserver: delegate"] = WorkflowsCard,
         // Gloaming.EventReactions.*
         [

@@ -125,7 +125,7 @@ public sealed partial class RunnerTests
                 ),
             ],
             [
-                new("size", "v1", ["Size"], (observation, _, _) =>
+                new InlineCheck<List<int>, int>("size", "v1", ["Size"], (observation, _, _) =>
                     Metrics(Boolean("Size", observation.Actual == observation.Expected))
                 ),
             ]
@@ -139,8 +139,18 @@ public sealed partial class RunnerTests
         var report = await EvaluationRunner.RunAsync(
             suite,
             [
-                new("a", "v1", EvaluationExecutionKind.Deterministic, Execute),
-                new("b", "v1", EvaluationExecutionKind.Deterministic, Execute),
+                new InlineTarget<List<int>, int>(
+                    "a",
+                    "v1",
+                    EvaluationExecutionKind.Deterministic,
+                    Execute
+                ),
+                new InlineTarget<List<int>, int>(
+                    "b",
+                    "v1",
+                    EvaluationExecutionKind.Deterministic,
+                    Execute
+                ),
             ],
             new() { MaxConcurrency = 4, Repetitions = 2 },
             Token
@@ -160,8 +170,10 @@ public sealed partial class RunnerTests
         {
             Checks =
             [
-                new("exact", "v1", ["Exact"], (_, _, _) => Metrics(Boolean("Exact", true))),
-                new("label", "v1", ["Label"], (_, _, _) =>
+                new InlineCheck<int, int>("exact", "v1", ["Exact"], (_, _, _) =>
+                    Metrics(Boolean("Exact", true))
+                ),
+                new InlineCheck<int, int>("label", "v1", ["Label"], (_, _, _) =>
                     secondCheckReturns ? Metrics(Boolean("Label", true)) : Metrics()
                 ),
             ],
@@ -203,12 +215,16 @@ public sealed partial class RunnerTests
                 EvaluationRunner.RunAsync(Suite(), [target], options, Token)
             );
 
-        var duplicate = Suite() with
-        {
-            Checks = [Suite().Checks[0], Suite().Checks[0] with { Id = "other" }],
-        };
+        var duplicate = Suite() with { Checks = [Contract(), Contract() with { Id = "other" }] };
         await Assert.ThrowsAsync<ArgumentException>(() =>
             EvaluationRunner.RunAsync(duplicate, [target], cancellationToken: Token)
+        );
+        await Assert.ThrowsAsync<ArgumentNullException>(() =>
+            EvaluationRunner.RunAsync(
+                Suite(),
+                [target with { Metadata = null! }],
+                cancellationToken: Token
+            )
         );
         Assert.Equal(0, calls);
     }
@@ -349,7 +365,9 @@ public sealed partial class RunnerTests
         {
             Checks =
             [
-                new("wrong", "v1", ["Expected"], (_, _, _) => Metrics(Boolean("Other", true))),
+                new InlineCheck<int, int>("wrong", "v1", ["Expected"], (_, _, _) =>
+                    Metrics(Boolean("Other", true))
+                ),
             ],
         };
         var report = await EvaluationRunner.RunAsync(
@@ -375,24 +393,20 @@ public sealed partial class RunnerTests
         new(new EvaluationResult(metrics));
 
     private static EvaluationSuite<int, int> Suite() =>
-        new(
-            "numbers",
-            "dataset-v1",
-            [new("one", () => 1, 1)],
-            [
-                new("contract", "check-v1", ["Exact", "Value"], (observation, _, _) =>
-                    Metrics(
-                        Boolean("Exact", observation.Actual == observation.Expected),
-                        new NumericMetric("Value", observation.Actual)
-                        {
-                            Interpretation = new(EvaluationRating.Good, false),
-                        }
-                    )
-                ),
-            ]
+        new("numbers", "dataset-v1", [new("one", () => 1, 1)], [Contract()]);
+
+    private static InlineCheck<int, int> Contract() =>
+        new("contract", "check-v1", ["Exact", "Value"], (observation, _, _) =>
+            Metrics(
+                Boolean("Exact", observation.Actual == observation.Expected),
+                new NumericMetric("Value", observation.Actual)
+                {
+                    Interpretation = new(EvaluationRating.Good, false),
+                }
+            )
         );
 
-    private static EvaluationTarget<int, int> Target(
+    private static InlineTarget<int, int> Target(
         string id,
         Func<int, EvaluationExecution, CancellationToken, ValueTask<int>>? execute = null
     ) =>
