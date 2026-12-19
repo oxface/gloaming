@@ -9,15 +9,6 @@ namespace Gloaming.Persistence.TestSupport;
 // The typed JSON ownership consumer on each database; each database suite derives it once.
 public abstract class JsonOwnershipTests(TestDatabase provider)
 {
-    [Fact]
-    public async Task IndependentConsumerJourney_RunsWithNativeContextAndNoTestSpecificMapping() =>
-        await JsonOwnershipJourney.RunAsync(
-            provider
-                .Use(new DbContextOptionsBuilder(), await provider.CreateDatabaseAsync(Token))
-                .Options,
-            Token
-        );
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

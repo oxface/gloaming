@@ -26,7 +26,5 @@ dotnet test --project src/Gloaming.Persistence/tests/PersistencePostgres.Tests/P
 The provider and model tests run on PostgreSQL 18.6, SQL Server 2022 and SQLite; each database
 maps the JSON columns with its EF provider's default. The PostgreSQL and SQL Server suites
 create/remove their own containers and SQLite uses temporary files. No developer data is used.
-The [independent journey](JsonOwnershipJourney.cs) repeats recovery, sync/async writes, optional
-values, root collections, tenant isolation/concurrency and rollback without a test framework.
 `EnsureCreated` is explicit disposable proof setup; applications
 own production migrations and preservation of existing data. No production DTOs or schemas are imported.
