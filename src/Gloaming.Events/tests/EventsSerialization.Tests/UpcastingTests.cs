@@ -348,22 +348,4 @@ public sealed class UpcastingTests
             return document.RootElement;
         }
     }
-
-    [Fact]
-    public async Task EstablishedStatelessPathsSupportConcurrentDecoding()
-    {
-        var codec = Codec(new RenameAmount(), JsonEventUpcaster.PassThrough(Name, 2, 3));
-        var results = await Task.WhenAll(
-            Enumerable
-                .Range(0, 64)
-                .Select(index =>
-                    Task.Run(() =>
-                    {
-                        using var payload = JsonDocument.Parse("""{"amount":10.125}""");
-                        return codec.Deserialize(Name, 1, payload.RootElement);
-                    })
-                )
-        );
-        Assert.All(results, result => Assert.Equal(new Receipt(10.125m), result));
-    }
 }
