@@ -166,7 +166,7 @@ public partial class InitialInventory : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_event_streams", x => new { x.organization_key, x.id });
-                table.CheckConstraint("positive_stream_version", "version >= 1");
+                table.CheckConstraint("ck_event_streams_version", "version >= 1");
             }
         );
 
@@ -250,8 +250,8 @@ public partial class InitialInventory : Migration
             constraints: table =>
             {
                 table.PrimaryKey("PK_events", x => new { x.organization_key, x.event_id });
-                table.CheckConstraint("positive_event_schema", "schema_version >= 1");
-                table.CheckConstraint("positive_event_version", "stream_version >= 1");
+                table.CheckConstraint("ck_events_schema_version", "schema_version >= 1");
+                table.CheckConstraint("ck_events_stream_version", "stream_version >= 1");
                 table.ForeignKey(
                     name: "FK_events_event_streams_organization_key_stream_id",
                     columns: x => new { x.organization_key, x.stream_id },
