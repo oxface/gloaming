@@ -67,7 +67,20 @@ public static class FeedConsumer
     public static ProjectionGeneration<Views> Ledger(
         string generation = "v1",
         string definition = "ledger-v1"
-    ) => new("ledger", generation, definition, async (database, selected, page, token) =>
+    ) => new("ledger", generation, definition, new LedgerProjection());
+
+    public static ProjectionGeneration<Views> Reviews(string generation = "v1") =>
+        new("reviews", generation, "review-count-v1", new ReviewsProjection());
+
+    // Sums each ledger stream's adjustments into one row per generation.
+    private sealed class LedgerProjection : IProjection<Views>
+    {
+        public async Task ApplyAsync(
+            Views database,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        )
         {
             foreach (var item in page.Events.Where(x => x.Source == "ledger"))
             {
@@ -75,22 +88,33 @@ public static class FeedConsumer
                 Guid id = item.StreamKey[0].GetGuid();
                 var row = database
                     .Set<LedgerView>()
-                    .Local.SingleOrDefault(x => x.Generation == selected && x.Id == id)
+                    .Local.SingleOrDefault(x => x.Generation == generation && x.Id == id)
                     ?? await database
                         .Set<LedgerView>()
-                        .SingleOrDefaultAsync(x => x.Generation == selected && x.Id == id, token);
+                        .SingleOrDefaultAsync(
+                            x => x.Generation == generation && x.Id == id,
+                            cancellationToken
+                        );
                 if (row is null)
                 {
-                    row = new() { Generation = selected, Id = id };
+                    row = new() { Generation = generation, Id = id };
                     database.Add(row);
                 }
 
                 row.Amount += item.Envelope.GetProperty("payload").GetProperty("amount").GetInt32();
             }
-        });
+        }
+    }
 
-    public static ProjectionGeneration<Views> Reviews(string generation = "v1") =>
-        new("reviews", generation, "review-count-v1", async (database, selected, page, token) =>
+    // Counts each tenant's review contributions into one row per generation.
+    private sealed class ReviewsProjection : IProjection<Views>
+    {
+        public async Task ApplyAsync(
+            Views database,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        )
         {
             foreach (var item in page.Events.Where(x => x.Source == "reviews"))
             {
@@ -100,22 +124,22 @@ public static class FeedConsumer
                 var row = database
                     .Set<ReviewView>()
                     .Local.SingleOrDefault(x =>
-                        x.Generation == selected && x.Tenant == tenant && x.Review == review
+                        x.Generation == generation && x.Tenant == tenant && x.Review == review
                     )
                     ?? await database
                         .Set<ReviewView>()
                         .SingleOrDefaultAsync(
                             x =>
-                                x.Generation == selected
+                                x.Generation == generation
                                 && x.Tenant == tenant
                                 && x.Review == review,
-                            token
+                            cancellationToken
                         );
                 if (row is null)
                 {
                     row = new()
                     {
-                        Generation = selected,
+                        Generation = generation,
                         Tenant = tenant,
                         Review = review,
                     };
@@ -124,7 +148,8 @@ public static class FeedConsumer
 
                 row.Amount++;
             }
-        });
+        }
+    }
 
     private static void Require(FeedEvent item, string name)
     {

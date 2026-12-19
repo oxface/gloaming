@@ -55,6 +55,8 @@ Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage.Next.get -> Gloamin
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage.Next.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage.ObservedHead.get -> long
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage.ObservedHead.init -> void
+Gloaming.EventSourcing.EntityFrameworkCore.Postgres.IProjection<TContext>
+Gloaming.EventSourcing.EntityFrameworkCore.Postgres.IProjection<TContext>.ApplyAsync(TContext! database, string! generation, Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage! page, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.PostgresEventFeed<TContext>
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.PostgresEventFeed<TContext>.ActivateAsync(string! name, string! generation, string? expectedActiveGeneration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionResult!>!
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.PostgresEventFeed<TContext>.PostgresEventFeed(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopes, Gloaming.EventSourcing.EntityFrameworkCore.Postgres.EventFeedLocation! location) -> void
@@ -64,7 +66,7 @@ Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContex
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>.DefinitionId.get -> string!
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>.Generation.get -> string!
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>.Name.get -> string!
-Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>.ProjectionGeneration(string! name, string! generation, string! definitionId, System.Func<TContext!, string!, Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage!, System.Threading.CancellationToken, System.Threading.Tasks.Task!>! apply) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>.ProjectionGeneration(string! name, string! generation, string! definitionId, Gloaming.EventSourcing.EntityFrameworkCore.Postgres.IProjection<TContext!>! projection) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionResult
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionResult.<Clone>$() -> Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionResult!
 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionResult.Deconstruct(out Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionStatus Status, out Gloaming.EventSourcing.EntityFrameworkCore.Postgres.FeedPage? Page, out System.Exception? Error) -> void

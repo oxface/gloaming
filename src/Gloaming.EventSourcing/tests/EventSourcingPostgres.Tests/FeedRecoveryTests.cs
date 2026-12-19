@@ -143,7 +143,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         Assert.Single(first.Events);
 
         int reducerCalls = 0;
-        var candidate = new ProjectionGeneration<Views>(
+        var candidate = ProjectionFixture.Create<Views>(
             "ledger",
             "v2",
             "ledger-inspection-v2",
@@ -519,7 +519,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             Location
         );
         Views? captured = null;
-        var reducer = new ProjectionGeneration<Views>(
+        var reducer = ProjectionFixture.Create<Views>(
             "ledger",
             "v1",
             "ledger-v1",
@@ -893,7 +893,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await using var services = Services(connection);
         await Feed(services).ProjectNextAsync(Ledger(), Limits, Token);
         await LedgerAsync(connection, 2, 5, Token);
-        var remove = new ProjectionGeneration<Views>(
+        var remove = ProjectionFixture.Create<Views>(
             "ledger",
             "v1",
             "ledger-v1",

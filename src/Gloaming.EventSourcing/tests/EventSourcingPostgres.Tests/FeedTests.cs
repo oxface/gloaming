@@ -401,7 +401,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         await LedgerAsync(connection, 1, 10, Token);
         await using var services = Services(connection);
         var feed = Feed(services);
-        var bad = new ProjectionGeneration<Views>(
+        var bad = ProjectionFixture.Create<Views>(
             "ledger",
             "v1",
             "ledger-v1",
@@ -480,7 +480,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         await LedgerAsync(connection, 1, 10, Token);
         await using var services = Services(connection);
         var feed = Feed(services);
-        var bad = new ProjectionGeneration<Views>(
+        var bad = ProjectionFixture.Create<Views>(
             "ledger",
             "v1",
             "ledger-v1",
@@ -549,7 +549,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         var feed = Feed(services);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var holding = new ProjectionGeneration<Views>(
+        var holding = ProjectionFixture.Create<Views>(
             "ledger",
             "v1",
             "ledger-v1",

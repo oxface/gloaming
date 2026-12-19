@@ -22,10 +22,6 @@ public sealed partial class PublicApiShapeTests
         "removed by t_69b46784 (Hosting: worker seams as interfaces, one inbox failure policy per "
         + "store, dead-letter page records)";
 
-    private const string InterfacesCard =
-        "removed by t_39993332 (Evaluations and event reactions: named interfaces instead of "
-        + "strategy delegates)";
-
     private const string WorkflowsCard =
         "removed by t_1432b6d8 (Workflows and RabbitMQ: typed workflow failure, observers, "
         + "OpenAsync options)";
@@ -98,10 +94,6 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
-        // Gloaming.EventSourcing.EntityFrameworkCore.Postgres
-        [
-            "R1 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>..ctor(name, generation, definitionId, apply) parameter apply: delegate"
-        ] = InterfacesCard,
         // Gloaming.Messaging.*
         [
             "R1 Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(observed, position) parameter position: delegate"

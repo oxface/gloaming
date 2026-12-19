@@ -29,7 +29,7 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
-        var generation = new ProjectionGeneration<Outputs>(
+        var generation = ProjectionFixture.Create<Outputs>(
             "outputs",
             "v1",
             "outputs-v1",
@@ -102,7 +102,7 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
             Token
         );
         await LedgerAsync(connection, 1, 10, Token);
-        var generation = new ProjectionGeneration<Outputs>(
+        var generation = ProjectionFixture.Create<Outputs>(
             "outputs",
             "v1",
             "outputs-v1",
