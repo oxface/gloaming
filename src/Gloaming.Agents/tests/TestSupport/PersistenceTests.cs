@@ -574,8 +574,10 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
+    // The library owns no lock: this is the one proof of the consumer pattern the Agents READMEs
+    // document, run through the sample's lock helper.
     [Fact]
-    public async Task ConsumerLock_RefusesSecondWriterUntilCommit_ThenAppendsInSequence()
+    public async Task ConsumerPattern_SampleDocumentLock_SerializesWritersUntilCommit()
     {
         var connection = await DatabaseAsync();
         await using var first = Open(connection);
