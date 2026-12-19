@@ -6,11 +6,6 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Classifies a failed save of event-stream rows, so a caller can retry a lost race without matching provider constraint names.</summary>
 public static class EventStreamConflicts
 {
-    // SQLSTATE unique_violation. DbException.SqlState keeps this provider-free, but of the drivers
-    // the suites run only Npgsql reports it: SqlClient leaves SqlState null, so a lost creation
-    // race on SQL Server is not recognized as a stream conflict.
-    private const string UniqueViolation = "23505";
-
     // SQLSTATE serialization_failure and deadlock_detected. Npgsql 11 reports both as
     // DbUpdateConcurrencyException; they are transient database failures, not a stream race.
     private const string SerializationFailure = "40001";
@@ -26,10 +21,12 @@ public static class EventStreamConflicts
     /// shares with the append, returns false. Npgsql can report every row of a failed command
     /// batch, so a lost race in a save that writes other rows also returns false.
     /// <para>
-    /// A unique violation is recognized by SQLSTATE 23505 in <see cref="DbException.SqlState"/>,
-    /// which Npgsql reports. Microsoft.Data.SqlClient leaves it null, so on SQL Server a lost
-    /// insert (error 2627 or 2601) returns false; classify it with the driver's error number. A
-    /// lost concurrency-token update (<see cref="DbUpdateConcurrencyException"/>) returns true
+    /// This overload recognizes a unique violation by SQLSTATE 23505 in
+    /// <see cref="DbException.SqlState"/>, which Npgsql reports. Microsoft.Data.SqlClient and
+    /// Microsoft.Data.Sqlite leave it null, so on those databases a lost insert returns false:
+    /// pass the database's rule to
+    /// <see cref="IsStreamConflict(DbUpdateException, IUniqueViolationClassifier)"/>. A lost
+    /// concurrency-token update (<see cref="DbUpdateConcurrencyException"/>) returns true
     /// whatever the provider.
     /// </para>
     /// <para>
@@ -41,9 +38,21 @@ public static class EventStreamConflicts
     /// the <see cref="DbException.SqlState"/> in its own handler.
     /// </para>
     /// </remarks>
-    public static bool IsStreamConflict(DbUpdateException failure)
+    public static bool IsStreamConflict(DbUpdateException failure) =>
+        IsStreamConflict(failure, SqlStateUniqueViolations.Instance);
+
+    /// <summary>
+    /// Returns whether a failed save lost to another writer of the same stream, recognizing a
+    /// unique violation in the failure's inner <see cref="DbException"/> with the database's own
+    /// rule. Every other rule is that of <see cref="IsStreamConflict(DbUpdateException)"/>.
+    /// </summary>
+    public static bool IsStreamConflict(
+        DbUpdateException failure,
+        IUniqueViolationClassifier uniqueViolations
+    )
     {
         ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(uniqueViolations);
 
         return failure.Entries.Count > 0
             && failure.Entries.All(entry =>
@@ -52,7 +61,8 @@ public static class EventStreamConflicts
             && !CausedBySerializationFailureOrDeadlock(failure)
             && (
                 failure is DbUpdateConcurrencyException
-                || failure.InnerException is DbException { SqlState: UniqueViolation }
+                || failure.InnerException is DbException inner
+                    && uniqueViolations.IsUniqueViolation(inner)
             );
     }
 
@@ -70,5 +80,13 @@ public static class EventStreamConflicts
         }
 
         return false;
+    }
+
+    // SQLSTATE unique_violation; of the drivers the suites run, only Npgsql reports it.
+    private sealed class SqlStateUniqueViolations : IUniqueViolationClassifier
+    {
+        internal static readonly SqlStateUniqueViolations Instance = new();
+
+        public bool IsUniqueViolation(DbException exception) => exception.SqlState == "23505";
     }
 }

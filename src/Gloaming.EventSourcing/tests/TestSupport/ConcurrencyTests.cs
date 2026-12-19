@@ -178,9 +178,13 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             );
         }
 
-        // A lost race to insert missing state is a unique violation, which IsStreamConflict
-        // recognizes only through DbException.SqlState; SqlClient leaves it null, so on SQL
-        // Server the caller classifies that loser with the driver's error number.
+        // A lost race to insert missing state is a unique violation. The SQLSTATE overload
+        // recognizes it only where the driver reports SqlState (Npgsql); the database's own rule
+        // recognizes it on every database.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider)),
+            Chain(failure)
+        );
         Assert.True(
             EventStreamConflicts.IsStreamConflict(failure)
                 == (writes != "missing" || provider.ReportsSqlState),
@@ -197,7 +201,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task TheLosingCreatorOfAStreamIsAStreamConflict()
+    public async Task ALosingCreatorIsClassifiedWithTheDatabasesUniqueViolationRule()
     {
         var (connection, _) = await SeedAsync(provider);
         Guid id = Guid.NewGuid();
@@ -230,8 +234,12 @@ public abstract class ConcurrencyTests(TestDatabase provider)
         Assert.True(
             provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
-        // IsStreamConflict recognizes a unique violation only through DbException.SqlState,
-        // which SqlClient leaves null: on SQL Server the caller classifies this loser itself.
+        // The SQLSTATE overload recognizes a unique violation only where the driver reports
+        // SqlState; SqlClient leaves it null. The database's own rule recognizes it everywhere.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider)),
+            Chain(failure)
+        );
         Assert.True(
             EventStreamConflicts.IsStreamConflict(failure) == provider.ReportsSqlState,
             Chain(failure)
@@ -264,7 +272,13 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             provider.IsCheckViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
         Assert.False(EventStreamConflicts.IsStreamConflict(failure));
+        Assert.False(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider))
+        );
         Assert.Throws<ArgumentNullException>(() => EventStreamConflicts.IsStreamConflict(null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            EventStreamConflicts.IsStreamConflict(failure, null!)
+        );
     }
 
     [Theory]

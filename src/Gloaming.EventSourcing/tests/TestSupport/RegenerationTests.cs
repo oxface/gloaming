@@ -413,25 +413,18 @@ public abstract class RegenerationTests(TestDatabase provider)
         };
         await using var container = Services(connection, native).BuildServiceProvider();
 
+        // The lost insert is a unique violation, which only the database's own rule recognizes
+        // on SQL Server: SqlClient leaves DbException.SqlState null.
         var result = await Executor(container)
-            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
-
-        if (!provider.ReportsSqlState)
-        {
-            // The lost insert is a unique violation, which the regenerator recognizes only
-            // through DbException.SqlState. SqlClient leaves it null, so on SQL Server the attempt
-            // fails without a retry and the competitor's committed state stays.
-            Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-            Assert.Equal(1, result.Attempts);
-            Assert.True(
-                provider.IsUniqueViolation(
-                    Assert.IsAssignableFrom<DbException>(
-                        Assert.IsAssignableFrom<DbUpdateException>(result.Error).InnerException
-                    )
-                )
+            .RegenerateAsync(
+                id,
+                new()
+                {
+                    MaxAttempts = 2,
+                    UniqueViolations = new DatabaseUniqueViolations(provider),
+                },
+                cancellationToken: Token
             );
-            return;
-        }
 
         Assert.True(
             result.Status == AggregateRegenerationStatus.Completed,

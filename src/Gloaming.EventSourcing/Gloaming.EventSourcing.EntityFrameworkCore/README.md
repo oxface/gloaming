@@ -337,8 +337,10 @@ raises no conflict of its own. An InvalidDataException, such as state ahead of i
 concurrency entry from another context, a serialization failure or deadlock, or an unrelated
 SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
-is contention too where the classifier recognizes it: on SQL Server it doesn't, so that attempt
-fails without a retry. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
+is contention too where the classifier recognizes it: on SQL Server, set
+`AggregateRegenerationOptions.UniqueViolations` to the database's rule (see
+[classifying a lost race](#classifying-a-lost-race)), or that attempt fails without a retry. When
+an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full
@@ -385,11 +387,14 @@ Equal UTC recorded times are allowed.
 ### Classifying a lost race
 
 `EventStreamConflicts.IsStreamConflict(failure)` tells a retryable lost race from other save
-failures, without provider error codes or EF-generated constraint names. It returns true for
+failures, without EF-generated constraint names. It returns true for
 a `DbUpdateConcurrencyException`, or a `DbUpdateException` whose inner `DbException.SqlState`
 is `23505` (unique violation), when every entry the failure names is a stream header, an event
 envelope or an inline-state row. That covers a stale header token, a lost event position and a
 lost stream creation. After true, dispose the context and aggregate, reload and decide again.
+Only Npgsql reports `SqlState`. On another database pass its unique-violation rule as an
+`IUniqueViolationClassifier`: `IsStreamConflict(failure, classifier)` applies every other rule
+unchanged.
 A serialization failure (`40001`) or deadlock (`40P01`) is not a stream conflict. Npgsql 11
 reports both as a `DbUpdateConcurrencyException`; the classifier still returns false for them,
 whatever exception type the provider uses and wherever the state sits in the inner exception
@@ -404,6 +409,13 @@ catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(fa
 {
     // Another writer won this stream: retry the command from a fresh context.
 }
+
+// On SQL Server, with a reference to Microsoft.Data.SqlClient:
+sealed class SqlServerUniqueViolations : IUniqueViolationClassifier
+{
+    public bool IsUniqueViolation(DbException exception) =>
+        exception is SqlException { Number: 2627 or 2601 };
+}
 ```
 
 The classifier needs no registration and reads nothing. A failure that names any other row,
@@ -412,9 +424,11 @@ every row of the failed command batch, so a lost race in a save that also writes
 returns false as well (observed for both a lost creation and a lost event position). Any
 unique violation among stream rows counts, including a duplicate event id, which only a writer
 that bypasses the store can cause.
-SqlClient leaves `SqlState` null, so on SQL Server a lost insert of missing inline state is not
-a conflict and `AggregateRegenerator` fails that attempt instead of retrying it; SQLite's single
-writer prevents the race. A lost concurrency-token update is a conflict whatever the provider.
+SqlClient leaves `SqlState` null, so on SQL Server the single-argument overload doesn't recognize
+a lost insert (error 2627 or 2601); pass the classifier above, and set it as
+`AggregateRegenerationOptions.UniqueViolations` so `AggregateRegenerator` retries a lost insert
+of missing inline state. SQLite's single writer prevents the race. A lost concurrency-token
+update is a conflict whatever the provider.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor

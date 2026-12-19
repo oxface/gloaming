@@ -141,10 +141,12 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   foreign. A case-sensitive collation on those columns
   keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
   consumer's to reject or normalize.
-- SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict`
+- SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict(failure)`
   recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
-  2627 or 2601, so `AggregateRegenerator` fails a lost inline-state insert instead of retrying it.
-  Classify a lost insert with the driver's error number.
+  2627 or 2601. Pass an `IUniqueViolationClassifier` that checks those numbers to
+  `IsStreamConflict(failure, classifier)`, and set it as
+  `AggregateRegenerationOptions.UniqueViolations` so `AggregateRegenerator` retries a lost
+  inline-state insert.
 - SQL Server orders a `uniqueidentifier` by its last six bytes first, which are random in a
   version 7 GUID, so event ids don't land near each other in the primary key index there.
 
