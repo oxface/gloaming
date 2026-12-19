@@ -13,15 +13,19 @@ require duplicating those mechanics.
 
 ## Decision
 
-Provide optional Gloaming.Messaging.RabbitMQ with RabbitMqSessionOptions and RabbitMqSession.
-It owns a fresh native factory/connection and explicitly created channels, returns original
-IChannel interfaces, applies caller-selected native continuation/close settings, serializes
-resource acquisition against disposal and attempts all acquired cleanup.
+Provide optional Gloaming.Messaging.RabbitMQ with RabbitMqSession. It opens a connection from
+the caller's configured native factory without changing it, owns that connection and
+explicitly created channels, returns original IChannel interfaces, applies the caller-selected
+connection close window, serializes resource acquisition against disposal and attempts all
+acquired cleanup. Native protocol settings such as ContinuationTimeout stay on the factory.
 
-An optional intentional-stop token and synchronous shutdown callback observe a nonrecovering
-session once, including late registration and later channels. Optional native logging records
-terminal/blocked/unblocked states. The package does not reference Generic Host or set process
-exit status. The native host consumer signals its own StopApplication/status in a short callback.
+A nonrecovering session observes its connection and every owned channel from the moment it
+opens. WaitForTerminalShutdownAsync returns the first unexpected loss, including one that
+happened before the wait and on later channels; cancelling the wait is the intentional stop, and
+disposal ends pending waits cancelled. Optional native logging, passed when the session opens,
+records terminal/blocked/unblocked states. The package does not reference Generic Host or set
+process exit status. The native host consumer awaits the loss and signals its own
+StopApplication/status.
 
 Native automatic recovery remains native configuration. Terminal observation rejects recovery-
 enabled sessions; those can adopt ownership/cleanup alone. WorkflowBroker retains automatic
@@ -35,9 +39,10 @@ parallel publisher, operator retry, dead-letter or transport-manager interface i
 ## Consequences and limits
 
 Consumers reuse shutdown race handling, resource ownership and cleanup rather than copying
-the worker's policy-specific BrokerSession. Explicit factory configuration and two timeout
-values retain deployment choice. An observer callback remains trusted short consumer code;
-external supervision owns restart/backoff and eventual forced termination.
+the worker's policy-specific BrokerSession. The caller's native factory and the close window
+retain deployment choice; a factory left at its defaults gets RabbitMQ.Client's continuation
+timeout. Awaiting the loss runs no consumer code on the native callback thread; external
+supervision owns restart/backoff and eventual forced termination.
 
 Timeout/close does not establish rejection or roll back external acceptance. Claim transactions,
 lease fencing/expiry, identity-preserving retries and receipt lifetime remain unchanged. Native

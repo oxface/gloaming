@@ -9,6 +9,9 @@ namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;
 
 public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<RabbitMqFixture>
 {
+    // A wait that should already have ended times out instead of hanging the run.
+    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
+
     [Fact]
     public async Task FailedNativeSetupPreservesItsErrorAndClosesEarlierAcquiredChannels()
     {
@@ -32,91 +35,70 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task ObserverIncludesLaterChannelsAndEarlierFailureSurvivesIntentionalStop()
+    public async Task WaitIncludesLaterChannelsAndAFailureSurvivesLaterIntentionalStop()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var stopping = new CancellationTokenSource();
         var token = deadline.Token;
         await using var session = await OpenAsync(token);
-        var signal = new TaskCompletionSource<ShutdownEventArgs>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(stopping.Token, reason =>
-        {
-            Interlocked.Increment(ref notifications);
-            stopping.Cancel();
-            signal.TrySetResult(reason);
-        });
+        var terminal = session.WaitForTerminalShutdownAsync(stopping.Token);
         var later = await session.CreateChannelAsync(cancellationToken: token);
         var failure = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
             later.QueueDeclarePassiveAsync("missing-" + Guid.NewGuid().ToString("N"), token)
         );
-        Assert.Same(failure.ShutdownReason, await signal.Task.WaitAsync(token));
+        Assert.Same(failure.ShutdownReason, await terminal.WaitAsync(token));
+        stopping.Cancel();
         await session.DisposeAsync();
-        Assert.Equal(1, Volatile.Read(ref notifications));
+        Assert.Same(failure.ShutdownReason, await terminal);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CancelledLifetimeOrDisposedRegistrationSuppressesNativeClose(
-        bool cancelLifetime
-    )
+    [Fact]
+    public async Task IntentionalStopEndsTheWaitBeforeALaterNativeClose()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var stopping = new CancellationTokenSource();
         var token = deadline.Token;
         await using var session = await OpenAsync(token);
-        int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(stopping.Token, _ =>
-            Interlocked.Increment(ref notifications)
+        var terminal = session.WaitForTerminalShutdownAsync(stopping.Token);
+        stopping.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            terminal.WaitAsync(Bound, token)
         );
-        if (cancelLifetime)
-            stopping.Cancel();
-        else
-        {
-            observer.Dispose();
-            Assert.Throws<InvalidOperationException>(() =>
-                session.ObserveTerminalShutdown(CancellationToken.None, _ => { })
-            );
-        }
 
-        // A channel created after observer disposal must not reattach an active observer.
         var channel = await session.CreateChannelAsync(cancellationToken: token);
-        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        channel.ChannelShutdownAsync += (_, _) =>
-        {
-            closed.TrySetResult();
-            return Task.CompletedTask;
-        };
-        await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+        var failure = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
             channel.QueueDeclarePassiveAsync("missing-" + Guid.NewGuid().ToString("N"), token)
         );
-        await closed.Task.WaitAsync(token);
-        await session.DisposeAsync();
-        Assert.Equal(0, Volatile.Read(ref notifications));
+        // A stop already signalled when the wait begins wins over the retained failure.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            session.WaitForTerminalShutdownAsync(stopping.Token).WaitAsync(Bound, token)
+        );
+        Assert.Same(
+            failure.ShutdownReason,
+            await session.WaitForTerminalShutdownAsync(token).WaitAsync(token)
+        );
     }
 
     [Fact]
-    public async Task SessionDisposalIsIntentionalAndObserverCannotBeRegisteredAgain()
+    public async Task DisposalIsIntentionalAndEndsPendingWaits()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
         await using var session = await OpenAsync(token);
-        int notifications = 0;
-        using var observer = session.ObserveTerminalShutdown(CancellationToken.None, _ =>
-            Interlocked.Increment(ref notifications)
-        );
+        var first = session.WaitForTerminalShutdownAsync(token);
+        var second = session.WaitForTerminalShutdownAsync(token);
         await session.CreateChannelAsync(cancellationToken: token);
-        Assert.Throws<InvalidOperationException>(() =>
-            session.ObserveTerminalShutdown(CancellationToken.None, _ => { })
-        );
         await session.DisposeAsync();
-        Assert.Throws<ObjectDisposedException>(() =>
-            session.ObserveTerminalShutdown(CancellationToken.None, _ => { })
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            first.WaitAsync(Bound, token)
         );
-        Assert.Equal(0, Volatile.Read(ref notifications));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            second.WaitAsync(Bound, token)
+        );
+        Assert.False(token.IsCancellationRequested);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            session.WaitForTerminalShutdownAsync(token)
+        );
     }
 
     [Fact]
@@ -181,7 +163,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task LateObserverReceivesOriginalChannelFailureOnceWhileAnotherChannelSurvives()
+    public async Task LateWaitsReceiveTheOriginalChannelFailureWhileAnotherChannelSurvives()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -193,16 +175,10 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
         );
         Assert.NotNull(failure.ShutdownReason);
         Assert.True(surviving.IsOpen);
-        var signal = new TaskCompletionSource<ShutdownEventArgs>(
-            TaskCreationOptions.RunContinuationsAsynchronously
+        Assert.Same(
+            failure.ShutdownReason,
+            await session.WaitForTerminalShutdownAsync(token).WaitAsync(token)
         );
-        int notifications = 0;
-        using var observation = session.ObserveTerminalShutdown(CancellationToken.None, reason =>
-        {
-            Interlocked.Increment(ref notifications);
-            signal.TrySetResult(reason);
-        });
-        Assert.Same(failure.ShutdownReason, await signal.Task.WaitAsync(token));
         Assert.Equal(404, failure.ShutdownReason.ReplyCode);
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         surviving.ChannelShutdownAsync += (_, _) =>
@@ -217,8 +193,11 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
             )
         );
         await closed.Task.WaitAsync(token);
-        await session.DisposeAsync();
-        Assert.Equal(1, Volatile.Read(ref notifications));
+        // A later loss does not replace the first reason.
+        Assert.Same(
+            failure.ShutdownReason,
+            await session.WaitForTerminalShutdownAsync(token).WaitAsync(token)
+        );
     }
 
     [Fact]
@@ -226,7 +205,12 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
-        await using var session = await OpenAsync(token);
+        var factory = Factory();
+        await using var session = await RabbitMqSession.OpenAsync(
+            factory,
+            TimeSpan.FromSeconds(5),
+            cancellationToken: token
+        );
         var publisher = await session.CreateChannelAsync(new(true, true), token);
         var intake = await session.CreateChannelAsync(cancellationToken: token);
         var queue = await intake.QueueDeclareAsync(
@@ -248,7 +232,11 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
         var first = await intake.BasicGetAsync(queue.QueueName, false, token);
         Assert.NotNull(first);
         Assert.Equal(id, first.BasicProperties.MessageId);
+        // The channel uses the caller's factory value, not the client default of 20 s, and the
+        // session changes nothing on the factory.
         Assert.Equal(TimeSpan.FromSeconds(5), publisher.ContinuationTimeout);
+        Assert.Equal(TimeSpan.FromSeconds(5), factory.ContinuationTimeout);
+        Assert.False(factory.AutomaticRecoveryEnabled);
         await session.DisposeAsync();
         Assert.False(publisher.IsOpen);
         Assert.False(intake.IsOpen);
@@ -265,14 +253,13 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     private Task<RabbitMqSession> OpenAsync(CancellationToken token) =>
-        RabbitMqSession.OpenAsync(
-            factory =>
-            {
-                factory.Uri = new Uri(rabbit.ConnectionString);
-                factory.AutomaticRecoveryEnabled = false;
-                factory.ContinuationTimeout = TimeSpan.FromSeconds(45); // Session options explicitly win.
-            },
-            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
-            token
-        );
+        RabbitMqSession.OpenAsync(Factory(), TimeSpan.FromSeconds(5), cancellationToken: token);
+
+    private ConnectionFactory Factory() =>
+        new()
+        {
+            Uri = new Uri(rabbit.ConnectionString),
+            AutomaticRecoveryEnabled = false,
+            ContinuationTimeout = TimeSpan.FromSeconds(5),
+        };
 }
