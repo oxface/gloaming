@@ -59,11 +59,10 @@ where it can read the header before an append commits and the state after. So a 
 versions disagree is read again, until a read finds them equal or two reads observe the same
 header version and stamp and the same state version; a healthy load issues one statement. State
 that is missing, behind or ahead in such a repeated observation, or at another recorded time,
-fails the load with `InvalidDataException`; loading
-never catches up, replays, repairs or republishes historical effects. Raw streams and history
-utilities need no inline state. Secondary inline, asynchronous and multi-stream projections need
-their own contract; the committed feed is a separate record
-([0028](0028-committed-feed-and-projection-generations.md)).
+fails the load with `InvalidDataException`; loading never catches up, replays, repairs or
+republishes historical effects. Raw streams and history utilities need no inline state.
+Secondary inline, asynchronous and multi-stream projections need their own contract; the
+committed feed is a separate record ([0028](0028-committed-feed-and-projection-generations.md)).
 
 ### Optimistic conflicts through a header stamp
 
@@ -83,8 +82,8 @@ don't; on SQL Server the consumer passes the driver's rule as an `IUniqueViolati
 so the package references no provider (SQLite's single writer prevents the race).
 Serialization failures and deadlocks are not stream conflicts. A command whose expected version
 the stream doesn't have fails before any save with the core's `StreamVersionMismatchException`
-(expected and actual version), never an EF exception, so it is not a lost race and an EF
-concurrency retry doesn't repeat it.
+(the expected version, and the actual one or none when the stream doesn't exist), never an EF
+exception, so it is not a lost race and an EF concurrency retry doesn't repeat it.
 
 Cooperative pre-read admission (an advisory-lock gate in a provider package, with prepared
 append handles) is rejected: a gate still could not undo committed bad commands or fence writers
