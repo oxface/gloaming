@@ -1,6 +1,5 @@
 using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
@@ -27,7 +26,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)
             );
         }
-        catch (DbUpdateConcurrencyException)
+        catch (StreamVersionMismatchException)
         {
             return new StockPositionChangeResult.Conflict();
         }
@@ -54,7 +53,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)
             );
         }
-        catch (DbUpdateConcurrencyException)
+        catch (StreamVersionMismatchException)
         {
             return new StockPositionChangeResult.Conflict();
         }
@@ -85,7 +84,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)
             );
         }
-        catch (DbUpdateConcurrencyException)
+        catch (StreamVersionMismatchException)
         {
             return new StockPositionChangeResult.Conflict();
         }

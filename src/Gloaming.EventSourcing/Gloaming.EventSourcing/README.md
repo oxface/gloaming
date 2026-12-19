@@ -12,7 +12,10 @@ The package also holds the storage-neutral application contracts. `IEventStore<T
 loads an aggregate for writing and appends its pending batch, returning `EventAppendResult`.
 `IAggregateRebuilder<TAggregate>` replays one stream into its inline state, returning
 `AggregateRebuildResult`. Their signatures name no storage type, so application code that
-loads, decides and appends depends on this package only; the EF package implements both.
+loads, decides and appends depends on this package only; the EF package implements both. A store
+reports a stream that is not at the command's expected version with this package's
+`StreamVersionMismatchException` (`Expected`, and `Actual`, null for a missing stream), so a
+command maps a stale version to its own conflict result without a storage reference.
 
 The base initializes already-loaded state at its observed version. Version zero requires
 null state; positive versions require state. A consumer creation method can initialize at version

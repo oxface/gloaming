@@ -93,7 +93,7 @@ internal sealed class StockReservationHandler(
                 decision = StockReservationDecision.Reserved;
             }
         }
-        catch (DbUpdateConcurrencyException)
+        catch (StreamVersionMismatchException)
         {
             // Only a stale loaded version is a business refusal. A save race escapes to the
             // inbox processor, which rolls back and retries the entire attempt in a fresh scope.
