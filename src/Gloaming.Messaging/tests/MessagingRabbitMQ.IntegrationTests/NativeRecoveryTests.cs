@@ -13,14 +13,18 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
-        // Like WorkflowBroker: keep the native default automatic recovery, without an observer.
+        // Like WorkflowBroker: keep the native default automatic recovery, without a terminal wait.
         await using var session = await RabbitMqSession.OpenAsync(
-            factory => factory.Uri = new Uri(rabbit.ConnectionString),
-            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
-            token
+            new ConnectionFactory
+            {
+                Uri = new Uri(rabbit.ConnectionString),
+                ContinuationTimeout = TimeSpan.FromSeconds(5),
+            },
+            TimeSpan.FromSeconds(5),
+            cancellationToken: token
         );
-        Assert.Throws<InvalidOperationException>(() =>
-            session.ObserveTerminalShutdown(CancellationToken.None, _ => { })
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            session.WaitForTerminalShutdownAsync(token)
         );
         var commands = await session.CreateChannelAsync(new(true, true), token);
         var replies = await session.CreateChannelAsync(new(true, true), token);
@@ -84,31 +88,27 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
         Assert.All(new[] { commands, replies, intake }, channel => Assert.False(channel.IsOpen));
     }
 
-    // A memory alarm blocks publication without ending the session. The observer stays silent,
-    // a publication cancelled while blocked leaves its channel open, and the same channel
+    // A memory alarm blocks publication without ending the session. The terminal wait stays
+    // pending, a publication cancelled while blocked leaves its channel open, and the same channel
     // confirms after the alarm clears. Cancellation does not establish rejection either.
     [Fact]
     public async Task ResourceAlarmIsNotTerminalAndTheSameChannelConfirmsAfterItClears()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
+        var diagnostics = new DiagnosticLevels();
         await using var session = await RabbitMqSession.OpenAsync(
-            factory =>
+            new ConnectionFactory
             {
-                factory.Uri = new Uri(rabbit.ConnectionString);
-                factory.AutomaticRecoveryEnabled = false;
+                Uri = new Uri(rabbit.ConnectionString),
+                AutomaticRecoveryEnabled = false,
+                ContinuationTimeout = TimeSpan.FromSeconds(5),
             },
-            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
+            TimeSpan.FromSeconds(5),
+            diagnostics,
             token
         );
-        var diagnostics = new DiagnosticLevels();
-        int notifications = 0;
-        using var stopping = new CancellationTokenSource();
-        using var observer = session.ObserveTerminalShutdown(
-            stopping.Token,
-            _ => Interlocked.Increment(ref notifications),
-            diagnostics
-        );
+        var terminal = session.WaitForTerminalShutdownAsync(token);
         var publisher = await session.CreateChannelAsync(new(true, true), token);
         var intake = await session.CreateChannelAsync(cancellationToken: token);
         string queue = "session-alarm-" + Guid.NewGuid().ToString("N");
@@ -145,8 +145,11 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
         Assert.Contains(confirmed, delivered);
         Assert.All(delivered, id => Assert.Contains(id, new[] { held, confirmed }));
         await intake.QueueDeleteAsync(queue, cancellationToken: token);
+        Assert.False(terminal.IsCompleted);
         await session.DisposeAsync();
-        Assert.Equal(0, Volatile.Read(ref notifications));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            terminal.WaitAsync(TimeSpan.FromSeconds(10), token)
+        );
     }
 
     private static async Task PublishAsync(

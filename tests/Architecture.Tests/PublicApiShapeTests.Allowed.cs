@@ -22,10 +22,6 @@ public sealed partial class PublicApiShapeTests
         "removed by t_69b46784 (Hosting: worker seams as interfaces, one inbox failure policy per "
         + "store, dead-letter page records)";
 
-    private const string WorkflowsCard =
-        "removed by t_1432b6d8 (Workflows and RabbitMQ: typed workflow failure, observers, "
-        + "OpenAsync options)";
-
     private static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<
         string,
         string
@@ -104,9 +100,6 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.Messaging.Sqlite.SqliteInboxProcessor<TStore>..ctor(table, options, failurePolicies, logger) parameter failurePolicies: delegate"
         ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.RabbitMQ.RabbitMqSession.ObserveTerminalShutdown(intentionalStop, onUnexpectedShutdown, logger) parameter onUnexpectedShutdown: delegate"
-        ] = WorkflowsCard,
         [
             "R1 Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = Selector,

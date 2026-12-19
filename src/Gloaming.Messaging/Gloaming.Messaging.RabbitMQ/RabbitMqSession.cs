@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
 using global::RabbitMQ.Client;
 using global::RabbitMQ.Client.Events;
@@ -14,25 +13,31 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     // Only WaitAsync is used; no wait handle is allocated. Keep it alive for admitted waiters.
     private readonly SemaphoreSlim acquisition = new(1, 1);
     private readonly IConnection connection;
-    private readonly RabbitMqSessionOptions options;
+    private readonly TimeSpan connectionCloseTimeout;
+    private readonly ILogger? logger;
     private readonly bool automaticRecovery;
     private readonly List<IChannel> channels = [];
+
+    // Completes with the first terminal shutdown, off the native callback thread; disposal
+    // cancels it.
+    private readonly TaskCompletionSource<ShutdownEventArgs> terminal = new(
+        TaskCreationOptions.RunContinuationsAsynchronously
+    );
     private Task? disposal;
-    private ShutdownEventArgs? firstShutdown;
-    private Observation? observation;
-    private bool registered;
     private bool disposing;
     private bool detached;
 
     private RabbitMqSession(
         IConnection connection,
-        RabbitMqSessionOptions options,
+        TimeSpan connectionCloseTimeout,
+        ILogger? logger,
         bool automaticRecovery
     )
     {
-        (this.connection, this.options, this.automaticRecovery) = (
+        (this.connection, this.connectionCloseTimeout, this.logger, this.automaticRecovery) = (
             connection,
-            options,
+            connectionCloseTimeout,
+            logger,
             automaticRecovery
         );
         if (!automaticRecovery)
@@ -43,37 +48,53 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Configures a fresh native factory, applies the protocol timeout, and opens a connection.</summary>
+    /// <summary>Opens a connection from the caller's native factory, which the session never changes.</summary>
+    /// <remarks>
+    /// The factory's <see cref="ConnectionFactory.ContinuationTimeout"/> also bounds the internal
+    /// channel-zero close continuation during disposal. A factory with
+    /// <see cref="ConnectionFactory.AutomaticRecoveryEnabled"/> turned off opens a nonrecovering
+    /// session, which observes terminal shutdown.
+    /// </remarks>
+    /// <param name="factory">The caller's configured native connection factory.</param>
+    /// <param name="connectionCloseTimeout">
+    /// The native connection abort window during disposal, subject to client minimums.
+    /// </param>
+    /// <param name="logger">
+    /// Records terminal loss and blocked/unblocked notifications of a nonrecovering session, or
+    /// <see langword="null"/>.
+    /// </param>
+    /// <param name="cancellationToken">Cancels opening the connection.</param>
+    /// <returns>The open session.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The close timeout isn't a positive finite native timer window.
+    /// </exception>
     public static async Task<RabbitMqSession> OpenAsync(
-        Action<ConnectionFactory> configure,
-        RabbitMqSessionOptions options,
+        ConnectionFactory factory,
+        TimeSpan connectionCloseTimeout,
+        ILogger? logger = null,
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(configure);
-        ArgumentNullException.ThrowIfNull(options);
-        ValidateTimeout(options.ProtocolTimeout, nameof(options.ProtocolTimeout));
-        ValidateTimeout(options.ConnectionCloseTimeout, nameof(options.ConnectionCloseTimeout));
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var factory = new ConnectionFactory();
-        configure(factory);
-        factory.ContinuationTimeout = options.ProtocolTimeout;
-        return new(
-            await factory.CreateConnectionAsync(cancellationToken),
-            options,
-            factory.AutomaticRecoveryEnabled
-        );
-    }
-
-    private static void ValidateTimeout(TimeSpan timeout, string parameter)
-    {
-        // Native continuations/abort use .NET timers: reject infinite and unsupported windows.
-        if (timeout <= TimeSpan.Zero || timeout.TotalMilliseconds > uint.MaxValue - 1)
+        ArgumentNullException.ThrowIfNull(factory);
+        // Native abort uses .NET timers: reject infinite and unsupported windows.
+        if (
+            connectionCloseTimeout <= TimeSpan.Zero
+            || connectionCloseTimeout.TotalMilliseconds > uint.MaxValue - 1
+        )
             throw new ArgumentOutOfRangeException(
-                parameter,
+                nameof(connectionCloseTimeout),
                 "Use a positive finite native timer window."
             );
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        bool automaticRecovery = factory.AutomaticRecoveryEnabled;
+        return new(
+            await factory.CreateConnectionAsync(cancellationToken),
+            connectionCloseTimeout,
+            logger,
+            automaticRecovery
+        );
     }
 
     /// <summary>Creates an owned native channel. Callers retain native publishing and intake APIs.</summary>
@@ -118,23 +139,24 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Observes terminal loss on a nonrecovering session; the callback only signals consumer stop.</summary>
-    [SuppressMessage(
-        "Design",
-        "CA1068:CancellationToken parameters must come last",
-        Justification = "This token identifies intentional session shutdown, not cancellation of registration."
-    )]
-    public IDisposable ObserveTerminalShutdown(
-        CancellationToken intentionalStop,
-        Action<ShutdownEventArgs> onUnexpectedShutdown,
-        ILogger? logger = null
+    /// <summary>
+    /// Waits for the first unexpected terminal shutdown of a nonrecovering session: the loss of
+    /// its connection or of any owned channel.
+    /// </summary>
+    /// <remarks>
+    /// A shutdown that happened before the call completes the wait at once. Cancelling
+    /// <paramref name="cancellationToken"/> is the intentional stop: the wait ends cancelled
+    /// unless a shutdown already completed it. Disposing the session also ends every pending wait
+    /// cancelled. The wait completes off the native callback thread.
+    /// </remarks>
+    /// <param name="cancellationToken">Signals the intentional stop.</param>
+    /// <returns>The original native shutdown reason.</returns>
+    /// <exception cref="InvalidOperationException">The session recovers automatically.</exception>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    public Task<ShutdownEventArgs> WaitForTerminalShutdownAsync(
+        CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(onUnexpectedShutdown);
-
-        Observation current;
-        Observation? admitted;
-        ShutdownEventArgs? reason;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposing, this);
@@ -142,20 +164,11 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
                 throw new InvalidOperationException(
                     "Disable native automatic recovery before observing terminal shutdown."
                 );
-            if (registered)
-                throw new InvalidOperationException(
-                    "A session permits one terminal observer registration."
-                );
-
-            registered = true;
-            current = new(this, onUnexpectedShutdown, logger, intentionalStop);
-            observation = current;
-            admitted = AdmitLocked();
-            reason = firstShutdown;
         }
 
-        admitted?.Invoke(reason!);
-        return current;
+        return cancellationToken.IsCancellationRequested
+            ? Task.FromCanceled<ShutdownEventArgs>(cancellationToken)
+            : terminal.Task.WaitAsync(cancellationToken);
     }
 
     /// <summary>Aborts the connection then disposes all acquired resources.</summary>
@@ -164,81 +177,50 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         lock (gate)
         {
             disposing = true;
-            observation = null;
             DetachNativeHandlersLocked();
+            terminal.TrySetCanceled();
             return new(disposal ??= DisposeCoreAsync());
         }
     }
 
     private Task OnShutdownAsync(object sender, ShutdownEventArgs reason)
     {
-        Observation? admitted;
-        ShutdownEventArgs first;
+        bool first;
         lock (gate)
         {
-            if (disposing || detached)
+            if (disposing)
                 return Task.CompletedTask;
 
-            firstShutdown ??= reason;
-            first = firstShutdown;
-            admitted = AdmitLocked();
+            // Waiters continue asynchronously, so completing under the gate runs no user code.
+            first = terminal.TrySetResult(reason);
         }
 
-        // Never run user code under the state lock or await teardown in a native callback.
-        admitted?.Invoke(first);
+        if (first && logger is not null)
+            BrokerLost(logger, reason.Initiator, reason.ReplyCode);
+
         return Task.CompletedTask;
-    }
-
-    private Observation? AdmitLocked()
-    {
-        if (
-            firstShutdown is null
-            || observation is null
-            || observation.Delivered
-            || observation.IntentionalStop.IsCancellationRequested
-        )
-            return null;
-
-        observation.Delivered = true;
-        return observation;
     }
 
     private Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs reason)
     {
-        var logger = DiagnosticLogger();
-        if (logger is not null)
-            BrokerBlocked(logger, reason.Reason);
+        if (Diagnosing())
+            BrokerBlocked(logger!, reason.Reason);
 
         return Task.CompletedTask;
     }
 
     private Task OnUnblockedAsync(object sender, AsyncEventArgs args)
     {
-        var logger = DiagnosticLogger();
-        if (logger is not null)
-            BrokerUnblocked(logger);
+        if (Diagnosing())
+            BrokerUnblocked(logger!);
 
         return Task.CompletedTask;
     }
 
-    private ILogger? DiagnosticLogger()
+    private bool Diagnosing()
     {
         lock (gate)
-            return !disposing && observation is { IntentionalStop.IsCancellationRequested: false }
-                ? observation.Logger
-                : null;
-    }
-
-    private void Detach(Observation current)
-    {
-        lock (gate)
-        {
-            if (!ReferenceEquals(observation, current))
-                return;
-
-            observation = null;
-            DetachNativeHandlersLocked();
-        }
+            return logger is not null && !disposing;
     }
 
     private void DetachNativeHandlersLocked()
@@ -252,28 +234,6 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         connection.ConnectionUnblockedAsync -= OnUnblockedAsync;
         foreach (var channel in channels)
             channel.ChannelShutdownAsync -= OnShutdownAsync;
-    }
-
-    private sealed class Observation(
-        RabbitMqSession owner,
-        Action<ShutdownEventArgs> callback,
-        ILogger? logger,
-        CancellationToken intentionalStop
-    ) : IDisposable
-    {
-        internal CancellationToken IntentionalStop => intentionalStop;
-        internal ILogger? Logger => logger;
-        internal bool Delivered { get; set; }
-
-        internal void Invoke(ShutdownEventArgs reason)
-        {
-            if (logger is not null)
-                BrokerLost(logger, reason.Initiator, reason.ReplyCode);
-
-            callback(reason);
-        }
-
-        public void Dispose() => owner.Detach(this);
     }
 
     private async Task DisposeCoreAsync()
@@ -296,7 +256,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         List<Exception> failures = [];
         try
         {
-            await connection.AbortAsync(options.ConnectionCloseTimeout);
+            await connection.AbortAsync(connectionCloseTimeout);
         }
         catch (Exception failure)
         {

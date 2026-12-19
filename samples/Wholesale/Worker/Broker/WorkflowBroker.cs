@@ -68,9 +68,14 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(queuePrefix);
         var session = await RabbitMqSession.OpenAsync(
-            factory => factory.Uri = new Uri(connectionString),
-            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
-            token
+            new ConnectionFactory
+            {
+                Uri = new Uri(connectionString),
+                // Also bounds the internal channel-zero close during disposal.
+                ContinuationTimeout = TimeSpan.FromSeconds(5),
+            },
+            TimeSpan.FromSeconds(5),
+            cancellationToken: token
         );
         try
         {

@@ -49,6 +49,12 @@ builder
 await using var broker = role is "dispatch" or "receive"
     ? await BrokerSession.OpenAsync(builder.Configuration, createQueue: false, startup.Token)
     : null;
+if (broker is not null)
+{
+    builder.Services.AddSingleton(broker);
+    builder.Services.AddHostedService<BrokerSupervisor>();
+}
+
 var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
 switch (role)
 {
@@ -90,7 +96,6 @@ switch (role)
             RenderDbContext.Configure(options, connection)
         );
         builder.Services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
-        builder.Services.AddSingleton(broker!);
         builder.Services.AddHostedService<RabbitMqIntakeWorker>();
         break;
     }
@@ -115,10 +120,6 @@ BackgroundService[] workers =
 [
     .. host.Services.GetServices<IHostedService>().OfType<BackgroundService>(),
 ];
-using var brokerObservation = broker?.Supervise(
-    host.Services.GetRequiredService<IHostApplicationLifetime>(),
-    host.Services.GetRequiredService<ILogger<BrokerSession>>()
-);
 try
 {
     await host.RunAsync();

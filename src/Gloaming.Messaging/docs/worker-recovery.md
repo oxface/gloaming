@@ -7,8 +7,8 @@ Retrying an operation in a fresh database scope cannot repair a permanently clos
 The [standalone worker](../samples/Delivery/README.md) selects fail-stop
 using the repository's pinned RabbitMQ.Client and native Generic Host APIs. Optional
 [Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) supplies shared native
-session/channel ownership, phase-timeout setup, terminal observation and cleanup. Queue/role,
-host stop/status and recovery policy stay editable consumer composition. Core/EF remain
+session/channel ownership, the connection close window, terminal-shutdown waits and cleanup.
+Queue/role, host stop/status and recovery policy stay editable consumer composition. Core/EF remain
 transport-independent; the RabbitMQ package adds no transport manager or publisher/recovery
 interface.
 
@@ -18,18 +18,19 @@ Dispatch and receive establish one connection/channel with automatic recovery di
 Setup alone declares the durable queue; long-lived roles passively require it. Initial
 connection/declaration failure fails startup without claiming work. Unexpected connection or
 channel destruction logs `Broker session lost`, sets exit code 1 and requests host stop,
-including idle dispatch and intake awaiting PostgreSQL. Native late shutdown subscriptions
-cover destruction during host construction. Duplicate notifications make one stop decision;
-callbacks signal without awaiting teardown or database work. The package retains the native
-reason and signals once; the consumer callback sets exit status and calls StopApplication.
+including idle dispatch and intake awaiting PostgreSQL. The session observes from the moment it
+opens, so destruction during host construction counts. Duplicate losses make one stop decision.
+The package retains the first native reason; the sample's `BrokerSupervisor` background service
+awaits it, logs it, sets exit status and calls StopApplication.
 
 Wholesale's WorkflowBroker uses separate publisher channels and per-route intake channels
 through the same ownership helper while retaining native automatic recovery.
-ObserveTerminalShutdown rejects recovery-enabled sessions, so adopting cleanup does not
+WaitForTerminalShutdownAsync rejects recovery-enabled sessions, so adopting cleanup does not
 silently turn recoverable native disconnects into fail-stop. Native automatic recovery and
 permanent channel/topology error limits remain RabbitMQ.Client/consumer obligations.
 
-Intentional ApplicationStopping cancellation suppresses teardown's shutdown notifications.
+Intentional ApplicationStopping cancellation ends the wait, and disposal stops observation
+before teardown closes anything, so neither counts as a loss.
 A failure observed before intentional stop retains its nonzero exit decision. A resource
 alarm is different: blocked/unblocked notifications are diagnostics, not terminal session
 failure. Ordinary publisher failures against an open session keep fenced accounting
@@ -77,9 +78,9 @@ Process-owned disposal first calls native connection AbortAsync with a five-seco
 window, then disposes channel/connection resources in exception-safe cleanup. The pinned
 client documents forced socket closure on close timeout. That window alone does not bound
 later connection disposal: the internal channel-zero close can await a separate protocol RPC.
-The sample selects RabbitMqSessionOptions with ProtocolTimeout and ConnectionCloseTimeout
-both five seconds. The integration applies the protocol value to native ContinuationTimeout. This applies
-to AMQP protocol RPCs such as channel/queue declaration and close, including startup/setup;
+The sample sets the native factory's ContinuationTimeout and passes a ConnectionCloseTimeout,
+both five seconds. ContinuationTimeout applies to AMQP protocol RPCs such as channel/queue
+declaration and close, including startup/setup;
 it does not replace publisher-confirm cancellation. Cleanup never deletes the durable queue
 or reports publication/acknowledgement success.
 

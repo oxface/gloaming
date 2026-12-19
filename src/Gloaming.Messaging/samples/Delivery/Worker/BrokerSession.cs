@@ -1,8 +1,7 @@
 using Gloaming.Messaging.RabbitMQ;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
+using RabbitMQ.Client.Events;
 
 namespace Gloaming.Samples.Messaging.Worker;
 
@@ -13,19 +12,9 @@ internal sealed class BrokerSession(RabbitMqSession session, IChannel channel, s
     internal IChannel Channel => channel;
     internal string Queue => queue;
 
-    internal IDisposable Supervise(
-        IHostApplicationLifetime lifetime,
-        ILogger<BrokerSession> logger
-    ) =>
-        session.ObserveTerminalShutdown(
-            lifetime.ApplicationStopping,
-            _ =>
-            {
-                Environment.ExitCode = 1;
-                lifetime.StopApplication();
-            },
-            logger
-        );
+    internal Task<ShutdownEventArgs> WaitForTerminalShutdownAsync(
+        CancellationToken intentionalStop
+    ) => session.WaitForTerminalShutdownAsync(intentionalStop);
 
     internal static async Task<BrokerSession> OpenAsync(
         IConfiguration configuration,
@@ -38,14 +27,16 @@ internal sealed class BrokerSession(RabbitMqSession session, IChannel channel, s
         string address = configuration["RabbitMQ:Uri"]
             ?? throw new InvalidOperationException("Configure RabbitMQ:Uri.");
         var session = await RabbitMqSession.OpenAsync(
-            factory =>
+            new ConnectionFactory
             {
-                factory.Uri = new Uri(address);
-                factory.AutomaticRecoveryEnabled = false;
-                factory.ClientProvidedName = "messaging-worker-" + configuration["role"];
+                Uri = new Uri(address),
+                AutomaticRecoveryEnabled = false,
+                ClientProvidedName = "messaging-worker-" + configuration["role"],
+                // Also bounds the internal channel-zero close during disposal.
+                ContinuationTimeout = TimeSpan.FromSeconds(5),
             },
-            new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)),
-            cancellation
+            TimeSpan.FromSeconds(5),
+            cancellationToken: cancellation
         );
         try
         {
