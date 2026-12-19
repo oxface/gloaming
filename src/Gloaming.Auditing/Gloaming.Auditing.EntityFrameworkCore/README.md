@@ -219,9 +219,11 @@ before EF writes anything:
   audit counts as no longer current and an added one is rejected.
 
 Stored values must read back as tracked. JSON compares structurally, ignoring the member order
-JSONB stores. Times compare by instant; under Npgsql the value cut to the whole microsecond that
-PostgreSQL stores also matches, while SQL Server and SQLite compare the exact tick. On a
-lower-precision column such as `datetimeoffset(3)`, a time the column can't hold exactly therefore
+JSONB stores. `DateTimeOffset` values, the envelope's and any you map, match when the stored value
+is less than one microsecond from the tracked one, the same rule on every database: PostgreSQL
+keeps whole microseconds, and SQL Server and SQLite keep every tick. On a
+lower-precision column such as `datetimeoffset(3)`, a time a microsecond or more from what the
+column holds therefore
 reads back changed and, while the staging transaction is current, rejects the next save. Columns
 you map onto
 `AuditRecord` beyond the envelope, such as shadow properties added through the `ConfigureAudit`

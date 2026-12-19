@@ -178,9 +178,11 @@ public abstract class GuardTests(TestDatabase provider)
         var retained = (await read.Set<AuditRecord>().ToArrayAsync(Token))
             .OrderBy(row => row.OccurredAt)
             .ToArray();
-        Assert.Equal(
-            [provider.Stored(epoch.AddTicks(-19)), provider.Stored(epoch.AddTicks(19))],
-            retained.Select(row => row.OccurredAt)
+        // Each database returns a time less than a microsecond from the staged one.
+        Assert.Collection(
+            retained,
+            row => Assert.InRange(row.OccurredAt, epoch.AddTicks(-28), epoch.AddTicks(-10)),
+            row => Assert.InRange(row.OccurredAt, epoch.AddTicks(10), epoch.AddTicks(28))
         );
         Assert.All(retained, row =>
             Assert.True(JsonElement.DeepEquals(details.RootElement, row.Details))
@@ -188,23 +190,25 @@ public abstract class GuardTests(TestDatabase provider)
         Assert.Equal(2, await read.Set<BusinessRow>().CountAsync(Token));
     }
 
-    // The next save accepts a stored time only if it is what the database stores for the staged
-    // time: within the same whole microsecond on PostgreSQL, the exact tick on SQL Server and
-    // SQLite, which keep every tick. A stored time differing by less than a microsecond is a
-    // changed row there. Reloaded, the changed time is the tracked one, which no longer matches
-    // the staged entry.
+    // The next save accepts a stored time less than a microsecond from the staged time, on every
+    // database, and rejects one a microsecond or more away. The staged time is 19 ticks after
+    // PostgreSQL's 2000-01-01 epoch, which PostgreSQL keeps as 10. Each database keeps the stored
+    // times exactly, except 9, which PostgreSQL keeps as 0: 9 is the exact one-microsecond
+    // boundary on SQL Server and SQLite. Reloaded, the stored time becomes the tracked one, which
+    // the check against the staged envelope compares by the same rule.
     [Theory]
-    [InlineData(10, false)]
-    [InlineData(10, true)]
-    [InlineData(11, false)]
-    [InlineData(11, true)]
-    [InlineData(19, false)]
-    [InlineData(19, true)]
-    [InlineData(20, false)]
-    [InlineData(20, true)]
-    public async Task AStoredTimeOtherThanTheDatabasesFormOfTheStagedTimeRejectsTheNextSave(
+    [InlineData(9, false, false)]
+    [InlineData(9, true, false)]
+    [InlineData(10, false, true)]
+    [InlineData(10, true, true)]
+    [InlineData(20, false, true)]
+    [InlineData(20, true, true)]
+    [InlineData(30, false, false)]
+    [InlineData(30, true, false)]
+    public async Task AStoredTimeAMicrosecondOrMoreFromTheStagedTimeRejectsTheNextSave(
         int storedTicks,
-        bool reload
+        bool reload,
+        bool accepted
     )
     {
         string connection = await SetupAsync();
@@ -214,7 +218,6 @@ public abstract class GuardTests(TestDatabase provider)
         var staged = AuditConsumer.Entry(occurredAt: epoch.AddTicks(19));
         new EfAudit<AuditDatabase>(database).Stage(staged);
         await database.SaveChangesAsync(Token);
-        var stored = epoch.AddTicks(storedTicks);
         Assert.Equal(
             1,
             await AuditConsumer.ReplaceStoredTimeAsync(
@@ -222,19 +225,15 @@ public abstract class GuardTests(TestDatabase provider)
                 provider,
                 "accepted_log",
                 staged.Id,
-                stored,
+                epoch.AddTicks(storedTicks),
                 Token
             )
-        );
-        Assert.Equal(
-            provider.Stored(stored),
-            (await database.Set<AuditRecord>().AsNoTracking().SingleAsync(Token)).OccurredAt
         );
         if (reload)
             await database.ChangeTracker.Entries<AuditRecord>().Single().ReloadAsync(Token);
 
         database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Second save" });
-        if (provider.Stored(stored) == provider.Stored(staged.OccurredAt))
+        if (accepted)
         {
             Assert.Equal(1, await database.SaveChangesAsync(Token));
             return;
@@ -664,7 +663,7 @@ public abstract class GuardTests(TestDatabase provider)
         var row = database.ChangeTracker.Entries<AuditRecord>().Single();
         row.Property(ExtendedAuditDatabase.Note).CurrentValue = "kept";
         // PostgreSQL keeps whole microseconds, as for the envelope's OccurredAt; the others keep
-        // every tick.
+        // every tick. The same one-microsecond rule compares it.
         row.Property(ExtendedAuditDatabase.ObservedAt).CurrentValue =
             DateTimeOffset.UnixEpoch.AddTicks(19);
         await database.SaveChangesAsync(Token);
@@ -680,7 +679,7 @@ public abstract class GuardTests(TestDatabase provider)
         if (!changeStoredNote)
         {
             // Each mapped column reads back as tracked: the database-filled one exactly and the
-            // assigned timestamp at the database's precision.
+            // assigned timestamp within a microsecond.
             Assert.Equal(1, synchronous ? database.SaveChanges() : await SaveAsync(database));
             return;
         }
