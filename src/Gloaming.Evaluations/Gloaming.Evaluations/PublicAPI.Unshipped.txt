@@ -146,8 +146,6 @@ Gloaming.Evaluations.EvaluationRunOptions.BaselineTargetId.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.CaseIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.Evaluations.EvaluationRunOptions.CaseIds.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.EvaluationRunOptions() -> void
-Gloaming.Evaluations.EvaluationRunOptions.FailureObserver.get -> System.Action<Gloaming.Evaluations.EvaluationFailure!>?
-Gloaming.Evaluations.EvaluationRunOptions.FailureObserver.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.IncludeJudges.get -> bool
 Gloaming.Evaluations.EvaluationRunOptions.IncludeJudges.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.MaxConcurrency.get -> int
@@ -201,6 +199,8 @@ Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.EvaluationMetricNames.get
 Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.Id.get -> string!
 Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.IsJudge.get -> bool
 Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.Version.get -> string!
+Gloaming.Evaluations.IEvaluationFailureObserver
+Gloaming.Evaluations.IEvaluationFailureObserver.OnFailure(Gloaming.Evaluations.EvaluationFailure! failure) -> void
 Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>
 Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.ExecuteAsync(TInput input, Gloaming.Evaluations.EvaluationExecution! execution, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<TOutput>
 Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.Id.get -> string!
@@ -249,7 +249,7 @@ static Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.operator !=(G
 static Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator !=(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator ==(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationRunner.RunAsync<TInput, TOutput>(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>! suite, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>!>! targets, Gloaming.Evaluations.EvaluationRunOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Evaluations.EvaluationReport<TOutput>!>!
+static Gloaming.Evaluations.EvaluationRunner.RunAsync<TInput, TOutput>(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>! suite, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>!>! targets, Gloaming.Evaluations.EvaluationRunOptions? options = null, Gloaming.Evaluations.IEvaluationFailureObserver? failureObserver = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Evaluations.EvaluationReport<TOutput>!>!
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationTargetInfo.operator !=(Gloaming.Evaluations.EvaluationTargetInfo? left, Gloaming.Evaluations.EvaluationTargetInfo? right) -> bool

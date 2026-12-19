@@ -24,7 +24,7 @@ public sealed partial class RunnerTests
             suite,
             [Target("ordinary-code")],
             new() { IncludeJudges = true, MaxModelCalls = 1 },
-            Token
+            cancellationToken: Token
         );
         Assert.True(report.Passed);
         Assert.Equal(1, calls);
@@ -131,7 +131,7 @@ public sealed partial class RunnerTests
             suite,
             [target],
             new() { IncludeJudges = true, MaxModelCalls = 2 },
-            Token
+            cancellationToken: Token
         );
         Assert.Equal(2, transportCalls);
         Assert.Equal(2, report.ModelCalls);
@@ -143,7 +143,7 @@ public sealed partial class RunnerTests
             suite,
             [target],
             new() { MaxModelCalls = 2 },
-            Token
+            cancellationToken: Token
         );
         Assert.True(withoutJudge.Passed);
         Assert.DoesNotContain(withoutJudge.Checks, x => x.IsJudge);
@@ -153,7 +153,7 @@ public sealed partial class RunnerTests
             suite,
             [target],
             new() { IncludeJudges = true, MaxModelCalls = 3 },
-            Token
+            cancellationToken: Token
         );
         Assert.True(withJudge.Passed);
         Assert.Equal(3, transportCalls);
@@ -185,7 +185,7 @@ public sealed partial class RunnerTests
                 MaxConcurrency = 6,
                 MaxModelCalls = 3,
             },
-            Token
+            cancellationToken: Token
         );
         Assert.Equal(3, transportCalls);
         Assert.Equal(3, report.ModelCalls);

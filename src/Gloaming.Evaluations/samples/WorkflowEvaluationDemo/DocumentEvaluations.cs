@@ -40,7 +40,13 @@ public static class DocumentEvaluations
     public static Task<EvaluationReport<DocumentOutcome>> RunAsync(
         EvaluationRunOptions options,
         CancellationToken cancellationToken = default
-    ) => EvaluationRunner.RunAsync(Suite(), Targets(), options, cancellationToken);
+    ) =>
+        EvaluationRunner.RunAsync(
+            Suite(),
+            Targets(),
+            options,
+            cancellationToken: cancellationToken
+        );
 
     // This projection is consumer-owned and uses actual recorded agent messages only.
     // Ordinary typed outcomes remain in run.json without synthetic chat messages.

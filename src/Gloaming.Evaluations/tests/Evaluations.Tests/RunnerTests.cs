@@ -17,7 +17,7 @@ public sealed partial class RunnerTests
                 MaxConcurrency = 3,
                 BaselineTargetId = "rules",
             },
-            Token
+            cancellationToken: Token
         );
         Assert.True(report.Passed);
         Assert.Equal(6, report.Attempts.Count);
@@ -36,7 +36,7 @@ public sealed partial class RunnerTests
         var restored = await JsonSerializer.DeserializeAsync<EvaluationReport<DocumentOutcome>>(
             output,
             JsonSerializerOptions.Web,
-            Token
+            cancellationToken: Token
         );
         Assert.NotNull(restored);
         Assert.True(restored.Passed);
@@ -89,7 +89,7 @@ public sealed partial class RunnerTests
                 Repetitions = 2,
                 BaselineTargetId = "baseline",
             },
-            Token
+            cancellationToken: Token
         );
         Assert.Equal(4, report.Attempts.Count);
         Assert.All(report.Attempts, x => Assert.Equal("one", x.CaseId));
@@ -153,7 +153,7 @@ public sealed partial class RunnerTests
                 ),
             ],
             new() { MaxConcurrency = 4, Repetitions = 2 },
-            Token
+            cancellationToken: Token
         );
         Assert.True(report.Passed);
         Assert.Equal(4, creates);
@@ -212,7 +212,7 @@ public sealed partial class RunnerTests
             }
         )
             await Assert.ThrowsAsync<ArgumentException>(() =>
-                EvaluationRunner.RunAsync(Suite(), [target], options, Token)
+                EvaluationRunner.RunAsync(Suite(), [target], options, cancellationToken: Token)
             );
 
         var duplicate = Suite() with { Checks = [Contract(), Contract() with { Id = "other" }] };
@@ -260,15 +260,15 @@ public sealed partial class RunnerTests
     public async Task FailureObserver_ReceivesTheAttemptException_WhileTheLedgerKeepsOnlyItsType()
     {
         var failure = new InvalidOperationException("private prompt and credentials");
-        var observed = new List<EvaluationFailure>();
+        var observed = new RecordingObserver();
         var report = await EvaluationRunner.RunAsync(
             Suite(),
             [Target("bad", (_, _, _) => throw failure), Target("good")],
-            new EvaluationRunOptions { FailureObserver = observed.Add },
-            Token
+            failureObserver: observed,
+            cancellationToken: Token
         );
 
-        var seen = Assert.Single(observed);
+        var seen = Assert.Single(observed.Failures);
         Assert.Same(failure, seen.Exception);
         Assert.Equal(("one", "bad", 1), (seen.CaseId, seen.TargetId, seen.Repetition));
         Assert.Equal(
@@ -293,12 +293,24 @@ public sealed partial class RunnerTests
             EvaluationRunner.RunAsync(
                 Suite(),
                 [Target("bad", (_, _, _) => throw new FormatException())],
-                new EvaluationRunOptions { FailureObserver = _ => throw thrown },
-                Token
+                failureObserver: new ThrowingObserver(thrown),
+                cancellationToken: Token
             )
         );
 
         Assert.Same(thrown, error);
+    }
+
+    private sealed class RecordingObserver : IEvaluationFailureObserver
+    {
+        public List<EvaluationFailure> Failures { get; } = [];
+
+        public void OnFailure(EvaluationFailure failure) => Failures.Add(failure);
+    }
+
+    private sealed class ThrowingObserver(Exception thrown) : IEvaluationFailureObserver
+    {
+        public void OnFailure(EvaluationFailure failure) => throw thrown;
     }
 
     [Fact]
@@ -327,7 +339,7 @@ public sealed partial class RunnerTests
             Suite(),
             [target],
             new() { Repetitions = 3 },
-            cancellation.Token
+            cancellationToken: cancellation.Token
         );
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
         await cancellation.CancelAsync();
@@ -353,7 +365,7 @@ public sealed partial class RunnerTests
                     {
                         disposed = true;
                     }
-                })], new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) }, Token);
+                })], new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) }, cancellationToken: Token);
         Assert.True(disposed);
         Assert.Equal(EvaluationStatus.TimedOut, Assert.Single(report.Attempts).Status);
     }

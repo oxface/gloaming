@@ -7,10 +7,16 @@ namespace Gloaming.Evaluations;
 public static class EvaluationRunner
 {
     /// <summary>Returns the complete selected ledger, including cancellations. Callback cleanup is always awaited.</summary>
+    /// <param name="suite">The cases and checks to run.</param>
+    /// <param name="targets">The implementations to run each selected case against.</param>
+    /// <param name="options">The selected matrix and its bounds; the defaults when null.</param>
+    /// <param name="failureObserver">Optionally receives the exception that stopped each attempt, which the report records only by type.</param>
+    /// <param name="cancellationToken">Cancels the run; the report still lists every planned attempt.</param>
     public static async Task<EvaluationReport<TOutput>> RunAsync<TInput, TOutput>(
         EvaluationSuite<TInput, TOutput> suite,
         IReadOnlyList<IEvaluationTarget<TInput, TOutput>> targets,
         EvaluationRunOptions? options = null,
+        IEvaluationFailureObserver? failureObserver = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -134,6 +140,7 @@ public static class EvaluationRunner
                     checks,
                     settings,
                     budget,
+                    failureObserver,
                     cancellationToken
                 );
             }
@@ -164,6 +171,7 @@ public static class EvaluationRunner
         Check<TInput, TOutput>[] checks,
         EvaluationRunOptions options,
         EvaluationCallBudget budget,
+        IEvaluationFailureObserver? failureObserver,
         CancellationToken cancellationToken
     )
     {
@@ -212,7 +220,7 @@ public static class EvaluationRunner
         catch (Exception error)
         {
             failure = error;
-            options.FailureObserver?.Invoke(new(item.Id, target.Id, repetition, error));
+            failureObserver?.OnFailure(new(item.Id, target.Id, repetition, error));
         }
 
         var status =
@@ -265,7 +273,6 @@ public static class EvaluationRunner
             MaxModelCalls = options.MaxModelCalls,
             IncludeJudges = options.IncludeJudges,
             BaselineTargetId = options.BaselineTargetId,
-            FailureObserver = options.FailureObserver,
         };
     }
 
