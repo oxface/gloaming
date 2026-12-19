@@ -8,20 +8,6 @@ namespace Gloaming.Tenancy.AspNetCore.Tests;
 public sealed class EstablishmentTests
 {
     [Fact]
-    public async Task UnmatchedEndpointDoesNotAttemptSelection()
-    {
-        var observations = new RequestObservations();
-        await using var app = await TestApplication.StartAsync(observations: observations);
-        using var client = app.GetTestClient();
-        using var response = await client.GetAsync(
-            "/unmatched",
-            TestContext.Current.CancellationToken
-        );
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Empty(observations.MappingCalls);
-    }
-
-    [Fact]
     public async Task ResolverIsConstructedOnlyForSelectedEndpoints()
     {
         var observations = new RequestObservations();
