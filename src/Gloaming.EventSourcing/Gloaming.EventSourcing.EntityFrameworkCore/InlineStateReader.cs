@@ -171,9 +171,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         )
             throw new InvalidDataException("Inline state must match the complete stream key.");
         if (row.Version > observedStream.Version)
-            throw new DbUpdateConcurrencyException(
-                "Inline state advanced after reading the stream record."
-            );
+            throw new StreamVersionMismatchException(observedStream.Version, row.Version);
         if (!row.RecordedAt.EqualsExact(observedStream.UpdatedAt))
             throw new InvalidDataException("Inline state and stream timestamps disagree.");
     }

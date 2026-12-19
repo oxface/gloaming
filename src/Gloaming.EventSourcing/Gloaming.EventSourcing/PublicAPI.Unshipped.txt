@@ -47,3 +47,7 @@ static Gloaming.EventSourcing.AggregateRebuildResult.operator !=(Gloaming.EventS
 static Gloaming.EventSourcing.AggregateRebuildResult.operator ==(Gloaming.EventSourcing.AggregateRebuildResult? left, Gloaming.EventSourcing.AggregateRebuildResult? right) -> bool
 static Gloaming.EventSourcing.EventAppendResult.operator !=(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool
 static Gloaming.EventSourcing.EventAppendResult.operator ==(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool
+Gloaming.EventSourcing.StreamVersionMismatchException
+Gloaming.EventSourcing.StreamVersionMismatchException.Actual.get -> long?
+Gloaming.EventSourcing.StreamVersionMismatchException.Expected.get -> long
+Gloaming.EventSourcing.StreamVersionMismatchException.StreamVersionMismatchException(long expected, long? actual) -> void

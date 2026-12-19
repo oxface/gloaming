@@ -366,9 +366,14 @@ missing/replaced transactions, invalid observations, empty or repeated append an
 append clock use InvalidOperationException. Invalid persisted state and history metadata use
 InvalidDataException, including inline state ahead of its header when the store or rebuilder
 reads both in one statement; history range gaps/order, missing or extra trailing positions and
-time regression use EventHistoryException. Expected-version mismatch, and state ahead of a
-header the caller read separately for InlineStateReader.ReadAsync, use
-DbUpdateConcurrencyException.
+time regression use EventHistoryException. A stream that is not at the caller's expected version
+uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `Expected` and `Actual`
+(null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the stream doesn't
+have, `AppendAsync` of an aggregate that expects an existing version for a stream loaded as
+missing, and `InlineStateReader.ReadAsync` when the state is ahead of a header the caller read
+separately. It is not a `DbUpdateException`, so `IsStreamConflict` never sees it and an EF retry
+on `DbUpdateConcurrencyException` doesn't retry a stale command; reload only when your
+expectation came from an earlier read rather than from the client.
 An inadmissible or over-budget payload uses `JsonException` (see
 [payload admission](#payload-admission)), and a non-positive
 `EventSourcingStorageOptions.MaximumPayloadBytes` makes `ConfigureEventSourcingStorage` throw

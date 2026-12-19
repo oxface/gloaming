@@ -187,6 +187,51 @@ public abstract partial class AppendTests(TestDatabase provider)
         Assert.Empty(write.ChangeTracker.Entries());
     }
 
+    // The counter is at version 2. A stale expectation fails the load with the core's
+    // StreamVersionMismatchException, not an EF save failure, so neither an EF retry nor
+    // IsStreamConflict mistakes it for a lost race; it tracks nothing and leaves nothing to
+    // append. The matching one loads. A missing stream loads under a positive expectation, but
+    // its creation is refused at the append.
+    [Fact]
+    public async Task AnExpectedVersionAdmitsOnlyTheObservedHead()
+    {
+        string connection = await SeedAsync();
+        await using (var write = Database(connection))
+        {
+            await using var transaction = await write.Database.BeginTransactionAsync(Token);
+            IEventStore<AggregateProposal> store = new AmountStore(write, new CounterClock());
+            var stale = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
+                store.GetForWritingAsync(DemoData.CounterId, 1, Token)
+            );
+            Assert.Equal((1L, (long?)2), (stale.Expected, stale.Actual));
+            Assert.Equal(
+                "The stream was expected at version 1 but is at version 2.",
+                stale.Message
+            );
+            Assert.Empty(write.ChangeTracker.Entries());
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                store.AppendAsync(Proposal(DemoData.CounterId, 2, [1]), Token)
+            );
+
+            var aggregate = await store.GetForWritingAsync(DemoData.CounterId, 2, Token);
+            Assert.Equal(2, aggregate?.ExpectedVersion);
+
+            Guid missing = Guid.NewGuid();
+            Assert.Null(await store.GetForWritingAsync(missing, 1, Token));
+            var absent = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
+                store.AppendAsync(Proposal(missing, 0, [1]), Token)
+            );
+            Assert.Equal((1L, (long?)null), (absent.Expected, absent.Actual));
+            Assert.Equal(
+                "The stream was expected at version 1 but does not exist.",
+                absent.Message
+            );
+            Assert.Empty(write.ChangeTracker.Entries());
+        }
+
+        await AssertCounterAsync(connection, 2, 17);
+    }
+
     protected sealed class AmountStore(
         StorageDbContext database,
         TimeProvider timeProvider,
