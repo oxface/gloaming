@@ -31,17 +31,10 @@ public sealed partial class PublicApiShapeTests
         string
     >(StringComparer.Ordinal)
     {
-        // Gloaming.Agents.*, Gloaming.Conversations.EntityFrameworkCore
-        [
-            "R1 Gloaming.Agents.EntityFrameworkCore.AgentHistoryCapabilityRegistration.AddAgentHistoryValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
-        ] = Selector,
-        [
-            "R1 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsCapabilityRegistration.AddAgentCheckpointsValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
-        ] = Selector,
-        [
-            "R1 Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
-        ] = Selector,
         // Gloaming.EntityFrameworkCore
+        [
+            "R1 Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
+        ] = Selector,
         [
             "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matches(actual, expected, comparison) parameter comparison: delegate"
         ] = CapabilityCard,
@@ -55,10 +48,7 @@ public sealed partial class PublicApiShapeTests
             "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.VerifyAsync(inspect, cancellationToken) parameter inspect: delegate"
         ] = CapabilityCard,
         [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked<TRecord>(database, partitionOf, partitionKey) parameter partitionKey: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked<TRecord>(database, partitionOf, partitionKey) parameter partitionOf: delegate"
+            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked(database, partitionKey) parameter partitionKey: delegate"
         ] = CapabilityCard,
         [
             "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison: custom delegate type"

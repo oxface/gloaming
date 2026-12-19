@@ -8,12 +8,29 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// <remarks>
 /// Agent history, agent checkpoints and conversation transcripts share these rules: their records
 /// are never edited or deleted through the change tracker, and a context inserts records only into
-/// the partition it admitted.
+/// the partition it admitted. A mapping of an <see cref="IPartitionedRecord"/> calls
+/// <see cref="RequireValidation"/>, and the consumer registers
+/// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation"/> once per
+/// context.
 /// </remarks>
 public static class PartitionedRecords
 {
+    internal const string CapabilityKey = "partitioned-records";
+
     /// <summary>The longest storage key, in UTF-16 code units, that <see cref="RequireKey"/> accepts.</summary>
     public const int MaxKeyLength = 200;
+
+    /// <summary>
+    /// Declares that the model's saves require
+    /// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation"/>.
+    /// Repeated calls declare it once.
+    /// </summary>
+    /// <param name="model">The model that maps a partitioned record.</param>
+    public static void RequireValidation(ModelBuilder model) =>
+        model.RequireGloamingCapability(
+            CapabilityKey,
+            nameof(PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation)
+        );
 
     /// <summary>Requires a nonblank storage key of at most <see cref="MaxKeyLength"/> characters.</summary>
     /// <param name="value">The storage key.</param>
@@ -28,31 +45,23 @@ public static class PartitionedRecords
     }
 
     /// <summary>
-    /// Rejects a tracked record that is modified or deleted, and an inserted record whose partition
-    /// isn't the admitted one.
+    /// Rejects a tracked <see cref="IPartitionedRecord"/> that is modified or deleted, and an
+    /// inserted one whose partition isn't the admitted one.
     /// </summary>
-    /// <typeparam name="TRecord">The append-only record type.</typeparam>
     /// <param name="database">The saving context, as a Validate binding receives it.</param>
-    /// <param name="partitionOf">Returns a record's partition key.</param>
     /// <param name="partitionKey">
     /// Returns the context's admitted partition key. It is called once, and only when the save
     /// inserts a record; its result must pass <see cref="RequireKey"/>.
     /// </param>
     /// <exception cref="InvalidOperationException">A record is changed, removed or foreign.</exception>
     /// <exception cref="ArgumentException">The admitted partition key isn't a valid storage key.</exception>
-    public static void ValidateTracked<TRecord>(
-        DbContext database,
-        Func<TRecord, string> partitionOf,
-        Func<string> partitionKey
-    )
-        where TRecord : class
+    public static void ValidateTracked(DbContext database, Func<string> partitionKey)
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentNullException.ThrowIfNull(partitionOf);
         ArgumentNullException.ThrowIfNull(partitionKey);
 
         string? partition = null;
-        foreach (var entry in database.ChangeTracker.Entries<TRecord>())
+        foreach (var entry in database.ChangeTracker.Entries<IPartitionedRecord>())
         {
             if (entry.State is EntityState.Modified or EntityState.Deleted)
                 throw new InvalidOperationException("Retained records are immutable.");
@@ -66,7 +75,7 @@ public static class PartitionedRecords
                 RequireKey(partition, nameof(partitionKey));
             }
 
-            if (!string.Equals(partitionOf(entry.Entity), partition, StringComparison.Ordinal))
+            if (!string.Equals(entry.Entity.PartitionKey, partition, StringComparison.Ordinal))
                 throw new InvalidOperationException("The record belongs to another partition.");
         }
     }

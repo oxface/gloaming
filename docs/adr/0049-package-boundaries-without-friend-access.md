@@ -62,7 +62,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | Native messaging attempt instrumentation | `MessagingInstrumentation` in `Gloaming.Messaging`, for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. The inbox processors and outbox dispatchers of the PostgreSQL, SQL Server and SQLite storage packages use it. |
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
-| The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` in the same namespace, which all three packages reference for their save-coordinator registrations. |
+| The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` and `IPartitionedRecord` in the same namespace, which all three packages reference for their mappings; the one registration, `AddPartitionedRecordsValidation`, ships beside them in `Gloaming.EntityFrameworkCore`. |
 
 ### Considered options
 
