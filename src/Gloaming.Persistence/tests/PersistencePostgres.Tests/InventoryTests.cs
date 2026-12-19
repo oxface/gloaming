@@ -309,6 +309,10 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 $"{Audit}: policy gloaming_tenant is missing."
             },
             {
+                $"DROP POLICY gloaming_tenant ON {Audit}; ALTER TABLE {Audit} RENAME COLUMN tenant_key TO other_key",
+                $"{Audit}: policy column tenant_key is missing."
+            },
+            {
                 Replace(
                     Audit,
                     "action COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')"
@@ -770,6 +774,25 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Contains("selects no tables", failure.Message, StringComparison.Ordinal);
+    }
+
+    // Pool isolation relies on Npgsql's reset-on-close, so a runtime connection string that
+    // turns it off is refused before any connection is opened: nothing listens on port 1.
+    [Fact]
+    public async Task AResetDisabledRuntimeConnectionIsRefusedBeforeConnecting()
+    {
+        const string Unreachable = "Host=127.0.0.1;Port=1;Database=unused";
+        await using var model = new UnqualifiedDatabase(
+            new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(Unreachable).Options
+        );
+        string runtime = new NpgsqlConnectionStringBuilder(Unreachable)
+        {
+            NoResetOnClose = true,
+        }.ConnectionString;
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)
+        );
+        Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
     }
 
     [Fact]
