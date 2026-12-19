@@ -8,11 +8,13 @@
   "scripts": {
     "nx": "nx",
     "graph": "nx graph",
-    "test": "nx run-many -t test --exclude=\"*.IntegrationTests,*.SystemTests\"",
-    "test:integration": "nx run-many -t test --projects=\"*.IntegrationTests\"",
-    "test:wholesale": "nx run-many -t test --projects=\"*.SystemTests\"",
-    "verify": "npm test && npm --prefix eng/repository run check",
-    "lint:commits": "npm exec --prefix eng/repository -- commitlint --config eng/repository/commitlint.config.mjs"
+    "build": "dotnet restore Gloaming.slnx && dotnet build Gloaming.slnx --no-restore",
+    "test": "node eng/repository/test-suite.ts fast",
+    "test:integration": "node eng/repository/test-suite.ts library",
+    "test:app": "node eng/repository/test-suite.ts system",
+    "test:extended": "echo No extended suite exists yet: nothing to run.",
+    "package": "node eng/repository/package.ts",
+    "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && dotnet restore Gloaming.slnx && dotnet format style Gloaming.slnx --verify-no-changes --no-restore && dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
   },
   "devDependencies": {
     "@nx/dotnet": "24.1.1",

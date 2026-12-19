@@ -165,7 +165,9 @@ public sealed class PackageDependencyTests
     };
 
     // Each package keeps the listed families, packages and third-party prefixes (declared
-    // packages and compiled references) out of its closure.
+    // packages and compiled references) out of its closure. Vendor prefixes are listed only where
+    // a vendor package excludes another vendor; NeutralPackageClosuresExcludeEveryVendor covers
+    // the neutral packages.
     private static readonly Dictionary<string, Boundary> PackageBoundaries = new(
         StringComparer.Ordinal
     )
@@ -179,18 +181,16 @@ public sealed class PackageDependencyTests
             ],
             prefixes: ["Microsoft.Agents.AI.Workflows"]
         ),
-        ["Gloaming.Agents.Workflows"] = Excludes(prefixes: [Ef, "Npgsql"]),
+        ["Gloaming.Agents.Workflows"] = Excludes(prefixes: [Ef]),
         ["Gloaming.Auditing.EntityFrameworkCore"] = Excludes(
-            packages: ["Gloaming.ActorIdentity.AspNetCore"],
-            prefixes: ["Npgsql", "RabbitMQ"]
+            packages: ["Gloaming.ActorIdentity.AspNetCore"]
         ),
         // Receipt stores take the caller's ADO.NET transaction and serve EF and non-EF callers.
         ["Gloaming.CommandReceipts.Postgres"] = Excludes(prefixes: [Ef]),
         ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef]),
         ["Gloaming.CommandReceipts.SqlServer"] = Excludes(prefixes: [Ef]),
-        ["Gloaming.Conversations.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql"]),
-        // The evaluation runner needs no EF or database provider.
-        ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef, "Npgsql"]),
+        // The evaluation runner needs no EF.
+        ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef]),
         ["Gloaming.Events.History"] = Excludes(packages: ["Gloaming.Events.Serialization"]),
         ["Gloaming.Events.Serialization"] = Excludes(packages: ["Gloaming.Events.History"]),
         // The aggregate core needs no event history, EF or JSON serializer.
@@ -202,12 +202,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Events.Serialization"]
         ),
-        // Messaging's EF layer, workflows and worker hosting stay provider- and broker-free.
-        ["Gloaming.Messaging.EntityFrameworkCore"] = Excludes(prefixes: ["Npgsql", "RabbitMQ"]),
-        // The storage-neutral contracts and the workers name no EF package or database driver,
-        // so a store without EF can implement them (ADR 0050).
-        [Messaging] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
-        [Hosting] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
+        // The storage-neutral contracts and the workers name no EF package, so a store without
+        // EF can implement them (ADR 0050).
+        [Messaging] = Excludes(prefixes: [Ef]),
+        [Hosting] = Excludes(prefixes: [Ef]),
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
         ["Gloaming.Messaging.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
@@ -215,8 +213,7 @@ public sealed class PackageDependencyTests
             prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
         ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
-            packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"],
-            prefixes: ["Npgsql", "RabbitMQ"]
+            packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"]
         ),
         // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
         ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
@@ -257,8 +254,41 @@ public sealed class PackageDependencyTests
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];
 
+    // A vendor's code lives in a package named for the vendor; every other package is neutral.
+    private static readonly string[] VendorPackageSuffixes =
+    [
+        ".Postgres",
+        ".SqlServer",
+        ".Sqlite",
+        ".RabbitMQ",
+    ];
+
+    // Database drivers, EF providers and broker clients, by package and assembly name prefix.
+    private static readonly string[] VendorDependencyPrefixes =
+    [
+        "Npgsql",
+        "Microsoft.Data.SqlClient",
+        "Microsoft.Data.Sqlite",
+        "Microsoft.EntityFrameworkCore.SqlServer",
+        "Microsoft.EntityFrameworkCore.Sqlite",
+        "RabbitMQ",
+        "Confluent",
+    ];
+
     public static TheoryData<string> ShippingPackages =>
         new(RepositoryProjects.Packages.Keys.Order(StringComparer.Ordinal).ToArray());
+
+    public static TheoryData<string> NeutralPackages =>
+        new(
+            RepositoryProjects
+                .Packages.Keys.Where(package =>
+                    !VendorPackageSuffixes.Any(suffix =>
+                        package.EndsWith(suffix, StringComparison.Ordinal)
+                    )
+                )
+                .Order(StringComparer.Ordinal)
+                .ToArray()
+        );
 
     public static TheoryData<string> BoundedFamilies =>
         new(FamilyBoundaries.Keys.Order(StringComparer.Ordinal).ToArray());
@@ -417,6 +447,17 @@ public sealed class PackageDependencyTests
     {
         foreach (string package in RepositoryProjects.Packages.Keys.Where(name => name != optional))
             AssertNoPackageInClosure(package, optional);
+    }
+
+    // Vendor neutrality as a convention, not a row per package: a package not named for a vendor
+    // keeps the listed database drivers, EF providers and broker clients out of its closure, so
+    // editing a neutral package's project file together with its reviewed row still fails.
+    [Theory]
+    [MemberData(nameof(NeutralPackages))]
+    public void NeutralPackageClosuresExcludeEveryVendor(string package)
+    {
+        foreach (string prefix in VendorDependencyPrefixes)
+            AssertNoDependencyInClosure(package, prefix);
     }
 
     [Fact]

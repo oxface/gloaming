@@ -7,7 +7,7 @@ import test from "node:test";
 const root = resolve(import.meta.dirname, "../..");
 const nx = resolve(root, "node_modules/.bin/nx");
 
-// Project-name patterns that select each suite in package.json and the workflows.
+// The suite projects that the root test commands select (eng/repository/test-suite.ts).
 const suites = {
   Fast: "*.Tests",
   Library: "*.IntegrationTests",
@@ -58,22 +58,18 @@ const projects = (...args: string[]) =>
     ) as string[]
   ).sort();
 
-// A checkout without the root Nx install skips this case; CI installs it before this check.
-test(
-  "every solution test project is an Nx test project in exactly one suite",
-  { skip: !existsSync(nx) && !process.env.CI && "root Nx is not installed" },
-  () => {
-    const expected = solutionTestProjects();
-    assert(expected.length > 0);
-    assert.deepEqual(projects("--with-target=test"), expected);
-    const selected = Object.entries(suites).flatMap(([suite, pattern]) => {
-      const names = projects("--with-target=test", `--projects=${pattern}`);
-      assert(names.length > 0, `${suite} selects no projects`);
-      return names;
-    });
-    assert.deepEqual(selected.sort(), expected);
-  },
-);
+// Needs the root Nx install (`npm ci --ignore-scripts`), which CI's checks job has.
+test("every solution test project is an Nx test project in exactly one suite", () => {
+  const expected = solutionTestProjects();
+  assert(expected.length > 0);
+  assert.deepEqual(projects("--with-target=test"), expected);
+  const selected = Object.entries(suites).flatMap(([suite, pattern]) => {
+    const names = projects("--with-target=test", `--projects=${pattern}`);
+    assert(names.length > 0, `${suite} selects no projects`);
+    return names;
+  });
+  assert.deepEqual(selected.sort(), expected);
+});
 
 // A family suite is <Family>[Area].<Suite>, with root namespace Gloaming.<Family>[.<Area>].<Suite>
 // (Gloaming.Samples.<Sample>.<Suite> for a sample application), so its name shows its owner.

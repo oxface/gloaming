@@ -1,14 +1,22 @@
-name: Nightly validation
+name: Nightly
 
+# The slow suites on main every night (`npm run test:extended`), by the shared workflow of
+# oxface/workflows. A manual run can name another repository command.
 on:
   schedule:
     - cron: '23 3 * * *'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Repository command to run, for example test:app
+        type: string
+        default: test:extended
 
 permissions:
   contents: read
 
 jobs:
-  wholesale:
-    name: Wholesale system tests
-    uses: ./.github/workflows/wholesale.yml
+  nightly:
+    uses: oxface/workflows/.github/workflows/nightly.yml@c408583cf93380a90c9be8960a767bb33e72dfa5
+    with:
+      target: ${{ inputs.target || 'test:extended' }}

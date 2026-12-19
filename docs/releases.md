@@ -7,8 +7,9 @@ and the changelog's breaking changes before upgrading, and retain exact versions
 
 ## From PR to publish
 
-Ordinary PRs run the repository checks, every Fast and Library test, and the NuGet pack with
-the package smoke. The rolling release PR also runs the Wholesale suite once, before merge.
+Ordinary PRs run the repository checks, the NuGet pack with the package smoke, and the test
+suites their changes affect. The rolling release PR runs every suite in full, Wholesale
+included, once before merge ([CI](development.md#ci)).
 Squash-merging a green release PR is the publication decision. Publication does not wait for
 the merge's `main`-push validation; the release run checks only the archives it packs from
 the tag, with the package smoke. There is no per-release deployment approval.
@@ -24,10 +25,9 @@ the tag, with the package smoke. There is no per-release deployment approval.
    that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for a
-   Release Please PR (any `release-please--` branch), **Repository integrity** requires the
-   repository checks, every Fast and Library test, the NuGet package smoke and the
-   [Wholesale system/browser suite](../.github/workflows/wholesale.yml). Wait for it to pass on
-   the current PR head.
+   Release Please PR (any `release-please--` branch), **ci / required** requires the
+   repository checks, every Fast, Library and Wholesale system/browser test and the NuGet
+   package smoke. Wait for it to pass on the current PR head.
 3. Before squash-merging, confirm the successful run validated the current `main` and the
    current PR head. Inspect the validation checkout's merge commit and compare its first
    parent to current `main` and second parent to the PR head. The live PR base shown by
@@ -137,13 +137,11 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
 ## Package smoke
 
-The [NuGet package workflow](../.github/workflows/nuget-packages.yml) packs the libraries and
-symbols once and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) against
-those archives: on every ready PR and `main` push, and in the release run on the archives
-packed from the tag, before any of them is published. A failed smoke pushes no NuGet package
-and leaves the tag and its draft GitHub Release. The
-[package guide](../eng/release/README.md) covers local packing. Release runs retain the
-package artifacts for 30 days.
+`npm run package` ([package tooling](../eng/release/README.md)) packs the libraries and symbols
+once and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) against those
+archives: on every validated head, and in the release run on the archives packed from the tag,
+before any of them is published. A failed smoke pushes no NuGet package and leaves the tag and
+its draft GitHub Release. Release runs retain the package artifacts for 30 days.
 
 ## Failures and retries
 

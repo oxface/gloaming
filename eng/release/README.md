@@ -1,11 +1,8 @@
 # Package tooling
 
 The .NET SDK builds Gloaming packages; GitHub Actions and native registry commands publish them.
-This directory holds the shared pack arguments and [`release.sh`](release.sh), which the
-[release workflow](../../.github/workflows/release.yml) runs to select the release tag it
-publishes and to publish its draft GitHub Release; its tests are in
-[`release.test.ts`](../repository/release.test.ts). It does not operate a local publishing
-service or define a release-manifest protocol.
+This directory holds the shared pack arguments. It does not operate a local publishing service
+or define a release-manifest protocol.
 
 ## Prepare package candidates
 
@@ -33,19 +30,17 @@ The folder contains ordinary `.nupkg` and `.snupkg` files. Use a new or empty ca
 when changing versions. Local packing may use uncommitted inputs; it does not certify a
 published release or prove those inputs exist at its recorded Git revision.
 
-## Smoke-test the candidates
+## Pack and smoke-test in one command
 
-The [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores every packed library
-from `.artifacts/packages` into a fresh NuGet cache, builds with warnings as errors and runs a
-small PostgreSQL round trip.
+`npm run package` ([`package.ts`](../repository/package.ts)) empties `.artifacts/packages`, packs
+with these arguments, fails unless the pack produced exactly each
+`src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the committed version, and
+runs the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) against those archives and a
+disposable PostgreSQL container on Docker. PackageSmoke restores every packed library from
+`.artifacts/packages` into a fresh NuGet cache, builds with warnings as errors and runs a small
+PostgreSQL round trip.
 
-## CI
-
-The [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml) packs
-candidates once, fails unless the pack produced exactly each
-`src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the committed version,
-and runs PackageSmoke against those archives on every ready PR and `main` push. After the
-release PR merges, the release workflow packs the tag again, runs PackageSmoke on those
-archives, and an isolated publisher executes
-`dotnet nuget push`. See [release operations](../../docs/releases.md) for Release Please,
-registry identities and ordinary retry behavior.
+CI runs it on every validated run ([CI](../../docs/development.md#ci)). After the release PR
+merges, the release workflow runs it on the tag, with the release's version required, and an
+isolated publisher executes `dotnet nuget push`. See [release operations](../../docs/releases.md)
+for Release Please, the registry identity and ordinary retry behavior.

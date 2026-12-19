@@ -51,12 +51,12 @@ second container.
 
 | Suffix | Suite | Contents | Command | Runs in CI |
 | --- | --- | --- | --- | --- |
-| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Every ready PR and `main` push. |
+| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Ready PRs when affected; every `main` push and the release PR. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
-| `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:wholesale` | Release PR and nightly. |
+| `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:app` | Same as Fast. |
 
-The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; it runs against
-packed archives on every ready PR and `main` push, and before a release publishes. Run one
+The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
+runs it against packed archives on every validated head, and before a release publishes. Run one
 project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
 preview its xUnit cases.
 
@@ -91,10 +91,9 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | The documented actor and tenant composition recipe; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
-[Validate pull requests and main](../.github/workflows/ci.yml) runs every Fast and Library
-suite and PackageSmoke; the [Wholesale suite](../.github/workflows/wholesale.yml) runs on the
-release PR and in [nightly validation](../.github/workflows/nightly.yml). The
-[development guide](../docs/development.md) documents native
+[CI](../docs/development.md#ci) runs the suites a pull request affects, the Fast, Library and
+Wholesale suites in full on `main` and the release PR, and PackageSmoke on every validated head.
+The [development guide](../docs/development.md) documents native
 local/container prerequisites.
 
 ## Test boundaries
@@ -118,32 +117,36 @@ fails until it has a reviewed row in the
 [package dependency table](Architecture.Tests/PackageDependencyTests.cs). Its boundary rows
 name the families, optional packages and third-party dependencies that each package's closure
 must exclude, so a change to a project file and its row together still fails a named intent.
+Every package not named for a vendor (`.Postgres`, `.SqlServer`, `.Sqlite`, `.RabbitMQ`) also
+keeps the named database drivers, EF providers and broker clients (`Npgsql`,
+`Microsoft.Data.SqlClient`, `Microsoft.Data.Sqlite`, the SQL Server and SQLite EF providers,
+`RabbitMQ` and `Confluent`) out of its closure.
 `Gloaming.Json` and `Gloaming.Messaging.RabbitMQ` also have an allowlist of compiled
 references, which catches a dependency that arrives transitively or through a declared project.
 Use executable adoption tests to verify a fixture's behavior.
 
-The [package guide](../eng/release/README.md) packs candidates with the native SDK and the
-[PackageSmoke consumer](PackageSmoke/README.md) restores and runs them. It needs a disposable
-provisioning PostgreSQL connection. The Delivery suite proves the
+The [package guide](../eng/release/README.md) describes `npm run package`, which packs the
+candidates with the native SDK and runs the [PackageSmoke consumer](PackageSmoke/README.md)
+against them and a disposable PostgreSQL container. The Delivery suite proves the
 [Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
 ## Reports
 
-The local `.artifacts/` directory is ignored by Git. For regular .NET runs,
-append `--results-directory=<absolute-path> --report-xunit-trx --report-xunit-markdown`
-to save the console run's results. For Wholesale runtime diagnostics, set
-`WHOLESALE_RUNTIME_RESULTS` to the same absolute path before running the tests.
+The local `.artifacts/` directory is ignored by Git. Set `CI_REPORTS_DIR` to an absolute path
+before a suite command to keep its reports there: TRX and Markdown for each test project in a
+directory named for the suite (`fast/`, `library/`, `system/`), and the Wholesale runtime
+diagnostics in `system/`. For a single project, append `--results-directory=<absolute-path>
+--report-xunit-trx --report-xunit-markdown` to save the console run's results; for Wholesale
+runtime diagnostics, also set `WHOLESALE_RUNTIME_RESULTS` to the same path.
 
-CI jobs upload their reports from the run's **Artifacts** section for seven days.
-
-| CI job | Uploaded artifact | Contents |
-| --- | --- | --- |
-| Fast and Library tests | `test-reports-<attempt>` | TRX and Markdown for every Fast and Library project. |
-| Wholesale system tests | `wholesale-runtime-diagnostics-<attempt>` | TRX, test log, browser startup milestones, AppHost diagnostics and Playwright traces. |
+CI keeps each job's `CI_REPORTS_DIR` as a run artifact for seven days, in the run's
+**Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…` from the
+test jobs (the Wholesale artifact also holds the browser startup milestones, AppHost diagnostics
+and Playwright traces), and `reports-extended-…` from the nightly run.
 
 ## Repository tooling
 
-[Reference-checker tests](../eng/repository/references.test.ts) exercise valid Markdown links,
-missing, deleted, ignored and outside targets, code and comments, and CLI status.
-They run without .NET or containers. They do not replace native restore/build, package README
+The tests in [`eng/repository`](../eng/repository/README.md) check suite membership and naming,
+fixture declarations, the changelog exclusions, image pins and the accepted package set. They
+run without .NET builds or containers. They do not replace native restore/build, package README
 rendering, provider/runtime proofs or independent code/architecture review.

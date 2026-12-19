@@ -4,9 +4,9 @@
   "ignorePaths": ["**/node_modules/**"],
   "customManagers": [
     {
-      "description": "Testcontainers builders name their image as a tag plus digest literal; updating it with the workflow images keeps one reference per image name.",
+      "description": "Testcontainers builders and the repository commands (eng/repository/images.ts) name their image as a tag plus digest literal; updating it with the test images keeps one reference per image name.",
       "customType": "regex",
-      "managerFilePatterns": ["/\\.cs$/"],
+      "managerFilePatterns": ["/\\.cs$/", "/^eng\\/repository\\/images\\.ts$/"],
       "matchStrings": [
         "\"(?<depName>[a-z0-9][a-z0-9._/-]*):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})\""
       ],

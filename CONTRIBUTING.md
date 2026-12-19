@@ -11,7 +11,7 @@ request. Wait for agreement before starting an implementation you intend to subm
 An unsolicited pull request may be redirected to an issue. When the maintainer
 adopts a patch, they preserve its authorship and link back to the discussion.
 
-Maintainer and invited pull requests use the same required `Repository integrity`
+Maintainer and invited pull requests use the same required `ci / required`
 check. The maintainer reviews outside patches before approving a fork workflow run
 and decides whether to merge after CI passes. Workflow approval only starts testing;
 it is not approval to merge. Wider validation depends on the change, not the author.
