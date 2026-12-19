@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.TestSupport;
@@ -110,11 +111,15 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             await store.AppendAsync(aggregate, Token);
             await writer.SaveChangesAsync(Token);
             // The uncommitted append holds the header row: the repair reads the old head and
-            // its save waits on that lock until the append commits.
+            // its save waits on that lock until the append commits. Where reads wait for
+            // writers, the repair's read waits instead and captures the append's head.
             var repairing = new LedgerRebuilder(repair).RebuildAsync(id, Token);
             await provider.WaitForBlockedSessionAsync(connection, Token);
             await transaction.CommitAsync(Token);
-            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
+            if (provider.ReadsWaitForWriters)
+                Assert.Equal(3, (await repairing)!.Version);
+            else
+                await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => repairing);
         }
 
         await repairTransaction.RollbackAsync(Token);
@@ -159,6 +164,16 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             var losing = new LedgerRebuilder(second).RebuildAsync(id, Token);
             await provider.WaitForBlockedSessionAsync(connection, Token);
             await firstTransaction.CommitAsync(Token);
+            if (provider.ReadsWaitForWriters)
+            {
+                // The second rebuild's read waits for the first's commit instead, and then
+                // captures the repaired head, so there is no loser.
+                Assert.Equal(2, (await losing)!.Version);
+                await secondTransaction.RollbackAsync(Token);
+                await AssertCommittedAsync(provider, connection, id, 15, 2);
+                return;
+            }
+
             failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() => losing);
         }
         else
@@ -178,9 +193,13 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             );
         }
 
-        // A lost race to insert missing state is a unique violation, which IsStreamConflict
-        // recognizes only through DbException.SqlState; SqlClient leaves it null, so on SQL
-        // Server the caller classifies that loser with the driver's error number.
+        // A lost race to insert missing state is a unique violation. The SQLSTATE overload
+        // recognizes it only where the driver reports SqlState (Npgsql); the database's own rule
+        // recognizes it on every database.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider)),
+            Chain(failure)
+        );
         Assert.True(
             EventStreamConflicts.IsStreamConflict(failure)
                 == (writes != "missing" || provider.ReportsSqlState),
@@ -197,7 +216,7 @@ public abstract class ConcurrencyTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task TheLosingCreatorOfAStreamIsAStreamConflict()
+    public async Task ALosingCreatorIsClassifiedWithTheDatabasesUniqueViolationRule()
     {
         var (connection, _) = await SeedAsync(provider);
         Guid id = Guid.NewGuid();
@@ -230,8 +249,12 @@ public abstract class ConcurrencyTests(TestDatabase provider)
         Assert.True(
             provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
-        // IsStreamConflict recognizes a unique violation only through DbException.SqlState,
-        // which SqlClient leaves null: on SQL Server the caller classifies this loser itself.
+        // The SQLSTATE overload recognizes a unique violation only where the driver reports
+        // SqlState; SqlClient leaves it null. The database's own rule recognizes it everywhere.
+        Assert.True(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider)),
+            Chain(failure)
+        );
         Assert.True(
             EventStreamConflicts.IsStreamConflict(failure) == provider.ReportsSqlState,
             Chain(failure)
@@ -264,7 +287,13 @@ public abstract class ConcurrencyTests(TestDatabase provider)
             provider.IsCheckViolation(Assert.IsAssignableFrom<DbException>(failure.InnerException))
         );
         Assert.False(EventStreamConflicts.IsStreamConflict(failure));
+        Assert.False(
+            EventStreamConflicts.IsStreamConflict(failure, new DatabaseUniqueViolations(provider))
+        );
         Assert.Throws<ArgumentNullException>(() => EventStreamConflicts.IsStreamConflict(null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            EventStreamConflicts.IsStreamConflict(failure, null!)
+        );
     }
 
     [Theory]
@@ -283,7 +312,8 @@ public abstract class ConcurrencyTests(TestDatabase provider)
                 await new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
             );
 
-        // One statement snapshot observes both rows, so no append can commit between them.
+        // A healthy load reads both rows in one statement; only a pair whose versions disagree
+        // is read again.
         string streams = Generated(database, "event_streams", "ledger");
         string balances = Generated(database, "balances", "ledger");
         string[] reads = commands
@@ -315,6 +345,97 @@ public abstract class ConcurrencyTests(TestDatabase provider)
                 new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
             );
         Assert.Empty(database.ChangeTracker.Entries());
+    }
+
+    // Under SQL Server's locking read committed one statement reads no snapshot, so a load can
+    // observe state that an append moved ahead of the header it read. The load reads the pair
+    // again, and here the append's header commits before that second read: only a repeated
+    // observation is corruption, so the load returns the append's head.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StateAheadOfItsHeaderOnlyOnceIsReadAgainRatherThanCorruption(bool rebuild)
+    {
+        var (connection, id) = await SeedAsync(provider);
+        DateTimeOffset appended;
+        await using (var setup = Open(provider, connection))
+        {
+            var header = await setup.Set<LedgerStream>().SingleAsync(row => row.Id == id, Token);
+            var balance = await setup
+                .Set<BalanceRow>()
+                .SingleAsync(row => row.LedgerId == id, Token);
+            appended = header.UpdatedAt.AddSeconds(1);
+            balance.Version = 3;
+            balance.RecordedAt = appended;
+            balance.State = JsonSerializer.SerializeToElement(new Balance(16));
+            await setup.SaveChangesAsync(Token);
+        }
+
+        if (provider.SingleWriter)
+        {
+            // An open transaction excludes the append that would bring the header up.
+            await using var holder = Open(provider, connection);
+            await using var holding = await holder.Database.BeginTransactionAsync(Token);
+            await AssertCompetitorCannotBeginAsync(provider, connection);
+            return;
+        }
+
+        var completion = new HeaderCompletion(() =>
+        {
+            using var writer = Open(provider, connection);
+            var header = writer.Set<LedgerStream>().Single(row => row.Id == id);
+            header.Version = 3;
+            header.UpdatedAt = appended;
+            header.ConcurrencyStamp = Guid.NewGuid();
+            writer.Add(
+                new StoredEventRecord
+                {
+                    EventId = Guid.CreateVersion7(appended),
+                    StreamId = id,
+                    StreamVersion = 3,
+                    EventName = "movement",
+                    SchemaVersion = 1,
+                    RecordedAt = appended,
+                    Payload = JsonSerializer.SerializeToElement(new Movement(1)),
+                }
+            );
+            writer.SaveChanges();
+        });
+        await using var database = Open(provider, connection, completion);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        long loaded = rebuild
+            ? (await new LedgerRebuilder(database).RebuildAsync(id, Token))!.Version
+            : (
+                await new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
+            )!.Version;
+
+        Assert.Equal(3, loaded);
+        Assert.Equal(2, completion.Reads);
+        await transaction.RollbackAsync(Token);
+        await AssertCommittedAsync(provider, connection, id, 16, 3);
+    }
+
+    // Before the load's second read of the header and its state, commits the append's header.
+    private sealed class HeaderCompletion(Action complete) : DbCommandInterceptor
+    {
+        internal int Reads { get; private set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (
+                command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
+                && command.CommandText.Contains("balances", StringComparison.Ordinal)
+                && ++Reads == 2
+            )
+                complete();
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]

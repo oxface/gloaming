@@ -5,8 +5,9 @@ Gloaming.Json payload admission, EF Core Relational and DI abstractions. It does
 the save coordinator, a database provider, tenancy, business Contracts or an event codec.
 PostgreSQL, SQL Server and SQLite are the verified runtimes; the
 [database support table](../../../docs/compatibility.md#database-support) states each database's
-limits, among them that `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
-through `DbException.SqlState`, which SqlClient leaves null.
+limits, among them that the single-argument `EventStreamConflicts.IsStreamConflict` recognizes a
+lost insert only through `DbException.SqlState`, which SqlClient leaves null, so SQL Server needs
+an `IUniqueViolationClassifier`.
 
 ## Model and save boundary
 
@@ -61,7 +62,8 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
-GetForWritingAsync captures a filtered header and its inline state in one statement. Missing
+GetForWritingAsync captures a filtered header and its inline state in one statement, read again
+while their versions disagree until the observation repeats. Missing
 streams return null; existing required state must exactly match the head and recorded
 time. No automatic catch-up or replay happens on this path. Eligibility, reducers, accepted
 events and business validation stay in the aggregate/consumer. AppendAsync encodes the entire
@@ -242,7 +244,8 @@ It validates prefix length/order/UTC endpoints and reconstructed identity/versio
 facts, then inserts missing state or copies encoded values into the observed row and saves the
 header and state. It can repair
 an unreadable body without decoding it. The header and the state row are read in one
-statement, so no append can commit between them: state ahead of its header is corruption and
+statement, and read again while their versions disagree until two reads observe the same rows,
+so no append committed between them: state ahead of its header is corruption and
 rejects repair with InvalidDataException. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
 technical stamp. It is not a maintenance scheduling framework.
@@ -256,11 +259,17 @@ rebuild that has read the stream but not yet saved; that rebuild then throws the
 DbUpdateConcurrencyException, which
 [EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
 token. This is optimistic online
-maintenance: Gloaming adds no gate before the read. On PostgreSQL and on SQL Server with
-`READ_COMMITTED_SNAPSHOT` on, the setups the suites prove, overlapping operations load and the
-loser fails at save. SQLite allows one writer at a time: the `BEGIN` above waits for an open
-writer and can fail with `SQLITE_BUSY` before anything loads, and the transaction runs
-serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
+maintenance: Gloaming adds no gate before the read. Operations that both load before either
+saves overlap, and the loser fails at save. With `READ_COMMITTED_SNAPSHOT` off, SQL Server's
+default, a load that starts after another writer saved waits for that writer's open transaction
+on the stream and reads what it committed, so that later operation doesn't lose; SQL Server can
+also end one of two interleaved operations as a deadlock victim (error 1205), a transient
+failure for the caller's retry policy. One load
+statement then reads no snapshot, so the store reads the header and state again while their
+versions disagree and reports only a repeated disagreement as corruption. The suites run on SQL
+Server with the option both on and off. SQLite allows one writer at a time: the `BEGIN` above
+waits for an open writer and can fail with `SQLITE_BUSY` before anything loads, and the
+transaction runs serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
 command already committed before capture. Consumers may add operational
 exclusion, retries from fresh loads or maintenance windows as their policy requires.
 
@@ -332,13 +341,16 @@ host that wants a log line prints it from that result, as the Wholesale CLI does
 
 A failed save of the rebuild permits retry only when
 [EventStreamConflicts](#classifying-a-lost-race) classifies it as a lost race and every entry it
-names belongs to that attempt's context; replay reads header and state in one statement, so it
-raises no conflict of its own. An InvalidDataException, such as state ahead of its header, a
+names belongs to that attempt's context; replay reads header and state as loading for writing
+does, again while their versions disagree until the observation repeats, so it raises no
+conflict of its own. An InvalidDataException, such as state ahead of its header, a
 concurrency entry from another context, a serialization failure or deadlock, or an unrelated
 SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
-is contention too where the classifier recognizes it: on SQL Server it doesn't, so that attempt
-fails without a retry. When an attempt's rebuild fails, including a lost race, CapturedHead is null.
+is contention too where the classifier recognizes it: on SQL Server, set
+`AggregateRegenerationOptions.UniqueViolations` to the database's rule (see
+[classifying a lost race](#classifying-a-lost-race)), or that attempt fails without a retry. When
+an attempt's rebuild fails, including a lost race, CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full
@@ -364,11 +376,16 @@ requires no history registration; maintenance requires no writer registration.
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
 missing/replaced transactions, invalid observations, empty or repeated append and a non-UTC
 append clock use InvalidOperationException. Invalid persisted state and history metadata use
-InvalidDataException, including inline state ahead of its header when the store or rebuilder
-reads both in one statement; history range gaps/order, missing or extra trailing positions and
-time regression use EventHistoryException. Expected-version mismatch, and state ahead of a
-header the caller read separately for InlineStateReader.ReadAsync, use
-DbUpdateConcurrencyException.
+InvalidDataException, including inline state ahead of its header in a repeated observation of the
+store or rebuilder; history range gaps/order, missing or extra trailing positions and
+time regression use EventHistoryException. A stream that is not at the caller's expected version
+uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `Expected` and `Actual`
+(null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the stream doesn't
+have, `AppendAsync` of an aggregate that expects an existing version for a stream loaded as
+missing, and `InlineStateReader.ReadAsync` when the state is ahead of a header the caller read
+separately. It is not a `DbUpdateException`, so `IsStreamConflict` never sees it and an EF retry
+on `DbUpdateConcurrencyException` doesn't retry a stale command; reload only when your
+expectation came from an earlier read rather than from the client.
 An inadmissible or over-budget payload uses `JsonException` (see
 [payload admission](#payload-admission)), and a non-positive
 `EventSourcingStorageOptions.MaximumPayloadBytes` makes `ConfigureEventSourcingStorage` throw
@@ -380,11 +397,14 @@ Equal UTC recorded times are allowed.
 ### Classifying a lost race
 
 `EventStreamConflicts.IsStreamConflict(failure)` tells a retryable lost race from other save
-failures, without provider error codes or EF-generated constraint names. It returns true for
+failures, without EF-generated constraint names. It returns true for
 a `DbUpdateConcurrencyException`, or a `DbUpdateException` whose inner `DbException.SqlState`
 is `23505` (unique violation), when every entry the failure names is a stream header, an event
 envelope or an inline-state row. That covers a stale header token, a lost event position and a
 lost stream creation. After true, dispose the context and aggregate, reload and decide again.
+Only Npgsql reports `SqlState`. On another database pass its unique-violation rule as an
+`IUniqueViolationClassifier`: `IsStreamConflict(failure, classifier)` applies every other rule
+unchanged.
 A serialization failure (`40001`) or deadlock (`40P01`) is not a stream conflict. Npgsql 11
 reports both as a `DbUpdateConcurrencyException`; the classifier still returns false for them,
 whatever exception type the provider uses and wherever the state sits in the inner exception
@@ -399,6 +419,13 @@ catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(fa
 {
     // Another writer won this stream: retry the command from a fresh context.
 }
+
+// On SQL Server, with a reference to Microsoft.Data.SqlClient:
+sealed class SqlServerUniqueViolations : IUniqueViolationClassifier
+{
+    public bool IsUniqueViolation(DbException exception) =>
+        exception is SqlException { Number: 2627 or 2601 };
+}
 ```
 
 The classifier needs no registration and reads nothing. A failure that names any other row,
@@ -407,9 +434,11 @@ every row of the failed command batch, so a lost race in a save that also writes
 returns false as well (observed for both a lost creation and a lost event position). Any
 unique violation among stream rows counts, including a duplicate event id, which only a writer
 that bypasses the store can cause.
-SqlClient leaves `SqlState` null, so on SQL Server a lost insert of missing inline state is not
-a conflict and `AggregateRegenerator` fails that attempt instead of retrying it; SQLite's single
-writer prevents the race. A lost concurrency-token update is a conflict whatever the provider.
+SqlClient leaves `SqlState` null, so on SQL Server the single-argument overload doesn't recognize
+a lost insert (error 2627 or 2601); pass the classifier above, and set it as
+`AggregateRegenerationOptions.UniqueViolations` so `AggregateRegenerator` retries a lost insert
+of missing inline state. SQLite's single writer prevents the race. A lost concurrency-token
+update is a conflict whatever the provider.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor

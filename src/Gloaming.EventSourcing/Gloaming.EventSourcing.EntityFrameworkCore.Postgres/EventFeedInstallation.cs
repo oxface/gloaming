@@ -45,7 +45,6 @@ public static class EventFeedInstallation
                 protocol integer NOT NULL CHECK(protocol = 1), feed_id uuid NOT NULL,
                 position bigint NOT NULL CHECK(position >= 0), last_transaction xid8 NOT NULL
             );
-            INSERT INTO {head} VALUES(true, 1, '{location.FeedId:D}', 1, pg_catalog.pg_current_xact_id());
             CREATE TABLE {entries} (
                 position bigint NOT NULL CHECK(position > 0), source text COLLATE "C" NOT NULL,
                 stream_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(stream_key) = 'array' AND pg_catalog.pg_column_size(stream_key) <= 512),
@@ -73,6 +72,7 @@ public static class EventFeedInstallation
             """
         );
 
+        var baseline = new List<string>(selected.Length);
         foreach (var source in selected)
         {
             string table = SourceTable(source);
@@ -118,9 +118,10 @@ public static class EventFeedInstallation
                         HAVING min({version}) <> 1 OR max({version}) <> count(*) OR count(DISTINCT {version}) <> count(*))
                     THEN RAISE EXCEPTION 'Feed baseline requires contiguous positive per-stream history'; END IF;
                 END $g$;
-                INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope)
-                SELECT 1, {nativeName}, {stream}, {version}, {eventKey}, pg_catalog.to_jsonb(r) FROM {table} r;
                 """
+            );
+            baseline.Add(
+                $"SELECT {nativeName}::text source, {stream} stream_key, {version} version, {eventKey} event_key, pg_catalog.to_jsonb(r) envelope FROM {table} r"
             );
 
             // A distinct function per explicit binding avoids dynamically interpreted column expressions.
@@ -156,7 +157,22 @@ public static class EventFeedInstallation
             );
         }
 
-        // No captured rows means Start can immediately advance past the synthetic empty baseline.
+        // The baseline gives each retained row its own position, in the order readers deliver one
+        // position's rows, so a cursor anywhere in it bounds the next read by position. The head
+        // starts at the last baseline position. No retained rows leaves position 1 empty, so Start
+        // can immediately advance past the synthetic empty baseline.
+        sql.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"""
+            INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope)
+            SELECT pg_catalog.row_number() OVER (ORDER BY b.source COLLATE "C", b.stream_key::text COLLATE "C",
+                    b.version, b.event_key::text COLLATE "C"),
+                b.source, b.stream_key, b.version, b.event_key, b.envelope
+            FROM ({string.Join(" UNION ALL ", baseline)}) b;
+            INSERT INTO {head} SELECT true, 1, '{location.FeedId:D}', GREATEST(pg_catalog.count(*), 1),
+                pg_catalog.pg_current_xact_id() FROM {entries};
+            """
+        );
         return sql.ToString();
     }
 

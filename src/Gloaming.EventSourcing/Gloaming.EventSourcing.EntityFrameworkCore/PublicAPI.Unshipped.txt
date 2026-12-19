@@ -159,3 +159,8 @@ virtual Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent
 ~Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.Equals(Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? other) -> bool
 ~static Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.operator !=(Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? left, Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? right) -> bool
 ~static Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.operator ==(Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? left, Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? right) -> bool
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions.UniqueViolations.get -> Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier?
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions.UniqueViolations.init -> void
+Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier
+Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier.IsUniqueViolation(System.Data.Common.DbException! exception) -> bool
+static Gloaming.EventSourcing.EntityFrameworkCore.EventStreamConflicts.IsStreamConflict(Microsoft.EntityFrameworkCore.DbUpdateException! failure, Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier! uniqueViolations) -> bool

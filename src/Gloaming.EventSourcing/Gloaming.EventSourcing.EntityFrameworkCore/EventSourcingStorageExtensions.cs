@@ -65,7 +65,7 @@ public static class EventSourcingStorageExtensions
         RequireOrdinaryEntity(stream.Metadata);
         RequireOrdinaryEntity(stored.Metadata);
         stream.ToTable(options.StreamsTable, options.Schema, table =>
-            table.HasCheckConstraint("positive_stream_version", "version >= 1")
+            table.HasCheckConstraint($"ck_{options.StreamsTable}_version", "version >= 1")
         );
         stream.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         stream.Property(row => row.StreamType).HasColumnName("stream_type").HasMaxLength(100);
@@ -84,8 +84,14 @@ public static class EventSourcingStorageExtensions
 
         stored.ToTable(options.EventsTable, options.Schema, table =>
         {
-            table.HasCheckConstraint("positive_event_version", "stream_version >= 1");
-            table.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
+            table.HasCheckConstraint(
+                $"ck_{options.EventsTable}_stream_version",
+                "stream_version >= 1"
+            );
+            table.HasCheckConstraint(
+                $"ck_{options.EventsTable}_schema_version",
+                "schema_version >= 1"
+            );
         });
         stored.Property(row => row.EventId).HasColumnName("event_id").ValueGeneratedNever();
         stored.Property(row => row.StreamId).HasColumnName("stream_id");

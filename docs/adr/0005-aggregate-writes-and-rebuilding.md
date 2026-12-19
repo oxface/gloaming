@@ -52,11 +52,16 @@ state behind. No save guard is registered: a save
 is an ordinary EF save, and a direct EF edit of a stream, event or state row, like raw SQL or
 another writer, is not stopped at save. Such a guard would protect only against the consumer's
 own code ([library test](../conventions/library-design.md#library-test), question 3). Loading
-for writing reads the filtered header and its state in one statement and requires the state to
-match the head exactly, so state such an edit leaves missing, behind, ahead or at another
-recorded time fails that load with `InvalidDataException`; loading never catches up, replays,
-repairs or republishes historical effects. Raw streams and history utilities need no inline
-state. Secondary inline, asynchronous and multi-stream projections need their own contract; the
+for writing reads the filtered header and its state together and requires the state to match
+the head exactly. One statement reads one snapshot on PostgreSQL and on SQL Server with
+`READ_COMMITTED_SNAPSHOT` on, but not under SQL Server's locking read committed, its default,
+where it can read the header before an append commits and the state after. So a pair whose
+versions disagree is read again, until a read finds them equal or two reads observe the same
+header version and stamp and the same state version; a healthy load issues one statement. State
+that is missing, behind or ahead in such a repeated observation, or at another recorded time,
+fails the load with `InvalidDataException`; loading never catches up, replays, repairs or
+republishes historical effects. Raw streams and history utilities need no inline state.
+Secondary inline, asynchronous and multi-stream projections need their own contract; the
 committed feed is a separate record ([0028](0028-committed-feed-and-projection-generations.md)).
 
 ### Optimistic conflicts through a header stamp
@@ -65,10 +70,20 @@ The header carries an application-managed Guid `ConcurrencyStamp` beside the nat
 token. Every append and repair changes the stamp; repair keeps facts, version and recorded
 times. EF keeps the observed original tokens in its UPDATE predicates, so a same-version repair
 invalidates a stale writer's decision, an append invalidates a repair that has read but not
-saved, and one of competing repairs wins; operations load concurrently and the loser fails at
-save. `EventStreamConflicts.IsStreamConflict` recognizes such a lost race (a stale token, or
-SQLSTATE `23505` naming only stream rows) without provider error codes; serialization failures
-and deadlocks are not stream conflicts.
+saved, and one of competing repairs wins. Operations that both load before either saves
+overlap, and the loser fails at save. With `READ_COMMITTED_SNAPSHOT` off on SQL Server, a
+load that starts after another writer saved waits for that writer's open transaction and reads
+what it committed, so that later operation doesn't lose; SQL Server may also end one of two
+interleaved operations as a deadlock victim (error 1205), a transient failure for the caller's
+retry policy. `EventStreamConflicts.IsStreamConflict` recognizes a lost race (a stale token, or
+a unique violation naming only stream rows) without constraint names. It recognizes a unique
+violation by SQLSTATE `23505`, which Npgsql reports and SqlClient and Microsoft.Data.Sqlite
+don't; on SQL Server the consumer passes the driver's rule as an `IUniqueViolationClassifier`,
+so the package references no provider (SQLite's single writer prevents the race).
+Serialization failures and deadlocks are not stream conflicts. A command whose expected version
+the stream doesn't have fails before any save with the core's `StreamVersionMismatchException`
+(the expected version, and the actual one or none when the stream doesn't exist), never an EF
+exception, so it is not a lost race and an EF concurrency retry doesn't repeat it.
 
 Cooperative pre-read admission (an advisory-lock gate in a provider package, with prepared
 append handles) is rejected: a gate still could not undo committed bad commands or fence writers
@@ -82,8 +97,8 @@ rebuilder no store. The rebuilder validates the complete observed prefix, recons
 aggregate with consumer effect-free evolution, inserts missing state or overwrites the observed
 row (without decoding a corrupt body) and saves its own repair inside the caller's transaction,
 which the caller commits. It requires a transaction begun through the context and a context that
-tracks nothing. Header and state are read in one statement, so state ahead of its header is
-corruption and fails with `InvalidDataException`.
+tracks nothing. Header and state are read as for loading for writing, so state ahead of its
+header in a repeated observation is corruption and fails with `InvalidDataException`.
 
 The rebuild owns its save so that nothing runs between staging a repair and saving it. It starts
 from an empty tracker and stages only the header and state; anything consumer code or save hooks
@@ -105,8 +120,10 @@ actor, tenant or module Contract is needed.
 Only a rebuild save that `EventStreamConflicts` classifies as a lost stream race, with every
 entry in the attempt's own context, is retried, within the consumer's attempt budget and fixed
 delay. State ahead of its header, concurrency in another context, serialization failure,
-deadlock and unrelated constraints are terminal. SqlClient reports no SQLSTATE, so on SQL Server
-a lost insert of missing state is not recognized and that attempt fails unretried.
+deadlock and unrelated constraints are terminal. A lost insert of missing state is recognized
+through `AggregateRegenerationOptions.UniqueViolations`, the database's unique-violation rule.
+Left unset, only SQLSTATE `23505` counts, so on SQL Server, whose SqlClient reports no SQLSTATE,
+such an attempt fails unretried.
 
 The terminal result (Completed, NotFound, Conflict, Cancelled, Failed or Indeterminate, with
 attempts, optional captured head and error) is reported after cleanup and is the only progress
@@ -126,8 +143,9 @@ dependency. Ordinary reads query current main state with native EF;
 aggregate writes pay for synchronous state upkeep.
 
 Appends, inline state, rebuilding and its save, regeneration and registration are proven
-on PostgreSQL, SQL Server and SQLite; competing writers, conflict classification and retries only
-on PostgreSQL and SQL Server, as SQLite admits one writer at a time. The
+on PostgreSQL, SQL Server and SQLite, SQL Server with `READ_COMMITTED_SNAPSHOT` both on and off;
+competing writers, conflict classification and retries only on PostgreSQL and SQL Server, as
+SQLite admits one writer at a time. The
 [database support](../compatibility.md#database-support) table lists each database's gaps.
 
 Consumers keep immutable, effect-free state, facts and evolution (required for candidate

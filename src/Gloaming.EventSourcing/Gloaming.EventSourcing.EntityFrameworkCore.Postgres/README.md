@@ -39,9 +39,13 @@ domain validation engine.
 Each complete stream-key/event-key JSONB array must satisfy native `pg_column_size <= 512`.
 Returned cursors allow up to 16,384 encoded characters, including worst-case key escaping.
 
-Existing history becomes one **synthetic baseline**. Original historical cross-stream commit order
-cannot be recovered. Thereafter, the first captured insert updates an ordinary transactional head
-row and retains that native write lock until transaction end. All further inserts in the transaction
+Existing history becomes a **synthetic baseline**: each retained row gets its own position, from 1,
+in the order described below for the rows of one position. Original historical cross-stream commit
+order cannot be recovered. A read seeks to its cursor's position in the primary key, so each page of
+a backfill reads about its own rows, however much the backfill has already consumed. Rows that share
+the cursor's position are filtered rather than sought: resuming inside a transaction that captured
+many rows scans those rows. Thereafter, the first captured insert updates an ordinary transactional
+head row and retains that native write lock until transaction end. All further inserts in the transaction
 reuse its position. A competing writer waits; rollback/savepoint rollback removes the associated
 counter and copies together. Transaction identity groups work and never orders it. **A slow or
 prepared transaction stalls every writer selected into this feed.** Measure that cost under actual

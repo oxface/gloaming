@@ -74,7 +74,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 "Use one terminal append per stream in a fresh context."
             );
         loadedStreams.Remove(id);
-        // Inline stores read the header and its state in one statement snapshot.
+        // Inline stores read the header and its state together until the observation repeats.
         TStreamRecord? stream;
         object? state = null;
         if (inlineStatePersistence is null)
@@ -101,9 +101,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         }
         EventStreamValidation.ValidateExistingStream(stream, streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
-            throw new DbUpdateConcurrencyException(
-                "The stream differs from the command's expected version."
-            );
+            throw new StreamVersionMismatchException(expectation, stream.Version);
         TAggregate aggregate;
         if (inlineStatePersistence is null)
             aggregate = await LoadAggregateAsync(stream, cancellationToken);
@@ -152,8 +150,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             loaded.Aggregate is null
             && (aggregate.ExpectedVersion != 0 || loaded.Expectation is > 0)
         )
-            throw new DbUpdateConcurrencyException(
-                "Creation requires a loaded missing stream at version zero."
+            throw new StreamVersionMismatchException(
+                loaded.Expectation is > 0 ? loaded.Expectation.Value : aggregate.ExpectedVersion,
+                null
             );
         if (aggregate.PendingEvents.Count == 0)
             throw new InvalidOperationException(

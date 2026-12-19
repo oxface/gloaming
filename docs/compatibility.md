@@ -103,8 +103,9 @@ lists what differs.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
-database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite, which runs with it
-both on and off; with it off, SQL Server's default for a new database,
+database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite and the
+EventSourcing suite, which run with it both on and off; with it off, SQL Server's default for a
+new database,
 a read outside a writer's open transaction waits for that writer. The SQLite suites use one
 database file per proof and need no server.
 
@@ -141,10 +142,12 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   foreign. A case-sensitive collation on those columns
   keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
   consumer's to reject or normalize.
-- SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict`
+- SqlClient leaves `DbException.SqlState` null. `EventStreamConflicts.IsStreamConflict(failure)`
   recognizes a lost concurrency-token update there, but not a lost insert, which arrives as error
-  2627 or 2601, so `AggregateRegenerator` fails a lost inline-state insert instead of retrying it.
-  Classify a lost insert with the driver's error number.
+  2627 or 2601. Pass an `IUniqueViolationClassifier` that checks those numbers to
+  `IsStreamConflict(failure, classifier)`, and set it as
+  `AggregateRegenerationOptions.UniqueViolations` so `AggregateRegenerator` retries a lost
+  inline-state insert.
 - SQL Server orders a `uniqueidentifier` by its last six bytes first, which are random in a
   version 7 GUID, so event ids don't land near each other in the primary key index there.
 

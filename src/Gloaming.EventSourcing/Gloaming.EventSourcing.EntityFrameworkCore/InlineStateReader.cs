@@ -69,14 +69,30 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         return row;
     }
 
-    // Reads the filtered header and its inline row in one statement. A single statement sees one
-    // snapshot, so an append committing between two reads cannot make the state look ahead.
+    // Reads the filtered header and its inline row in one statement. PostgreSQL, and SQL Server
+    // with READ_COMMITTED_SNAPSHOT on, read both rows from one snapshot. Under SQL Server's locking
+    // read committed the statement has none: it can read the header before an append commits and
+    // the state row after it. So a pair whose versions disagree is read again until two reads
+    // observe the same rows; only an observation that repeats is what the database retains.
     internal async Task<(TStreamRecord? Stream, TInlineStateRecord? State)> FindWithStreamAsync(
         Guid id,
         CancellationToken cancellationToken
     )
     {
-        var observation = await database
+        var observation = await ObserveAsync(id, cancellationToken);
+        while (observation?.Stream is { } stream && observation.State?.Version != stream.Version)
+        {
+            var again = await ObserveAsync(id, cancellationToken);
+            if (Repeats(observation, again))
+                break;
+            observation = again;
+        }
+
+        return (observation?.Stream, observation?.State);
+    }
+
+    private Task<StreamWithState?> ObserveAsync(Guid id, CancellationToken cancellationToken) =>
+        database
             .Set<TStreamRecord>()
             .AsNoTracking()
             .Where(stream => stream.Id == id)
@@ -84,8 +100,14 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
                 new StreamWithState { Stream = stream, State = state }
             )
             .SingleOrDefaultAsync(cancellationToken);
-        return (observation?.Stream, observation?.State);
-    }
+
+    // Every append and repair writes a new header stamp, so an equal stamp and state version mean
+    // no write to this stream committed between the two reads.
+    private static bool Repeats(StreamWithState first, StreamWithState? second) =>
+        second is not null
+        && first.Stream.Version == second.Stream.Version
+        && first.Stream.ConcurrencyStamp == second.Stream.ConcurrencyStamp
+        && first.State?.Version == second.State?.Version;
 
     // stream => states.Where(complete key match).DefaultIfEmpty(), which EF translates to a LEFT
     // JOIN on the key, so the header predicate also selects the one state row through its index.
@@ -129,8 +151,8 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         );
     }
 
-    // Validates a header and inline row read together in one statement. Ahead state cannot come
-    // from a concurrent append there, so it is corruption rather than a concurrency conflict.
+    // Validates a header and inline row whose observation repeated. Ahead state cannot come from a
+    // concurrent append then, so it is corruption rather than a concurrency conflict.
     internal void ValidateSnapshot(TStreamRecord observedStream, TInlineStateRecord? row)
     {
         if (row is null)
@@ -171,9 +193,7 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         )
             throw new InvalidDataException("Inline state must match the complete stream key.");
         if (row.Version > observedStream.Version)
-            throw new DbUpdateConcurrencyException(
-                "Inline state advanced after reading the stream record."
-            );
+            throw new StreamVersionMismatchException(observedStream.Version, row.Version);
         if (!row.RecordedAt.EqualsExact(observedStream.UpdatedAt))
             throw new InvalidDataException("Inline state and stream timestamps disagree.");
     }

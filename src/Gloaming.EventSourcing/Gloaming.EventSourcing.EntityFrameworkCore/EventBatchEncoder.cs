@@ -44,7 +44,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             || streamRecord.StreamType != mapping.StreamType
             || aggregate.ExpectedVersion != streamRecord.Version
         )
-            throw new DbUpdateConcurrencyException(
+            throw new InvalidOperationException(
                 "The aggregate must match its observed stream identity, stream type and version."
             );
 

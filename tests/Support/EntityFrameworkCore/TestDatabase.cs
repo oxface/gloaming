@@ -97,6 +97,11 @@ public abstract class TestDatabase
     // provider begins IMMEDIATE transactions, which take the database write lock at BEGIN.
     public virtual bool SingleWriter => false;
 
+    // Whether a read waits for another transaction's uncommitted write to the rows it reads
+    // instead of reading their last committed version: SQL Server with READ_COMMITTED_SNAPSHOT
+    // off, its default for a new database.
+    public virtual bool ReadsWaitForWriters => false;
+
     // The value the database returns for a stored DateTimeOffset.
     public virtual DateTimeOffset Stored(DateTimeOffset value) => value;
 
