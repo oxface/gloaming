@@ -298,6 +298,165 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Pages of one event resume inside the baseline and inside one multi-source transaction whose
+    // inserts ran in another order, with later commits arriving between reads. They deliver the
+    // same sequence as one page holding everything: positions in commit order, each baseline row
+    // at its own position, and one transaction's rows by source, stream key and version.
+    [Fact]
+    public async Task PageSizeDoesNotChangeTheDeliveredSequence()
+    {
+        const string a = "00000000-0000-0000-0000-0000000000a1";
+        const string b = "00000000-0000-0000-0000-0000000000b1";
+        string connection = await SetupAsync(install: false);
+        await SqlAsync(
+            connection,
+            $"""
+            {TraceLedger(b, 1)}; {TraceLedger(a, 2)}; {TraceLedger(a, 1)};
+            {TraceReview("tenant", "r1", 1)}; {TraceReview("Tenant", "r1", 1)};
+            """,
+            Token
+        );
+        await InstallAsync(connection, Token);
+        await SqlAsync(
+            connection,
+            $"""
+            BEGIN;
+            {TraceReview("tenant", "r1", 2)}; {TraceLedger(b, 2)};
+            {TraceReview("Tenant", "r2", 1)}; {TraceLedger(a, 3)};
+            COMMIT;
+            """,
+            Token
+        );
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        var paged = new List<string>();
+        var cursor = FeedCursor.Start(Location.FeedId);
+        FeedPage page;
+        for (int turn = 0; ; turn++)
+        {
+            if (turn == 3)
+                await SqlAsync(connection, TraceLedger(a, 4), Token);
+            else if (turn == 7)
+                await SqlAsync(
+                    connection,
+                    $"BEGIN; {TraceReview("tenant", "r1", 3)}; {TraceLedger(b, 3)}; COMMIT;",
+                    Token
+                );
+
+            page = await feed.ReadAsync(cursor, new(1, 1024 * 1024), Token);
+            if (page.Events.Count == 0 && turn > 7)
+                break;
+
+            Assert.InRange(page.Events.Count, 0, 1);
+            paged.AddRange(page.Events.Select(Trace));
+            cursor = page.Next;
+        }
+
+        page = await feed.ReadAsync(
+            FeedCursor.Start(Location.FeedId),
+            new(4096, 1024 * 1024),
+            Token
+        );
+        Assert.False(page.HasMore);
+        string[] expected =
+        [
+            $"1 ledger {a} 1",
+            $"2 ledger {a} 2",
+            $"3 ledger {b} 1",
+            "4 reviews Tenant,r1 1",
+            "5 reviews tenant,r1 1",
+            $"6 ledger {a} 3",
+            $"6 ledger {b} 2",
+            "6 reviews Tenant,r2 1",
+            "6 reviews tenant,r1 2",
+            $"7 ledger {a} 4",
+            $"8 ledger {b} 3",
+            "8 reviews tenant,r1 3",
+        ];
+        Assert.Equal(expected, paged);
+        Assert.Equal(expected, page.Events.Select(Trace));
+
+        // Without index paths the plan sorts heap rows, which lie in insertion order, so only the
+        // statement's own ORDER BY can put one position's rows in feed order.
+        string sequential = new NpgsqlConnectionStringBuilder(connection)
+        {
+            Options =
+                "-c enable_indexscan=off -c enable_indexonlyscan=off -c enable_bitmapscan=off",
+        }.ConnectionString;
+        await using var unindexed = Services(sequential);
+        paged.Clear();
+        cursor = FeedCursor.Start(Location.FeedId);
+        do
+        {
+            page = await Feed(unindexed).ReadAsync(cursor, new(1, 1024 * 1024), Token);
+            paged.AddRange(page.Events.Select(Trace));
+            cursor = page.Next;
+        } while (page.HasMore);
+
+        Assert.Equal(expected, paged);
+    }
+
+    // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
+    // generation backfills from Start, and a reader that joins the active pointer sees only it.
+    [Fact]
+    public async Task AnAbandonedPartialBackfillLeavesNoRowsInAFreshActiveGeneration()
+    {
+        string connection = await SetupAsync();
+        await LedgerAsync(connection, 1, 10, Token);
+        await LedgerAsync(connection, 2, 5, Token);
+        await LedgerAsync(connection, 3, 7, Token);
+        await using var services = Services(connection);
+        var feed = Feed(services);
+        Assert.Equal(
+            ProjectionStatus.Applied,
+            (await feed.ProjectNextAsync(Ledger("abandoned"), new(1, 1024 * 1024), Token)).Status
+        );
+        ProjectionStatus status;
+        do status = (
+            await feed.ProjectNextAsync(Ledger("next"), new(1, 1024 * 1024), Token)
+        ).Status;
+        while (status == ProjectionStatus.Applied);
+
+        Assert.Equal(ProjectionStatus.NoWork, status);
+        Assert.Equal(
+            ProjectionStatus.Activated,
+            (await feed.ActivateAsync("ledger", "next", null, Token)).Status
+        );
+        await using var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        await using var active = new NpgsqlCommand(
+            "SELECT v.generation || ':' || v.amount FROM app.ledger_view v JOIN feed.projection_active a ON a.name = 'ledger' AND a.generation = v.generation",
+            session
+        );
+        await using (var reader = await active.ExecuteReaderAsync(Token))
+        {
+            Assert.True(await reader.ReadAsync(Token));
+            Assert.Equal("next:22", reader.GetString(0));
+            Assert.False(await reader.ReadAsync(Token));
+        }
+
+        await using var abandoned = new NpgsqlCommand(
+            "SELECT amount FROM app.ledger_view WHERE generation = 'abandoned'",
+            session
+        );
+        Assert.Equal(10, await abandoned.ExecuteScalarAsync(Token));
+    }
+
+    private static string TraceLedger(string stream, long version) =>
+        $"INSERT INTO app.ledger VALUES(gen_random_uuid(), '{stream}', {version}, 'ledger.adjusted', 1, '{{\"amount\":1}}')";
+
+    private static string TraceReview(string tenant, string review, long version) =>
+        $"INSERT INTO app.reviews VALUES('{tenant}', gen_random_uuid(), '{review}', {version}, 'review.contributed', 1, '{{}}')";
+
+    private static string Trace(FeedEvent item) =>
+        string.Join(
+            ' ',
+            item.Position,
+            item.Source,
+            string.Join(',', item.StreamKey.EnumerateArray().Select(key => key.GetString())),
+            item.Version
+        );
+
     [Theory]
     [InlineData("UTF8")]
     [InlineData("LATIN1")]
