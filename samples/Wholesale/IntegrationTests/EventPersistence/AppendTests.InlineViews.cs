@@ -1,3 +1,4 @@
+using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
@@ -125,7 +126,7 @@ public sealed partial class AppendTests
         await using (var scope = Scope(provider, Alpha))
         {
             if (query)
-                await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => CurrentAsync(scope));
+                await Assert.ThrowsAsync<StreamVersionMismatchException>(() => CurrentAsync(scope));
             else
             {
                 var database = Context(scope);
