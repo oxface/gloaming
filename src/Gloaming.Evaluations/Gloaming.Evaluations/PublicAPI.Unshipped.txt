@@ -41,21 +41,6 @@ Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Id.get -> string!
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Id.init -> void
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>?
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Tags.init -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.<Clone>$() -> Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>!
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Deconstruct(out string! Id, out string! Version, out System.Collections.Generic.IReadOnlyList<string!>! MetricNames, out System.Func<Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>!, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.Evaluation.EvaluationResult!>>! EvaluateAsync, out bool IsJudge) -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Equals(Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>? other) -> bool
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.EvaluateAsync.get -> System.Func<Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>!, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.Evaluation.EvaluationResult!>>!
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.EvaluateAsync.init -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.EvaluationCheck(string! Id, string! Version, System.Collections.Generic.IReadOnlyList<string!>! MetricNames, System.Func<Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>!, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.Evaluation.EvaluationResult!>>! EvaluateAsync, bool IsJudge = false) -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Id.get -> string!
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Id.init -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.IsJudge.get -> bool
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.IsJudge.init -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.MetricNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.MetricNames.init -> void
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Version.get -> string!
-Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Version.init -> void
 Gloaming.Evaluations.EvaluationCheckInfo
 Gloaming.Evaluations.EvaluationCheckInfo.<Clone>$() -> Gloaming.Evaluations.EvaluationCheckInfo!
 Gloaming.Evaluations.EvaluationCheckInfo.Deconstruct(out string! Id, out string! Version, out System.Collections.Generic.IReadOnlyList<string!>! MetricNames, out bool IsJudge) -> void
@@ -188,30 +173,15 @@ Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.<Clone>$() -> Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>!
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Cases.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCase<TInput, TOutput>!>!
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Cases.init -> void
-Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Checks.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>!>!
+Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Checks.get -> System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>!>!
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Checks.init -> void
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.DatasetVersion.get -> string!
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.DatasetVersion.init -> void
-Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Deconstruct(out string! Id, out string! DatasetVersion, out System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCase<TInput, TOutput>!>! Cases, out System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>!>! Checks) -> void
+Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Deconstruct(out string! Id, out string! DatasetVersion, out System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCase<TInput, TOutput>!>! Cases, out System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>!>! Checks) -> void
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Equals(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? other) -> bool
-Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.EvaluationSuite(string! Id, string! DatasetVersion, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCase<TInput, TOutput>!>! Cases, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>!>! Checks) -> void
+Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.EvaluationSuite(string! Id, string! DatasetVersion, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationCase<TInput, TOutput>!>! Cases, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>!>! Checks) -> void
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Id.get -> string!
 Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Id.init -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.<Clone>$() -> Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>!
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Deconstruct(out string! Id, out string! Version, out Gloaming.Evaluations.EvaluationExecutionKind Kind, out System.Func<TInput, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TOutput>>! ExecuteAsync, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata) -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Equals(Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>? other) -> bool
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.EvaluationTarget(string! Id, string! Version, Gloaming.Evaluations.EvaluationExecutionKind Kind, System.Func<TInput, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TOutput>>! ExecuteAsync, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Metadata = null) -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.ExecuteAsync.get -> System.Func<TInput, Gloaming.Evaluations.EvaluationExecution!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<TOutput>>!
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.ExecuteAsync.init -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Id.get -> string!
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Id.init -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Kind.get -> Gloaming.Evaluations.EvaluationExecutionKind
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Kind.init -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Metadata.init -> void
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Version.get -> string!
-Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Version.init -> void
 Gloaming.Evaluations.EvaluationTargetInfo
 Gloaming.Evaluations.EvaluationTargetInfo.<Clone>$() -> Gloaming.Evaluations.EvaluationTargetInfo!
 Gloaming.Evaluations.EvaluationTargetInfo.Deconstruct(out string! Id, out string! Version, out Gloaming.Evaluations.EvaluationExecutionKind Kind, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>! Metadata) -> void
@@ -225,15 +195,24 @@ Gloaming.Evaluations.EvaluationTargetInfo.Metadata.get -> System.Collections.Gen
 Gloaming.Evaluations.EvaluationTargetInfo.Metadata.init -> void
 Gloaming.Evaluations.EvaluationTargetInfo.Version.get -> string!
 Gloaming.Evaluations.EvaluationTargetInfo.Version.init -> void
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.EvaluateAsync(Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>! observation, Gloaming.Evaluations.EvaluationExecution! execution, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Microsoft.Extensions.AI.Evaluation.EvaluationResult!>
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.EvaluationMetricNames.get -> System.Collections.Generic.IReadOnlyCollection<string!>!
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.Id.get -> string!
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.IsJudge.get -> bool
+Gloaming.Evaluations.IEvaluationCheck<TInput, TOutput>.Version.get -> string!
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.ExecuteAsync(TInput input, Gloaming.Evaluations.EvaluationExecution! execution, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<TOutput>
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.Id.get -> string!
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.Kind.get -> Gloaming.Evaluations.EvaluationExecutionKind
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>.Version.get -> string!
 override Gloaming.Evaluations.EvaluationAttempt<TOutput>.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationAttempt<TOutput>.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationAttempt<TOutput>.ToString() -> string!
 override Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.ToString() -> string!
-override Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.Equals(object? obj) -> bool
-override Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.GetHashCode() -> int
-override Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.ToString() -> string!
 override Gloaming.Evaluations.EvaluationCheckInfo.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationCheckInfo.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationCheckInfo.ToString() -> string!
@@ -252,9 +231,6 @@ override Gloaming.Evaluations.EvaluationReport<TOutput>.ToString() -> string!
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.ToString() -> string!
-override Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.Equals(object? obj) -> bool
-override Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.GetHashCode() -> int
-override Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.ToString() -> string!
 override Gloaming.Evaluations.EvaluationTargetInfo.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationTargetInfo.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationTargetInfo.ToString() -> string!
@@ -262,8 +238,6 @@ static Gloaming.Evaluations.EvaluationAttempt<TOutput>.operator !=(Gloaming.Eval
 static Gloaming.Evaluations.EvaluationAttempt<TOutput>.operator ==(Gloaming.Evaluations.EvaluationAttempt<TOutput>? left, Gloaming.Evaluations.EvaluationAttempt<TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationCase<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationCase<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationCase<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationCase<TInput, TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationCheck<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationCheckInfo.operator !=(Gloaming.Evaluations.EvaluationCheckInfo? left, Gloaming.Evaluations.EvaluationCheckInfo? right) -> bool
 static Gloaming.Evaluations.EvaluationCheckInfo.operator ==(Gloaming.Evaluations.EvaluationCheckInfo? left, Gloaming.Evaluations.EvaluationCheckInfo? right) -> bool
 static Gloaming.Evaluations.EvaluationComparison.operator !=(Gloaming.Evaluations.EvaluationComparison? left, Gloaming.Evaluations.EvaluationComparison? right) -> bool
@@ -275,10 +249,8 @@ static Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.operator !=(G
 static Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator !=(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator ==(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationRunner.RunAsync<TInput, TOutput>(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>! suite, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>!>! targets, Gloaming.Evaluations.EvaluationRunOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Evaluations.EvaluationReport<TOutput>!>!
+static Gloaming.Evaluations.EvaluationRunner.RunAsync<TInput, TOutput>(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>! suite, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>!>! targets, Gloaming.Evaluations.EvaluationRunOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Evaluations.EvaluationReport<TOutput>!>!
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>? right) -> bool
-static Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationTarget<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationTargetInfo.operator !=(Gloaming.Evaluations.EvaluationTargetInfo? left, Gloaming.Evaluations.EvaluationTargetInfo? right) -> bool
 static Gloaming.Evaluations.EvaluationTargetInfo.operator ==(Gloaming.Evaluations.EvaluationTargetInfo? left, Gloaming.Evaluations.EvaluationTargetInfo? right) -> bool

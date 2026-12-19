@@ -1,5 +1,3 @@
-using Microsoft.Extensions.AI.Evaluation;
-
 namespace Gloaming.Evaluations;
 
 /// <summary>A consumer-owned versioned dataset and native metric checks, independent of execution technology.</summary>
@@ -11,7 +9,7 @@ public sealed record EvaluationSuite<TInput, TOutput>(
     string Id,
     string DatasetVersion,
     IReadOnlyList<EvaluationCase<TInput, TOutput>> Cases,
-    IReadOnlyList<EvaluationCheck<TInput, TOutput>> Checks
+    IReadOnlyList<IEvaluationCheck<TInput, TOutput>> Checks
 );
 
 /// <summary>Creates fresh input for each attempt. Expected values and captured dependencies must be safe to share.</summary>
@@ -24,20 +22,6 @@ public sealed record EvaluationCase<TInput, TOutput>(
     Func<TInput> CreateInput,
     TOutput Expected,
     IReadOnlyList<string>? Tags = null
-);
-
-/// <summary>An explicitly selected implementation. The callback owns fresh application scopes and their disposal.</summary>
-/// <param name="Id">Nonblank target ID, unique among the run's targets.</param>
-/// <param name="Version">Nonblank implementation version, recorded in the report.</param>
-/// <param name="Kind">The provenance of the target's evidence.</param>
-/// <param name="ExecuteAsync">Produces the output from the attempt's input, execution and cancellation token.</param>
-/// <param name="Metadata">Optional consumer provenance, such as prompt, model or options versions; keys and values are nonblank.</param>
-public sealed record EvaluationTarget<TInput, TOutput>(
-    string Id,
-    string Version,
-    EvaluationExecutionKind Kind,
-    Func<TInput, EvaluationExecution, CancellationToken, ValueTask<TOutput>> ExecuteAsync,
-    IReadOnlyDictionary<string, string>? Metadata = null
 );
 
 /// <summary>The provenance of execution evidence, independent of whether its implementation uses agents.</summary>
@@ -64,23 +48,4 @@ public sealed record EvaluationObservation<TInput, TOutput>(
     TInput Input,
     TOutput Actual,
     TOutput Expected
-);
-
-/// <summary>A consumer-owned check returning native metrics. Judge checks run only when explicitly selected.</summary>
-/// <param name="Id">Nonblank check ID, unique within the suite.</param>
-/// <param name="Version">Nonblank check version, recorded in the report.</param>
-/// <param name="MetricNames">The nonempty native metric names this check declares, unique across the suite; each must be returned for the attempt to pass, and returning an undeclared name is an execution error.</param>
-/// <param name="EvaluateAsync">Scores an observation and returns its native metrics.</param>
-/// <param name="IsJudge">Whether this is a judge check, which runs only when judges are selected and after the deterministic checks.</param>
-public sealed record EvaluationCheck<TInput, TOutput>(
-    string Id,
-    string Version,
-    IReadOnlyList<string> MetricNames,
-    Func<
-        EvaluationObservation<TInput, TOutput>,
-        EvaluationExecution,
-        CancellationToken,
-        ValueTask<EvaluationResult>
-    > EvaluateAsync,
-    bool IsJudge = false
 );

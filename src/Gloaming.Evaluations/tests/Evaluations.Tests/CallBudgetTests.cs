@@ -12,44 +12,12 @@ public sealed partial class RunnerTests
     public async Task NativeEvaluator_UsesConsumerProjectionAndSharedJudgeBudget_WithoutAnAgent()
     {
         var calls = 0;
-        var native = new ProjectedJudge();
         var suite = Suite() with
         {
             Checks =
             [
                 .. Suite().Checks,
-                new(
-                    "native-judge",
-                    "v1",
-                    ["Projected"],
-                    async (observation, execution, token) =>
-                    {
-                        using var judge = execution.WrapChatClient(
-                            new CountingClient(() => calls++)
-                        );
-                        return await native.EvaluateAsync(
-                            [
-                                new(
-                                    ChatRole.User,
-                                    observation.Input.ToString(
-                                        System.Globalization.CultureInfo.InvariantCulture
-                                    )
-                                ),
-                            ],
-                            new ChatResponse(
-                                new ChatMessage(
-                                    ChatRole.Assistant,
-                                    observation.Actual.ToString(
-                                        System.Globalization.CultureInfo.InvariantCulture
-                                    )
-                                )
-                            ),
-                            new ChatConfiguration(judge),
-                            cancellationToken: token
-                        );
-                    },
-                    IsJudge: true
-                ),
+                new ProjectedJudgeCheck(new ProjectedJudge(), () => calls++),
             ],
         };
         var report = await EvaluationRunner.RunAsync(
@@ -61,6 +29,49 @@ public sealed partial class RunnerTests
         Assert.True(report.Passed);
         Assert.Equal(1, calls);
         Assert.Equal(1, report.ModelCalls);
+    }
+
+    // A reusable check type over a native evaluator: the consumer owns the projection from typed
+    // evidence to chat messages, and the declared names come from the evaluator itself.
+    private sealed class ProjectedJudgeCheck(IEvaluator native, Action called)
+        : IEvaluationCheck<int, int>
+    {
+        public string Id => "native-judge";
+
+        public string Version => "v1";
+
+        public IReadOnlyCollection<string> EvaluationMetricNames => native.EvaluationMetricNames;
+
+        public bool IsJudge => true;
+
+        public async ValueTask<EvaluationResult> EvaluateAsync(
+            EvaluationObservation<int, int> observation,
+            EvaluationExecution execution,
+            CancellationToken cancellationToken
+        )
+        {
+            using var judge = execution.WrapChatClient(new CountingClient(called));
+            return await native.EvaluateAsync(
+                [
+                    new(
+                        ChatRole.User,
+                        observation.Input.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture
+                        )
+                    ),
+                ],
+                new ChatResponse(
+                    new ChatMessage(
+                        ChatRole.Assistant,
+                        observation.Actual.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture
+                        )
+                    )
+                ),
+                new ChatConfiguration(judge),
+                cancellationToken: cancellationToken
+            );
+        }
     }
 
     private sealed class ProjectedJudge : IEvaluator
@@ -101,7 +112,7 @@ public sealed partial class RunnerTests
             execution.RecordArtifact("count", JsonSerializer.SerializeToElement(2));
             return input;
         });
-        var judge = new EvaluationCheck<int, int>(
+        var judge = new InlineCheck<int, int>(
             "judge",
             "judge-v1",
             ["Judged"],

@@ -12,10 +12,10 @@ clients, agents, workflows with or without agents, and re-scoring recorded outpu
 var suite = new EvaluationSuite<Request, Outcome>(
     "documents.review", datasetVersion,
     cases,     // ID, fresh input factory, typed expected outcome, optional tags
-    checks);   // ID/version, declared metric names, typed callback returning EvaluationResult
+    [new ReviewContract(), new FactualityJudge(judgeEvaluator)]); // IEvaluationCheck<Request, Outcome>
 
 var report = await EvaluationRunner.RunAsync(suite,
-    [rulesTarget, agentWorkflowTarget],
+    [new RulesTarget(), new AgentWorkflowTarget(model)],         // IEvaluationTarget<Request, Outcome>
     new EvaluationRunOptions
     {
         CaseIds = ["refine-description"],
@@ -24,19 +24,24 @@ var report = await EvaluationRunner.RunAsync(suite,
         MaxConcurrency = 2,
         MaxModelCalls = 12,
         AttemptTimeout = TimeSpan.FromMinutes(2),
-    }, token);
+    }, cancellationToken: token);
 await report.WriteJsonAsync(callerOwnedStream, cancellationToken: token);
 ```
 
-Each `EvaluationTarget<TInput,TOutput>` has an ID, implementation version, evidence kind,
-optional metadata, and an async typed operation. The consumer explicitly selects the suite
-for its workflow and supplies a target for each implementation being compared. No registry,
-DI discovery, CLI, provider factory or universal workflow abstraction is imposed.
+Each `IEvaluationTarget<TInput,TOutput>` has an ID, implementation version, evidence kind,
+metadata (empty when there is none), and an async typed `ExecuteAsync`. Each
+`IEvaluationCheck<TInput,TOutput>` has an ID, version, its declared `EvaluationMetricNames`, a
+judge flag and an async `EvaluateAsync`, the same shape as the native `IEvaluator` but over typed
+evidence. Both are ordinary consumer classes that can take their dependencies in a constructor;
+the runner reads each one's identity and metric names once, before any attempt. The consumer
+explicitly selects the suite for its workflow and supplies a target for each implementation being
+compared. No registry, DI discovery, CLI, provider factory or universal workflow abstraction is
+imposed.
 
 `EvaluationCase<TInput,TOutput>` calls its input factory once for each attempt; use it to
 clone mutable input. Expected outcomes and captured callback dependencies must be immutable
 or safe to share. Targets create/dispose fresh application contexts, native workflow graphs,
-agent sessions and other operation resources inside their callback. The runner creates fresh
+agent sessions and other operation resources inside `ExecuteAsync`. The runner creates fresh
 `EvaluationExecution` state per attempt; it creates no application DI scopes or transactions.
 User callbacks/checks must support the selected concurrency. It awaits their disposal before
 reporting completion; callbacks must not start untracked work or retain execution state.
@@ -58,7 +63,8 @@ false/null boolean values, null string values and null/nonfinite numeric values 
 Native interpretations define numeric acceptance; the runner imposes no quality scale,
 business threshold or improvement direction. The runner judges each attempt's metrics against
 its checks' declared metric names with the public `EvaluationGate.Passed`, described below.
-The callback can use native `IEvaluator` with explicitly supplied chat evidence/context.
+The check's `EvaluateAsync` can call a native `IEvaluator` with explicitly supplied chat
+evidence/context.
 
 Deterministic checks run before judge checks. Judges are omitted unless `IncludeJudges` is
 explicitly true, and selected checks run even when an earlier completed metric failed.
