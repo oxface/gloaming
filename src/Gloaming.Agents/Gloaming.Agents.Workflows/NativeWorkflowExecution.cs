@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Agents.AI.Workflows;
@@ -58,6 +57,9 @@ public static class NativeWorkflowExecution
 
     /// <summary>Starts with the declared input type and drains through the native pending-request halt.</summary>
     /// <remarks>
+    /// A failure the workflow reports throws <see cref="WorkflowTurnFailedException"/>, except a
+    /// reported <see cref="OperationCanceledException"/> after the caller's token is cancelled,
+    /// which surfaces as the caller's cancellation. Every other exception keeps its type.
     /// A failed or cancelled turn requests native cancellation. Disposal is awaited and can be
     /// delayed by executors that do not cooperate. A turn failure takes precedence over failures
     /// when requesting cancellation or disposing the run. After successful drain and disposal,
@@ -67,7 +69,7 @@ public static class NativeWorkflowExecution
         Workflow graph,
         TInput input,
         CheckpointManager checkpoints,
-        Action<WorkflowEvent>? observe = null,
+        IWorkflowEventObserver? observer = null,
         CancellationToken cancellationToken = default
     )
         where TInput : notnull
@@ -83,7 +85,7 @@ public static class NativeWorkflowExecution
             checkpoints,
             cancellationToken: cancellationToken
         );
-        return await Turn(run, () => Drain(run, observe, cancellationToken), cancellationToken);
+        return await Turn(run, () => Drain(run, observer, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -96,7 +98,7 @@ public static class NativeWorkflowExecution
     public static async Task<IReadOnlyList<WorkflowEvent>> StartWithoutCheckpointsAsync<TInput>(
         Workflow graph,
         TInput input,
-        Action<WorkflowEvent>? observe = null,
+        IWorkflowEventObserver? observer = null,
         CancellationToken cancellationToken = default
     )
         where TInput : notnull
@@ -110,7 +112,7 @@ public static class NativeWorkflowExecution
             input,
             cancellationToken: cancellationToken
         );
-        return await Turn(run, () => Drain(run, observe, cancellationToken), cancellationToken);
+        return await Turn(run, () => Drain(run, observer, cancellationToken), cancellationToken);
     }
 
     /// <summary>Restores the selected checkpoint, answers only the matching native typed request and returns continuation events.</summary>
@@ -123,7 +125,7 @@ public static class NativeWorkflowExecution
         CheckpointManager checkpoints,
         string requestId,
         TResponse response,
-        Action<WorkflowEvent>? observe = null,
+        IWorkflowEventObserver? observer = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -143,7 +145,7 @@ public static class NativeWorkflowExecution
 
         async Task<IReadOnlyList<WorkflowEvent>> Continue()
         {
-            var waiting = await Drain(run, observe, cancellationToken);
+            var waiting = await Drain(run, observer, cancellationToken);
             var request = waiting
                 .OfType<RequestInfoEvent>()
                 .Select(x => x.Request)
@@ -157,7 +159,7 @@ public static class NativeWorkflowExecution
                     "The selected typed request is not pending at this checkpoint."
                 );
             await run.SendResponseAsync(request.CreateResponse(response));
-            return await Drain(run, observe, cancellationToken);
+            return await Drain(run, observer, cancellationToken);
         }
     }
 
@@ -209,7 +211,7 @@ public static class NativeWorkflowExecution
 
     private static async Task<IReadOnlyList<WorkflowEvent>> Drain(
         StreamingRun run,
-        Action<WorkflowEvent>? observe,
+        IWorkflowEventObserver? observer,
         CancellationToken cancellationToken
     )
     {
@@ -218,31 +220,31 @@ public static class NativeWorkflowExecution
             var item in run.WatchStreamAsync(blockOnPendingRequest: false, cancellationToken)
         )
         {
-            observe?.Invoke(item);
+            observer?.OnEvent(item);
             if (item is WorkflowErrorEvent error)
-                ExceptionDispatchInfo
-                    .Capture(
-                        error.Exception
-                            ?? new InvalidOperationException(
-                                "The native workflow reported a failure without an exception."
-                            )
-                    )
-                    .Throw();
+                throw Failed(null, error.Exception, cancellationToken);
 
             if (item is ExecutorFailedEvent failed)
-                ExceptionDispatchInfo
-                    .Capture(
-                        failed.Data as Exception
-                            ?? new InvalidOperationException(
-                                "The native executor reported a failure without an exception."
-                            )
-                    )
-                    .Throw();
+                throw Failed(failed.ExecutorId, failed.Data, cancellationToken);
 
             events.Add(item);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         return events;
+    }
+
+    // A cancelled caller sees its own cancellation, even when the native run reports the
+    // cancellation as a failure; every other reported failure is wrapped.
+    private static WorkflowTurnFailedException Failed(
+        string? executorId,
+        Exception? native,
+        CancellationToken cancellationToken
+    )
+    {
+        if (native is OperationCanceledException)
+            cancellationToken.ThrowIfCancellationRequested();
+
+        return new WorkflowTurnFailedException(executorId, native);
     }
 }

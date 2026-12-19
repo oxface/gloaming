@@ -1,3 +1,4 @@
+using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI.Workflows;
 
@@ -42,24 +43,129 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_PropagatesNativeExecutorException(string entry)
+    public async Task Turn_WrapsNativeExecutorFailure(string entry)
     {
         var failure = new InvalidOperationException("native executor failure");
-        var observed = new List<WorkflowEvent>();
+        var observed = new RecordedEvents();
 
         var thrown = await Record.ExceptionAsync(() =>
             Turn(
                 entry,
                 new LifecycleExecutor(failure),
                 () => new LifecycleExecutor(null),
-                observed.Add,
+                observed,
                 TestContext.Current.CancellationToken
             )
         );
 
-        var nativeFailure = Assert.Single(observed.OfType<ExecutorFailedEvent>());
-        Assert.Same(nativeFailure.Data, thrown);
-        Assert.Same(failure, thrown!.GetBaseException());
+        var nativeFailure = Assert.Single(observed.Events.OfType<ExecutorFailedEvent>());
+        var turnFailure = Assert.IsType<WorkflowTurnFailedException>(thrown);
+        Assert.Same(nativeFailure.Data, turnFailure.InnerException);
+        Assert.Same(failure, turnFailure.InnerException);
+        Assert.Equal("lifecycle", turnFailure.ExecutorId);
+    }
+
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_WrapsWorkflowFailureWithoutException(string entry)
+    {
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                new ReportingExecutor(),
+                () => new ReportingExecutor(report: false),
+                null,
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        var turnFailure = Assert.IsType<WorkflowTurnFailedException>(thrown);
+        Assert.Null(turnFailure.InnerException);
+        Assert.Null(turnFailure.ExecutorId);
+    }
+
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_ExecutorCancellationWithoutCallerCancellation_IsAFailure(string entry)
+    {
+        var failure = new OperationCanceledException("executor-owned timeout");
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                new LifecycleExecutor(failure),
+                () => new LifecycleExecutor(null),
+                null,
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        var turnFailure = Assert.IsType<WorkflowTurnFailedException>(thrown);
+        Assert.Same(failure, turnFailure.InnerException);
+    }
+
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_CallerCancellation_SurfacesAsCancellation(string entry)
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var bound = TimeSpan.FromSeconds(10);
+        var executor = new CooperativeExecutor();
+        var turn = Turn(entry, executor, () => new CooperativeExecutor(), null, caller.Token);
+
+        await executor.Entered.Task.WaitAsync(bound, token);
+        await caller.CancelAsync();
+        var completion = await Record.ExceptionAsync(() => turn.WaitAsync(bound, token));
+
+        var cancellation = Assert.IsAssignableFrom<OperationCanceledException>(completion);
+        Assert.Equal(caller.Token, cancellation.CancellationToken);
+    }
+
+    // The pinned MAF version ends the event stream on caller cancellation instead of reporting
+    // the executor's cancellation as a failure, so the observer cancels the caller just before
+    // the turn inspects a reported cancellation.
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_ReportedCancellationAfterCallerCancels_SurfacesAsCancellation(
+        string entry
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                new LifecycleExecutor(new OperationCanceledException()),
+                () => new LifecycleExecutor(null),
+                new CancellingObserver(caller),
+                caller.Token
+            )
+        );
+
+        var cancellation = Assert.IsAssignableFrom<OperationCanceledException>(thrown);
+        Assert.Equal(caller.Token, cancellation.CancellationToken);
+    }
+
+    [Theory]
+    [MemberData(nameof(Entries))]
+    public async Task Turn_ObserverFailurePropagatesUnchanged(string entry)
+    {
+        var failure = new InvalidOperationException("observer failure");
+
+        var thrown = await Record.ExceptionAsync(() =>
+            Turn(
+                entry,
+                new LifecycleExecutor(null),
+                () => new LifecycleExecutor(null),
+                new ThrowingObserver(failure),
+                TestContext.Current.CancellationToken
+            )
+        );
+
+        Assert.Same(failure, thrown);
     }
 
     [Theory]
@@ -79,11 +185,7 @@ public sealed class WorkflowExecutionTests
             entry,
             executor,
             () => new FailingCancellationExecutor(false),
-            item =>
-            {
-                if (item is ExecutorFailedEvent { Data: Exception failure })
-                    observed.TrySetResult(failure);
-            },
+            new FailureObserver(observed),
             token
         );
 
@@ -104,7 +206,10 @@ public sealed class WorkflowExecutionTests
         }
 
         Assert.Same(executor.Failure, original.GetBaseException());
-        Assert.Same(original, completion);
+        Assert.Same(
+            original,
+            Assert.IsType<WorkflowTurnFailedException>(completion).InnerException
+        );
     }
 
     [Theory]
@@ -128,7 +233,7 @@ public sealed class WorkflowExecutionTests
         );
 
         Assert.True(executor.Disposed);
-        Assert.Same(failure, thrown);
+        Assert.Same(failure, Assert.IsType<WorkflowTurnFailedException>(thrown).InnerException);
     }
 
     [Theory]
@@ -205,7 +310,7 @@ public sealed class WorkflowExecutionTests
         string entry,
         TExecutor executor,
         Func<TExecutor> inert,
-        Action<WorkflowEvent>? observe,
+        IWorkflowEventObserver? observer,
         CancellationToken cancellationToken
     )
         where TExecutor : Executor<string>
@@ -216,7 +321,7 @@ public sealed class WorkflowExecutionTests
                 return await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
                     new WorkflowBuilder(executor).Build(),
                     "input",
-                    observe,
+                    observer,
                     cancellationToken
                 );
             case "start":
@@ -224,7 +329,7 @@ public sealed class WorkflowExecutionTests
                     new WorkflowBuilder(executor).Build(),
                     "input",
                     CheckpointManager.CreateInMemory(),
-                    observe,
+                    observer,
                     cancellationToken
                 );
             case "resume":
@@ -247,7 +352,7 @@ public sealed class WorkflowExecutionTests
                     checkpoints,
                     request.RequestId,
                     "input",
-                    observe,
+                    observer,
                     cancellationToken
                 );
             default:
@@ -270,6 +375,60 @@ public sealed class WorkflowExecutionTests
             IWorkflowContext context,
             CancellationToken cancellationToken = default
         ) => context.SendMessageAsync(input, cancellationToken: cancellationToken);
+    }
+
+    private sealed class FailureObserver(TaskCompletionSource<Exception> observed)
+        : IWorkflowEventObserver
+    {
+        public void OnEvent(WorkflowEvent workflowEvent)
+        {
+            if (workflowEvent is ExecutorFailedEvent { Data: { } failure })
+                observed.TrySetResult(failure);
+        }
+    }
+
+    private sealed class ThrowingObserver(Exception failure) : IWorkflowEventObserver
+    {
+        public void OnEvent(WorkflowEvent workflowEvent) => throw failure;
+    }
+
+    private sealed class CancellingObserver(CancellationTokenSource caller) : IWorkflowEventObserver
+    {
+        public void OnEvent(WorkflowEvent workflowEvent)
+        {
+            if (workflowEvent is ExecutorFailedEvent)
+                caller.Cancel();
+        }
+    }
+
+    // Reports a workflow-level failure that carries no exception.
+    private sealed class ReportingExecutor(bool report = true) : Executor<string>("reporting")
+    {
+        public override ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        ) =>
+            report
+                ? context.AddEventAsync(new WorkflowErrorEvent(null), cancellationToken)
+                : ValueTask.CompletedTask;
+    }
+
+    // Waits on the native token, so cancellation surfaces from the executor itself.
+    private sealed class CooperativeExecutor() : Executor<string>("cooperative")
+    {
+        public TaskCompletionSource Entered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask HandleAsync(
+            string input,
+            IWorkflowContext context,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
     }
 
     private sealed class HeldDisposalExecutor(bool hold = true)

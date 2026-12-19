@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
+using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
@@ -191,35 +192,35 @@ public sealed class ReviewedAgentTests
         Directory.CreateDirectory(directory);
         try
         {
-            var observed = new List<WorkflowEvent>();
+            var observed = new RecordedEvents();
             var failure = new InvalidOperationException("scripted-provider-failure");
             var client = new ScriptedClient { BeforeResponse = _ => throw failure };
             using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
-            var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            var thrown = await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
                 NativeWorkflowExecution.StartAsync(
                     Build(client),
                     new Input("failure"),
                     NativeWorkflowExecution.Checkpoints(store),
-                    observed.Add,
+                    observed,
                     Token
                 )
             );
             Assert.Same(failure, thrown.GetBaseException());
             Assert.Same(
                 observed
-                    .Select(x =>
+                    .Events.Select(x =>
                         x switch
                         {
-                            ExecutorFailedEvent failed => failed.Data as Exception,
+                            ExecutorFailedEvent failed => failed.Data,
                             WorkflowErrorEvent error => error.Exception,
                             _ => null,
                         }
                     )
                     .First(x => x is not null),
-                thrown
+                thrown.InnerException
             );
-            Assert.Empty(observed.OfType<RequestInfoEvent>());
-            Assert.Empty(observed.OfType<WorkflowOutputEvent>());
+            Assert.Empty(observed.Events.OfType<RequestInfoEvent>());
+            Assert.Empty(observed.Events.OfType<WorkflowOutputEvent>());
         }
         finally
         {

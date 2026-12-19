@@ -86,9 +86,10 @@ Each write measures the UTF-8 bytes of the checkpoint's JSON text before staging
 checkpoint larger than `maxCheckpointBytes` (default 8 MiB, at least 1) throws
 `AgentCheckpointTooLargeException` with the required `Bytes` and the `MaxBytes` budget. Nothing
 is added or saved, and the store does not flush other pending tracked changes. Inside a
-workflow turn, MAF reports the refusal as the turn's failure. MAF's checkpoint options escape
-every non-ASCII character, and characters such as `"`, as `\uXXXX`, so such text costs six bytes
-per UTF-16 code unit. Restoration does not measure an existing checkpoint.
+workflow turn, MAF reports the refusal as the turn's failure, so `NativeWorkflowExecution`
+throws `WorkflowTurnFailedException` with the refusal as its base exception. MAF's checkpoint
+options escape every non-ASCII character, and characters such as `"`, as `\uXXXX`, so such text
+costs six bytes per UTF-16 code unit. Restoration does not measure an existing checkpoint.
 
 The budget bounds one checkpoint, not a conversation: every superstep stores a new full copy of
 the workflow state. Cumulative retention, quotas and pruning stay consumer-owned; the store
