@@ -137,8 +137,12 @@ model
 ([contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
 
 - The exempt policy is visible per table in the deployed policies and checked by the verifier.
-- No core Persistence or Tenancy change is required: the model check uses the public
-  `FindTenantOwnershipProperty`, and `TenantContext.Tenantless()` already exists.
+- The lane's login is checked at deployment, not at runtime:
+  `TenantRowSecurityInventory.VerifyLaneAsync` certifies that the exempt role exists and that the
+  login holds its privileges and is neither a superuser nor `BYPASSRLS`. The lane is an ordinary
+  context; Gloaming installs nothing on it.
+- No core Persistence or Tenancy change is required: `TenantContext.Tenantless()` already
+  exists.
 
 Rejected alternatives:
 
@@ -149,7 +153,19 @@ Rejected alternatives:
   runtime switch and contradicts the glossary rule that tenantless isn't unrestricted.
 - One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
   site would need the bypass, and the context type would no longer identify the lane.
-- Connection-name binding in `AddPostgresRowSecurityLane`: this is consumer configuration.
+- A runtime lane interceptor that checks the login with a catalog query on every connection EF
+  opens and every transaction the lane begins, and refuses a lane model with ownership or RLS
+  selection, `UseRls` on the lane's type, a tenant-selected operation and commands on a
+  connection it hasn't checked. Like the runtime catalog check rejected for policy deployment,
+  the library would inspect the consumer's deployment on its own initiative, here at a round trip
+  per open and per transaction, and it still missed the transactions the outbox dispatcher
+  begins with ADO.NET ([0050](0050-messaging-storage-seam.md)). Its other checks guard against
+  the consumer's own code. The database already fails closed for a login without the exempt
+  role: it gets permission errors or reads no rows and has its writes rejected. What is lost is
+  detection when the host skips verification or a lane login changes after it: such a login
+  fails without naming the cause, and a login that becomes a superuser or `BYPASSRLS` skips row
+  security on every table instead of being refused at the open.
+- Connection-name binding in a lane registration: this is consumer configuration.
 
 ## Consequences
 
@@ -158,5 +174,5 @@ unchanged transaction-local default, and policies come from the model. Tenancy a
 base Persistence keep their interfaces. A consumer can adopt RLS without wrapping every read in
 a transaction, while keeping atomic cross-module writes and model-derived policies. Deliberate
 cross-tenant work gets a lane whose authority is visible in deployed policies and checked by the
-verifier. The consumer obligations are in the
+verifier, and whose login is certified at deployment. The consumer obligations are in the
 [contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#limits-and-consumer-obligations).

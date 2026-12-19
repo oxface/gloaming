@@ -19,7 +19,7 @@ and rejected alternatives behind this contract.
 | [Same-tenant adoption](#same-tenant-adoption) | `Database.UseTransaction` on a `UseRls` context | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
 | [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync` | After every migration, as the migration authority | Policies are not in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
-| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `AddPostgresRowSecurityLane`, `UseRlsLane` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership itself |
+| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
 
 Every option shares the [limits and consumer obligations](#limits-and-consumer-obligations).
 [Consumer and proofs](#consumer-and-proofs) links the executable usage and PostgreSQL tests.
@@ -555,55 +555,41 @@ exempt role drops the exempt policy on the next run.
 
 **Map the lane** as a distinct context type over the same tables, without ownership or tenant
 selection, and exclude its tables from migrations so the tenant context stays the only schema
-owner:
+owner. It is an ordinary context on the lane's connection string: Gloaming installs nothing on
+it, and it sets no tenant setting. A lane reads every tenant's rows, so refuse tenant-selected
+operations in its constructor. The check runs when the container builds the context, so
+establish the tenancy context before resolving the lane:
 
 ```csharp
-internal sealed class AccountsLane(DbContextOptions<AccountsLane> options) : DbContext(options)
+internal sealed class AccountsLane : DbContext
 {
+    public AccountsLane(DbContextOptions<AccountsLane> options, ITenantContextAccessor tenancy)
+        : base(options)
+    {
+        if (tenancy.Current.Tenant is not null) // Current also throws when uninitialized.
+            throw new InvalidOperationException("AccountsLane requires TenantContext.Tenantless().");
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.Entity<Account>()
             .ToTable("accounts", "workspace", table => table.ExcludeFromMigrations());
 }
 
-services.AddPostgresRowSecurityLane<AccountsLane>(exemptRole: "accounts_lane");
-services.AddDbContext<AccountsLane>((provider, options) =>
-    options.UseNpgsql(laneConnection).UseRlsLane<AccountsLane>(provider));
+services.AddDbContext<AccountsLane>(options => options.UseNpgsql(laneConnection));
 ```
 
-The registration's exempt role applies to every lane context of that type; a repeated
-registration keeps the first role. The consumer binds `laneConnection`; Gloaming takes no
-connection name and owns no connection string. Every lane operation establishes
-`TenantContext.Tenantless()`:
+The consumer binds `laneConnection`; Gloaming takes no connection name and owns no connection
+string. Every lane operation establishes `TenantContext.Tenantless()`:
 
 ```csharp
 tenancy.Initialize(TenantContext.Tenantless());
 var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
 ```
 
-`UseRlsLane` installs one scoped interceptor, the lane counterpart of `UseRls`. It sets no
-tenant setting. On each connection EF opens and each transaction the lane begins, it runs one
-query and refuses the login unless `current_user` holds the exempt role's privileges
-(`pg_has_role(current_user, role, 'USAGE')`, which is how PostgreSQL applies `TO <role>`
-policies) and is neither a superuser nor `BYPASSRLS`. It then records that open connection
-until it leaves the Open state, as connection scope does. Commands on any other connection are
-rejected, including a connection the caller supplied already open, until the lane begins a
-transaction on it. A login that doesn't hold the role therefore fails at the open instead of
-silently reading nothing or having its writes rejected under the tenant policy. A failed
-verification closes the connection or disposes the transaction before returning. A failed
-transaction check also withdraws the connection's earlier record, so its later commands are
-rejected too.
-
-The lane also refuses, at the first open, transaction or command:
-
-- a model with any `HasTenantOwnership` declaration or any `WithRls`/`WithRlsPolicy`
-  selection. An ownership filter on such a model already throws `TenantRequiredException`
-  before any connection opens;
-- a selected tenant, or an uninitialized tenancy context, so a tenant request scope can't use
-  a lane by accident;
-- `UseRls` on the same context type, in either installation order.
-
-Tenant contexts are unchanged. Their filters and validators still require a tenant and fail on
-a tenantless context, so lanes don't loosen ordinary ownership.
+Keep `HasTenantOwnership`, `WithRls` and `WithRlsPolicy` out of the lane's model and don't
+install `UseRls` on it. Gloaming doesn't check the lane's model, options or tenancy. Tenant
+contexts are unchanged. Their filters and validators still require a tenant and fail on a
+tenantless context, so lanes don't loosen ordinary ownership.
 
 **Provision** a separate lane login that inherits the exempt role, and grant data privileges
 to the role:
@@ -615,6 +601,31 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON workspace.accounts TO accounts_lane;
 CREATE ROLE accounts_lane_login LOGIN PASSWORD '...' INHERIT;
 GRANT accounts_lane TO accounts_lane_login;
 ```
+
+**Verify the lane login** at deployment or startup, with the connection string the lane
+context uses, beside [`VerifyAsync`](#verify-the-deployment) for the tenant context:
+
+```csharp
+await TenantRowSecurityInventory.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
+```
+
+It refuses an unsupported role name with `ArgumentException` before connecting. It connects
+as the lane login and collects every violation in one `InvalidOperationException`:
+
+- the login is a superuser or has `BYPASSRLS`. Either skips row security on every table, so the
+  exempt policy wouldn't be the lane's authority;
+- the exempt role doesn't exist;
+- the login doesn't hold the role's privileges (`pg_has_role(current_user, role, 'USAGE')`,
+  which is how PostgreSQL applies `TO <role>` policies), for example because it was granted the
+  role without `INHERIT` or not at all.
+
+Nothing checks the lane's login after that. A lane on a login without the role fails closed
+without naming the cause: under the provisioning above it gets PostgreSQL's permission errors,
+and a login with data grants of its own, such as the runtime login, reads no rows, has its
+writes rejected by `gloaming_tenant` and, as an outbox relay, returns `NoWork` on every call.
+A change to a lane login after verification also goes undetected until the next verification:
+losing the role fails closed as above, while gaining `SUPERUSER` or `BYPASSRLS` skips row
+security on every table. Verify again after changing lane logins.
 
 The ordinary runtime login must not be an exempt role or a member of one in any way; a login
 that isn't a member can't `SET ROLE` to it. The [verifier](#verify-the-deployment) checks only
@@ -635,10 +646,12 @@ login is a member of the exempt role. Gloaming doesn't otherwise detect that
 misconfiguration, under which the exempt policy would show that context every tenant's rows.
 
 **Limits.** Lane code is privileged maintenance. It validates no ownership, so it must set
-ownership explicitly, and it is the only place a tenant transfer can happen. As with `UseRls`,
-direct ADO.NET commands aren't intercepted, a `SET ROLE` behind EF isn't detected, and DbContext
-pooling, singleton options and ambient transactions are unsupported. Event-feed tables stay
-outside tenant row security; lanes don't change that.
+ownership explicitly, and it is the only place a tenant transfer can happen. The lane verifier
+checks the role a fresh connection runs as (`current_user`), not the session user behind it: a
+connection string that logs in as a superuser and starts the session under the lane role
+passes, although that session can `RESET ROLE`, and a `SET ROLE` the lane's code issues later
+isn't detected either. Event-feed tables stay outside tenant row security; lanes don't change
+that.
 
 ## Limits and consumer obligations
 
