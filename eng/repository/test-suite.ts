@@ -94,9 +94,9 @@ if (name === "system")
   run("timeout", ["--signal=INT", "--kill-after=20s", "20m", nx, ...args], env);
 else run(nx, args, env);
 
-// The Wholesale journeys need the Aspire CLI of the AppHost's SDK, a trusted development HTTPS
-// certificate and Playwright's Chromium. Developers set these up once (samples/Wholesale/AppHost);
-// a CI runner starts without them.
+// The Wholesale journeys need the Aspire CLI bundle of the AppHost's SDK, a trusted development
+// HTTPS certificate and Playwright's Chromium. Developers set these up once
+// (samples/Wholesale/AppHost); a CI runner starts without them.
 function prepareBrowserJourneys(env: NodeJS.ProcessEnv) {
   const aspire = read("dotnet", [
     "msbuild",
@@ -112,8 +112,18 @@ function prepareBrowserJourneys(env: NodeJS.ProcessEnv) {
     "--version",
     aspire,
   ]);
-
   const home = homedir();
+  // The AppHost build extracts the bundle into ~/.aspire when it finds none and records the
+  // orchestrator and dashboard paths there. That happened on the build runner; this one only
+  // restored the build outputs, so it extracts the same bundle to the same paths.
+  run("aspire", [
+    "setup",
+    "--install-path",
+    join(home, ".aspire"),
+    "--non-interactive",
+    "--nologo",
+  ]);
+
   const legacy = join(home, ".pki/nssdb");
   const nssDb = existsSync(legacy)
     ? legacy

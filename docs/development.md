@@ -83,7 +83,7 @@ result of its own.
 | `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with warnings as errors. The test jobs restore its outputs and do not build |
 | `test` | `npm test` | The Fast suite |
 | `integration` | `npm run test:integration` | The Library suite |
-| `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI, trusting the development certificate and installing Chromium |
+| `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
 | `package` | `npm run package` | Packs every library, requires exactly the shipping packages and their symbols, and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) on those archives |
 | `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
 
