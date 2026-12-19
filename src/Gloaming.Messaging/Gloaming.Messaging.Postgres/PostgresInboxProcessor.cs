@@ -1,23 +1,21 @@
 using System.Data.Common;
-using System.Text.Json;
+using Gloaming.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
 
 /// <summary>One PostgreSQL inbox processing step from one inbox table, in the caller's transaction.</summary>
 /// <remarks>
-/// The caller begins a ReadCommitted transaction, passes it with the subscription's handler and commits
-/// when a result returns. The object holds the table identity, options and policy lookup and opens no
-/// connection, so it can be constructed directly or registered with
+/// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its PostgreSQL
+/// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's
+/// handler and commits when a result returns. The object holds the table identity, options and
+/// policy lookup and opens no connection, so it can be constructed directly or registered with
 /// <see cref="PostgresInboxServiceCollectionExtensions.AddPostgresInboxProcessor{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
-public sealed partial class PostgresInboxProcessor<TStore> : IInboxProcessor<TStore>
+public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
 {
-    private readonly InboxRows storage;
-    private readonly InboxProcessingOptions options;
-    private readonly Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies;
-    private readonly ILogger? logger;
+    private readonly string table;
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -35,216 +33,112 @@ public sealed partial class PostgresInboxProcessor<TStore> : IInboxProcessor<TSt
         Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null,
         ILogger? logger = null
     )
+        : base(options, failurePolicies, logger)
     {
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
-        MessagingStorageRules.AdmitProcessingOptions(options);
-
-        storage = new(table);
-        this.options = options;
-        this.failurePolicies = failurePolicies;
-        this.logger = logger;
+        this.table = PostgresSql.Quote(table);
     }
 
     /// <inheritdoc />
-    public async Task<InboxProcessingResult> ProcessNextAsync(
-        DbTransaction transaction,
-        string subscriptionKey,
-        IInboxHandler<TStore> handler,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentNullException.ThrowIfNull(handler);
-        cancellationToken.ThrowIfCancellationRequested();
+    protected override void RequireStep(DbTransaction transaction, string subscriptionKey) =>
         PostgresSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
 
-        Guid? selectedMessageId = null;
-        bool unreadableEnvelope = false;
-        MessagingAttempt? attempt = null;
-        try
-        {
-            // One statement locks the delivery and reads its retained envelope as text. Provider
-            // failures are not evidence that the envelope is invalid and are not charged.
-            var locked = await storage.LockNextAsync(
-                transaction,
-                subscriptionKey,
-                cancellationToken
-            );
-            if (locked is null)
-                return InboxProcessingResult.NoWork;
-
-            cancellationToken.ThrowIfCancellationRequested();
-            IncomingMessage delivery;
-            try
-            {
-                delivery = locked.Decode();
-            }
-            catch (Exception materializationFailure)
-                when (materializationFailure is JsonException or ArgumentException)
-            {
-                unreadableEnvelope = true;
-                selectedMessageId = locked.MessageId;
-                attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
-                // The same retained values fail again on every selection, so stop the row with
-                // a fixed technical code, as the outbox does. Operator retry restarts it.
-                await RecordFailureAsync(
-                    transaction,
-                    savepoint: null,
-                    subscriptionKey,
-                    locked,
-                    materializationFailure,
-                    () =>
-                        new InboxFailureDecision.DeadLetter(
-                            MessagingFailureCodes.MaterializationFailed
-                        )
-                );
-                attempt.Fail(materializationFailure);
-                // Validation messages can describe retained values; log the identity only.
-                if (logger is not null)
-                    AttemptFailed(logger, "process", locked.MessageId, null);
-
-                return InboxProcessingResult.FailureRecorded;
-            }
-
-            // The delivery lock predates this savepoint, so rollback of local effects retains
-            // exclusion through failure accounting. Never schedule through a later transaction.
-            const string savepoint = "gloaming_inbox_work";
-            await transaction.SaveAsync(savepoint, cancellationToken);
-            selectedMessageId = delivery.MessageId;
-            attempt = MessagingInstrumentation.StartProcess(delivery);
-
-            // The caller's token governs the handler. Once its outcome is known, rollback to the
-            // savepoint, accounting and completion ignore it: cancelling them cannot undo the
-            // outcome and would only make it uncertain.
-            try
-            {
-                await handler.HandleAsync(
-                    new InboxDelivery(delivery, transaction),
-                    cancellationToken
-                );
-                await storage.CompleteAsync(
-                    transaction,
-                    subscriptionKey,
-                    delivery,
-                    CancellationToken.None
-                );
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception processingFailure)
-            {
-                await RecordFailureAsync(
-                    transaction,
-                    savepoint,
-                    subscriptionKey,
-                    locked,
-                    processingFailure,
-                    () =>
-                    {
-                        var policy = failurePolicies?.Invoke(subscriptionKey);
-                        return policy?.Decide(
-                            new InboxFailure(
-                                subscriptionKey,
-                                delivery,
-                                processingFailure,
-                                checked(locked.FailureCount + 1),
-                                checked(locked.FailuresSinceRedrive + 1)
-                            )
-                        )
-                            ?? (
-                                policy is null
-                                    ? new InboxFailureDecision.RetryAfter(
-                                        options.RetryDelay,
-                                        MessagingFailureCodes.ProcessingFailed
-                                    )
-                                    : throw new InvalidOperationException(
-                                        "An inbox failure policy returned no decision."
-                                    )
-                            );
-                    }
-                );
-
-                // The recorded failure is an outcome the caller's commit makes durable: a
-                // result, not an exception.
-                attempt.Fail(processingFailure);
-                if (logger is not null)
-                    AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
-
-                return InboxProcessingResult.FailureRecorded;
-            }
-
-            attempt.Complete(MessagingCompletion.Processed);
-            return InboxProcessingResult.Processed;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            attempt?.Cancel();
-            // The caller rolls back pending local work.
-            throw;
-        }
-        catch (Exception failure) when (selectedMessageId is Guid messageId)
-        {
-            attempt?.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
-
-            throw;
-        }
-        finally
-        {
-            attempt?.Dispose();
-        }
-    }
-
-    // Records the decision under the delivery lock, after rolling back to the savepoint when
-    // local work ran. Rollback, the decision and the write ignore the caller's token; any failure
-    // among them leaves accounting unconfirmed and keeps the original failure.
-    private async Task RecordFailureAsync(
+    /// <inheritdoc />
+    protected override async Task<RetainedIncoming?> LockNextAsync(
+        DbConnection connection,
         DbTransaction transaction,
-        string? savepoint,
         string subscriptionKey,
-        InboxRows.LockedDelivery locked,
-        Exception failure,
-        Func<InboxFailureDecision> decide
+        CancellationToken cancellationToken
     )
     {
-        try
-        {
-            if (savepoint is not null)
-                await transaction.RollbackAsync(savepoint, CancellationToken.None);
+        // The stable statement clock bounds the pending index scan; volatile clock_timestamp()
+        // would read every delayed entry of the subscription on an idle poll.
+        await using var command = PostgresSql.Command(
+            connection,
+            transaction,
+            $"""
+            SELECT producer_key, message_id, failure_count, failures_since_redrive,
+                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            FROM {table}
+            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
+            ORDER BY available_at, received_at, producer_key, message_id
+            FOR UPDATE SKIP LOCKED LIMIT 1
+            """
+        );
+        PostgresSql.Parameter(command, "subscription", subscriptionKey);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
 
-            await storage.RecordFailureAsync(
-                transaction,
-                subscriptionKey,
-                locked,
-                decide(),
-                CancellationToken.None
-            );
-        }
-        catch (Exception accountingFailure)
-        {
-            throw new InboxFailureAccountingException(
-                subscriptionKey,
-                locked.ProducerKey,
-                locked.MessageId,
-                failure,
-                accountingFailure
-            );
-        }
+        return new(
+            reader.GetString(0),
+            reader.GetGuid(1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            JsonbRendering.Compact(reader.GetString(6)),
+            PostgresSql.Text(reader, 7),
+            PostgresSql.Text(reader, 8),
+            PostgresSql.Text(reader, 9),
+            PostgresSql.Text(reader, 10),
+            PostgresSql.Text(reader, 11)
+        );
     }
 
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Message {MessageId} {Operation} attempt failed."
-    )]
-    private static partial void AttemptFailed(
-        ILogger logger,
-        string operation,
-        Guid messageId,
-        Exception? failure
-    );
+    /// <inheritdoc />
+    protected override async Task<bool> CompleteAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string subscriptionKey,
+        RetainedIncoming delivery
+    )
+    {
+        await using var command = PostgresSql.Command(
+            connection,
+            transaction,
+            $"""
+            UPDATE {table} SET processed_at = clock_timestamp(), revision = revision + 1
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND dead_lettered_at IS NULL
+            """
+        );
+        InboxRows.IdentityParameters(
+            command,
+            subscriptionKey,
+            delivery.ProducerKey,
+            delivery.MessageId
+        );
+        return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> RecordFailureAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string subscriptionKey,
+        RetainedIncoming delivery,
+        AccountedFailure failure
+    )
+    {
+        await using var command = PostgresSql.Command(
+            connection,
+            transaction,
+            $"""
+            UPDATE {table}
+            SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
+                revision = revision + 1, last_failed_at = clock_timestamp(), last_failure_code = @code,
+                dead_lettered_at = CASE WHEN @deadLetter THEN clock_timestamp() ELSE NULL END,
+                available_at = CASE WHEN @deadLetter THEN available_at ELSE clock_timestamp() + @delay END
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
+                AND processed_at IS NULL AND dead_lettered_at IS NULL
+            """
+        );
+        InboxRows.IdentityParameters(
+            command,
+            subscriptionKey,
+            delivery.ProducerKey,
+            delivery.MessageId
+        );
+        PostgresSql.FailureParameters(command, failure);
+        return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
+    }
 }

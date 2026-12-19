@@ -1,10 +1,12 @@
 # Transport-independent message envelopes
 
 Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher`, the
-storage-neutral [outbox and inbox role contracts](#role-contracts) and native messaging
-trace/metric instrumentation for transports and providers. The only dependency is
-[Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission. No EF, hosting,
-transport, tenancy, actor identity or event-sourcing dependency.
+storage-neutral [outbox and inbox role contracts](#role-contracts) with the
+[dispatch and processing sequences](#dispatch-and-processing-sequences) the database packages
+derive, and their native trace/metric instrumentation. The only package dependency is
+[Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission; logging uses the
+`ILogger` abstraction in the .NET shared framework. No EF, hosting, transport, tenancy, actor
+identity or event-sourcing dependency.
 
 It also holds the storage-neutral runner contract of
 [durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`, `WorkflowKey`,
@@ -105,23 +107,50 @@ the savepoint. A second dispatcher or processor registration for the same store 
 [hosting package](../Gloaming.Messaging.Hosting/README.md) supplies workers and the DI
 registration of handlers and failure policies.
 
+### Dispatch and processing sequences
+
+The outbox dispatch sequence and the inbox processing step are the same on every database, so
+they live here once, in two abstract bases that the PostgreSQL, SQL Server and SQLite packages
+derive. Consumers construct and register the sealed database classes
+(`PostgresOutboxDispatcher<TStore>`, `SqliteInboxProcessor<TStore>` and so on) and call them
+through `IOutboxDispatcher<TStore>` and `IInboxProcessor<TStore>`; they never call a step.
+
+- `OutboxDispatcher<TStore>` admits the options, then for each `DispatchNextAsync` claims one
+  row, rebuilds its envelope through current admission, publishes within three quarters of the
+  lease, and completes the row or takes the failure decision and records it under the claim's
+  lease token. It begins and commits each short transaction, dead-letters a row whose envelope
+  no longer rebuilds, wraps unconfirmed outcomes in the accounting and completion exceptions,
+  instruments the attempt and logs each failure.
+- `InboxProcessor<TStore>` admits the options, then for each `ProcessNextAsync` locks one
+  delivery in the caller's transaction, rebuilds its envelope, sets a savepoint, runs the
+  handler and completes the delivery, or rolls back to the savepoint, takes the failure decision
+  and records it. It too dead-letters an unreadable row, wraps unconfirmed accounting,
+  instruments the attempt and logs each failure.
+
+Each protected step is one database's statements: begin a dispatcher transaction, claim, complete,
+lock and read the failure counts, record a failure; or check the caller's transaction and
+subscription key, lock the next delivery, complete it, record its failure. A step returns the stored row as
+`RetainedOutgoing` or `RetainedIncoming`, with the envelope columns as text, or the counts as
+`FailureCounts`, and receives the normalized decision as an `AccountedFailure`. The bases are not
+a supported extension point: only Gloaming's database packages derive them, and their steps may
+change in any release together with those packages
+([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
+
 ### Shared storage rules
 
-These public rules serve storage package authors; each storage package keeps its own SQL,
-locking and fences, and the rules never call back into storage.
+These public rules serve the bases, the registrations and storage package authors; each storage
+package keeps its own SQL, locking and fences, and the rules never call back into storage.
 
 - `StorageTable(schema, name)` is the schema-qualified identity of one outbox or inbox table. It
   rejects a null or blank name or one containing NUL with `ArgumentException` and keeps both
   names exactly as given; each database package quotes them with its own rule and may reject
   names its database cannot hold.
 - `MessagingFailureRules.IsCode` checks only that a failure code is nonblank and at most
-  `MaximumCodeLength` (128) UTF-16 code units. `Normalize` turns an inbox or outbox policy's
-  decision into an `AccountedFailure` code and delay, throwing `InvalidOperationException` for a
-  null or unknown decision, an invalid code by `IsCode`, or a negative retry delay.
-- `RetainedEnvelope.Outgoing` and `RetainedEnvelope.Incoming` rebuild an envelope from stored
-  values through current admission. A `JsonException` or `ArgumentException` means the retained
-  values can no longer be admitted and will fail again on every attempt, so a store can
-  dead-letter the row under the hold it already has.
+  `MaximumCodeLength` (128) UTF-16 code units, and `AdmitsRetryDelay` that a delay is
+  nonnegative. The bases apply both to a policy's decision before a store records it; a null
+  or unknown decision, an invalid code or a negative retry delay is an `InvalidOperationException`
+  that fails the accounting, so it surfaces as the `AccountingFailure` of
+  `OutboxFailureAccountingException` or `InboxFailureAccountingException`.
 - `DeadLetterPageRequest.Admit` validates a dead-letter page query and its continuation before
   any database work, against the
   [dead-letter query contract](../docs/outbox-recovery.md#dead-letter-queries). The store reads
@@ -132,7 +161,8 @@ locking and fences, and the rules never call back into storage.
   or a nonempty collection with no null or blank entry, copied so later changes to the caller's
   collection can't retarget a live dispatcher), `AdmitProcessingOptions` (nonnegative
   retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
-  `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`.
+  `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`. The bases
+  apply the first two when they are constructed, and each registration applies them too.
 
 ### Failure codes
 
@@ -209,42 +239,14 @@ or publishing it.
 [Due-intent suppression](../docs/due-intents.md#eligibility-suppression-and-handoff) does not
 need a valid envelope. These recovery paths do not relax admission or migrate retained data.
 
-## Instrumenting a transport or provider
+## Instrumentation
 
 [Durable message observability](../docs/observability.md) states the signals, their names and
-host wiring. The PostgreSQL, SQL Server and SQLite inbox processors and outbox dispatchers
-instrument each attempt through public API, and another provider or transport that dispatches or
-processes retained messages can emit the same signals:
-
-```csharp
-using var attempt = MessagingInstrumentation.StartDispatch(message);
-try
-{
-    await publisher.PublishAsync(message, cancellationToken);
-    attempt.Complete(recorded ? MessagingCompletion.Published : MessagingCompletion.ClaimLost);
-}
-catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-{
-    attempt.Cancel();
-    throw;
-}
-catch (Exception failure)
-{
-    attempt.Fail(failure);
-    throw;
-}
-```
-
-`StartDispatch(OutgoingMessage)` and `StartProcess(IncomingMessage)` start a
+host wiring. `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` instrument each attempt, so
+the PostgreSQL, SQL Server and SQLite packages emit the same signals: a
 `gloaming.outbox.dispatch` or `gloaming.inbox.process` span under the current activity, linked
 to the envelope's retained trace context and tagged with its message, correlation and causation
-IDs. When a retained row no longer forms an envelope, `StartDispatch(Guid)` and
-`StartProcess(Guid)` carry the message ID only. `Complete` accepts `Published` or `ClaimLost`
-for a dispatch and `Processed` for processing; `Cancel` and `Fail` record a cancelled or failed
-attempt, and an attempt disposed without an outcome counts as failed. Disposal ends the span
-and records the attempt counter and duration histogram, tagged only with `operation` and
-`result`, even when no listener samples the span. Keep the attempt on one asynchronous flow,
-because its span is the current activity until disposal; it is not thread-safe.
-
-The API records traces and metrics only, with no logging or OTel dependency. Failure logs,
-retries, failure accounting and where an attempt begins and ends remain the provider's code.
+IDs (the message ID only when a retained row no longer forms an envelope), and the attempt
+counter and duration histogram, tagged only with `operation` and `result`, even when no listener
+samples the span. Hosts subscribe to `MessagingInstrumentation.ActivitySourceName` and
+`MessagingInstrumentation.MeterName`; the attempt API itself is internal to this package.

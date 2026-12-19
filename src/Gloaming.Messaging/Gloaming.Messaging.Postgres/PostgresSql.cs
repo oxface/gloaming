@@ -30,12 +30,22 @@ internal static class PostgresSql
             );
     }
 
-    internal static DbCommand Command(DbTransaction transaction, string sql)
+    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
+    // keeps it and refuses the command itself.
+    internal static DbCommand Command(DbTransaction transaction, string sql) =>
+        Command(
+            transaction.Connection
+                ?? throw new InvalidOperationException("The caller's transaction has ended."),
+            transaction,
+            sql
+        );
+
+    internal static DbCommand Command(
+        DbConnection connection,
+        DbTransaction transaction,
+        string sql
+    )
     {
-        // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction;
-        // Npgsql keeps it and refuses the command itself.
-        var connection = transaction.Connection
-            ?? throw new InvalidOperationException("The caller's transaction has ended.");
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;

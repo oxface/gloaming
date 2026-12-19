@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging;
 
 /// <summary>How a <see cref="MessagingAttempt"/> finished when it was neither cancelled nor failed.</summary>
-public enum MessagingCompletion
+internal enum MessagingCompletion
 {
     /// <summary>A dispatch published the message and recorded it as dispatched. Result <c>published</c>.</summary>
     Published = 1,

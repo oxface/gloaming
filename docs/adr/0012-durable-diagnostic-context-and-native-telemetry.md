@@ -13,7 +13,7 @@ on each publication, including repeated delivery of the same retained message.
 
 Retain explicitly supplied optional W3C TraceParent/TraceState on incoming/outgoing envelopes
 and provided durable rows. These are diagnostic metadata, separate from business identities
-and admission. Core references only the BCL and `Gloaming.Json`; no ambient capture or mandatory
+and admission. Core references only the .NET shared framework and `Gloaming.Json`; no ambient capture or mandatory
 OTel runtime is added.
 Malformed diagnostic parents cannot reject otherwise valid business work.
 Only trace context that native diagnostics can use and the database can store is retained;
@@ -23,19 +23,20 @@ Exclude diagnostic context from inbox duplicate comparison and keep the first co
 intake's context. Include it in immutable outgoing-envelope validation. The retained columns
 are nullable, and library registration does not migrate databases.
 
-Instrument callable dispatch and processing in each storage package with native ActivitySource
-and Meter. Link retained context at activity creation; use distinct attempts while preserving a
+Instrument callable dispatch and processing with native ActivitySource and Meter. Link retained
+context at activity creation; use distinct attempts while preserving a
 local ambient parent. Record observed completion outcomes and bounded operation/result
 metrics. Optional native ILogger logging occurs while the attempt activity remains current.
 SDKs, subscriptions, exporters, sampling, transport headers and monitoring policy belong to
 editable hosts/adapters. No shared Gloaming host/telemetry framework is selected.
 
-The trace and metric mechanism is public in the messaging core
-(`MessagingInstrumentation`), for transports and providers; the inbox processors and outbox
-dispatchers of the PostgreSQL, SQL Server and SQLite storage packages use it
-([0049](0049-package-boundaries-without-friend-access.md)). The operation implementations own
-generated failure logging and the placement of attempt boundaries. ILogger dependencies stay
-with those operations/hosted workers rather than the core.
+The trace and metric mechanism lives in the messaging core, internal to the outbox dispatch and
+inbox processing bases (`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`) that the
+PostgreSQL, SQL Server and SQLite storage packages derive
+([0050](0050-messaging-storage-seam.md)); the public part is the source and meter names on
+`MessagingInstrumentation`. The bases own generated failure logging and the placement of
+attempt boundaries, through the `ILogger` abstraction of the .NET shared framework; the core
+takes no logging package.
 Operation failures and native driver and EF database diagnostics are distinct.
 
 Consumers subscribe with native AddSource("Gloaming.Messaging") and AddMeter("Gloaming.Messaging")

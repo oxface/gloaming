@@ -93,10 +93,11 @@ takes an optional logger argument. Hosted workers also log supervision failures 
 callable activity. Consumer exceptions may contain sensitive detail: host log
 filtering/retention remain consumer policy. No logging services become mandatory.
 
-Each storage package emits its attempts through the core's public
-[instrumentation API](../Gloaming.Messaging/README.md#instrumenting-a-transport-or-provider),
-which another provider or transport can use to emit the same signals. The dispatch/processing
-implementations determine boundaries and emit their own failure logs before the attempt ends.
+The dispatch and processing bases in the messaging core,
+[`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`](../Gloaming.Messaging/README.md#dispatch-and-processing-sequences),
+emit every storage package's attempts and failure logs, so each database emits the same
+signals; the attempt API is internal to the core. The bases determine the attempt boundaries and
+emit their failure logs before the attempt ends.
 These are operation failure logs (including publisher or handler exceptions), not database
 engine diagnostics; database tracing/logging comes separately from native driver/EF
 instrumentation.
@@ -177,8 +178,8 @@ In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTL
   split by `operation` and `result`. These reveal attempt volume, failures and time spent
   dispatching/processing. They do not reveal queue backlog or end-to-end delivery latency.
 
-These are ordinary native .NET signals. The public instrumentation is a core trace/metric
-helper covering callable dispatch and processing, not a sink, worker, SDK or logging facade.
+These are ordinary native .NET signals. The instrumentation is a core trace/metric mechanism
+covering callable dispatch and processing, not a sink, worker, SDK or logging facade.
 It does not create a separate inbox intake span; the sample enables native transport and
 database instrumentation around that lane. Dashboard navigation is documented behavior, not
 tested.

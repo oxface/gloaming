@@ -5,9 +5,11 @@ namespace Gloaming.Messaging;
 /// and processor options and retention batch sizes.
 /// </summary>
 /// <remarks>
-/// A storage package calls these rules; they never call back into storage. Each store keeps its own
-/// SQL, locking and type mapping. <see cref="MessagingFailureRules"/> holds the rules for recorded
-/// failures and <see cref="DeadLetterPageRequest"/> those for dead-letter queries.
+/// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> apply the option
+/// rules when they are constructed, and each database package's registration applies them too, so
+/// invalid options fail at registration. The rules never call back into storage; each store keeps
+/// its own SQL, locking and type mapping. <see cref="MessagingFailureRules"/> holds the rules for
+/// recorded failures and <see cref="DeadLetterPageRequest"/> those for dead-letter queries.
 /// </remarks>
 public static class MessagingStorageRules
 {

@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, native messaging trace and metric instrumentation for transports and providers, the storage-neutral continuation runner contract, and the table identity and failure and envelope rules that storage packages share.</Description>
+    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, the storage-neutral outbox and inbox contracts, the dispatch and processing sequences that the database packages derive, with their native trace and metric instrumentation, the storage-neutral continuation runner contract, and the table identity and failure rules that storage packages share.</Description>
     <PackageTags>messaging;message-envelopes;outbox;inbox</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
+    <InternalsVisibleTo Include="Messaging.Tests" />
   </ItemGroup>
 </Project>

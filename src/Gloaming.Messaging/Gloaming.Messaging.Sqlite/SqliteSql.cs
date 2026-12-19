@@ -34,11 +34,21 @@ internal static class SqliteSql
     internal static string Index(StorageTable table, string suffix) =>
         Identifier(table.Schema) + "." + Identifier(table.Name + "_" + suffix);
 
-    internal static DbCommand Command(DbTransaction transaction, string sql)
+    // Microsoft.Data.Sqlite clears the connection of an ended transaction.
+    internal static DbCommand Command(DbTransaction transaction, string sql) =>
+        Command(
+            transaction.Connection
+                ?? throw new InvalidOperationException("The caller's transaction has ended."),
+            transaction,
+            sql
+        );
+
+    internal static DbCommand Command(
+        DbConnection connection,
+        DbTransaction transaction,
+        string sql
+    )
     {
-        // Microsoft.Data.Sqlite clears the connection of an ended transaction.
-        var connection = transaction.Connection
-            ?? throw new InvalidOperationException("The caller's transaction has ended.");
         var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;

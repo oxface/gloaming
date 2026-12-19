@@ -23,7 +23,7 @@ namespace Gloaming.Messaging;
 /// attempt once; later disposal does nothing, and a later outcome throws.
 /// </para>
 /// </remarks>
-public sealed class MessagingAttempt : IDisposable
+internal sealed class MessagingAttempt : IDisposable
 {
     private readonly Activity? activity;
     private readonly long started = Stopwatch.GetTimestamp();

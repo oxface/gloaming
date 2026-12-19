@@ -1,35 +1,22 @@
 using System.Data;
 using System.Data.Common;
-using System.Diagnostics;
-using System.Text.Json;
-using System.Transactions;
 using Microsoft.Extensions.Logging;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.SqlServer;
 
 /// <summary>One-message SQL Server dispatch from one outbox table. No transaction is held across
 /// transport publication.</summary>
 /// <remarks>
-/// Each call claims one message in a short transaction it begins with ADO.NET on the caller's open
-/// connection, publishes it outside any transaction, then completes it or records the failure in
-/// another short transaction. The caller opens and closes the connection; the dispatcher never does.
-/// Because the transactions begin with ADO.NET, EF transaction interceptors never run for them, even on
-/// a connection an EF context opened. Construct it directly or register it with
+/// <see cref="OutboxDispatcher{TStore}"/> holds the dispatch sequence; this class issues its SQL
+/// Server statements, each step in a ReadCommitted transaction. Construct it directly or register
+/// it with
 /// <see cref="SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDispatcher{TStore, TPublisher}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
-public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
+public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 {
-    // The longest delay CancellationTokenSource.CancelAfter accepts.
-    private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
-
-    private readonly IMessagePublisher publisher;
-    private readonly OutboxDispatchOptions options;
     private readonly string[]? routeKeys;
     private readonly string table;
-    private readonly IOutboxFailurePolicy<TStore>? failurePolicy;
-    private readonly ILogger? logger;
 
     /// <summary>Binds dispatch to one outbox table and publisher without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
@@ -52,18 +39,10 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
         IOutboxFailurePolicy<TStore>? failurePolicy = null,
         ILogger? logger = null
     )
+        : base(publisher, options, failurePolicy, logger)
     {
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(publisher);
-        ArgumentNullException.ThrowIfNull(options);
-
-        options = MessagingStorageRules.AdmitDispatchOptions(options);
-        routeKeys = RouteKeys(options);
+        routeKeys = RouteKeys(Options);
         this.table = SqlServerSql.Quote(table);
-        this.publisher = publisher;
-        this.options = options;
-        this.logger = logger;
-        this.failurePolicy = failurePolicy;
     }
 
     // The admitted route selection, or null for every route. Registration calls it too, so a key
@@ -80,173 +59,31 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
     }
 
     /// <inheritdoc />
-    public async Task<OutboxDispatchResult> DispatchNextAsync(
+    protected override ValueTask<DbTransaction> BeginTransactionAsync(
         DbConnection connection,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(connection);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (connection.State != ConnectionState.Open || Transaction.Current is not null)
-            throw new InvalidOperationException(
-                "Dispatch requires an open connection without an ambient transaction; the dispatcher begins its own transactions on it."
-            );
+        CancellationToken cancellationToken
+    ) => connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
 
-        // The lease starts on the database clock during the claim, so a local clock started
-        // before the claim never outlasts it.
-        long claimStarted = Stopwatch.GetTimestamp();
-        var retained = await ClaimAsync(connection, cancellationToken);
-        if (retained is null)
-            return OutboxDispatchResult.NoWork;
-
-        Claim claim;
-        try
-        {
-            claim = new(retained.Rebuild(), retained.Token);
-        }
-        catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
-        {
-            return await DeadLetterUnreadableAsync(connection, retained, rebuildFailure)
-                ? OutboxDispatchResult.FailureRecorded
-                : OutboxDispatchResult.ClaimLost;
-        }
-
-        using var attempt = MessagingInstrumentation.StartDispatch(claim.Message);
-        using var deadline = PublicationDeadline(claimStarted, cancellationToken);
-        try
-        {
-            Exception? publicationFailure = null;
-            try
-            {
-                await publisher.PublishAsync(claim.Message, deadline.Token);
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Acceptance can be ambiguous. Retain the claim for expiry rather than rewriting it.
-                throw;
-            }
-            catch (OperationCanceledException timeout) when (deadline.IsCancellationRequested)
-            {
-                publicationFailure = new TimeoutException(
-                    "Publication did not finish within three quarters of the outbox lease.",
-                    timeout
-                );
-            }
-            catch (Exception failure)
-            {
-                publicationFailure = failure;
-            }
-
-            if (publicationFailure is not null)
-            {
-                bool recorded;
-                try
-                {
-                    // The failure already happened; cancelling its record would only lose it.
-                    recorded = await RecordFailureAsync(connection, claim, publicationFailure);
-                }
-                catch (Exception storageFailure)
-                {
-                    throw new OutboxFailureAccountingException(
-                        claim.Message.MessageId,
-                        publicationFailure,
-                        storageFailure
-                    );
-                }
-
-                // A durable outcome is known, so this is a result: the failure was recorded under
-                // the claim's fence, or the claim was lost and the row is unchanged.
-                attempt.Fail(publicationFailure);
-                if (logger is not null)
-                    AttemptFailed(logger, "dispatch", claim.Message.MessageId, publicationFailure);
-
-                return recorded
-                    ? OutboxDispatchResult.FailureRecorded
-                    : OutboxDispatchResult.ClaimLost;
-            }
-
-            bool completed;
-            try
-            {
-                // The publisher has accepted the message. Cancelling completion cannot undo
-                // that; it would only make the outcome uncertain and force a redelivery.
-                completed = await CompleteAsync(connection, claim);
-            }
-            catch (Exception completionFailure)
-            {
-                throw new OutboxCompletionException(claim.Message.MessageId, completionFailure);
-            }
-
-            attempt.Complete(
-                completed ? MessagingCompletion.Published : MessagingCompletion.ClaimLost
-            );
-            return completed ? OutboxDispatchResult.Published : OutboxDispatchResult.ClaimLost;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            attempt.Cancel();
-            throw;
-        }
-        catch (Exception failure)
-        {
-            attempt.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "dispatch", claim.Message.MessageId, failure);
-
-            throw;
-        }
-    }
-
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Message {MessageId} {Operation} attempt failed."
-    )]
-    private static partial void AttemptFailed(
-        ILogger logger,
-        string operation,
-        Guid messageId,
-        Exception? failure
-    );
-
-    // Publication may use three quarters of the lease. The rest leaves time to record the outcome
-    // before the row can be claimed again, so a slow publisher is charged instead of republished.
-    private CancellationTokenSource PublicationDeadline(
-        long claimStarted,
+    /// <inheritdoc />
+    protected override async Task<RetainedOutgoing?> ClaimAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        Guid leaseToken,
         CancellationToken cancellationToken
     )
     {
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var budget = options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
-        if (budget <= TimeSpan.Zero)
-            deadline.Cancel();
-        else if (budget <= TimerLimit)
-            deadline.CancelAfter(budget);
-
-        return deadline;
-    }
-
-    private async Task<RetainedClaim?> ClaimAsync(
-        DbConnection connection,
-        CancellationToken cancellationToken
-    )
-    {
-        await using var transaction = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            cancellationToken
-        );
         // UPDLOCK holds the selected row and READPAST skips rows other claims hold, in place of
         // FOR UPDATE SKIP LOCKED. The pending index has the ORDER BY's key order, so the scan
         // stops at the first row it can lock. With the keys reordered, workers stopped sharing the
         // backlog, most likely because a sort makes UPDLOCK hold every row read. The statement clock is one
         // instant, so eligibility and the new lease use the same time.
-        await using var command = SqlServerSql.Command(transaction, "");
-        Guid token = Guid.NewGuid();
-        SqlServerSql.Parameter(command, "token", token);
+        await using var command = SqlServerSql.Command(connection, transaction, "");
+        SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
             command,
             "lease",
             SqlServerSql.Now,
-            options.LeaseDuration
+            Options.LeaseDuration
         );
         string routes = "";
         if (routeKeys is not null)
@@ -275,81 +112,39 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
                    inserted.trace_parent, inserted.trace_state;
             """;
 
-        RetainedClaim? claim = null;
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
-        {
-            if (await reader.ReadAsync(cancellationToken))
-                claim = new(
-                    token,
-                    reader.GetGuid(0),
-                    reader.GetString(1),
-                    reader.GetString(2),
-                    reader.GetInt32(3),
-                    reader.GetString(4),
-                    reader.IsDBNull(5) ? null : reader.GetString(5),
-                    reader.IsDBNull(6) ? null : reader.GetString(6),
-                    reader.IsDBNull(7) ? null : reader.GetString(7),
-                    reader.IsDBNull(8) ? null : reader.GetString(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9)
-                );
-        }
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
 
-        // Commit the lease before rebuilding the envelope. A retained row that current admission
-        // rejects is then charged under its fence instead of rolling back at the queue head.
-        await transaction.CommitAsync(cancellationToken);
-        return claim;
+        return new(
+            reader.GetGuid(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(3),
+            reader.GetString(4),
+            SqlServerSql.Text(reader, 5),
+            SqlServerSql.Text(reader, 6),
+            SqlServerSql.Text(reader, 7),
+            SqlServerSql.Text(reader, 8),
+            SqlServerSql.Text(reader, 9)
+        );
     }
 
-    private async Task<bool> DeadLetterUnreadableAsync(
+    /// <inheritdoc />
+    protected override async Task<bool> CompleteAsync(
         DbConnection connection,
-        RetainedClaim claim,
-        Exception rebuildFailure
+        DbTransaction transaction,
+        Guid messageId,
+        Guid leaseToken
     )
     {
-        using var attempt = MessagingInstrumentation.StartDispatch(claim.MessageId);
-        bool recorded;
-        try
-        {
-            // No envelope exists for the consumer policy to classify, and the same retained
-            // values fail again on every claim. Stop the row with a fixed technical code.
-            recorded = await RecordFailureAsync(connection, claim.MessageId, claim.Token, (_, _) =>
-                new OutboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed)
-            );
-        }
-        catch (Exception storageFailure)
-        {
-            var failure = new OutboxFailureAccountingException(
-                claim.MessageId,
-                rebuildFailure,
-                storageFailure
-            );
-            attempt.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "dispatch", claim.MessageId, null);
-
-            throw failure;
-        }
-
-        attempt.Fail(rebuildFailure);
-        // Validation messages can describe retained values; log the identity only.
-        if (logger is not null)
-            AttemptFailed(logger, "dispatch", claim.MessageId, null);
-
-        return recorded;
-    }
-
-    private async Task<bool> CompleteAsync(DbConnection connection, Claim claim)
-    {
-        await using var transaction = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            CancellationToken.None
-        );
         // The token is the fence: every claim writes a fresh one, so it still matches only if no
         // successor has claimed the row, whether or not the lease has expired. A token is set only
         // on an undispatched, non-dead-lettered row (the recovery-state check). An UPDATE reads its
         // target rows under update locks even with READ_COMMITTED_SNAPSHOT on, so waiting on a
         // successor's uncommitted claim evaluates the predicate on the row it commits.
         await using var command = SqlServerSql.Command(
+            connection,
             transaction,
             $"""
             UPDATE {table}
@@ -358,71 +153,47 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
             WHERE message_id = @id AND lease_token = @token
             """
         );
-        SqlServerSql.Parameter(command, "id", claim.Message.MessageId);
-        SqlServerSql.Parameter(command, "token", claim.Token);
-        int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
-        // A missing commit response is ambiguous; never classify it as a publication failure.
-        await transaction.CommitAsync(CancellationToken.None);
-        return changed == 1;
+        SqlServerSql.Parameter(command, "id", messageId);
+        SqlServerSql.Parameter(command, "token", leaseToken);
+        return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
     }
 
-    private Task<bool> RecordFailureAsync(
+    /// <inheritdoc />
+    protected override async Task<FailureCounts?> LockFailureCountsAsync(
         DbConnection connection,
-        Claim claim,
-        Exception publicationFailure
-    ) =>
-        RecordFailureAsync(
-            connection,
-            claim.Message.MessageId,
-            claim.Token,
-            (failureCount, failuresSinceRedrive) =>
-                failurePolicy is null
-                    ? new OutboxFailureDecision.RetryAfter(
-                        options.RetryDelay,
-                        MessagingFailureCodes.PublicationFailed
-                    )
-                    : failurePolicy.Decide(
-                        new(claim.Message, publicationFailure, failureCount, failuresSinceRedrive)
-                    )
-        );
-
-    private async Task<bool> RecordFailureAsync(
-        DbConnection connection,
+        DbTransaction transaction,
         Guid messageId,
-        Guid token,
-        Func<long, long, OutboxFailureDecision> decide
+        Guid leaseToken
     )
     {
-        await using var transaction = await connection.BeginTransactionAsync(
-            IsolationLevel.ReadCommitted,
-            CancellationToken.None
+        await using var command = SqlServerSql.Command(
+            connection,
+            transaction,
+            $"""
+            SELECT failure_count, failures_since_redrive FROM {table} WITH (UPDLOCK, ROWLOCK)
+            WHERE message_id = @id AND lease_token = @token
+            """
         );
-        long failureCount;
-        long failuresSinceRedrive;
-        await using (
-            var select = SqlServerSql.Command(
-                transaction,
-                $"""
-                SELECT failure_count, failures_since_redrive FROM {table} WITH (UPDLOCK, ROWLOCK)
-                WHERE message_id = @id AND lease_token = @token
-                """
-            )
-        )
-        {
-            SqlServerSql.Parameter(select, "id", messageId);
-            SqlServerSql.Parameter(select, "token", token);
-            await using var reader = await select.ExecuteReaderAsync(CancellationToken.None);
-            if (!await reader.ReadAsync(CancellationToken.None))
-                return false;
+        SqlServerSql.Parameter(command, "id", messageId);
+        SqlServerSql.Parameter(command, "token", leaseToken);
+        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
+        if (!await reader.ReadAsync(CancellationToken.None))
+            return null;
 
-            failureCount = checked(reader.GetInt64(0) + 1);
-            failuresSinceRedrive = checked(reader.GetInt64(1) + 1);
-        }
+        return new FailureCounts(reader.GetInt64(0), reader.GetInt64(1));
+    }
 
-        var failure = MessagingFailureRules.Normalize(decide(failureCount, failuresSinceRedrive));
-
+    /// <inheritdoc />
+    protected override async Task<bool> RecordFailureAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        Guid messageId,
+        Guid leaseToken,
+        AccountedFailure failure
+    )
+    {
         // The row lock keeps the token: a successor's claim skips the locked row.
-        await using var command = SqlServerSql.Command(transaction, "");
+        await using var command = SqlServerSql.Command(connection, transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
             UPDATE {table}
@@ -434,42 +205,7 @@ public sealed partial class SqlServerOutboxDispatcher<TStore> : IOutboxDispatche
             WHERE message_id = @id AND lease_token = @token
             """;
         SqlServerSql.Parameter(command, "id", messageId);
-        SqlServerSql.Parameter(command, "token", token);
-        int changed = await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None);
-        // Do not issue compensating accounting after a missing commit response.
-        await transaction.CommitAsync(CancellationToken.None);
-        return changed == 1;
-    }
-
-    private sealed record Claim(OutgoingMessage Message, Guid Token);
-
-    // Committed claim values; rebuilding repeats current envelope admission.
-    private sealed record RetainedClaim(
-        Guid Token,
-        Guid MessageId,
-        string RouteKey,
-        string MessageName,
-        int SchemaVersion,
-        string Payload,
-        string? TenantKey,
-        string? CorrelationId,
-        string? CausationId,
-        string? TraceParent,
-        string? TraceState
-    )
-    {
-        internal OutgoingMessage Rebuild() =>
-            RetainedEnvelope.Outgoing(
-                MessageId,
-                RouteKey,
-                MessageName,
-                SchemaVersion,
-                Payload,
-                TenantKey,
-                CorrelationId,
-                CausationId,
-                TraceParent,
-                TraceState
-            );
+        SqlServerSql.Parameter(command, "token", leaseToken);
+        return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
     }
 }
