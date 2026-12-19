@@ -1,6 +1,5 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore;
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +18,6 @@ public static class InventoryDatabase
             context.RequiredOrganizationKey
         );
         services.AddAuditValidation<InventoryDbContext>();
-        services.AddEventStreamValidation<InventoryDbContext>();
         return services.AddDbContext<InventoryDbContext>(
             (provider, options) =>
             {

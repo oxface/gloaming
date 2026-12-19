@@ -66,7 +66,6 @@ Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent, TStrea
 Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent, TStreamRecord, TStoredEventRecord>.EventStore(Microsoft.EntityFrameworkCore.DbContext! database, Gloaming.EventSourcing.EntityFrameworkCore.EventRecordMapping<TEvent!, TStreamRecord!, TStoredEventRecord!>! records, System.TimeProvider! timeProvider) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent, TStreamRecord, TStoredEventRecord>.GetForWritingAsync(System.Guid id, long? expectedVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TAggregate?>!
 Gloaming.EventSourcing.EntityFrameworkCore.EventStoreServiceCollectionExtensions
-Gloaming.EventSourcing.EntityFrameworkCore.EventStreamCapabilityRegistration
 Gloaming.EventSourcing.EntityFrameworkCore.EventStreamConflicts
 Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>
 Gloaming.EventSourcing.EntityFrameworkCore.IEventHistoryReader<TEvent, TStreamRecord>.ReadAsync(TStreamRecord! observedStream, long? throughVersion = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent!>!>!>!
@@ -116,7 +115,6 @@ Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.RecordedAt.init
 Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.ReplayedEvent(long StreamVersion, System.DateTimeOffset RecordedAt, TEvent! Event) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.StreamVersion.get -> long
 Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.StreamVersion.init -> void
-Gloaming.EventSourcing.EntityFrameworkCore.RequiredInlineStateExtensions
 Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord
 Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord.EventId.get -> System.Guid
 Gloaming.EventSourcing.EntityFrameworkCore.StoredEventRecord.EventId.set -> void
@@ -155,9 +153,7 @@ static Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.op
 static Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.operator ==(Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions? left, Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions? right) -> bool
 static Gloaming.EventSourcing.EntityFrameworkCore.EventStoreServiceCollectionExtensions.AddAggregateRebuilder<TAggregate, TRebuilder>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.EventSourcing.EntityFrameworkCore.EventStoreServiceCollectionExtensions.AddEventStore<TAggregate, TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.EventSourcing.EntityFrameworkCore.EventStreamCapabilityRegistration.AddEventStreamValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.EventSourcing.EntityFrameworkCore.EventStreamConflicts.IsStreamConflict(Microsoft.EntityFrameworkCore.DbUpdateException! failure) -> bool
-static Gloaming.EventSourcing.EntityFrameworkCore.RequiredInlineStateExtensions.ConfigureRequiredInlineState<TStream, TStoredEvent, TState>(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! streamType) -> Microsoft.EntityFrameworkCore.ModelBuilder!
 virtual Gloaming.EventSourcing.EntityFrameworkCore.EventStore<TAggregate, TEvent, TStreamRecord, TStoredEventRecord>.LoadAggregateAsync(TStreamRecord! stream, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TAggregate!>!
 ~Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.<Clone>$() -> Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>!
 ~Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>.Equals(Gloaming.EventSourcing.EntityFrameworkCore.ReplayedEvent<TEvent>? other) -> bool

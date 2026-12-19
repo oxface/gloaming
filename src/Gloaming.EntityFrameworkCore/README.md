@@ -67,7 +67,7 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 {
     // The guards resolve no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddEventStreamValidation<LedgerContext>()
+        .AddAuditValidation<LedgerContext>()
         .BuildServiceProvider();
 
     // OnConfiguring runs for each instance, on options built from the ones passed in.
@@ -267,7 +267,7 @@ Every check can only reject a save. Code that builds its own `StagedParticipatio
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging, EventSourcing and Auditing capability suites.
+PostgreSQL stored reads in the Messaging and Auditing capability suites.
 `StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Messaging (due intents, contributions
 and recurrence between them), Workflows, EventSourcing and Auditing suites prove the transaction
 check against natively committed, rolled-back and disposed Npgsql transactions. Due intents,

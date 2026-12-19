@@ -1,17 +1,12 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.Json payload admission, Gloaming.EntityFrameworkCore, EF Core Relational and DI
-abstractions. It does not reference a database provider, tenancy, business Contracts or an
-event codec. PostgreSQL, SQL Server and SQLite are the verified runtimes; the
+Gloaming.Json payload admission, EF Core Relational and DI abstractions. It does not reference
+the save coordinator, a database provider, tenancy, business Contracts or an event codec.
+PostgreSQL, SQL Server and SQLite are the verified runtimes; the
 [database support table](../../../docs/compatibility.md#database-support) states each database's
 limits, among them that `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
 through `DbException.SqlState`, which SqlClient leaves null.
-
-Required-inline-state configuration declares the event-streams requirement for the
-[save coordinator](../../Gloaming.EntityFrameworkCore/README.md). Register
-AddEventStreamValidation<TContext>() and install ConfigureGloamingCapabilities<TContext>(provider)
-in native scoped options. The guard then runs after preparation.
 
 ## Model and save boundary
 
@@ -28,25 +23,19 @@ consumers select aliases, schemas and decoding.
 Map one IInlineStateRecord row per complete stream key, its Version as a native concurrency
 token, and its RecordedAt. The row's primary key is its foreign key to the complete stream primary
 key; you choose those property names, and the library fills them from the header through the
-native model. ConfigureRequiredInlineState<TStreamRecord,TStoredEventRecord,TInlineStateRecord>(streamType)
-registers the required aggregate. Each inline-state row type serves one registration per model;
-map a separate row type for each stream family. The registration is three string annotations on
-the inline-state entity type: Gloaming:RequiredInlineStateFamily holds streamType, and
-Gloaming:RequiredInlineStateStream and Gloaming:RequiredInlineStateEvents hold the stream and event
-entity type names. Migration snapshots and designers include them; they change no schema, so a
-model difference in them alone produces an empty migration. The registration declares the
-`event-streams` save capability: register it with `services.AddEventStreamValidation<TContext>()`
-and install the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md) with
-`ConfigureGloamingCapabilities<TContext>`, which runs the guard on both native save paths.
-The guard validates complete event/state/header metadata participation before SQL and admits each
-inserted event payload (see [payload admission](#payload-admission)). A save reads nothing from
-the database: the guard checks tracked values only, and trusts the context's own EF original
-values. Body semantics remain consumer-owned. It does not install itself
-or protect raw SQL, bulk updates, external writers or consumers which omit the save guard.
-Inline state changes without appended events only inside a rebuild's own save (see
-[independent maintenance](#independent-maintenance)); that save must hold nothing but the
-rebuild's header and state, which the registered capability checks after `SavingChanges`
-handlers have run.
+native model. The store and the rebuilder check that mapping when they bind the row type.
+Nothing is registered with the
+[save coordinator](../../Gloaming.EntityFrameworkCore/README.md): an append or a rebuild is saved
+by an ordinary EF save, and the library runs no code inside it.
+
+The library keeps stream, event and state rows consistent for the writes it makes, through
+`AppendAsync` and `RebuildAsync`, when every store that writes a stream family configures the same
+inline state; a store of that family without it appends and leaves the state behind. It doesn't
+stop other writes: an entity the consumer's code
+adds, edits or deletes directly through EF, raw SQL, a bulk update or another writer. State left
+missing, behind or ahead of its header, or with a recorded time that differs from the header's,
+fails the next `GetForWritingAsync` with InvalidDataException; a rebuild repairs all of these
+except state ahead of its header. Body semantics remain consumer-owned.
 DbSet properties and context markers are unnecessary; native Set<T>() and Entry(instance) work.
 Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
@@ -196,23 +185,13 @@ allowed more; the size message is `The event payload exceeds <n> bytes of JSON t
 limits are fixed constants, not options. `ConfigureEventSourcingStorage` throws
 `ArgumentOutOfRangeException` for a budget that is not positive.
 
-The [save guard](#model-and-save-boundary), registered as the `event-streams` capability,
-admits again every inserted row of an envelope type that
-ConfigureRequiredInlineState registers, and checks its size against the events table's budget.
-That covers a row staged directly through EF and a
-payload replaced on the tracked row after `AppendAsync`. A violation throws `JsonException`,
-and a JSON `null` or undefined payload throws InvalidOperationException, before EF sends any
-write command. Each payload `AppendAsync` encoded is therefore admitted twice. A change to an
-already saved event row fails the guard's append-only check.
-
 The depth bound keeps every admitted payload readable by the
 [committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns),
 whose page byte limit must still cover the payload as PostgreSQL renders it.
 It covers the payload only. Other envelope columns, stored rows read by history, rebuild or
-regeneration, and rows that bypass both `AppendAsync` and the guard are not checked: an EF save
-in a context without the guard, an envelope type that no required inline state registers (which
-raw streams can use), other sessions and native SQL. Consumers still bound
-their own collection sizes and decoder limits. See
+regeneration, and rows that bypass `AppendAsync` are not checked: an event row staged directly
+through EF, a payload replaced on a tracked row after the append, other sessions and native SQL.
+Consumers still bound their own collection sizes and decoder limits. See
 [ADR 0034](../../../docs/adr/0034-durable-json-admission.md).
 
 ## Executable examples
@@ -266,8 +245,7 @@ an unreadable body without decoding it. The header and the state row are read in
 statement, so no append can commit between them: state ahead of its header is corruption and
 rejects repair with InvalidDataException. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
-technical stamp. The save guard accepts this state replacement only while the rebuild's own save
-runs; it is not a public bypass or maintenance scheduling framework.
+technical stamp. It is not a maintenance scheduling framework.
 After a successful save the rebuild stops tracking both rows, so the same context can rebuild
 another stream in the same transaction. A failed rebuild, including a lost race at its save,
 leaves its rows tracked: roll back, discard the context and replay from fresh state.

@@ -100,7 +100,7 @@ registration, an `init` member of the options that configure the events table.
 | Store | Budget |
 | --- | --- |
 | Outbox and inbox stores on PostgreSQL, SQL Server and SQLite | `maximumPayloadBytes`, on the constructor and registration |
-| `EventStore.AppendAsync` and the required-inline-state save guard | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
+| `EventStore.AppendAsync` | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
 | `EfAudit` staging | `maximumDetailsBytes`, on the constructor |
 | PostgreSQL due-intent staging, contribution additions and registration | the default |
 
@@ -155,7 +155,6 @@ timeout whose notice the outbox refuses fails that call.
 | `IncomingMessage`, `OutgoingMessage` and `OutgoingMessage.FromPayload` | payload, at construction | producer or route key, message name, tenant key, correlation and causation IDs |
 | `ContributionValue` | payload, at construction | — |
 | `EventStore.AppendAsync` | each payload while the batch is encoded, before the stream header, any event row or inline state is tracked | — |
-| Required-inline-state save guard | every inserted event row whose envelope type `ConfigureRequiredInlineState` registers, before EF sends write commands | — |
 | `AuditEntry` | `Details`, at construction, before anything is staged | source, action, subject type, subject key, outcome, reason code, tenant key |
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
@@ -166,9 +165,9 @@ retrying it; that classification is the adapter's.
 On PostgreSQL in a UTF-8 database, an admitted envelope's inbox insert therefore fails only for
 storage, transaction or receipt-conflict reasons.
 
-The save guard covers rows staged directly through EF and payloads replaced after `AppendAsync`,
-so each appended payload is admitted twice. A JSON `null` or undefined inserted payload throws
-`InvalidOperationException`; a change to a saved event row fails the append-only check instead.
+An event row staged directly through EF, or a payload replaced on a tracked row after
+`AppendAsync`, is not admitted: the event store registers no save guard, because one would
+protect only against the consumer's own code.
 
 In `AuditEntry`, JSON `null` details remain an `ArgumentException`. Three admitted text values
 take at most 2,304 bytes of the 2,704-byte B-tree entry in the PostgreSQL subject-timeline index.
@@ -203,7 +202,7 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
 ## Consequences
 
 - Admission is breaking: values beyond these limits fail at construction, staging, enqueue,
-  intake, append or save rather than at the insert, at a later read or not at all. Before 1.0 no
+  intake or append rather than at the insert, at a later read or not at all. Before 1.0 no
   retained-data compatibility or migration is supplied
   ([pre-1.0 distribution](0037-pre-1.0-distribution.md)). JSONB cannot retain repeated names or
   unstorable values, so PostgreSQL rows hold none.
@@ -211,9 +210,8 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   enforce that `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
   `Gloaming.Auditing.EntityFrameworkCore` reference it and that it references only the runtime.
 - Writers outside these operations are not admitted unless they call `JsonAdmission.Admit` and
-  `JsonAdmission.AdmitSize` themselves: native SQL and other sessions, EF saves that bypass the
-  event guard (the context omits it, or no required inline state registers the envelope type,
-  which raw streams can use), and columns admission does not check. History reads, rebuilds,
+  `JsonAdmission.AdmitSize` themselves: native SQL and other sessions, event rows a consumer
+  stages directly through EF, and columns admission does not check. History reads, rebuilds,
   regeneration and audit queries do not re-admit stored values.
 - The committed feed keeps its own read-time limits, because it also captures rows that native
   sessions write: a 65-container parser (a 64-level payload plus the whole-row wrapper), a constant

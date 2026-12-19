@@ -422,7 +422,11 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                     throw new InvalidOperationException("unknown payload");
 
                 if (failure == "save")
+                {
+                    // A callback may save in the turn's transaction; a later failure rolls it back.
                     await database.SaveChangesAsync(token);
+                    throw new InvalidOperationException("after the callback's save");
+                }
                 else if (failure == "commit")
                     await database.Database.CurrentTransaction!.CommitAsync(token);
                 else

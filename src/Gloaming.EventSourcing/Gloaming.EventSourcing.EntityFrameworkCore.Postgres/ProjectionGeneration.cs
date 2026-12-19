@@ -6,7 +6,7 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 public sealed class ProjectionGeneration<TContext>
     where TContext : DbContext
 {
-    /// <summary>Selects a fresh output generation, retained reducer identity and cooperative staging callback.</summary>
+    /// <summary>Selects a fresh output generation, retained reducer identity and the callback that writes a page's output.</summary>
     public ProjectionGeneration(
         string name,
         string generation,

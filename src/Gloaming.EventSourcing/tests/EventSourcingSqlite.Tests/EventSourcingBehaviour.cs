@@ -18,7 +18,8 @@ public sealed class SqliteConcurrencyTests(SqliteFixture sqlite)
 public sealed class SqliteEventHistoryReaderTests(SqliteFixture sqlite)
     : EventHistoryReaderTests(new SqliteDatabase(sqlite));
 
-public sealed class SqliteGuardTests(SqliteFixture sqlite) : GuardTests(new SqliteDatabase(sqlite));
+public sealed class SqliteChangeDetectionTests(SqliteFixture sqlite)
+    : ChangeDetectionTests(new SqliteDatabase(sqlite));
 
 public sealed class SqliteKeyConfigurationTests(SqliteFixture sqlite)
     : KeyConfigurationTests(new SqliteDatabase(sqlite));
@@ -37,6 +38,3 @@ public sealed class SqliteRegenerationTests(SqliteFixture sqlite)
 
 public sealed class SqliteRegistrationTests(SqliteFixture sqlite)
     : RegistrationTests(new SqliteDatabase(sqlite));
-
-public sealed class SqliteSaveAdmissionTests(SqliteFixture sqlite)
-    : SaveAdmissionTests(new SqliteDatabase(sqlite));
