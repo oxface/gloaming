@@ -98,14 +98,16 @@ Kafka. The publisher's producer requests acknowledgement from every in-sync repl
 (`Acks.All`) and is idempotent; the publisher returns only when the broker reports the record
 persisted. The receiver commits a record's inbox intake and then its position, one record at a
 time. At a failure, including an inadmissible record, that consumer attempt stops without
-processing later records, and the host closes the consumer before receiving again. A failure
+processing later records. [`KafkaIntakeWorker`](Worker/KafkaIntakeWorker.cs) hosts the loop on
+a thread of its own, closes the consumer when it ends and fails stop: a failed record faults
+the worker and stops the host. A failure
 before `Commit(record)` leaves the position where it was; an exception from that call leaves
 its outcome uncertain, which is safe because the intake has already committed. Across a
 restart, a failed record is received again only if the group has a usable committed position
-or the host's reset policy replays retained records. The proofs use `Earliest`; under
-Confluent's default `Latest`, a group with no position or one out of range starts after the
-record, so an unaccepted record is skipped. The
-worker roles above still run RabbitMQ; the Kafka pair is exercised by the
+or the host's reset policy replays retained records, so `CreateConsumer` requires the host to
+choose `AutoOffsetReset`. The proofs use `Earliest`; under `Latest`, Confluent's default, a
+group with no position or one out of range starts after the record, so an unaccepted record is
+skipped. The worker roles above still run RabbitMQ; the Kafka worker runs in the
 [Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
 [Kafka recipe](../../../../modular-monolith-patterns/kafka.md) describes the composition, its
 policies and limits.
