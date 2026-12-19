@@ -24,7 +24,7 @@ public sealed class DispatcherTests
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, pending);
         pending.Raise(new Imported(3));
         pending.Raise(new Imported(4));
-        dispatcher.Dispatch(() => []);
+        dispatcher.Dispatch(Sources.None);
         Assert.Equal(7, imported);
     }
 
@@ -52,9 +52,12 @@ public sealed class DispatcherTests
         sink.Raise(new Submitted(1));
         sink.Raise(new Submitted(2));
         if (asynchronous)
-            await dispatcher.DispatchAsync(() => sources, TestContext.Current.CancellationToken);
+            await dispatcher.DispatchAsync(
+                new Sources(() => sources),
+                TestContext.Current.CancellationToken
+            );
         else
-            dispatcher.Dispatch(() => sources);
+            dispatcher.Dispatch(new Sources(() => sources));
 
         Assert.Equal(
             ["reserve-1", "receipt-1", "reserve-2", "receipt-2", "allocation-1", "allocation-2"],
@@ -62,10 +65,10 @@ public sealed class DispatcherTests
         );
         Assert.Equal(0, sink.Count);
         Assert.All(sources, source => Assert.Equal(0, source.Count));
-        dispatcher.Dispatch(() => sources);
+        dispatcher.Dispatch(new Sources(() => sources));
         Assert.Equal(6, trace.Count);
         sink.Raise(new Submitted(3));
-        dispatcher.Dispatch(() => sources);
+        dispatcher.Dispatch(new Sources(() => sources));
         Assert.Equal(["reserve-3", "receipt-3", "allocation-3"], trace.TakeLast(3));
     }
 
@@ -80,7 +83,7 @@ public sealed class DispatcherTests
         var fact = new Submitted(1);
         source.Raise(fact);
         source.Raise(fact);
-        dispatcher.Dispatch(() => [source, source]);
+        dispatcher.Dispatch(new Sources(() => [source, source]));
         Assert.Equal(2, calls);
         Assert.Equal(0, source.Count);
     }
@@ -107,11 +110,11 @@ public sealed class DispatcherTests
 
         if (asynchronous)
             await dispatcher.DispatchAsync(
-                () => [second, first, second],
+                new Sources(() => [second, first, second]),
                 TestContext.Current.CancellationToken
             );
         else
-            dispatcher.Dispatch(() => [second, first, second]);
+            dispatcher.Dispatch(new Sources(() => [second, first, second]));
 
         Assert.Equal([1, 2, 3, 4, 5], trace);
         Assert.Equal(0, first.Count);
@@ -150,9 +153,12 @@ public sealed class DispatcherTests
         sink.Raise(new Submitted(2));
 
         if (asynchronous)
-            await dispatcher.DispatchAsync(() => sources, TestContext.Current.CancellationToken);
+            await dispatcher.DispatchAsync(
+                new Sources(() => sources),
+                TestContext.Current.CancellationToken
+            );
         else
-            dispatcher.Dispatch(() => sources);
+            dispatcher.Dispatch(new Sources(() => sources));
 
         Assert.Equal(
             [
@@ -181,11 +187,11 @@ public sealed class DispatcherTests
         var first = new EventReactionDispatcher<SalesModule>(firstRegistry, new());
         var second = new EventReactionDispatcher<OtherModule>(secondRegistry, new());
         first.Sink.Raise(new Submitted(1));
-        first.Dispatch(() => []);
+        first.Dispatch(Sources.None);
         Assert.Equal(1, firstCalls);
         Assert.Equal(0, secondCalls);
         second.Sink.Raise(new Submitted(2));
-        second.Dispatch(() => []);
+        second.Dispatch(Sources.None);
         Assert.Equal(1, secondCalls);
     }
 
@@ -198,9 +204,9 @@ public sealed class DispatcherTests
             registry.Add<Submitted>(new Handler<Submitted>(_ => { }))
         );
         dispatcher.Sink.Raise(new Submitted(1));
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
         Assert.Equal(0, dispatcher.PendingCount);
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
     }
 
     [Fact]
@@ -227,9 +233,9 @@ public sealed class DispatcherTests
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, source);
         source.Raise(new Submitted(1));
         source.Raise(new Submitted(2));
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
         Assert.Equal(0, source.Count);
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
     }
 
     [Fact]
@@ -247,7 +253,7 @@ public sealed class DispatcherTests
         );
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, sink, 3);
         sink.Raise(new Submitted(1));
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
         Assert.Equal(3, calls);
     }
 
@@ -259,7 +265,7 @@ public sealed class DispatcherTests
         registry.Add<Submitted>(new Handler<Submitted>(_ => calls++));
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new(), 1);
         dispatcher.Sink.Raise(new Submitted(1));
-        dispatcher.Dispatch(() => []);
+        dispatcher.Dispatch(Sources.None);
         Assert.Equal(1, calls);
     }
 
@@ -270,12 +276,12 @@ public sealed class DispatcherTests
         var registry = new EventReactionRegistry<SalesModule>();
         registry.Add<Submitted>(
             new Handler<Submitted>(_ =>
-                Assert.Throws<InvalidOperationException>(() => dispatcher!.Dispatch(() => []))
+                Assert.Throws<InvalidOperationException>(() => dispatcher!.Dispatch(Sources.None))
             )
         );
         dispatcher = new(registry, new());
         dispatcher.Sink.Raise(new Submitted(1));
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
     }
 
     [Theory]
@@ -297,19 +303,24 @@ public sealed class DispatcherTests
 
         IEnumerable<PendingEvents> Collect()
         {
-            Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+            Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
             return [];
         }
 
         if (asynchronous)
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                dispatcher.DispatchAsync(Collect, TestContext.Current.CancellationToken)
+                dispatcher.DispatchAsync(
+                    new Sources(Collect),
+                    TestContext.Current.CancellationToken
+                )
             );
         else
-            Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Collect));
+            Assert.Throws<InvalidOperationException>(() =>
+                dispatcher.Dispatch(new Sources(Collect))
+            );
 
         Assert.Equal(0, calls);
-        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Dispatch(Sources.None));
     }
 
     [Fact]
@@ -326,11 +337,11 @@ public sealed class DispatcherTests
         );
         var sync = new EventReactionDispatcher<SalesModule>(registry, new());
         sync.Sink.Raise(new Submitted(1));
-        Assert.Throws<InvalidOperationException>(() => sync.Dispatch(() => []));
+        Assert.Throws<InvalidOperationException>(() => sync.Dispatch(Sources.None));
         Assert.Equal(0, calls);
         var async = new EventReactionDispatcher<SalesModule>(registry, new());
         async.Sink.Raise(new Submitted(1));
-        await async.DispatchAsync(() => [], TestContext.Current.CancellationToken);
+        await async.DispatchAsync(Sources.None, TestContext.Current.CancellationToken);
         Assert.Equal(1, calls);
     }
 
@@ -343,7 +354,7 @@ public sealed class DispatcherTests
         sink.Raise(new Submitted(1));
         var dispatcher = new EventReactionDispatcher<SalesModule>(new(), sink);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            dispatcher.DispatchAsync(() => [], cancellation.Token)
+            dispatcher.DispatchAsync(Sources.None, cancellation.Token)
         );
         Assert.Equal(1, sink.Count);
     }
@@ -366,5 +377,13 @@ public sealed class DispatcherTests
     {
         public Task HandleAsync(Submitted fact, CancellationToken cancellationToken) =>
             handle(fact);
+    }
+
+    // Test-local source that keeps each case's buffer selection inline.
+    private sealed class Sources(Func<IEnumerable<PendingEvents>> collect) : IPendingEventSource
+    {
+        public static Sources None { get; } = new(() => []);
+
+        public IEnumerable<PendingEvents> Collect() => collect();
     }
 }

@@ -13,8 +13,10 @@ The registry is routing, not a dependency graph, scheduler or saga engine. A cei
 execution without proving a cyclic business rule correct.
 
 Objects, inheritance, event meaning, subscriptions, mappings and concurrency remain consumer-owned.
-Events can be plain reference or value records. No marker, aggregate base or event-source interface
-is required. Required sources are explicitly selected; do not infer business intent from EF row diffs.
+Events can be plain reference or value records. No marker or aggregate base is required, and the
+objects that own event buffers implement no interface. Required sources are explicitly selected,
+by the integration's IPendingEventSource or CollectFrom selectors; do not infer business intent
+from EF row diffs.
 
 ## Capture and execution
 
@@ -34,7 +36,7 @@ Interlocked allocation does not make the buffers thread safe. No parallel operat
 Capture order cannot infer a dependency such as completing B's decision before producing C's fact.
 
 Any object can compose PendingEvents. The operation sink belongs to the dispatcher and is always
-collected; it is not an aggregate buffer. PendingCount counts that sink only. Explicit source selectors
+collected; it is not an aggregate buffer. PendingCount counts that sink only. Explicit sources
 collect other buffers directly, without copying their events into the operation sink. The generic
 tag selects routing and DI bindings rather than security or inter-module publication.
 

@@ -11,7 +11,8 @@ public sealed class EventReactionRegistration<TContext, TModule>
     private readonly IServiceCollection _services;
     private readonly List<Action<EventReactionRegistry<TModule>, IServiceProvider>> _bindings = [];
     private readonly HashSet<(Type Event, Type Handler)> _reactions = [];
-    private Func<IServiceProvider, TContext, IEnumerable<PendingEvents>>? _collect;
+    private readonly List<Func<IServiceProvider, TContext, IEnumerable<PendingEvents>>> _sources =
+    [];
 
     internal EventReactionRegistration(IServiceCollection services) => _services = services;
 
@@ -54,17 +55,17 @@ public sealed class EventReactionRegistration<TContext, TModule>
         return this;
     }
 
-    /// <summary>Selects additional scoped event buffers explicitly for each save; no source discovery is inferred.</summary>
-    public EventReactionRegistration<TContext, TModule> CollectSources(
-        Func<IServiceProvider, TContext, IEnumerable<PendingEvents>> collect
-    )
+    /// <summary>
+    /// Selects additional event buffers explicitly for each save; no source discovery is inferred.
+    /// On every wave the save resolves <typeparamref name="TSource"/> from the operation provider
+    /// given to <c>ConfigureGloamingCapabilities</c>, so a source can take that operation's scoped
+    /// services in its constructor. It registers the source as scoped unless it is already registered.
+    /// </summary>
+    public EventReactionRegistration<TContext, TModule> CollectSources<TSource>()
+        where TSource : class, IPendingEventSource
     {
-        ArgumentNullException.ThrowIfNull(collect);
-
-        var previous = _collect;
-        _collect = previous is null
-            ? collect
-            : (provider, context) => previous(provider, context).Concat(collect(provider, context));
+        _services.TryAddScoped<TSource>();
+        _sources.Add((provider, _) => provider.GetRequiredService<TSource>().Collect());
         return this;
     }
 
@@ -76,13 +77,14 @@ public sealed class EventReactionRegistration<TContext, TModule>
     {
         ArgumentNullException.ThrowIfNull(selectEvents);
 
-        return CollectSources(
+        _sources.Add(
             (_, context) =>
                 context
                     .ChangeTracker.Entries<TEntity>()
                     .Select(entry => selectEvents(entry.Entity))
                     .ToArray()
         );
+        return this;
     }
 
     internal EventReactionDispatcher<TModule> CreateDispatcher(IServiceProvider provider)
@@ -95,7 +97,7 @@ public sealed class EventReactionRegistration<TContext, TModule>
     }
 
     internal IEnumerable<PendingEvents> Collect(IServiceProvider provider, TContext context) =>
-        _collect?.Invoke(provider, context) ?? [];
+        _sources.SelectMany(source => source(provider, context));
 
     private class DeferredHandler<TEvent, THandler>(Lazy<THandler> handler) : IEventReaction<TEvent>
         where TEvent : notnull

@@ -11,8 +11,7 @@ Abstractions. PostgreSQL, SQL Server and SQLite are the verified providers
 services.AddScoped<ImportRequest>();
 services.AddEventReactions<OrdersContext, OrdersScope>(reactions => reactions
     .CollectFrom<Order>(order => order.Events)
-    .CollectSources((provider, _) =>
-        [provider.GetRequiredService<ImportRequest>().Events])
+    .CollectSources<ImportRequestEvents>()
     .AddReaction<OrderSubmitted, ReserveAllowance>());
 services.AddDbContext<OrdersContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersContext>(provider));
@@ -20,13 +19,20 @@ services.AddDbContext<OrdersContext>((provider, options) =>
 // In OrdersContext.OnModelCreating:
 modelBuilder.ConfigureEventReactions();
 modelBuilder.Entity<Order>().Ignore(order => order.Events);
+
+// The integration's selection of the scoped request's buffer.
+sealed class ImportRequestEvents(ImportRequest request) : IPendingEventSource
+{
+    public IEnumerable<PendingEvents> Collect() => [request.Events];
+}
 ```
 
 These are ordinary consumer classes and event records. CollectFrom<TEntity>(selector) selects
 buffers from tracked entries of that registered type, including Deleted entries. It does not infer
-sources through inheritance or scan unrelated properties. CollectSources(provider, context) supplies
-other composed buffers, including scoped non-entity objects. It resolves against the current operation
-provider on each wave. Source selectors are explicit integration obligations: omitted buffers are not
+sources through inheritance or scan unrelated properties. CollectSources<TSource>() supplies other
+composed buffers, including scoped non-entity objects, through an IPendingEventSource that the save
+resolves from the current operation provider on each wave; it registers TSource as a scoped service
+when it has no registration. Sources are explicit integration obligations: omitted buffers are not
 discovered, drained or validated. Capture deletion facts before detaching their source.
 
 An application adapter can instead inject IEventSink<OrdersScope> to raise facts into the operation

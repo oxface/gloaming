@@ -24,7 +24,7 @@ public abstract class AdHocSourceTests(TestDatabase provider)
         services.AddScoped<ImportRun>();
         services.AddEventReactions<ImportContext, ImportModule>(reactions =>
             reactions
-                .CollectSources((provider, _) => [provider.GetRequiredService<ImportRun>().Events])
+                .CollectSources<ImportRunEvents>()
                 .AddReaction<ImportNoteWritten, RecordImportNote>()
         );
         services.AddDbContext<ImportContext>(
@@ -73,6 +73,13 @@ public abstract class AdHocSourceTests(TestDatabase provider)
     private sealed class ImportRun
     {
         internal PendingEvents Events { get; } = new();
+    }
+
+    // The integration's source selects the scoped request's buffer; the save resolves it from
+    // the same operation scope as the request.
+    private sealed class ImportRunEvents(ImportRun run) : IPendingEventSource
+    {
+        public IEnumerable<PendingEvents> Collect() => [run.Events];
     }
 
     private readonly record struct ImportNoteWritten(Guid Id, string Text);

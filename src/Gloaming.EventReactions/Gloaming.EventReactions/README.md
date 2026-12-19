@@ -12,8 +12,14 @@ registry.Add<ItemAccepted>(new RecordAcceptedItem());
 var dispatcher = new EventReactionDispatcher<ImportScope>(registry, pending);
 
 pending.Raise(new ItemAccepted(id));
-await dispatcher.DispatchAsync(() => otherBuffers, cancellationToken);
+await dispatcher.DispatchAsync(new ImportBuffers(import), cancellationToken);
 // The caller owns validation, persistence and commit.
+
+// The integration's selection of other buffers, read again on every wave.
+sealed class ImportBuffers(ImportRun import) : IPendingEventSource
+{
+    public IEnumerable<PendingEvents> Collect() => [import.Events];
+}
 ```
 
 IEventReaction<TEvent> supplies HandleAsync; ISynchronousEventReaction<TEvent> optionally supplies
@@ -22,10 +28,11 @@ Registrations freeze at construction. Bindings match the exact CLR type and exec
 registration order. Missing handlers fail. The configurable positive ceiling defaults to 128
 reaction invocations per dispatch. Sync rejects an async-only binding without blocking.
 
-PendingEvents implements IEventSink. Any object can own one; there is no supplied AggregateRoot or
-required source interface. The constructor-supplied operation buffer is included automatically.
-Dispatcher.Sink and PendingCount expose that buffer only. Additional buffers come from the supplied
-collector on every wave. The optional EF adapter exposes IEventSink<TModule> in the operation scope.
+PendingEvents implements IEventSink. Any object can own one; there is no supplied AggregateRoot, and
+the objects that own buffers implement no Gloaming interface. The constructor-supplied operation
+buffer is included automatically. Dispatcher.Sink and PendingCount expose that buffer only.
+Additional buffers come from the IPendingEventSource passed to Dispatch or DispatchAsync, whose
+Collect runs on every wave. The optional EF adapter exposes IEventSink<TModule> in the operation scope.
 
 Each Raise captures a distinct occurrence with an internal process-local sequence. Collected waves
 preserve capture order across sources and the operation sink. Equal payloads and the same object

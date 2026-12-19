@@ -33,9 +33,10 @@ public sealed class EventReactionDispatcher<TModule>
     public int PendingCount => _sink.Count;
 
     /// <summary>Drains selected buffers in capture order, including downstream waves; rejects asynchronous-only reactions in this synchronous lane.</summary>
-    public void Dispatch(Func<IEnumerable<PendingEvents>> collectSources)
+    /// <param name="sources">The buffers to drain alongside the operation sink, collected again on every wave.</param>
+    public void Dispatch(IPendingEventSource sources)
     {
-        ArgumentNullException.ThrowIfNull(collectSources);
+        ArgumentNullException.ThrowIfNull(sources);
 
         Enter();
         try
@@ -43,7 +44,7 @@ public sealed class EventReactionDispatcher<TModule>
             int invocations = 0;
             while (true)
             {
-                var batch = Collect(collectSources);
+                var batch = Collect(sources);
                 CheckHealthy();
                 if (batch.Length == 0)
                     return;
@@ -76,12 +77,14 @@ public sealed class EventReactionDispatcher<TModule>
     }
 
     /// <summary>Awaits ordered reaction waves until empty or the invocation ceiling/cancellation fails the operation; saving remains caller-owned.</summary>
+    /// <param name="sources">The buffers to drain alongside the operation sink, collected again on every wave.</param>
+    /// <param name="cancellationToken">Stops the dispatch before the next wave or reaction.</param>
     public async Task DispatchAsync(
-        Func<IEnumerable<PendingEvents>> collectSources,
+        IPendingEventSource sources,
         CancellationToken cancellationToken = default
     )
     {
-        ArgumentNullException.ThrowIfNull(collectSources);
+        ArgumentNullException.ThrowIfNull(sources);
 
         Enter();
         try
@@ -90,7 +93,7 @@ public sealed class EventReactionDispatcher<TModule>
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var batch = Collect(collectSources);
+                var batch = Collect(sources);
                 CheckHealthy();
                 if (batch.Length == 0)
                     return;
@@ -118,9 +121,9 @@ public sealed class EventReactionDispatcher<TModule>
         }
     }
 
-    private object[] Collect(Func<IEnumerable<PendingEvents>> collectSources) =>
+    private object[] Collect(IPendingEventSource sources) =>
         new[] { _sink }
-            .Concat(collectSources())
+            .Concat(sources.Collect())
             .Distinct()
             .SelectMany(source => source.TakeAll())
             .OrderBy(occurrence => occurrence.Sequence)
