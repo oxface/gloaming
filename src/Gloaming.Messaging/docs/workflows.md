@@ -77,15 +77,15 @@ static WorkflowTurn<OrderState> Reserved(
     state.ValidateBusinessReply(reply); // consumer policy
 
     if (reply.Succeeded)
-        return WorkflowTurn<OrderState>.Complete(state with { Status = "reserved" });
+        return WorkflowTurn.Complete(state with { Status = "reserved" });
 
-    return WorkflowTurn<OrderState>.WaitForInput(
+    return WorkflowTurn.WaitForInput(
         state with { Status = "refused" }, "retry-reservation");
 }
 
 static WorkflowTurn<OrderState> Retry(
     WorkflowContext context, OrderState state, RetryReservation signal) =>
-    WorkflowTurn<OrderState>.Request(
+    WorkflowTurn.Request(
         state with { Status = "requested" },
         OutgoingMessage.FromPayload(
             context.CommandId, "stock.reserve", "stock.reserve", 1,

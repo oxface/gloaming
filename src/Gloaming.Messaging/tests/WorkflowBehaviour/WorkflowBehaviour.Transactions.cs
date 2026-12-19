@@ -42,8 +42,8 @@ public abstract partial class WorkflowBehaviour
             )
                 .StartWith(
                     (context, input) =>
-                        WorkflowTurn<WorkspaceState>.Request(
-                            new(Guid.NewGuid(), true, "create"),
+                        WorkflowTurn.Request(
+                            new WorkspaceState(Guid.NewGuid(), true, "create"),
                             Command(context, input),
                             "not-bound"
                         )

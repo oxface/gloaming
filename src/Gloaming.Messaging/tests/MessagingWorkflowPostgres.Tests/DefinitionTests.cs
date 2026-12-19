@@ -16,9 +16,9 @@ public sealed class DefinitionTests
     {
         var builder = Builder();
         Assert.Throws<InvalidOperationException>(() => builder.Build());
-        builder.StartWith((context, input) => WorkflowTurn<State>.Complete(new(input.Name)));
+        builder.StartWith((context, input) => WorkflowTurn.Complete(new State(input.Name)));
         Assert.Throws<InvalidOperationException>(() =>
-            builder.StartWith((context, input) => WorkflowTurn<State>.Complete(new(input.Name)))
+            builder.StartWith((context, input) => WorkflowTurn.Complete(new State(input.Name)))
         );
         Assert.Equal("setup", builder.Build().WorkflowType);
     }
@@ -28,16 +28,16 @@ public sealed class DefinitionTests
     {
         var builder = Builder()
             .OnReply<Reply>("ready", "resource.ready", 1, (context, state, reply) =>
-                WorkflowTurn<State>.Complete(state)
+                WorkflowTurn.Complete(state)
             );
         Assert.Throws<InvalidOperationException>(() =>
             builder.OnSignal<Input>("ready", (context, state, input) =>
-                WorkflowTurn<State>.Complete(state)
+                WorkflowTurn.Complete(state)
             )
         );
         Assert.Throws<InvalidOperationException>(() =>
             builder.OnReply<Reply>("ready", "other", 2, (context, state, reply) =>
-                WorkflowTurn<State>.Complete(state)
+                WorkflowTurn.Complete(state)
             )
         );
     }
@@ -53,7 +53,7 @@ public sealed class DefinitionTests
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             Builder()
                 .OnReply<Reply>("ready", "ready", version, (context, state, reply) =>
-                    WorkflowTurn<State>.Complete(state)
+                    WorkflowTurn.Complete(state)
                 )
         );
     }
@@ -64,22 +64,17 @@ public sealed class DefinitionTests
     public void ContinuationNamesMustBePresent(string name)
     {
         Assert.Throws<ArgumentException>(() =>
-            Builder()
-                .OnSignal<Input>(name, (context, state, input) =>
-                    WorkflowTurn<State>.Complete(state)
-                )
+            Builder().OnSignal<Input>(name, (context, state, input) => WorkflowTurn.Complete(state))
         );
-        Assert.Throws<ArgumentException>(() =>
-            WorkflowTurn<State>.WaitForInput(new("value"), name)
-        );
+        Assert.Throws<ArgumentException>(() => WorkflowTurn.WaitForInput(new State("value"), name));
     }
 
     [Fact]
     public void ReturnInstructionsCannotContainNullStateOrCommand()
     {
-        Assert.Throws<ArgumentNullException>(() => WorkflowTurn<State>.Complete(null!));
+        Assert.Throws<ArgumentNullException>(() => WorkflowTurn.Complete<State>(null!));
         Assert.Throws<ArgumentNullException>(() =>
-            WorkflowTurn<State>.Request(new("value"), null!, "ready")
+            WorkflowTurn.Request(new State("value"), null!, "ready")
         );
     }
 

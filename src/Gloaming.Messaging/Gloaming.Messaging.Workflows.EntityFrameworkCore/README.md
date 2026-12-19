@@ -14,7 +14,8 @@ in [Gloaming.Messaging](../Gloaming.Messaging/README.md), in the `Gloaming.Messa
 namespace.
 
 Use `WorkflowBuilder<TStart,TState>` to bind ordinary start/reply/signal methods and stable
-wire names. Return `WorkflowTurn<TState>.Request`, `.Complete` or `.WaitForInput`. Business
+wire names. Return `WorkflowTurn.Request`, `WorkflowTurn.Complete` or
+`WorkflowTurn.WaitForInput`, which infer the state type. Business
 branching, state, compensation, payload meaning and authorization remain consumer code.
 Definitions and serializer options are frozen. The runner executes only the saved method;
 there is no replay/graph engine, human-assignment model, scheduler or workflow worker.

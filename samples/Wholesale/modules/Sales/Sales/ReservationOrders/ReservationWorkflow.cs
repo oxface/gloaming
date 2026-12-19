@@ -44,7 +44,7 @@ internal static class ReservationWorkflow
     )
     {
         var state = ReservationState.Create(input);
-        return WorkflowTurn<ReservationState>.Request(
+        return WorkflowTurn.Request(
             state,
             ReservationMessages.Reserve(context, state.First),
             "first-reserved"
@@ -60,7 +60,7 @@ internal static class ReservationWorkflow
         ReservationState.ValidateReservationReply(state.First, reply);
 
         if (reply.Decision != StockReservationDecision.Reserved)
-            return WorkflowTurn<ReservationState>.Complete(
+            return WorkflowTurn.Complete(
                 state with
                 {
                     Status = StockReservationOrderStatus.Declined,
@@ -68,7 +68,7 @@ internal static class ReservationWorkflow
                 }
             );
 
-        return WorkflowTurn<ReservationState>.Request(
+        return WorkflowTurn.Request(
             state with
             {
                 Status = StockReservationOrderStatus.AwaitingSecond,
@@ -87,14 +87,14 @@ internal static class ReservationWorkflow
         ReservationState.ValidateReservationReply(state.Second, reply);
 
         if (reply.Decision == StockReservationDecision.Reserved)
-            return WorkflowTurn<ReservationState>.Complete(
+            return WorkflowTurn.Complete(
                 state with
                 {
                     Status = StockReservationOrderStatus.Reserved,
                 }
             );
 
-        return WorkflowTurn<ReservationState>.Request(
+        return WorkflowTurn.Request(
             state with
             {
                 Status = StockReservationOrderStatus.Releasing,
@@ -114,14 +114,14 @@ internal static class ReservationWorkflow
         ReservationState.ValidateReleaseReply(state.First, reply);
 
         return reply.Decision == StockReservationReleaseDecision.Released
-            ? WorkflowTurn<ReservationState>.Complete(
+            ? WorkflowTurn.Complete(
                 state with
                 {
                     Status = StockReservationOrderStatus.Compensated,
                     CompensationRefusal = null,
                 }
             )
-            : WorkflowTurn<ReservationState>.WaitForInput(
+            : WorkflowTurn.WaitForInput(
                 state with
                 {
                     Status = StockReservationOrderStatus.NeedsAttention,
@@ -136,7 +136,7 @@ internal static class ReservationWorkflow
         ReservationState state,
         RetryReservationRelease signal
     ) =>
-        WorkflowTurn<ReservationState>.Request(
+        WorkflowTurn.Request(
             state with
             {
                 Status = StockReservationOrderStatus.Releasing,

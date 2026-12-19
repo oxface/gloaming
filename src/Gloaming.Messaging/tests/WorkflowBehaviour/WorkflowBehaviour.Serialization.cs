@@ -19,14 +19,14 @@ public abstract partial class WorkflowBehaviour
         )
             .StartWith(
                 (context, input) =>
-                    WorkflowTurn<WorkspaceState>.Request(
-                        new(Guid.NewGuid(), true, "pending"),
+                    WorkflowTurn.Request(
+                        new WorkspaceState(Guid.NewGuid(), true, "pending"),
                         Command(context, input),
                         "deep"
                     )
             )
             .OnReply<DeepReply>("deep", "deep", 1, (_, state, _) =>
-                WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "done" })
+                WorkflowTurn.Complete(state with { Phase = "done" })
             )
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
@@ -75,8 +75,8 @@ public abstract partial class WorkflowBehaviour
             json
         ).StartWith(
             (context, input) =>
-                WorkflowTurn<WorkspaceState>.Request(
-                    new(Guid.NewGuid(), true, "pending"),
+                WorkflowTurn.Request(
+                    new WorkspaceState(Guid.NewGuid(), true, "pending"),
                     Command(context, input),
                     "late"
                 )
@@ -84,7 +84,7 @@ public abstract partial class WorkflowBehaviour
         var frozen = builder.Build();
         // Changes to the builder or original options cannot change a definition already used for persistence.
         builder.OnReply<ResourceReply>("late", "ready", 1, (context, state, reply) =>
-            WorkflowTurn<WorkspaceState>.Complete(state)
+            WorkflowTurn.Complete(state)
         );
         json.PropertyNamingPolicy = null;
         await using (var db = Context(connection))
@@ -122,14 +122,14 @@ public abstract partial class WorkflowBehaviour
         )
             .StartWith(
                 (context, input) =>
-                    WorkflowTurn<WorkspaceState>.Request(
-                        new(Guid.NewGuid(), true, "initial"),
+                    WorkflowTurn.Request(
+                        new WorkspaceState(Guid.NewGuid(), true, "initial"),
                         Command(context, input),
                         "ready"
                     )
             )
             .OnReply<ResourceReply>("ready", "ready", 1, (context, state, reply) =>
-                WorkflowTurn<WorkspaceState>.Request(
+                WorkflowTurn.Request(
                     state with
                     {
                         Phase = "changed",
@@ -185,7 +185,7 @@ public abstract partial class WorkflowBehaviour
             1,
             new(JsonSerializerDefaults.Web) { MaxDepth = 128 }
         )
-            .StartWith((_, input) => WorkflowTurn<Nested>.Complete(input))
+            .StartWith((_, input) => WorkflowTurn.Complete(input))
             .Build();
         var key = new WorkflowKey(Guid.NewGuid());
         var input = new Nested(

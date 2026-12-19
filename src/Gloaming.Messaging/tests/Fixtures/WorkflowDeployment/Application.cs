@@ -193,8 +193,8 @@ public static class Application
                     if (input.ExportId == Guid.Empty || input.Format != "pdf")
                         throw new InvalidDataException("Unsupported export input.");
 
-                    return WorkflowTurn<ExportState>.Request(
-                        new(input.ExportId, input.Format, "preparing"),
+                    return WorkflowTurn.Request(
+                        new ExportState(input.ExportId, input.Format, "preparing"),
                         OutgoingMessage.FromPayload(
                             context.CommandId,
                             "export.prepare",
@@ -212,7 +212,7 @@ public static class Application
             .OnSignal<ApproveExport>("approve", (_, state, _) =>
             {
                 Console.WriteLine("METHOD approve");
-                return WorkflowTurn<ExportState>.Complete(state with { Phase = "ready" });
+                return WorkflowTurn.Complete(state with { Phase = "ready" });
             })
             .Build();
     }
@@ -228,15 +228,9 @@ public static class Application
             throw new InvalidDataException("Outcome belongs to another export.");
 
         if (!reply.Succeeded)
-            return WorkflowTurn<ExportState>.Complete(state with { Phase = "refused" });
+            return WorkflowTurn.Complete(state with { Phase = "refused" });
 
-        return WorkflowTurn<ExportState>.WaitForInput(
-            state with
-            {
-                Phase = "awaiting-approval",
-            },
-            "approve"
-        );
+        return WorkflowTurn.WaitForInput(state with { Phase = "awaiting-approval" }, "approve");
     }
 }
 
