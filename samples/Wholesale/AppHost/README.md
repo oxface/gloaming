@@ -16,6 +16,11 @@ dotnet dev-certs https
 dotnet build Gloaming.slnx
 ```
 
+The build records where the bundle's orchestrator and dashboard are, and extracts the bundle
+first if it finds none (into `~/.aspire` when no Aspire CLI is installed). To run a build made on
+another machine, extract the same bundle to the same place first, as CI's `app` job does:
+`aspire setup --install-path ~/.aspire`.
+
 ## Configure
 
 Set these with `aspire secret set <key> <value>` or another configuration provider. The AppHost

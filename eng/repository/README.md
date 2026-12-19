@@ -28,7 +28,8 @@ The root commands that CI calls are scripts in this directory:
   runs one suite with Nx: the suite's projects that Nx finds affected between `NX_BASE` and
   `NX_HEAD` (default `HEAD`) when `NX_BASE` is set, otherwise all of them. With `CI` set it runs
   the existing build (`--excludeTaskDependencies`), three test tasks at a time, and for the
-  Wholesale suite first installs the Aspire CLI, trusts the development certificate and installs
+  Wholesale suite first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the
+  `build` job's AppHost build recorded it, trusts the development certificate and installs
   Chromium. With `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
   `npm run test:extended`, which the nightly run calls, has no suite to run yet and exits 0.
 - [`package.ts`](package.ts) (`npm run package`) packs into `.artifacts/packages`, requires
