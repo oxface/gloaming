@@ -118,7 +118,7 @@ public abstract partial class PersistenceTests
             $"Register the '{omitted}' capability for {nameof(CoordinatedContext)} with services.{registration}.";
         foreach (bool synchronous in new[] { false, true })
         {
-            // A failed save latches its context, so each save path gets a fresh scope.
+            // Each save path gets its own scope, so it starts from an unsaved context.
             await using var scope = services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<CoordinatedContext>();
             database.Add(Record("entry", "demo"));

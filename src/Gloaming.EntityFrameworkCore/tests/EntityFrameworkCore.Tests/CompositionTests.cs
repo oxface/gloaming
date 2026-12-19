@@ -236,7 +236,7 @@ public sealed class CompositionTests
     }
 
     // A rejected validation changes nothing, so, as in native EF, the same context saves again once
-    // the cause is fixed: the save coordinator keeps no failure of its own.
+    // the cause is fixed: the save coordinator keeps no failure from a rejected validation.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
