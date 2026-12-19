@@ -29,16 +29,18 @@ See the [contracts and proof owners](../../src/Gloaming.Agents/README.md).
 
 ## Save coordinator registration
 
-Each of the three EF packages declares a save capability in its mapping, and
-`Add…Validation<TContext>(partitionKey)` registers its tracked-save guard with the
-[save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md). The save coordinator is
-their only save integration; they expose no manual validator. Each package depends on
+Each of the three EF packages maps records that implement `IPartitionedRecord`, and each mapping
+declares the one shared `partitioned-records` save capability. A single
+`AddPartitionedRecordsValidation<TContext>(partitionKey)` registers its tracked-save guard with
+the [save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md) for every partitioned
+record the context maps, so a context admits one partition for all three. The save coordinator
+is their only save integration; they expose no manual validator. Each package depends on
 `Gloaming.EntityFrameworkCore`, which brings no AI, provider or other feature dependency.
 
-The 200-character key bound and the retained-record rules that the three packages' mappings,
-stores and registrations use are one public rule, `PartitionedRecords` in
+The 200-character key bound and the retained-record rules that the three packages' mappings and
+stores use are one public rule, `PartitionedRecords` and `IPartitionedRecord` in
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, which each package already references for
-its registration ([0049](0049-package-boundaries-without-friend-access.md)).
+its mapping ([0049](0049-package-boundaries-without-friend-access.md)).
 
 ## Byte budgets
 

@@ -14,6 +14,9 @@ Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction.Native
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction.Pinned = 1 -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransactions
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.IPartitionedRecord
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.IPartitionedRecord.PartitionKey.get -> string!
+Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.StagedParticipation<TProposal>
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.StagedParticipation<TProposal>.For(Microsoft.EntityFrameworkCore.DbContext! database) -> Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal!>!
@@ -44,7 +47,9 @@ static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matche
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.MatchesExceptGenerated(Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! actual, Microsoft.EntityFrameworkCore.ChangeTracking.PropertyValues! expected, Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison? comparison = null) -> bool
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransactions.Current(Microsoft.EntityFrameworkCore.DbContext! database, Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationTransaction requirement) -> Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireKey(string! value, string! paramName) -> void
-static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked<TRecord>(Microsoft.EntityFrameworkCore.DbContext! database, System.Func<TRecord!, string!>! partitionOf, System.Func<string!>! partitionKey) -> void
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireValidation(Microsoft.EntityFrameworkCore.ModelBuilder! model) -> void
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked(Microsoft.EntityFrameworkCore.DbContext! database, System.Func<string!>! partitionKey) -> void
+static Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.operator !=(Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? left, Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? right) -> bool
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.operator ==(Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? left, Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant? right) -> bool
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipants.Verify(string! name, System.Collections.Generic.IEnumerable<Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant!>! unchanged) -> void

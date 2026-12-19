@@ -7,8 +7,8 @@ its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrame
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
 
-// Register the guard with the save coordinator for this context:
-services.AddConversationTranscriptValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+// Register the partitioned-records guard with the save coordinator once for this context:
+services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
 var transcript = new EfConversationTranscript<DocumentsDbContext>(db, partition, conversation);
@@ -50,10 +50,10 @@ own logical-command deduplication/reconciliation when required. After failure, d
 state and recover from committed rows. No automatic retry is performed.
 
 Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
-The mapping declares the `conversation-transcript` save capability: the context installs the save
-coordinator with `ConfigureGloamingCapabilities` and registers the capability, or every save
-fails. The guard resolves the partition key only when a save inserts
-an entry.
+The mapping declares the `partitioned-records` save capability, which agent history and agent
+checkpoints share: the context installs the save coordinator with `ConfigureGloamingCapabilities`
+and registers the capability once, or every save fails. The guard resolves the partition key
+only when a save inserts a partitioned record.
 Raw SQL, bulk writes, privileged writers and schema changes require database permissions and
 consumer controls. There is no retention/pruning or latest-message/model-context API. Reducing
 working history does not alter this timeline; inspect the

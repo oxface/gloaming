@@ -11,8 +11,8 @@ without rewriting it.
 ```csharp
 modelBuilder.ConfigureAgentCheckpoints("documents");
 
-// Register the guard with the save coordinator for this context:
-services.AddAgentCheckpointsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+// Register the partitioned-records guard with the save coordinator once for this context:
+services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 services.AddDbContext<DocumentsDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
 var store = new EfCheckpointStore<DocumentsDbContext>(
@@ -23,8 +23,10 @@ var store = new EfCheckpointStore<DocumentsDbContext>(
 
 The module owns the context, schema/table, migrations, admission and native runtime grants.
 The returned entity builder supports consumer-owned filters. The mapping declares the
-`agent-checkpoints` save capability: the context installs the save coordinator with
-`ConfigureGloamingCapabilities` and registers the capability, or every save fails. The guard resolves the partition key only when a save inserts a checkpoint.
+`partitioned-records` save capability, which agent history and conversation transcripts share:
+the context installs the save coordinator with `ConfigureGloamingCapabilities` and registers the
+capability once, or every save fails. The guard resolves the partition key only when a save
+inserts a partitioned record.
 
 Partition, conversation and native session keys are trusted opaque strings: non-blank and at
 most 200 characters. The store rejects a blank or longer key with an `ArgumentException` naming

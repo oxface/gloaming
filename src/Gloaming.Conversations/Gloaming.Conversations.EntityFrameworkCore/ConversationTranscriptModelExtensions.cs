@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -8,8 +7,6 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 /// <summary>Explicit module-owned mapping and tracked-save validation.</summary>
 public static class ConversationTranscriptModelExtensions
 {
-    internal const string CapabilityKey = "conversation-transcript";
-
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
     /// <remarks>Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
@@ -22,10 +19,7 @@ public static class ConversationTranscriptModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(
-            ConversationTranscriptModelExtensions.CapabilityKey,
-            nameof(ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation)
-        );
+        PartitionedRecords.RequireValidation(model);
         var row = model.Entity<ConversationEntry>();
         row.ToTable(table, schema);
         row.HasKey(x => new

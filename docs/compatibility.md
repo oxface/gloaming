@@ -376,9 +376,7 @@ each context:
    ```csharp
    services.AddTenantOwnershipValidation<HiringDbContext, Guid>(db => db.RequiredOrganization);
    services.AddAuditValidation<HiringDbContext>();
-   services.AddAgentCheckpointsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
-   services.AddAgentHistoryValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
-   services.AddConversationTranscriptValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
+   services.AddPartitionedRecordsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
    services.AddDbContext<HiringDbContext>((provider, options) =>
        options.UseNpgsql(connection).ConfigureGloamingCapabilities<HiringDbContext>(provider));
    ```
@@ -433,8 +431,8 @@ options. Umbrine's ten contexts need:
 | `AccessDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
 | `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
 | `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddOperationsPersistence`, which both `AddAccessModule` (Server) and `AddAccessOperations` (Operator) call; register beside it there |
-| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddAgentCheckpointsValidation`, `AddAgentHistoryValidation` and `AddConversationTranscriptValidation`, each with `db => db.RequiredOrganizationKey` | `AddDbContext` in `GrowthRegistration` |
-| `HiringDbContext` | the five registrations in the example above | `AddDbContext` in `HiringRegistration` |
+| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddPartitionedRecordsValidation(db => db.RequiredOrganizationKey)`, which covers agent checkpoints, agent history and the conversation transcript | `AddDbContext` in `GrowthRegistration` |
+| `HiringDbContext` | the three registrations in the example above | `AddDbContext` in `HiringRegistration` |
 | `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |
 | `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `PersonnelRegistration` |
 | `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` | `AddDbContext` in `ProjectsRegistration` |

@@ -104,18 +104,12 @@ public abstract partial class PersistenceTests
         Assert.Equal(0, await CountAsync(database, record, "foreign"));
     }
 
-    [Theory]
-    [InlineData("agent-history", "AddAgentHistoryValidation")]
-    [InlineData("agent-checkpoints", "AddAgentCheckpointsValidation")]
-    [InlineData("conversation-transcript", "AddConversationTranscriptValidation")]
-    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths(
-        string omitted,
-        string registration
-    )
+    [Fact]
+    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths()
     {
-        await using var services = await CoordinatedServicesAsync(omitted);
+        await using var services = await CoordinatedServicesAsync(register: false);
         string expected =
-            $"Register the '{omitted}' capability for {nameof(CoordinatedContext)} with services.{registration}.";
+            $"Register the 'partitioned-records' capability for {nameof(CoordinatedContext)} with services.AddPartitionedRecordsValidation.";
         foreach (bool synchronous in new[] { false, true })
         {
             // Each save path gets its own scope, so it starts from an unsaved context.
@@ -436,7 +430,7 @@ public abstract partial class PersistenceTests
             );
     }
 
-    private async Task<ServiceProvider> CoordinatedServicesAsync(string? omitted = null)
+    private async Task<ServiceProvider> CoordinatedServicesAsync(bool register = true)
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
@@ -447,16 +441,8 @@ public abstract partial class PersistenceTests
                     .Use(options, connection)
                     .ConfigureGloamingCapabilities<CoordinatedContext>(capabilities)
         );
-        if (omitted != "agent-history")
-            services.AddAgentHistoryValidation<CoordinatedContext>(database => database.Partition);
-
-        if (omitted != "agent-checkpoints")
-            services.AddAgentCheckpointsValidation<CoordinatedContext>(database =>
-                database.Partition
-            );
-
-        if (omitted != "conversation-transcript")
-            services.AddConversationTranscriptValidation<CoordinatedContext>(database =>
+        if (register)
+            services.AddPartitionedRecordsValidation<CoordinatedContext>(database =>
                 database.Partition
             );
 

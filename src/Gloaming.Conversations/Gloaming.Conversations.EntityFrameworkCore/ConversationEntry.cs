@@ -1,7 +1,9 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
+
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
 /// <summary>An immutable retained record; the consumer owns its schema, admission and transaction.</summary>
-public sealed class ConversationEntry
+public sealed class ConversationEntry : IPartitionedRecord
 {
     /// <summary>The retained PartitionKey value.</summary>
     public string PartitionKey { get; init; } = "";

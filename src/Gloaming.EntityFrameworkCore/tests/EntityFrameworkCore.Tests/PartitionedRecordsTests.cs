@@ -38,7 +38,7 @@ public sealed class PartitionedRecordsTests
     public void TrackedChangesToARetainedRecordAreRejected(EntityState state)
     {
         using var database = Context();
-        database.Entry(new Retained { Id = 1, Partition = "alpha" }).State = state;
+        database.Entry(new Retained { Id = 1, PartitionKey = "alpha" }).State = state;
 
         var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
         Assert.Equal("Retained records are immutable.", failure.Message);
@@ -48,8 +48,8 @@ public sealed class PartitionedRecordsTests
     public void AnInsertIntoAnotherPartitionIsRejected()
     {
         using var database = Context();
-        database.Add(new Retained { Id = 1, Partition = "alpha" });
-        database.Add(new Retained { Id = 2, Partition = "beta" });
+        database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
+        database.Add(new Retained { Id = 2, PartitionKey = "beta" });
 
         var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
         Assert.Equal("The record belongs to another partition.", failure.Message);
@@ -59,44 +59,47 @@ public sealed class PartitionedRecordsTests
     public void ThePartitionIsResolvedOnceAndOnlyForInserts()
     {
         using var database = Context();
-        database.Attach(new Retained { Id = 1, Partition = "beta" });
+        database.Attach(new Retained { Id = 1, PartitionKey = "beta" });
         int resolutions = 0;
-        PartitionedRecords.ValidateTracked<Retained>(
-            database,
-            record => record.Partition,
-            () => throw new InvalidOperationException("No insert needs the partition.")
+        PartitionedRecords.ValidateTracked(database, () =>
+            throw new InvalidOperationException("No insert needs the partition.")
         );
 
-        database.Add(new Retained { Id = 2, Partition = "alpha" });
-        database.Add(new Retained { Id = 3, Partition = "alpha" });
-        PartitionedRecords.ValidateTracked<Retained>(
-            database,
-            record => record.Partition,
-            () =>
-            {
-                resolutions++;
-                return "alpha";
-            }
-        );
+        database.Add(new Retained { Id = 2, PartitionKey = "alpha" });
+        database.Add(new Retained { Id = 3, PartitionKey = "alpha" });
+        PartitionedRecords.ValidateTracked(database, () =>
+        {
+            resolutions++;
+            return "alpha";
+        });
         Assert.Equal(1, resolutions);
+    }
+
+    [Fact]
+    public void EveryPartitionedRecordTypeIsCheckedAndOtherEntitiesAreNot()
+    {
+        using var database = Context();
+        database.Entry(new Unpartitioned { Id = 1 }).State = EntityState.Modified;
+        database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
+        Validate(database, "alpha");
+
+        database.Add(new OtherRetained { Id = 1, PartitionKey = "beta" });
+        var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
+        Assert.Equal("The record belongs to another partition.", failure.Message);
     }
 
     [Fact]
     public void AnInvalidAdmittedPartitionIsRejected()
     {
         using var database = Context();
-        database.Add(new Retained { Id = 1, Partition = "alpha" });
+        database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
 
         var failure = Assert.Throws<ArgumentException>(() => Validate(database, " "));
         Assert.Equal("partitionKey", failure.ParamName);
     }
 
     private static void Validate(DbContext database, string partition) =>
-        PartitionedRecords.ValidateTracked<Retained>(
-            database,
-            record => record.Partition,
-            () => partition
-        );
+        PartitionedRecords.ValidateTracked(database, () => partition);
 
     private static RecordsContext Context() =>
         new(
@@ -105,16 +108,31 @@ public sealed class PartitionedRecordsTests
                 .Options
         );
 
-    private sealed class Retained
+    private sealed class Retained : IPartitionedRecord
     {
         public int Id { get; set; }
-        public string Partition { get; set; } = "";
+        public string PartitionKey { get; set; } = "";
+    }
+
+    private sealed class OtherRetained : IPartitionedRecord
+    {
+        public int Id { get; set; }
+        public string PartitionKey { get; set; } = "";
+    }
+
+    private sealed class Unpartitioned
+    {
+        public int Id { get; set; }
     }
 
     private sealed class RecordsContext(DbContextOptions<RecordsContext> options)
         : DbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
             modelBuilder.Entity<Retained>().HasKey(record => record.Id);
+            modelBuilder.Entity<OtherRetained>().HasKey(record => record.Id);
+            modelBuilder.Entity<Unpartitioned>().HasKey(record => record.Id);
+        }
     }
 }

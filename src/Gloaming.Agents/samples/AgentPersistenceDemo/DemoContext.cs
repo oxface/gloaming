@@ -11,11 +11,9 @@ namespace AgentPersistenceDemo;
 public sealed class DemoContext(DbContextOptions<DemoContext> options, string partition = "demo")
     : DbContext(options)
 {
-    // The three save guards resolve no scoped service, so one provider serves every context.
+    // The partitioned-records guard resolves no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddAgentHistoryValidation<DemoContext>(database => database.Partition)
-        .AddAgentCheckpointsValidation<DemoContext>(database => database.Partition)
-        .AddConversationTranscriptValidation<DemoContext>(database => database.Partition)
+        .AddPartitionedRecordsValidation<DemoContext>(database => database.Partition)
         .BuildServiceProvider();
 
     public string Partition { get; } = partition;

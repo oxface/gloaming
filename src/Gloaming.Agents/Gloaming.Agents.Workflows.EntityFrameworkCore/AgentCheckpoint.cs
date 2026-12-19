@@ -1,7 +1,9 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
+
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
 /// <summary>An immutable retained record; the consumer owns its schema, admission and transaction.</summary>
-public sealed class AgentCheckpoint
+public sealed class AgentCheckpoint : IPartitionedRecord
 {
     /// <summary>The retained PartitionKey value.</summary>
     public string PartitionKey { get; init; } = "";
