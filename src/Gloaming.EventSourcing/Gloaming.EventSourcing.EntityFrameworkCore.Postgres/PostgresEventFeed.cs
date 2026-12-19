@@ -238,8 +238,8 @@ public sealed class PostgresEventFeed<TContext>
                         database,
                         $"""
                         SELECT EXISTS(SELECT 1 FROM {location.Table("feed_entries")} e
-                            WHERE e.position > @position OR (e.position = @position AND @source IS NOT NULL AND
-                                (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C")))
+                            WHERE e.position >= @position AND (e.position > @position OR (@source IS NOT NULL AND
+                                (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C"))))
                         """
                     )
                 )
