@@ -36,8 +36,8 @@ this library. The tag selects routing and DI bindings; it does not prescribe mod
 
 Keep native context options, source selectors and typed reactions in the module/application registration
 extension called by the host. Models contain stable requirements; scoped services remain outside them.
-AddReaction<TEvent,TReaction> registers a scoped class, and a factory overload supports explicit
-construction. Adding the same event and reaction type twice to one registration throws. Resolution is deferred until handling so reactions may inject the completed context.
+AddReaction<TEvent,TReaction> registers TReaction as a scoped service when it has no registration;
+to construct it explicitly, register it yourself with native DI. Adding the same event and reaction type twice to one registration throws. Resolution is deferred until handling so reactions may inject the completed context.
 
 Use one AddEventReactions registration per context, with a distinct tag for each independently bound
 context, and one context instance per operation. A second registration for the same context throws

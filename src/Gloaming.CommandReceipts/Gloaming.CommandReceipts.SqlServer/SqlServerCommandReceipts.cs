@@ -6,8 +6,9 @@ using System.Text;
 namespace Gloaming.CommandReceipts.SqlServer;
 
 /// <summary>Logical-command receipts in one SQL Server table, on the caller's transaction. An
-/// exclusive application lock owned by that transaction serializes attempts on one key.</summary>
-public sealed class SqlServerCommandReceipts
+/// exclusive application lock owned by that transaction serializes attempts on one key. Acquire
+/// requires an active ReadCommitted transaction.</summary>
+public sealed class SqlServerCommandReceipts : CommandReceiptStore
 {
     private readonly string quoted;
 
@@ -23,7 +24,7 @@ public sealed class SqlServerCommandReceipts
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
     /// must already exist. Binary collation keeps key equality ordinal.</summary>
-    public string CreateTableSql() => $"""
+    public override string CreateTableSql() => $"""
         CREATE TABLE {quoted} (
             scope_key nvarchar(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
             operation nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
@@ -35,21 +36,14 @@ public sealed class SqlServerCommandReceipts
         );
         """;
 
-    /// <summary>Waits for a same-key attempt, compares retained input ordinally, and returns the
-    /// original result, or null when the caller may decide and retain. The transaction must be
-    /// active and ReadCommitted; the caller owns authorization and commit.</summary>
-    public async Task<CommandReceiptContent?> AcquireAsync(
+    /// <inheritdoc />
+    protected override async Task LockAsync(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        CommandReceiptRules.ValidateInput(input);
-
-        var connection = Connection(transaction);
         // ReadCommitted reads see the previous holder's commit, with or without
         // READ_COMMITTED_SNAPSHOT. A Snapshot transaction could read from before it.
         if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
@@ -57,65 +51,53 @@ public sealed class SqlServerCommandReceipts
                 "Acquire a command receipt in a ReadCommitted transaction."
             );
 
-        await using (
-            var command = Command(
-                connection,
-                transaction,
-                """
-                DECLARE @status int;
-                EXEC @status = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
-                SELECT @status;
-                """
-            )
-        )
-        {
-            Add(command, "resource", Resource(key));
-            int status = Convert.ToInt32(
-                await command.ExecuteScalarAsync(cancellationToken),
-                System.Globalization.CultureInfo.InvariantCulture
+        await using var command = Command(
+            connection,
+            transaction,
+            """
+            DECLARE @status int;
+            EXEC @status = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
+            SELECT @status;
+            """
+        );
+        Add(command, "resource", Resource(key));
+        int status = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken),
+            System.Globalization.CultureInfo.InvariantCulture
+        );
+        if (status < 0)
+            throw new InvalidOperationException(
+                $"SQL Server did not grant the command receipt lock (sp_getapplock returned {status})."
             );
-            if (status < 0)
-                throw new InvalidOperationException(
-                    $"SQL Server did not grant the command receipt lock (sp_getapplock returned {status})."
-                );
-        }
+    }
 
-        await using var read = Command(
+    /// <inheritdoc />
+    protected override DbCommand ReadCommand(
+        DbConnection connection,
+        DbTransaction transaction,
+        CommandReceiptKey key
+    )
+    {
+        var read = Command(
             connection,
             transaction,
             $"SELECT format_version, input, result FROM {quoted} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
         );
         AddKey(read, key);
-        await using var reader = await read.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return CommandReceiptRules.Replay(
-            input,
-            reader.GetString(1),
-            reader.GetInt32(0),
-            reader.GetString(2)
-        );
+        return read;
     }
 
-    /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
-    /// commits with the caller's business writes; commit only when every write in the
-    /// transaction succeeded.</summary>
-    public async Task RetainAsync(
+    /// <inheritdoc />
+    protected override DbCommand InsertCommand(
+        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken = default
+        CommandReceiptContent result
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(key);
-        CommandReceiptRules.ValidateInput(input);
-        ArgumentNullException.ThrowIfNull(result);
-
-        await using var insert = Command(
-            Connection(transaction),
+        var insert = Command(
+            connection,
             transaction,
             $"INSERT INTO {quoted} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
         );
@@ -123,7 +105,7 @@ public sealed class SqlServerCommandReceipts
         Add(insert, "version", result.FormatVersion);
         Add(insert, "input", input);
         Add(insert, "result", result.Payload);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        return insert;
     }
 
     // Protocol v1: a resource name is at most 255 characters, so the lock names the uppercase
@@ -141,11 +123,6 @@ public sealed class SqlServerCommandReceipts
                 )
             )
         );
-
-    // SqlClient clears the connection of a completed transaction.
-    private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The command receipt transaction has ended.");
 
     private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
     {

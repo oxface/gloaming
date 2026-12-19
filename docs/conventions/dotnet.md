@@ -47,3 +47,38 @@ record. The compiler reports a missing tag only when another parameter of the sa
 one, so the [architecture tests](../../tests/Architecture.Tests/PublicDocumentationTests.cs)
 check every package's documentation file. Document the primary-constructor parameters of a public
 class the same way; compiled metadata doesn't identify them, so no test checks them.
+
+## Delegates, tuples and attributes in public signatures
+
+Don't put a delegate or a tuple in a public signature for convenience when a named interface,
+native dependency injection or a record is as simple. These rules apply to every public or
+protected member of a shipping package.
+
+- **R1 Delegates.** A public signature contains a delegate only as:
+  1. a configure callback `Action<TOptions>` or `Action<TBuilder>` in a parameter named
+     `configure…`;
+  2. an `Expression<Func<…>>` member selector;
+  3. a delegate the host framework mandates, such as ASP.NET Core's `RequestDelegate`, or a
+     member that overrides or implements a framework member;
+  4. a pure selector of at most one argument that Gloaming calls synchronously and that a
+     consumer would not register in DI or test alone.
+
+  Everything else is a named interface: anything asynchronous, anything with a synchronous and
+  an asynchronous pair, anything that begins, commits or holds a resource, and anything that
+  receives `IServiceProvider`. Don't add a `Func<IServiceProvider, T>` factory overload: a
+  consumer who constructs a service explicitly registers it with native DI. Declare no custom
+  delegate type.
+
+- **R2 Tuples.** No tuple in a public signature. Name the shape with a record.
+- **R3 Attributes.** No custom attribute for discovery or registration; register explicitly.
+  An attribute is allowed where the host framework's metadata model is attribute-shaped, such as
+  ASP.NET Core endpoint metadata.
+
+The [architecture tests](../../tests/Architecture.Tests/PublicApiShapeTests.cs) check every
+shipping package by reflection. They accept kind 1 by parameter name and type, kind 2 as
+`Expression<…>`, and kind 3 for members that override or implement a framework member and for the
+framework delegates the test names, today only `RequestDelegate`. Kind 4,
+and any other exception the maintainer accepts, needs an entry in the test's
+[allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs) with one reason.
+An entry for a member that is due to change names the work item that changes it, and that change
+removes the entry; the test fails while an entry names a member that no longer breaks a rule.

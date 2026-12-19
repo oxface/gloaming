@@ -19,10 +19,10 @@ public static class EfMessaging
 {
     /// <summary>Opens the context's closed connection through EF for one outbox dispatch call.</summary>
     /// <remarks>
-    /// Opening through the context runs EF's connection interceptors, such as a row-security lane's
-    /// login check, before the dispatcher sends anything. The dispatcher then begins its transactions on
-    /// the connection with ADO.NET, so EF's transaction interceptors don't run for them. The connection
-    /// stays open until the context closes or is disposed.
+    /// Opening through the context runs EF's connection interceptors, such as <c>UseRls</c> tenant setup
+    /// under connection scope, before the dispatcher sends anything. The dispatcher then begins its
+    /// transactions on the connection with ADO.NET, so EF's transaction interceptors don't run for them.
+    /// The connection stays open until the context closes or is disposed.
     /// </remarks>
     /// <param name="database">A context whose connection is closed and that has no transaction.</param>
     /// <param name="cancellationToken">Cancels the open.</param>

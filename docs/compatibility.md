@@ -337,9 +337,9 @@ contribution sets. For each module that used the outbox or inbox:
 7. Commands set no `CommandTimeout`: they take the connection string's `Command Timeout` instead
    of the EF context's timeout. Table names longer than 63 UTF-8 bytes now fail at construction
    or registration.
-8. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors,
-   including an RLS lane's per-transaction check, no longer run for them. Open its connection
-   with `EfMessaging.OpenDispatchConnectionAsync`, which runs the lane's connection-open check.
+8. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors no longer
+   run for them. Open its connection with `EfMessaging.OpenDispatchConnectionAsync`, which runs
+   EF's connection interceptors.
 9. A retained row whose envelope can no longer be rebuilt, because its stored values fail JSON
    decoding or the current `OutgoingMessage` or `IncomingMessage` rules, is dead-lettered with
    `materialization-failed` instead of blocking the worker, and never reaches the publisher,

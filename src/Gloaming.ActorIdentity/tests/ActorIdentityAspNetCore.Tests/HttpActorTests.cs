@@ -9,7 +9,10 @@ public sealed class HttpActorTests
     public async Task NativeCookieMapsToApplicationActorExactlyOnce()
     {
         var observations = new RequestObservations();
-        await using var app = await TestApplication.StartAsync(observations);
+        await using var app = await TestApplication.StartAsync(
+            observations,
+            customInnerEvaluator: true
+        );
         using var client = app.GetTestClient();
         using var request = TestApplication.Request(app, "/protected", "external-alpha");
         using var response = await client.SendAsync(request, Token);

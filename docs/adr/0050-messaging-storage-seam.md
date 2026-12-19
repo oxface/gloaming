@@ -1,10 +1,10 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the shared
-sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging` and
-the receipt store base in `Gloaming.CommandReceipts`; until they land, each database package
-carries its own copy of those sequences, a known exception to
-[0049](0049-package-boundaries-without-friend-access.md)'s rule against copies.
+Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the Messaging shared
+sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging`;
+until they land, each Messaging database package carries its own copy of those sequences, a
+known exception to [0049](0049-package-boundaries-without-friend-access.md)'s rule against
+copies. The receipt store base in `Gloaming.CommandReceipts` is in effect.
 
 ## Context
 
@@ -97,25 +97,16 @@ caller's transaction, which only the caller's commit makes durable; after a roll
 processed mark nor the failure count persists. For both, an exception means the outcome is
 unknown, and the Hosting workers' fault handling follows that contract.
 
-**The dispatcher's transactions skip EF's transaction interceptors.** An RLS lane verifies its
-login when EF opens the connection and again when EF begins a transaction; the per-transaction
-check and every other EF transaction hook don't run for the dispatcher. Enqueue, intake and the
-processing step keep them, because they run on a transaction the caller began through the
-context. The open-time check remains: `EfMessaging.OpenDispatchConnectionAsync` requires the
-context's connection to be closed and opens it through the context, so a lane verifies the login
-before the dispatcher receives the connection, and its record lasts until the connection
-closes. The Hosting worker resolves a fresh scope, and so opens and verifies a connection, per
-dispatch call. Skipping the per-transaction check is acceptable for these reasons:
+**The dispatcher's transactions skip EF's transaction interceptors.**
+`EfMessaging.OpenDispatchConnectionAsync` requires the context's connection to be closed and
+opens it through the context, so EF's connection interceptors run before the dispatcher
+receives the connection. The dispatcher then begins its own transactions on it with ADO.NET, so
+EF's transaction interceptors don't run for them, and its ADO.NET commands never reach EF's
+command interceptors. Enqueue, intake and the processing step keep the transaction hooks,
+because they run on a transaction the caller began through the context. The Hosting worker
+resolves a fresh scope, and so opens a connection, per dispatch call. Skipping the transaction
+hooks is acceptable for these reasons:
 
-- The per-transaction check would catch two things within one dispatch call. One is a change
-  of `current_user` on that connection (`SET ROLE`, `RESET ROLE`, `set_config('role', …)`);
-  the dispatcher issues none of these, so only the consumer's own statements could. The other
-  is a change to the login's attributes or grants from another session (`REVOKE`,
-  `ALTER ROLE … BYPASSRLS`). That is the operator's change, and its window is one dispatch
-  call. Neither is outside the consumer's control, which is what a guard must protect against.
-- The dispatcher's commands never reach the lane's command check: they are ADO.NET commands on
-  the connection, which EF's command interceptors don't see. Only the open and transaction
-  checks could reach them, and the open check stays.
 - Skipping EF's transaction hooks also skips tenant setup: the dispatcher gets a tenant setting
   only from the open. On a `UseRls` context whose model selects RLS tables, the tenant
   interceptor writes the operation's tenant when EF begins a transaction, and at the open only
@@ -130,19 +121,21 @@ dispatch call. Skipping the per-transaction check is acceptable for these reason
   transaction setup.
   [`RlsContextDispatchTests`](../../tests/ContextComposition.Tests/RlsContextDispatchTests.cs)
   pins both scopes.
-- A non-EF caller gets no lane check at all. The lane is an EF installation, and that caller's
-  login is its own connection string.
+- Gloaming installs nothing on a row-security lane, so the lane loses nothing: the exempt policy
+  authorizes the lane login's rows whichever API begins the transaction, and
+  `TenantRowSecurityInventory.VerifyLaneAsync` checks that login at deployment
+  ([0041](0041-postgres-tenant-row-security-scope.md)).
 
-Two shapes that keep the check were rejected:
+Two shapes that would run EF's transaction hooks were rejected:
 
 - **A consumer delegate that begins each dispatcher transaction through the context.** EF's
   wrapper stays current after its native transaction ends, so the delegate would also have to
   return the EF wrapper and the dispatcher would have to dispose it.
-- **A callback after each ADO.NET begin.** The lane's verification is internal to its
-  interceptor, so the callback would need it as new public RLS API.
+- **A callback after each ADO.NET begin.** Tenant setup is internal to the RLS interceptor, so
+  the callback would need it as new public RLS API.
 
-Both add surface to repeat, within one dispatch call, a check whose remaining failures are the
-consumer's own statements or the operator's changes.
+Both add surface so that the default `RlsScope.Transaction` reaches the dispatcher, where
+connection scope already sets the tenant at the open.
 
 ### Shared sequences, and no provider interface
 
@@ -214,8 +207,8 @@ Rejected:
   a key-range lock and compares the retained envelope in .NET.
 
 Row security stays PostgreSQL-only for now. A port follows this rule, but its steps would serve
-several classes (the tenant interceptor, the lane check and policy deployment), which one base
-cannot serve, so that port settles its own shape.
+both the tenant interceptor and policy deployment and verification, which one base cannot serve,
+so that port settles its own shape.
 
 ### The store key and the contracts in `Gloaming.Messaging`
 
@@ -463,13 +456,16 @@ All three release with the caller's transaction. Acquire takes the caller's tran
 serializes with the lock; retain inserts on that transaction. Receipts take no part in staged
 participation or save validation.
 
-Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types, and
-`Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which references EF.
-The core package exists because the three database packages share those types and the receipt
-rules ([0049](0049-package-boundaries-without-friend-access.md)): the text rule for comparison
-input and results, and the replay decision. The acquire and retain sequence lives there once,
-as a store base whose protected steps are each database's statements (pending, as the status
-line says); each database package keeps its own SQL, lock and type mapping.
+Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types and the
+store base, and `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which
+references EF. The core package exists because the three database packages share those types
+and the acquire and retain sequence ([0049](0049-package-boundaries-without-friend-access.md)).
+The sequence lives there once, in the abstract `CommandReceiptStore`: it validates the input,
+takes the lock, reads, compares and replays, or inserts the receipt. Its protected steps are each
+database's statements (the lock, with the isolation check where the database needs one; the
+read; the insert), so each database package keeps its own SQL, lock and type mapping. The text
+rule for key text, comparison input and results is internal to the core package: the base and
+the key and content types apply it.
 [0023](0023-logical-command-receipts.md) owns the receipt contract; the
 [package README](../../src/Gloaming.CommandReceipts/README.md) owns its setup.
 

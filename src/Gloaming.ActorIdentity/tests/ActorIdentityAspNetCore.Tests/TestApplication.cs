@@ -25,7 +25,8 @@ internal static class TestApplication
         bool fallbackPolicy = true,
         string? replacePrincipalAt = null,
         ReExecutionTests.ReExecution? reExecution = null,
-        string reExecutionPath = ErrorPath
+        string reExecutionPath = ErrorPath,
+        bool customInnerEvaluator = false
     )
     {
         var builder = WebApplication.CreateBuilder(
@@ -68,12 +69,20 @@ internal static class TestApplication
         builder.Services.AddControllers().AddApplicationPart(typeof(SelectedController).Assembly);
         builder.Services.AddSingleton(observations);
         builder.Services.AddScoped<IAuthorizationHandler, ObserveActorHandler>();
-        builder.Services.AddHttpActorContext<FixtureResolver>(
-            provider => new ObservingPolicyEvaluator(
-                provider.GetRequiredService<IAuthorizationService>(),
-                observations
-            )
-        );
+        builder.Services.AddHttpActorContext<FixtureResolver>();
+        if (customInnerEvaluator)
+            // The README's recipe: wrap a custom inner evaluator after the helper, whose own
+            // IPolicyEvaluator registration every other test application uses.
+            builder.Services.AddTransient<IPolicyEvaluator>(
+                provider => new ActorContextPolicyEvaluator(
+                    new ObservingPolicyEvaluator(
+                        provider.GetRequiredService<IAuthorizationService>(),
+                        observations
+                    ),
+                    provider.GetRequiredService<IHttpActorContextResolver>(),
+                    provider.GetRequiredService<IActorContextInitializer>()
+                )
+            );
         var app = builder.Build();
         switch (reExecution)
         {

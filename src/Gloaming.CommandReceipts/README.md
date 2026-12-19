@@ -9,7 +9,7 @@ tenancy, HTTP or Hosting dependency.
 
 | Package | Store | Serializes attempts with |
 | --- | --- | --- |
-| `Gloaming.CommandReceipts` | none: `CommandReceiptKey`, `CommandReceiptContent`, `CommandReceiptConflictException` and `CommandReceiptRules`, the input rule and replay decision every store applies | |
+| `Gloaming.CommandReceipts` | `CommandReceiptStore`, the abstract base every store derives, which holds the acquire and retain sequence; `CommandReceiptKey`, `CommandReceiptContent` and `CommandReceiptConflictException` | |
 | [`Gloaming.CommandReceipts.Postgres`](Gloaming.CommandReceipts.Postgres/README.md) | `PostgresCommandReceipts` (Npgsql) | `pg_advisory_xact_lock` on a hash of the table and key |
 | [`Gloaming.CommandReceipts.SqlServer`](Gloaming.CommandReceipts.SqlServer/README.md) | `SqlServerCommandReceipts` (Microsoft.Data.SqlClient) | `sp_getapplock`, exclusive, owned by the transaction, on a hash of the key within the database |
 | [`Gloaming.CommandReceipts.Sqlite`](Gloaming.CommandReceipts.Sqlite/README.md) | `SqliteCommandReceipts` (Microsoft.Data.Sqlite) | the database write lock, taken by the first statement |
@@ -18,8 +18,11 @@ Every lock releases when the caller's transaction commits or rolls back.
 
 ## Operation
 
-A store is a plain object bound to one table; nothing is registered. After authenticating and
-admitting the operation and checking current resource permission:
+A store is a plain object bound to one table; nothing is registered. Every store derives
+`CommandReceiptStore`, so module code can take that type and leave the database to its
+composition. The base is not an extension point for other databases: its protected steps may
+change in any release. After authenticating and admitting the operation and checking current
+resource permission:
 
 ```csharp
 var receipts = new PostgresCommandReceipts("orders", "command_results");
@@ -80,8 +83,7 @@ caller passed: a retry with the same input would conflict, and a different input
 the result. `AcquireAsync` and `RetainAsync` therefore refuse such input with an
 `ArgumentException` before taking the lock or inserting, and `CommandReceiptContent` refuses
 such a payload when it is constructed. Nothing is normalized; U+FFFD, supplementary characters,
-a byte-order mark and trailing spaces are kept exactly. A store author applies the same rule and
-the replay decision through `CommandReceiptRules`.
+a byte-order mark and trailing spaces are kept exactly.
 
 One transaction holds a key until it ends. A competing same-key attempt waits, then reads in a
 new statement and sees the holder's commit: PostgreSQL and SQL Server require a
@@ -147,12 +149,13 @@ replay cache.
 
 ## Executable proofs
 
-One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) runs on every database: eight
-concurrent attempts on one key execute once and all return its result, equal attempts replay the
-retained result exactly and changed input conflicts, input outside the text rule is refused
-before anything executes and results outside it before anything is stored, rollback leaves the
-key unclaimed, owner removal reopens a key, key text is ordinal, a waiting attempt replays what
-its holder commits, and an ended transaction is refused. It runs on
+One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) drives each store through the
+`CommandReceiptStore` base on every database: eight concurrent attempts on one key execute once
+and all return its result, equal attempts replay the retained result exactly and changed input
+conflicts, input outside the text rule is refused before anything executes and results outside
+it before anything is stored, rollback leaves the key unclaimed, owner removal reopens a key,
+key text is ordinal, a waiting attempt replays what its holder commits, and an ended transaction
+is refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
 immediate caller transactions, and on

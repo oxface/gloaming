@@ -31,8 +31,9 @@ Every store must keep what it compares and returns exactly, so one text rule app
 database: key text, comparison input and result payloads are well-formed UTF-16 with no NUL,
 and key text has no trailing space, which SQL Server ignores when it compares. Text outside the
 rule is refused before Acquire can grant execution and before anything is stored, never
-normalized. The core package holds that rule and the replay decision; each store keeps its own
-SQL and lock.
+normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
+every store derives, the acquire and retain sequence; each store keeps its own SQL and lock as
+the base's protected steps.
 
 The fixed six-column table, ordinal key and input meanings and the documented V1 lock frames are
 the current protocol. Each store publishes its table's DDL as text; schema placement, migrations

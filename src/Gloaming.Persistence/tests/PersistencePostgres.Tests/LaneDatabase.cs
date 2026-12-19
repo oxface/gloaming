@@ -37,9 +37,20 @@ internal sealed class AccountsDatabase(
     }
 }
 
-// The lane: no HasTenantOwnership, no WithRls or WithRlsPolicy, and no migrations of its own.
-internal sealed class AccountsLane(DbContextOptions<AccountsLane> options) : DbContext(options)
+// The lane: an ordinary context with no HasTenantOwnership, no WithRls or WithRlsPolicy and no
+// migrations of its own, connected with the lane login. It refuses a tenant-selected operation
+// itself, as the README's recipe does, because it reads every tenant's rows.
+internal sealed class AccountsLane : DbContext
 {
+    public AccountsLane(DbContextOptions<AccountsLane> options, ITenantContextAccessor tenancy)
+        : base(options)
+    {
+        if (tenancy.Current.Tenant is not null)
+            throw new InvalidOperationException(
+                "AccountsLane requires TenantContext.Tenantless()."
+            );
+    }
+
     internal DbSet<Account> Accounts => Set<Account>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
@@ -227,57 +238,31 @@ internal sealed class AccountsOperation : IAsyncDisposable
     }
 }
 
-// One operation scope of a lane context. The consumer binds the connection; a null context
-// leaves tenancy uninitialized.
-internal sealed class LaneOperation<TLane> : IAsyncDisposable
-    where TLane : DbContext
+// One tenantless operation scope of the lane context. The consumer binds the lane's connection
+// string; Gloaming installs nothing on the lane.
+internal sealed class LaneOperation : IAsyncDisposable
 {
     private readonly ServiceProvider _provider;
     private readonly AsyncServiceScope _scope;
 
-    // Resolved on first use, so a failure building the options surfaces here.
-    internal TLane Database => _scope.ServiceProvider.GetRequiredService<TLane>();
+    internal AccountsLane Database => _scope.ServiceProvider.GetRequiredService<AccountsLane>();
 
-    internal LaneOperation(
-        Action<IServiceProvider, DbContextOptionsBuilder> configure,
-        TenantContext? context = null,
-        bool registerTenantRls = false,
-        string role = AccountsDatabase.LaneRole
-    )
+    internal LaneOperation(string connection)
     {
         var services = new ServiceCollection();
         services.AddScoped<TenantContextAccessor>();
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresRowSecurityLane<TLane>(role);
-        services.AddPostgresRowSecurityLane<TLane>(role); // Idempotent registration.
-        if (registerTenantRls)
-            services.AddPostgresTenantRowSecurity<TLane>();
-
-        services.AddDbContext<TLane>(configure);
+        services.AddDbContext<AccountsLane>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );
         _scope = _provider.CreateAsyncScope();
-        if (context is not null)
-            _scope.ServiceProvider.GetRequiredService<TenantContextAccessor>().Initialize(context);
+        _scope
+            .ServiceProvider.GetRequiredService<TenantContextAccessor>()
+            .Initialize(TenantContext.Tenantless());
     }
-
-    internal static LaneOperation<TLane> Create(
-        string connection,
-        TenantContext? context,
-        string role = AccountsDatabase.LaneRole
-    ) =>
-        new(
-            (provider, options) =>
-            {
-                options.UseNpgsql(connection).UseRlsLane<TLane>(provider);
-                options.UseRlsLane<TLane>(provider); // Idempotent installation.
-            },
-            context,
-            role: role
-        );
 
     public async ValueTask DisposeAsync()
     {

@@ -47,20 +47,7 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
         CancellationToken cancellationToken
     ) => await connection.BeginTransactionAsync(cancellationToken);
 
-    public override Task<CommandReceiptContent?> AcquireAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CancellationToken cancellationToken
-    ) => Store.AcquireAsync(transaction, key, input, cancellationToken);
-
-    public override Task RetainAsync(
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result,
-        CancellationToken cancellationToken
-    ) => Store.RetainAsync(transaction, key, input, result, cancellationToken);
+    public override CommandReceiptStore Receipts => Store;
 
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>
         WaitForLockWaiterAsync(connectionString, cancellationToken);
