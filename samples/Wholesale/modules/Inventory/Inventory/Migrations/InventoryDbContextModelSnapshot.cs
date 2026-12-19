@@ -175,7 +175,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
 
             b.ToTable("event_streams", "inventory", t =>
             {
-                t.HasCheckConstraint("positive_stream_version", "version >= 1");
+                t.HasCheckConstraint("ck_event_streams_version", "version >= 1");
             });
 
             b.HasAnnotation(
@@ -263,9 +263,9 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
 
             b.ToTable("events", "inventory", t =>
             {
-                t.HasCheckConstraint("positive_event_schema", "schema_version >= 1");
+                t.HasCheckConstraint("ck_events_schema_version", "schema_version >= 1");
 
-                t.HasCheckConstraint("positive_event_version", "stream_version >= 1");
+                t.HasCheckConstraint("ck_events_stream_version", "stream_version >= 1");
             });
 
             b.HasAnnotation(
