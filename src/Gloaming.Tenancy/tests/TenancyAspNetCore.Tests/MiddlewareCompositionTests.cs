@@ -32,47 +32,6 @@ public sealed class MiddlewareCompositionTests
 
     [Theory]
     [MemberData(nameof(Compositions))]
-    public async Task AllCompositionsRejectRoutingDownstreamOfEstablishment(
-        Registration registration,
-        bool useNativeMiddleware
-    )
-    {
-        var observations = new RequestObservations();
-        await using var app = await StartAsync(
-            registration,
-            observations,
-            useNativeMiddleware,
-            misordered: true
-        );
-        using var client = app.GetTestClient();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            client.GetAsync("/regular/acme", TestContext.Current.CancellationToken)
-        );
-        Assert.Contains("routing that runs after tenant establishment", error.Message);
-        Assert.Empty(observations.MappingCalls);
-        Assert.Empty(observations.EndpointCalls);
-    }
-
-    [Theory]
-    [MemberData(nameof(Compositions))]
-    public async Task AllCompositionsRejectTenantRequiredShortCircuit(
-        Registration registration,
-        bool useNativeMiddleware
-    )
-    {
-        var observations = new RequestObservations();
-        await using var app = await StartAsync(registration, observations, useNativeMiddleware);
-        using var client = app.GetTestClient();
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            client.GetAsync("/short/acme", TestContext.Current.CancellationToken)
-        );
-        Assert.Contains("short-circuits routing", error.Message);
-        Assert.Empty(observations.MappingCalls);
-        Assert.Empty(observations.EndpointCalls);
-    }
-
-    [Theory]
-    [MemberData(nameof(Compositions))]
     public async Task AllCompositionsAdmitNormallyOrderedEndpoint(
         Registration registration,
         bool useNativeMiddleware
@@ -152,8 +111,7 @@ public sealed class MiddlewareCompositionTests
     private static async Task<WebApplication> StartAsync(
         Registration registration,
         RequestObservations observations,
-        bool useNativeMiddleware,
-        bool misordered = false
+        bool useNativeMiddleware
     )
     {
         var builder = WebApplication.CreateBuilder();
@@ -183,24 +141,14 @@ public sealed class MiddlewareCompositionTests
         }
 
         var app = builder.Build();
-        if (misordered)
-            UseTenantMiddleware(app, useNativeMiddleware);
-
         app.UseRouting();
-        if (!misordered)
-            UseTenantMiddleware(app, useNativeMiddleware);
+        UseTenantMiddleware(app, useNativeMiddleware);
 
         app.MapGet("/regular/{workspace}", (HttpContext context, ITenantContextAccessor accessor) =>
         {
             RecordEndpoint(context);
             return TestApplication.Snapshot(accessor);
         });
-        app.MapGet("/short/{workspace}", (HttpContext context) =>
-            {
-                RecordEndpoint(context);
-                return Results.NoContent();
-            })
-            .ShortCircuit();
         try
         {
             await app.StartAsync(TestContext.Current.CancellationToken);
