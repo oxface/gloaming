@@ -102,9 +102,6 @@ public abstract class TestDatabase
     // off, its default for a new database.
     public virtual bool ReadsWaitForWriters => false;
 
-    // The value the database returns for a stored DateTimeOffset.
-    public virtual DateTimeOffset Stored(DateTimeOffset value) => value;
-
     // Whether a native exception reports a unique or primary-key violation.
     public abstract bool IsUniqueViolation(DbException exception);
 

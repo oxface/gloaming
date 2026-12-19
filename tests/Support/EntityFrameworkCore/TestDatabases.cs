@@ -12,8 +12,6 @@ namespace Gloaming.Tests.Infrastructure;
 
 public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabase
 {
-    private static readonly DateTimeOffset Epoch = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
     public override DatabaseProvider Provider => DatabaseProvider.PostgreSql;
 
     public override Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
@@ -41,10 +39,6 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
 
     public override string JsonObjectSql(string name, int value) =>
         $"jsonb_build_object('{name}', {value})";
-
-    // PostgreSQL keeps signed whole microseconds from its 2000-01-01 UTC epoch.
-    public override DateTimeOffset Stored(DateTimeOffset value) =>
-        value.AddTicks(-((value - Epoch).Ticks % TimeSpan.TicksPerMicrosecond));
 
     public override bool IsUniqueViolation(DbException exception) =>
         exception.SqlState == PostgresErrorCodes.UniqueViolation;

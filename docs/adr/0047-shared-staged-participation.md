@@ -123,8 +123,9 @@ Audit verifies a saved row against every stored property, not only the envelope 
 column the consumer maps onto `AuditRecord`, such as a shadow property added through the
 `ConfigureAudit` builder, must also read back as tracked. A value the database stores
 differently, such as a rounded `numeric` or a padded `char(n)`, rejects the save; a value the
-database generates at insert reads back as tracked. Its `DateTimeOffset` override compares by
-instant and, under Npgsql, accepts the tracked value at PostgreSQL's microsecond precision. The
+database generates at insert reads back as tracked. Its `DateTimeOffset` override accepts a
+stored time less than one microsecond from the tracked one, on every provider, so a database that
+keeps whole microseconds, as PostgreSQL does, matches without a provider check. The
 default comparison ignores the member order JSONB stores. Audit keeps its exact-text check of
 pending details and its check of an `Unchanged` row's tracked values against the staged
 envelope.
