@@ -61,7 +61,8 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
-GetForWritingAsync captures a filtered header and its inline state in one statement. Missing
+GetForWritingAsync captures a filtered header and its inline state in one statement, read again
+while their versions disagree until the observation repeats. Missing
 streams return null; existing required state must exactly match the head and recorded
 time. No automatic catch-up or replay happens on this path. Eligibility, reducers, accepted
 events and business validation stay in the aggregate/consumer. AppendAsync encodes the entire
@@ -242,7 +243,8 @@ It validates prefix length/order/UTC endpoints and reconstructed identity/versio
 facts, then inserts missing state or copies encoded values into the observed row and saves the
 header and state. It can repair
 an unreadable body without decoding it. The header and the state row are read in one
-statement, so no append can commit between them: state ahead of its header is corruption and
+statement, and read again while their versions disagree until two reads observe the same rows,
+so no append committed between them: state ahead of its header is corruption and
 rejects repair with InvalidDataException. Healthy state need not be
 rewritten. Repair preserves facts, event version and recorded times, changing only the header's
 technical stamp. It is not a maintenance scheduling framework.
@@ -257,10 +259,15 @@ DbUpdateConcurrencyException, which
 [EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
 token. This is optimistic online
 maintenance: Gloaming adds no gate before the read. On PostgreSQL and on SQL Server with
-`READ_COMMITTED_SNAPSHOT` on, the setups the suites prove, overlapping operations load and the
-loser fails at save. SQLite allows one writer at a time: the `BEGIN` above waits for an open
-writer and can fail with `SQLITE_BUSY` before anything loads, and the transaction runs
-serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
+`READ_COMMITTED_SNAPSHOT` on, overlapping operations load and the loser fails at save. With it
+off, SQL Server's default, a load waits for a writer's open transaction on the stream and reads
+what it committed, so the later operation doesn't lose; SQL Server can also end one of the two
+as a deadlock victim (error 1205), a transient failure for the caller's retry policy. One load
+statement then reads no snapshot, so the store reads the header and state again while their
+versions disagree and reports only a repeated disagreement as corruption. The suites run on SQL
+Server with the option both on and off. SQLite allows one writer at a time: the `BEGIN` above
+waits for an open writer and can fail with `SQLITE_BUSY` before anything loads, and the
+transaction runs serializable (a read-committed request is reported as Serializable). Repair cannot undo a bad
 command already committed before capture. Consumers may add operational
 exclusion, retries from fresh loads or maintenance windows as their policy requires.
 
@@ -366,8 +373,8 @@ requires no history registration; maintenance requires no writer registration.
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
 missing/replaced transactions, invalid observations, empty or repeated append and a non-UTC
 append clock use InvalidOperationException. Invalid persisted state and history metadata use
-InvalidDataException, including inline state ahead of its header when the store or rebuilder
-reads both in one statement; history range gaps/order, missing or extra trailing positions and
+InvalidDataException, including inline state ahead of its header in a repeated observation of the
+store or rebuilder; history range gaps/order, missing or extra trailing positions and
 time regression use EventHistoryException. A stream that is not at the caller's expected version
 uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `Expected` and `Actual`
 (null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the stream doesn't
