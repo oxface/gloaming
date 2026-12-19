@@ -54,6 +54,8 @@ internal static class FeedStorage
             throw new ArgumentException("The cursor belongs to another feed.", nameof(after));
 
         string entries = location.Table("feed_entries");
+        // `e.position >= @position` bounds the primary-key scan; the rest filters only the rows
+        // that share the cursor's position: one transaction's rows, or one baseline row.
         await using var command = Command(
             database,
             $"""
@@ -63,8 +65,8 @@ internal static class FeedStorage
             candidates AS MATERIALIZED (
                 SELECT e.*, pg_catalog.octet_length(pg_catalog.convert_to(e.envelope::text, 'UTF8'))::bigint bytes
                 FROM {entries} e CROSS JOIN head h
-                WHERE e.position <= h.position AND
-                    (e.position > @position OR (e.position = @position AND @source IS NOT NULL AND
+                WHERE e.position >= @position AND e.position <= h.position
+                    AND (e.position > @position OR (@source IS NOT NULL AND
                         (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C")))
                 ORDER BY e.position, e.source, e.stream_sort, e.version, e.event_sort LIMIT @count
             ), bounded AS (
