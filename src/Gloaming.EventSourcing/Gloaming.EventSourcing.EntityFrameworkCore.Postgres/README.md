@@ -102,14 +102,19 @@ var page = await feed.ReadAsync(FeedCursor.Start(location.FeedId), limits, token
 // Persist page.Next.Value only after the consuming operation has accepted this page.
 
 var generation = new ProjectionGeneration<ReportingDatabase>(
-    "balances", "2026-v2", "balances-reader-v2",
-    async (db, selectedGeneration, facts, cancellation) =>
+    "balances", "2026-v2", "balances-reader-v2", new BalancesProjection(decoder));
+var turn = await feed.ProjectNextAsync(generation, limits, token);
+
+sealed class BalancesProjection(BalanceDecoder decoder) : IProjection<ReportingDatabase>
+{
+    public async Task ApplyAsync(ReportingDatabase db, string selectedGeneration,
+        FeedPage facts, CancellationToken cancellation)
     {
         // Decode consumer-owned aliases/schema/body, select complete ownership keys,
         // and write only rows qualified by selectedGeneration; the turn saves staged rows.
-        await ApplyBalancesAsync(db, selectedGeneration, facts.Events, cancellation);
-    });
-var turn = await feed.ProjectNextAsync(generation, limits, token);
+        await decoder.ApplyBalancesAsync(db, selectedGeneration, facts.Events, cancellation);
+    }
+}
 ```
 
 The feed's own SQL (`ReadAsync` and the checkpoint statements of `ProjectNextAsync` and

@@ -6,24 +6,26 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
 public sealed class ProjectionGeneration<TContext>
     where TContext : DbContext
 {
-    /// <summary>Selects a fresh output generation, retained reducer identity and the callback that writes a page's output.</summary>
+    /// <summary>Selects a fresh output generation, retained reducer identity and the projection that writes a page's output.</summary>
     public ProjectionGeneration(
         string name,
         string generation,
         string definitionId,
-        Func<TContext, string, FeedPage, CancellationToken, Task> apply
+        IProjection<TContext> projection
     )
     {
         Identity(name);
         Identity(generation);
         Identity(definitionId);
-        ArgumentNullException.ThrowIfNull(apply);
+        ArgumentNullException.ThrowIfNull(projection);
 
         Name = name;
         Generation = generation;
         DefinitionId = definitionId;
-        Apply = apply;
+        _projection = projection;
     }
+
+    private readonly IProjection<TContext> _projection;
 
     /// <summary>Stable projection identity.</summary>
     public string Name { get; }
@@ -33,7 +35,13 @@ public sealed class ProjectionGeneration<TContext>
 
     /// <summary>Consumer-attested compatibility identity of this reducer and output format.</summary>
     public string DefinitionId { get; }
-    internal Func<TContext, string, FeedPage, CancellationToken, Task> Apply { get; }
+
+    internal Task Apply(
+        TContext database,
+        string generation,
+        FeedPage page,
+        CancellationToken cancellationToken
+    ) => _projection.ApplyAsync(database, generation, page, cancellationToken);
 
     internal static void Identity(string value)
     {

@@ -88,7 +88,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
             JournalFeed
         );
         var seen = new List<FeedEvent>();
-        var projection = new ProjectionGeneration<StorageDbContext>(
+        var projection = ProjectionFixture.Create<StorageDbContext>(
             "admission",
             "v1",
             "admission-v1",
