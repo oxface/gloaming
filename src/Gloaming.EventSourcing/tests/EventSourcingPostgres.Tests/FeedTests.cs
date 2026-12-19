@@ -394,11 +394,8 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("poison")]
     [InlineData("save")]
-    [InlineData("commit")]
     [InlineData("constraint")]
-    public async Task CallbackFailuresAndUnsupportedCommitDetectionPermitFreshRecovery(
-        string failure
-    )
+    public async Task CallbackFailuresRollBackTheTurnAndPermitFreshRecovery(string failure)
     {
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
@@ -427,17 +424,15 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                     await database.SaveChangesAsync(token);
                     throw new InvalidOperationException("after the callback's save");
                 }
-                else if (failure == "commit")
-                    await database.Database.CurrentTransaction!.CommitAsync(token);
-                else
-                    database.Add(
-                        new LedgerView
-                        {
-                            Generation = generation,
-                            Id = Guid.Empty,
-                            Amount = -1,
-                        }
-                    );
+
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = Guid.Empty,
+                        Amount = -1,
+                    }
+                );
             }
         );
         if (failure == "constraint")
@@ -445,8 +440,6 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
         var result = await feed.ProjectNextAsync(bad, Limits, Token);
         Assert.Equal(ProjectionStatus.Failed, result.Status);
-        // Committing the native transaction is an explicitly unsupported callback escape. It can
-        // persist earlier raw SQL, so this case claims detection only, never rollback of misuse.
         await using (var session = new NpgsqlConnection(connection))
         {
             await session.OpenAsync(Token);
@@ -459,7 +452,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 "SELECT count(*) FROM feed.projection_checkpoints",
                 session
             );
-            Assert.Equal(failure == "commit" ? 1L : 0L, await checkpoint.ExecuteScalarAsync(Token));
+            Assert.Equal(0L, await checkpoint.ExecuteScalarAsync(Token));
         }
 
         Assert.Equal(
@@ -468,10 +461,13 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         );
     }
 
-    // EF's wrapper stays current when the callback ends the native transaction underneath it.
-    // Npgsql keeps a committed or rolled-back transaction's connection and refuses a disposed
-    // one's; closing the connection already failed the connection identity check.
+    // Ending the transaction is an unsupported callback escape, detected but never undone: a
+    // commit persists what the turn wrote before it. Committing through EF clears the context's
+    // current transaction. Ending the native transaction leaves EF's wrapper current: Npgsql
+    // keeps a committed or rolled-back transaction's connection and refuses a disposed one's;
+    // closing the connection already failed the connection identity check.
     [Theory]
+    [InlineData("ef-commit")]
     [InlineData("commit")]
     [InlineData("rollback")]
     [InlineData("dispose")]
@@ -499,7 +495,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                     }
                 );
                 var native = database.Database.CurrentTransaction!.GetDbTransaction();
-                if (ending == "commit")
+                if (ending == "ef-commit")
+                    await database.Database.CurrentTransaction!.CommitAsync(token);
+                else if (ending == "commit")
                     await native.CommitAsync(token);
                 else if (ending == "rollback")
                     await native.RollbackAsync(token);
@@ -525,12 +523,15 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
                 session
             );
             Assert.Equal(0L, await query.ExecuteScalarAsync(Token));
-            // A native commit persists the turn's checkpoint row, as the existing commit case does.
+            // A commit persists the starting checkpoint row the turn inserted before the callback.
             await using var checkpoint = new NpgsqlCommand(
                 "SELECT count(*) FROM feed.projection_checkpoints",
                 session
             );
-            Assert.Equal(ending == "commit" ? 1L : 0L, await checkpoint.ExecuteScalarAsync(Token));
+            Assert.Equal(
+                ending.EndsWith("commit", StringComparison.Ordinal) ? 1L : 0L,
+                await checkpoint.ExecuteScalarAsync(Token)
+            );
         }
 
         Assert.Equal(
@@ -621,14 +622,18 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             ProjectionStatus.AlreadyActive,
             (await feed.ActivateAsync("ledger", "v2", "v1", Token)).Status
         );
+        // The retired generation still projects; the pointer, not the amount, names the winner.
         await feed.ProjectNextAsync(Ledger(), Limits, Token);
         await using var session = new NpgsqlConnection(connection);
         await session.OpenAsync(Token);
         await using var query = new NpgsqlCommand(
-            "SELECT v.amount FROM app.ledger_view v JOIN feed.projection_active a ON a.name = 'ledger' AND a.generation = v.generation",
+            "SELECT a.generation, v.amount FROM app.ledger_view v JOIN feed.projection_active a ON a.name = 'ledger' AND a.generation = v.generation",
             session
         );
-        Assert.Equal(22, await query.ExecuteScalarAsync(Token));
+        await using var reader = await query.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        Assert.Equal(("v2", 22), (reader.GetString(0), reader.GetInt32(1)));
+        Assert.False(await reader.ReadAsync(Token));
     }
 
     [Theory]

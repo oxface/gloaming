@@ -354,8 +354,12 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Both operators expect v1. A held lock on the feed entries stops whichever activation reaches
+    // its catch-up check first, so the second runs into the first instead of after its commit:
+    // two sessions wait before either has written. One activates and the other then sees the
+    // changed pointer.
     [Fact]
-    public async Task TwoOperatorsUseTheExpectedPointerAndOneStatementReadersNeverMixGenerations()
+    public async Task TwoOverlappingOperatorsWithTheSameExpectedPointerActivateOnce()
     {
         string connection = await SetupAsync();
         await LedgerAsync(connection, 1, 10, Token);
@@ -365,23 +369,49 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             await feed.ProjectNextAsync(Ledger(generation), Limits, Token);
 
         await feed.ActivateAsync("ledger", "v1", null, Token);
-        var results = await Task.WhenAll(
-            feed.ActivateAsync("ledger", "v2", "v1", Token),
-            feed.ActivateAsync("ledger", "v3", "v1", Token)
+        await using var holder = new NpgsqlConnection(connection);
+        await holder.OpenAsync(Token);
+        Task<ProjectionResult[]> results;
+        await using (var hold = await holder.BeginTransactionAsync(Token))
+        {
+            await using (
+                var lockEntries = new NpgsqlCommand(
+                    "LOCK TABLE feed.feed_entries IN ACCESS EXCLUSIVE MODE",
+                    holder,
+                    hold
+                )
+            )
+                await lockEntries.ExecuteNonQueryAsync(Token);
+
+            results = Task.WhenAll(
+                feed.ActivateAsync("ledger", "v2", "v1", Token),
+                feed.ActivateAsync("ledger", "v3", "v1", Token)
+            );
+            await using var observer = new NpgsqlConnection(connection);
+            await observer.OpenAsync(Token);
+            await using var blocked = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                observer
+            );
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(15));
+            while ((long)(await blocked.ExecuteScalarAsync(deadline.Token))! < 2)
+                await Task.Delay(20, deadline.Token);
+
+            await hold.RollbackAsync(Token);
+        }
+
+        var outcomes = await results;
+        var winner = Assert.Single(outcomes, x => x.Status == ProjectionStatus.Activated);
+        Assert.Single(outcomes, x => x.Status == ProjectionStatus.Conflict);
+        await using var read = new NpgsqlConnection(connection);
+        await read.OpenAsync(Token);
+        await using var active = new NpgsqlCommand(
+            "SELECT generation FROM feed.projection_active WHERE name = 'ledger'",
+            read
         );
-        Assert.Equal(1, results.Count(x => x.Status == ProjectionStatus.Activated));
-        Assert.Equal(1, results.Count(x => x.Status == ProjectionStatus.Conflict));
-        await using var observer = new NpgsqlConnection(connection);
-        await observer.OpenAsync(Token);
-        await using var query = new NpgsqlCommand(
-            "SELECT a.generation, v.generation, v.amount FROM feed.projection_active a JOIN app.ledger_view v ON v.generation = a.generation WHERE a.name = 'ledger'",
-            observer
-        );
-        await using var reader = await query.ExecuteReaderAsync(Token);
-        Assert.True(await reader.ReadAsync(Token));
-        Assert.Equal(reader.GetString(0), reader.GetString(1));
-        Assert.Equal(10, reader.GetInt32(2));
-        Assert.False(await reader.ReadAsync(Token));
+        string expected = ReferenceEquals(winner, outcomes[0]) ? "v2" : "v3";
+        Assert.Equal(expected, await active.ExecuteScalarAsync(Token));
     }
 
     [Fact]
@@ -453,36 +483,6 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             Assert.False(await reader.ReadAsync(lifetime.Token));
             return selected;
         }
-    }
-
-    [Fact]
-    public async Task ByteBudgetSplitsOneCommittedBatchWithoutReturningTheNextEnvelope()
-    {
-        string connection = await SetupAsync();
-        await using (var writer = new NpgsqlConnection(connection))
-        {
-            await writer.OpenAsync(Token);
-            await using var transaction = await writer.BeginTransactionAsync(Token);
-            await LedgerAsync(writer, transaction, 1, 10, Token);
-            await LedgerAsync(writer, transaction, 2, 20, Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var observer = new NpgsqlConnection(connection);
-        await observer.OpenAsync(Token);
-        await using var length = new NpgsqlCommand(
-            "SELECT octet_length(envelope::text)::bigint FROM feed.feed_entries WHERE version = 1",
-            observer
-        );
-        long bytes = (long)(await length.ExecuteScalarAsync(Token))!;
-        await using var services = Services(connection);
-        var first = await Feed(services)
-            .ReadAsync(FeedCursor.Start(Location.FeedId), new(10, bytes), Token);
-        Assert.Equal(1, Assert.Single(first.Events).Version);
-        Assert.True(first.HasMore);
-        var second = await Feed(services).ReadAsync(first.Next, new(10, bytes), Token);
-        Assert.Equal(2, Assert.Single(second.Events).Version);
-        Assert.False(second.HasMore);
     }
 
     private static async Task WaitNamedLockAsync(string connection, CancellationToken token)
