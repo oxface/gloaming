@@ -312,7 +312,8 @@ public abstract class ConcurrencyTests(TestDatabase provider)
                 await new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
             );
 
-        // One statement snapshot observes both rows, so no append can commit between them.
+        // A healthy load reads both rows in one statement; only a pair whose versions disagree
+        // is read again.
         string streams = Generated(database, "event_streams", "ledger");
         string balances = Generated(database, "balances", "ledger");
         string[] reads = commands

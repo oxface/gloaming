@@ -258,11 +258,12 @@ rebuild that has read the stream but not yet saved; that rebuild then throws the
 DbUpdateConcurrencyException, which
 [EventStreamConflicts](#classifying-a-lost-race) classifies. Two repairs compete through the same
 token. This is optimistic online
-maintenance: Gloaming adds no gate before the read. On PostgreSQL and on SQL Server with
-`READ_COMMITTED_SNAPSHOT` on, overlapping operations load and the loser fails at save. With it
-off, SQL Server's default, a load waits for a writer's open transaction on the stream and reads
-what it committed, so the later operation doesn't lose; SQL Server can also end one of the two
-as a deadlock victim (error 1205), a transient failure for the caller's retry policy. One load
+maintenance: Gloaming adds no gate before the read. Operations that both load before either
+saves overlap, and the loser fails at save. With `READ_COMMITTED_SNAPSHOT` off, SQL Server's
+default, a load that starts after another writer saved waits for that writer's open transaction
+on the stream and reads what it committed, so that later operation doesn't lose; SQL Server can
+also end one of two interleaved operations as a deadlock victim (error 1205), a transient
+failure for the caller's retry policy. One load
 statement then reads no snapshot, so the store reads the header and state again while their
 versions disagree and reports only a repeated disagreement as corruption. The suites run on SQL
 Server with the option both on and off. SQLite allows one writer at a time: the `BEGIN` above
@@ -339,8 +340,9 @@ host that wants a log line prints it from that result, as the Wholesale CLI does
 
 A failed save of the rebuild permits retry only when
 [EventStreamConflicts](#classifying-a-lost-race) classifies it as a lost race and every entry it
-names belongs to that attempt's context; replay reads header and state in one statement, so it
-raises no conflict of its own. An InvalidDataException, such as state ahead of its header, a
+names belongs to that attempt's context; replay reads header and state as loading for writing
+does, again while their versions disagree until the observation repeats, so it raises no
+conflict of its own. An InvalidDataException, such as state ahead of its header, a
 concurrency entry from another context, a serialization failure or deadlock, or an unrelated
 SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which

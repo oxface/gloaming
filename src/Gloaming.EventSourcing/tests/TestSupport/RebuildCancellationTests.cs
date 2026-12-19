@@ -20,7 +20,8 @@ public abstract class RebuildCancellationTests(TestDatabase provider)
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             // Reads pass the competitor's row lock (MVCC on PostgreSQL, READ_COMMITTED_SNAPSHOT on
-            // SQL Server), so the rebuild reaches its save and waits there.
+            // SQL Server), so the rebuild reaches its save and waits there. With the option off,
+            // the rebuild's read waits on the lock instead; the cancellation then lands there.
             await using var holder = provider.Connect(connection);
             await holder.OpenAsync(Token);
             await using var holding = await holder.BeginTransactionAsync(Token);
