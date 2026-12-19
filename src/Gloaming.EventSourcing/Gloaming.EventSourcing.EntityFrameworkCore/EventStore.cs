@@ -74,7 +74,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 "Use one terminal append per stream in a fresh context."
             );
         loadedStreams.Remove(id);
-        // Inline stores read the header and its state in one statement snapshot.
+        // Inline stores read the header and its state together until the observation repeats.
         TStreamRecord? stream;
         object? state = null;
         if (inlineStatePersistence is null)

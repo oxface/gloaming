@@ -107,7 +107,9 @@ public abstract partial class AppendTests(TestDatabase provider)
             }
             await AssertCounterAsync(connection, 2, 17);
             await write.SaveChangesAsync(Token);
-            await AssertCounterAsync(connection, 2, 17);
+            // Where reads wait for writers, another session's read waits for this commit instead.
+            if (!Provider.ReadsWaitForWriters)
+                await AssertCounterAsync(connection, 2, 17);
             await transaction.CommitAsync(Token);
         }
         await using var fresh = Database(connection);

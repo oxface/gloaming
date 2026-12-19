@@ -103,8 +103,9 @@ lists what differs.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
-database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite, which runs with it
-both on and off; with it off, SQL Server's default for a new database,
+database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite and the
+EventSourcing suite, which run with it both on and off; with it off, SQL Server's default for a
+new database,
 a read outside a writer's open transaction waits for that writer. The SQLite suites use one
 database file per proof and need no server.
 
