@@ -3,8 +3,8 @@
 Library tests live beside their owning family in `src/Gloaming.*/tests`. Root `tests/` covers
 cross-family composition and repository architecture and owns the shared test support
 projects in [`tests/Support`](Support/). Wholesale owns its application and runtime suites.
-The solution includes every native test project. Fixture hosts are executable consumers for
-process tests. Proofs follow the
+The solution includes every native test project. Fixtures are test-owned consumer code; only
+the workflow deployment fixture runs as a process. Proofs follow the
 [pre-1.0 stored-data rule](../docs/conventions/repository.md#validation-and-compatibility).
 
 Suites share code through `ProjectReference` rather than by compiling another project's
@@ -13,13 +13,15 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 
 | Project | Contents | Consumers |
 | --- | --- | --- |
+| [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabase.cs) | `TestDatabase` and its PostgreSQL, SQL Server and SQLite implementations: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. | Shared behaviour suites and the database suites that derive them. |
 | [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
+| [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites. |
 | [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
 | [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | Process and deployment suites. |
-| [`TestSupport.Benchmarks`](Support/Benchmarks/BenchmarkProgram.cs) | BenchmarkDotNet entry point that fails on missing or failed reports. | `*.PerformanceTests` consoles. |
 
 A family fixture that several of its suites use is its own project under the family's
-`tests/Fixtures` (consumer proofs) or `tests/TestSupport` (test helpers). A data fixture
+`tests/Fixtures` (consumer code the tests use) or `tests/TestSupport` (test helpers, or the
+family's shared behaviour suite that each database suite derives). A data fixture
 belongs to one project, which copies it to its output. A suite reads its own data fixtures
 from its output; a suite that references a fixture project receives that project's copied
 data in its output too.
@@ -52,7 +54,6 @@ second container.
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Ready PRs when affected; every `main` push and the release PR. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:app` | Same as Fast. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites, currently only Messaging PostgreSQL; reports only, no threshold. | `npm run test:extended` | Nightly. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
 runs it against packed archives on every validated head, and before a release publishes. Run one
@@ -80,14 +81,14 @@ See the [container and runtime prerequisites](../docs/development.md).
 | CommandReceipts | [Shared behaviour](../src/Gloaming.CommandReceipts/tests/TestSupport/CommandReceipts.TestSupport.csproj) on [PostgreSQL](../src/Gloaming.CommandReceipts/tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), [SQLite](../src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) and [SQL Server](../src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj) | One execution under concurrent attempts, exact replay, conflict, refusal of text outside the receipt text rule, rollback, owner removal, ordinal keys and ended transactions on each database; the PostgreSQL V1 lock vector, cancelled waiter and key text rules, the PostgreSQL and SQL Server isolation rules, one SQL Server lock for every spelling of a table, each store's identifier rules, SQLite's deterministic deferred contention and stale-read failure, and an EF caller. No Sales or Messaging dependency. |
 | EventReactions | [Reactions](../src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj), [native EF saving](../src/Gloaming.EventReactions/tests/TestSupport) on PostgreSQL, [SQLite](../src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj) and [SQL Server](../src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj) | Ordered bounded capture, explicit source selection, plain-fact models and real EF save/rollback; Wholesale owns reaction-created ownership/outbox validation. |
 | Events | [Codec](../src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj), [history](../src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj) | Durable names/schema validation, forward decoding, upcasting and range integrity. |
-| EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj), [SQLite](../src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj), [SQL Server](../src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj), [process death](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) | Candidate bookkeeping, append/state atomicity, payload admission, native concurrency, complete-key history/rebuild/regeneration, alternative consumer mappings, and the committed feed: capture, bounded pages, projection output verification, generation cutover and process-death recovery. |
+| EventSourcing | [Aggregate](../src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj), [PostgreSQL](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj), [SQLite](../src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj), [SQL Server](../src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj), [process death](../src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) | Candidate bookkeeping, append/state atomicity, payload admission, native concurrency, complete-key history/rebuild/regeneration, alternative consumer mappings, and the committed feed: capture, bounded pages, projection turns, generation cutover and process-death recovery. |
 | Json | [Admission](../src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj) | Depth, owned copies, argument errors, repeated property names and the UTF-8 size budget at its boundary; each store suite checks its budget on its database. |
 | Auditing | [Envelope/guard/transaction](../src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj), [SQLite](../src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj), [SQL Server](../src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj) | Explicit trusted attribution, owned JSON, details admission, context/transaction association and native rollback. Business audit selection remains consumer policy. |
 | Messaging delivery | [Core](../src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj), [shared storage behaviour](../src/Gloaming.Messaging/tests/StorageBehaviour/Messaging.StorageBehaviour.csproj) on [plain Npgsql](../src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj) and an EF context, [SQL Server](../src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj) with plain SqlClient and an EF context, [plain SQLite](../src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj) and [an EF context on SQLite](../src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj), [outbox](../src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj), [inbox](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj), [RabbitMQ](../src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj), [delivery adoption/process](../src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj) | Retained identities, the same outbox and inbox behaviours with and without EF on PostgreSQL, SQL Server and SQLite, claim/fencing or row-lock/savepoint protocols, SQLite's single writer, accounting, retention, authority, native session recovery, real process-death/shutdown behavior and in-process telemetry. |
 | Due and recurring work | [Due intents](../src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj), [recurrence](../src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj) | Stable occurrence/generation identity, locked suppression and forward bounded planning, with failure rollback and same-transaction outbox staging. |
 | Contributions | [Contribution sets](../src/Gloaming.Messaging/tests/MessagingContributionsPostgres.IntegrationTests/MessagingContributionsPostgres.IntegrationTests.csproj) | Named retained contributions and atomic notification. |
 | Continuations | [Shared turns on PostgreSQL, SQL Server and SQLite](../src/Gloaming.Messaging/tests/WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj), [definitions and mappings](../src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj), [deployments](../src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj) | Saved-continuation selection, retained input/state, duplicate outcomes, competing turns (optimistic concurrency on PostgreSQL and SQL Server, writer exclusion on SQLite), atomic next requests, ordinal key lookups, and on PostgreSQL continuation of stored rows by fresh providers and one turn killed in a child process before commit. |
-| Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | Independent context lifetimes/establishment; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
+| Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj) | The documented actor and tenant composition recipe; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [Integration](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
 [CI](../docs/development.md#ci) runs the suites a pull request affects, the Fast, Library and
@@ -129,31 +130,14 @@ candidates with the native SDK and runs the [PackageSmoke consumer](PackageSmoke
 against them and a disposable PostgreSQL container. The Delivery suite proves the
 [Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
-## Opt-in performance baselines
-
-`npm run test:extended`, which the nightly CI run calls, asks Nx to run every `performance`
-target serially with fresh measurements; `perf:messaging` runs one.
-
-| Suite | Command | Execution after Nx selects the target |
-| --- | --- | --- |
-| [Messaging PostgreSQL](../src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/README.md) | `npm run perf:messaging` | `dotnet run` → BenchmarkDotNet → disposable PostgreSQL via Testcontainers → inbox and outbox batch drain. |
-
 ## Reports
 
 The local `.artifacts/` directory is ignored by Git. Set `CI_REPORTS_DIR` to an absolute path
 before a suite command to keep its reports there: TRX and Markdown for each test project in a
-directory named for the suite (`fast/`, `library/`, `system/`), the Wholesale runtime
-diagnostics in `system/`, and a copy of `.artifacts/performance/` in `performance/`. For a
-single project, append `--results-directory=<absolute-path> --report-xunit-trx
---report-xunit-markdown` to save the console run's results; for Wholesale runtime diagnostics,
-also set `WHOLESALE_RUNTIME_RESULTS` to the same path.
-
-Each performance suite writes to its own directory under `.artifacts/performance/`, and a new
-run replaces that suite's earlier reports.
-
-| Performance suite | Local reports |
-| --- | --- |
-| Messaging PostgreSQL | `messaging-postgres/results/`: BenchmarkDotNet HTML, full JSON, Markdown and CSV. |
+directory named for the suite (`fast/`, `library/`, `system/`), and the Wholesale runtime
+diagnostics in `system/`. For a single project, append `--results-directory=<absolute-path>
+--report-xunit-trx --report-xunit-markdown` to save the console run's results; for Wholesale
+runtime diagnostics, also set `WHOLESALE_RUNTIME_RESULTS` to the same path.
 
 CI keeps each job's `CI_REPORTS_DIR` as a run artifact for seven days, in the run's
 **Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…` from the

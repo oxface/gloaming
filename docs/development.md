@@ -50,13 +50,12 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
 | Pack the libraries and run the package smoke | `npm run package` |
 | Run the formatting, style, analyzer and tooling checks | `npm run verify` |
-| Run the performance suites | `npm run test:extended` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
-`npm run nx -- show projects -t test` and `npm run nx -- show projects -t performance`
-list the selectable projects. Outside CI, Nx builds a selected project's dependencies before
-its tests. Set `NX_BASE` to a commit, for example `NX_BASE=origin/main npm test`, to run only
-the projects that Nx finds affected by the commits since it, as CI does on a pull request.
+`npm run nx -- show projects -t test` lists the selectable projects. Outside CI, Nx builds a
+selected project's dependencies before its tests. Set `NX_BASE` to a commit, for example
+`NX_BASE=origin/main npm test`, to run only the projects that Nx finds affected by the commits
+since it, as CI does on a pull request.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
 also needs the browser prerequisites below. The package smoke and the link check run their
@@ -99,10 +98,11 @@ in full, and the release pull request's run is the release validation
 ([release operations](releases.md)).
 
 [Nightly](../.github/workflows/nightly.yml) builds `main` every night and runs
-`npm run test:extended`, the performance suites, which report without a pass/fail threshold. To
-run another command on demand, open that workflow in **Actions**, select **Run workflow** and
-enter it, for example `test:app`. Test reports, Wholesale diagnostics and performance reports
-are kept as run artifacts for 7 days ([test reports](../tests/README.md#reports)).
+`npm run test:extended`, the slow suites that pull requests and `main` pushes skip. No such
+suite exists yet, so the command reports that and exits 0. To run another command on demand,
+open that workflow in **Actions**, select **Run workflow** and enter it, for example
+`test:app`. Test reports and Wholesale diagnostics are kept as run artifacts for 7 days
+([test reports](../tests/README.md#reports)).
 
 Actions are pinned to a full commit SHA; the repository's Actions settings require it.
 

@@ -12,8 +12,7 @@
     "test": "node eng/repository/test-suite.ts fast",
     "test:integration": "node eng/repository/test-suite.ts library",
     "test:app": "node eng/repository/test-suite.ts system",
-    "test:extended": "node eng/repository/test-suite.ts performance",
-    "perf:messaging": "nx run MessagingPostgres.PerformanceTests:performance",
+    "test:extended": "echo No extended suite exists yet: nothing to run.",
     "package": "node eng/repository/package.ts",
     "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && dotnet restore Gloaming.slnx && dotnet format style Gloaming.slnx --verify-no-changes --no-restore && dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
   },

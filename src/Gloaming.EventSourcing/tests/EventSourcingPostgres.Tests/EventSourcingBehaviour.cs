@@ -7,8 +7,8 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 public sealed class PostgresEventHistoryReaderTests(PostgreSqlFixture postgres)
     : EventHistoryReaderTests(new PostgreSqlDatabase(postgres));
 
-public sealed class PostgresGuardTests(PostgreSqlFixture postgres)
-    : GuardTests(new PostgreSqlDatabase(postgres));
+public sealed class PostgresChangeDetectionTests(PostgreSqlFixture postgres)
+    : ChangeDetectionTests(new PostgreSqlDatabase(postgres));
 
 public sealed class PostgresKeyQueryTests(PostgreSqlFixture postgres)
     : KeyQueryTests(new PostgreSqlDatabase(postgres));
@@ -24,9 +24,6 @@ public sealed class PostgresRebuildTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresRegistrationTests(PostgreSqlFixture postgres)
     : RegistrationTests(new PostgreSqlDatabase(postgres));
-
-public sealed class PostgresSaveAdmissionTests(PostgreSqlFixture postgres)
-    : SaveAdmissionTests(new PostgreSqlDatabase(postgres));
 
 public sealed class PostgresKeyConfigurationTests(PostgreSqlFixture postgres)
     : KeyConfigurationTests(new PostgreSqlDatabase(postgres));

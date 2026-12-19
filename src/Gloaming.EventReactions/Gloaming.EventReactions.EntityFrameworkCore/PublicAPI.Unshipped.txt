@@ -1,7 +1,6 @@
 #nullable enable
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.AddReaction<TEvent, THandler>() -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
-Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.AddReaction<TEvent, THandler>(System.Func<System.IServiceProvider!, THandler!>! factory) -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.CollectFrom<TEntity>(System.Func<TEntity!, Gloaming.EventReactions.PendingEvents!>! selectEvents) -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.CollectSources(System.Func<System.IServiceProvider!, TContext!, System.Collections.Generic.IEnumerable<Gloaming.EventReactions.PendingEvents!>!>! collect) -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.MaxReactionInvocations.get -> int

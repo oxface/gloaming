@@ -141,8 +141,8 @@ are excluded on the protected owner as well as on an explicitly selected owned e
 | JSON complex subtree below an inline complex parent | Rejected by native EF Core 11; keep JSON as a separate root value or map the containing value to JSON. |
 | Owned entity graphs, inheritance, shared/split entity tables, view mappings | Deliberate unsupported ownership shapes, including native-valid variants. |
 
-The [positive value-shape journey](../tests/Fixtures/RelationalOwnership/ValueShapeJourney.cs)
-compares native and ownership-enabled DDL and exercises replacement, in-place collections,
+The [value-shape provider tests](../tests/TestSupport/RelationalOwnershipTests.cs)
+compare native and ownership-enabled DDL and exercise replacement, in-place collections,
 optional transitions and foreign-write/concurrency refusal on PostgreSQL, SQL Server and SQLite.
 The [graph boundary regressions](../tests/TestSupport/MappingBoundaryTests.cs)
 distinguish native-valid excluded mappings from supported payload shapes. Native model

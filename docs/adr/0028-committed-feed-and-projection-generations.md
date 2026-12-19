@@ -17,8 +17,13 @@ capturing transactions until commit/rollback. Native transaction identity groups
 Persisted complete key text uses `C` collation, avoiding locale-dependent JSONB comparison.
 
 The public seam consists of explicit bounded read, one projection turn and conditional activation.
-A fresh consumer-established scope and ReadCommitted transaction own cooperative reducer staging,
+A fresh consumer-established scope and ReadCommitted transaction own the reducer callback's writes,
 native save, exact checkpoint update and commit. A generation lock excludes duplicate workers.
+The turn trusts the context's save: it reads no output back. It checks only the change tracker,
+which costs no read, so that a save left with a staged insert or update pending or detached, or a
+staged deletion pending, cannot advance the checkpoint silently. A stored read would guard only
+against the consumer's own code ([library test](../conventions/library-design.md#library-test),
+question 3).
 Unacknowledged commit yields Indeterminate without automatic callback retry; fresh retained state
 determines recovery. Poison input stops progress. Cleanup diagnostics preserve known commits.
 

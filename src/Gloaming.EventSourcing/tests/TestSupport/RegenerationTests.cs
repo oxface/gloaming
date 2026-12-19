@@ -64,8 +64,11 @@ public abstract class RegenerationTests(TestDatabase provider)
         };
         var services = Services(connection, native);
         services.AddScoped<ScopeState>();
+        // EF composes this options action with the suite's own; it runs once per attempt's
+        // scope, when that scope resolves the context.
+        var resolutions = new List<bool>();
         services.AddDbContext<LedgerDatabase>(
-            (scope, _) => Assert.True(scope.GetRequiredService<ScopeState>().Initialized)
+            (scope, _) => resolutions.Add(scope.GetRequiredService<ScopeState>().Initialized)
         );
         await using var container = services.BuildServiceProvider();
         var initializations = new List<ScopeState>();
@@ -82,6 +85,7 @@ public abstract class RegenerationTests(TestDatabase provider)
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(2, result.Attempts);
         Assert.Equal(2, initializations.Distinct().Count());
+        Assert.Equal([true, true], resolutions);
         Assert.Equal(2, native.Contexts.Distinct().Count());
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(provider, connection, id, 16, 3);

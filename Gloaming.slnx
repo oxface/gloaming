@@ -77,9 +77,6 @@
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Messaging/Benchmarks/">
-    <Project Path="src/Gloaming.Messaging/benchmarks/MessagingPostgres.PerformanceTests/MessagingPostgres.PerformanceTests.csproj" />
-  </Folder>
   <Folder Name="/Libraries/Messaging/Tests/">
     <Project Path="src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj" />
@@ -186,7 +183,6 @@
     <Project Path="tests/Architecture.Tests/Architecture.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Support/">
-    <Project Path="tests/Support/Benchmarks/TestSupport.Benchmarks.csproj" />
     <Project Path="tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
@@ -203,9 +199,6 @@
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Consumers/">
     <Project Path="src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/BrokerJourney/Messaging.BrokerJourney.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/InboxHost/Messaging.InboxHost.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/OutboxHost/Messaging.OutboxHost.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>

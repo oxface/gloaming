@@ -24,14 +24,13 @@ validated run ([CI](../../docs/development.md#ci)).
 
 The root commands that CI calls are scripts in this directory:
 
-- [`test-suite.ts`](test-suite.ts) (`npm test`, `npm run test:integration`,
-  `npm run test:app`, `npm run test:extended`) runs one suite with Nx: the suite's projects
-  that Nx finds affected between `NX_BASE` and `NX_HEAD` (default `HEAD`) when `NX_BASE` is
-  set, otherwise all of them. With `CI` set it runs the existing build
-  (`--excludeTaskDependencies`), three test tasks at a time (performance targets one at a
-  time, as everywhere), and for the Wholesale suite first installs the Aspire CLI, trusts the
-  development certificate and installs Chromium. With `CI_REPORTS_DIR` set it writes test
-  reports, Wholesale diagnostics and performance reports there.
+- [`test-suite.ts`](test-suite.ts) (`npm test`, `npm run test:integration`, `npm run test:app`)
+  runs one suite with Nx: the suite's projects that Nx finds affected between `NX_BASE` and
+  `NX_HEAD` (default `HEAD`) when `NX_BASE` is set, otherwise all of them. With `CI` set it runs
+  the existing build (`--excludeTaskDependencies`), three test tasks at a time, and for the
+  Wholesale suite first installs the Aspire CLI, trusts the development certificate and installs
+  Chromium. With `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
+  `npm run test:extended`, which the nightly run calls, has no suite to run yet and exits 0.
 - [`package.ts`](package.ts) (`npm run package`) packs into `.artifacts/packages`, requires
   exactly each `src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the
   committed version (and the release's version when `CI_RELEASE_VERSION` is set), runs the
@@ -187,12 +186,12 @@ npm run graph
 npm run nx -- run repository-tools:check
 ```
 
-Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests`, Wholesale
-`*.SystemTests` and performance `*.PerformanceTests` (see the
-[test guide](../../tests/README.md#suites)). On an ordinary pull request CI runs the projects
-that Nx finds affected ([CI](../../docs/development.md#ci)); a push to `main` and a Release
-Please pull request run all of them. Nx builds a test project and the projects it references
-before running it, except in CI, where the `build` job built everything once. Architecture.Tests
+Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests` and Wholesale
+`*.SystemTests` (see the [test guide](../../tests/README.md#suites)). On an ordinary pull
+request CI runs the projects that Nx finds affected ([CI](../../docs/development.md#ci)); a
+push to `main` and a Release Please pull request run all of them. Nx builds a test project and
+the projects it references before running it, except in CI, where the `build` job built
+everything once. Architecture.Tests
 references every shipping package and reads every project file in place from the checkout, so
 its [project configuration](../../tests/Architecture.Tests/project.json) makes it depend on every
 project. Projects do not link files from other projects; a data fixture belongs to one project

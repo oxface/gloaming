@@ -1,6 +1,4 @@
 using System.Data.Common;
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -10,7 +8,7 @@ using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.AdoptionTests;
+using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.RenderingSteps;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
@@ -24,48 +22,6 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     private const string V1 = """
         {"ExportRequestId":"5fb412d3-828b-42ca-8f43-ed760517d213","Pages":3}
         """;
-
-    [Theory]
-    [InlineData(3, V2)]
-    [InlineData(1, V2)]
-    [InlineData(2, V1)]
-    [InlineData(2, "null")]
-    [InlineData(2, "{}")]
-    [InlineData(2, "[]")]
-    [InlineData(
-        2,
-        "{\"ExportRequestId\":\"5fb412d3-828b-42ca-8f43-ed760517d213\",\"PageCount\":0}"
-    )]
-    public async Task UnsupportedOrMalformedHttpWorkIsRejectedBeforeDurableAcceptance(
-        int schema,
-        string json
-    )
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var setup = RenderDbContext.Create(connection))
-            await setup.Database.MigrateAsync(Token);
-
-        await using var app = InboxTestHost.Build(connection, "http://127.0.0.1:0");
-        await app.StartAsync(Token);
-        using var client = new HttpClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, Address(app.Services))
-        {
-            Content = new StringContent(json, Encoding.UTF8, "application/json"),
-        };
-        request.Headers.Add("X-Message-Id", Guid.NewGuid().ToString());
-        request.Headers.Add("X-Message-Name", "exports.render");
-        request.Headers.Add(
-            "X-Message-Schema",
-            schema.ToString(System.Globalization.CultureInfo.InvariantCulture)
-        );
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        await using var read = RenderDbContext.Create(connection);
-        await using var rows = DeliveryRows.Create(connection);
-        Assert.Empty(await rows.Set<InboxRow>().ToArrayAsync(Token));
-        Assert.Empty(await read.Set<RenderJob>().ToArrayAsync(Token));
-        await app.StopAsync(Token);
-    }
 
     [Fact]
     public async Task FutureSchemaRemainsUnsupportedAfterOperatorRetryWithoutEnvelopeEditing()
@@ -215,30 +171,29 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task HttpPublisherPreservesOriginalDeduplicationAcrossSchemaInterpretations()
+    public async Task IntakePreservesOriginalDeduplicationAcrossSchemaInterpretations()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))
             await setup.Database.MigrateAsync(Token);
 
-        await using var app = InboxTestHost.Build(connection, "http://127.0.0.1:0");
-        await app.StartAsync(Token);
-        using var client = new HttpClient();
-        var publisher = new HttpCommandPublisher(client, Address(app.Services));
+        await using var reader = Reader(connection, legacy: false);
         Guid id = Guid.NewGuid();
-        var original = Message(id, 1, V1);
-        await publisher.PublishAsync(original, Token);
-        await publisher.PublishAsync(original, Token);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
-        await publisher.PublishAsync(original, Token);
-        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(app.Services));
-        var conflict = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            publisher.PublishAsync(Message(id, 2, V2), Token)
+        var original = Incoming(id, 1, V1);
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, original));
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(reader, original));
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
+        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(reader, original));
+        Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(reader));
+        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+            ReceiveAsync(reader, Incoming(id, 2, V2))
         );
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
 
-        await publisher.PublishAsync(Message(Guid.NewGuid(), 2, V2), Token);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await ReceiveAsync(reader, Incoming(Guid.NewGuid(), 2, V2))
+        );
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
         await using var read = RenderDbContext.Create(connection);
         await using var stored = DeliveryRows.Create(connection);
         Assert.Single(await read.Set<RenderJob>().ToArrayAsync(Token));
@@ -253,32 +208,19 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         using var expectedV2 = JsonDocument.Parse(V2);
         Assert.True(JsonElement.DeepEquals(expectedV1.RootElement, rows[0].Payload));
         Assert.True(JsonElement.DeepEquals(expectedV2.RootElement, rows[1].Payload));
-        await app.StopAsync(Token);
     }
 
     [Fact]
-    public async Task HttpIntakeAndProcessingInterpretV2WithoutChangingItsRetainedEnvelope()
+    public async Task IntakeAndProcessingInterpretV2WithoutChangingItsRetainedEnvelope()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))
             await setup.Database.MigrateAsync(Token);
 
-        await using var app = InboxTestHost.Build(connection, "http://127.0.0.1:0");
-        await app.StartAsync(Token);
+        await using var reader = Reader(connection, legacy: false);
         Guid id = Guid.NewGuid();
-        using var client = new HttpClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, Address(app.Services))
-        {
-            Content = new StringContent(V2, Encoding.UTF8, "application/json"),
-        };
-        request.Headers.Add("X-Message-Id", id.ToString());
-        request.Headers.Add("X-Message-Name", "exports.render");
-        request.Headers.Add("X-Message-Schema", "2");
-        request.Headers.Add("X-Correlation-Id", "compatibility");
-        request.Headers.Add("X-Causation-Id", "original-command");
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(app.Services));
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(reader, Incoming(id, 2, V2)));
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(reader));
         await using var read = RenderDbContext.Create(connection);
         await using var rows = DeliveryRows.Create(connection);
         var job = await read.Set<RenderJob>().SingleAsync(Token);
@@ -292,7 +234,20 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         using var expected = JsonDocument.Parse(V2);
         Assert.True(JsonElement.DeepEquals(expected.RootElement, retained.Payload));
         Assert.NotNull(retained.ProcessedAt);
-        await app.StopAsync(Token);
+    }
+
+    private static IncomingMessage Incoming(Guid id, int schema, string json)
+    {
+        var outgoing = Message(id, schema, json);
+        return new(
+            outgoing.MessageId,
+            "exports",
+            outgoing.MessageName,
+            schema,
+            outgoing.Payload,
+            correlationId: outgoing.CorrelationId,
+            causationId: outgoing.CausationId
+        );
     }
 
     private static OutgoingMessage Message(Guid id, int schema, string json)
@@ -331,7 +286,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             );
         }
         else
-            InboxTestHost.Register(services, connection);
+            RenderServices.AddRendering(services, connection);
 
         services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
         return services.BuildServiceProvider();

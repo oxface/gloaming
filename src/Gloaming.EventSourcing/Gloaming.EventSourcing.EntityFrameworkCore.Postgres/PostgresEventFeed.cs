@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Transactions;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using NpgsqlTypes;
@@ -51,9 +52,12 @@ public sealed class PostgresEventFeed<TContext>
 
     /// <summary>
     /// Applies one page and checkpoint in one transaction; a turn with no events and unchanged
-    /// progress updates and commits nothing. The cooperative callback stages only
-    /// generation-qualified native projection writes; it must not save, commit, append source facts
-    /// or perform external effects. Failed scopes are discarded and no retry is automatic.
+    /// progress updates and commits nothing. The callback writes generation-qualified projection
+    /// rows in the turn's transaction, through the context (staged or saved) or through SQL on its
+    /// connection; it must not end that transaction, append source facts or perform external
+    /// effects. The turn runs no change detection of its own: with automatic detection off, the
+    /// callback calls <c>DetectChanges</c> itself. Failed scopes are discarded and no retry is
+    /// automatic.
     /// </summary>
     public Task<ProjectionResult> ProjectNextAsync(
         ProjectionGeneration<TContext> generation,
@@ -110,22 +114,36 @@ public sealed class PostgresEventFeed<TContext>
 
                 if (page.Events.Count > 0)
                 {
-                    database.SavingChanges += RejectCallbackSave;
-                    try
-                    {
-                        await generation.Apply(database, generation.Generation, page, token);
-                    }
-                    finally
-                    {
-                        database.SavingChanges -= RejectCallbackSave;
-                    }
-
+                    await generation.Apply(database, generation.Generation, page, token);
                     RequireTransaction(database, transaction);
-                    var writes = new ProjectionWrites(database);
+
+                    // The turn trusts the context's save, as the event store does. It refuses only a
+                    // save that returned with a staged insert or update still pending or detached,
+                    // or a staged deletion still pending, which would otherwise let the checkpoint
+                    // pass events whose output was never sent.
+                    (EntityEntry Entry, EntityState Saved)[] staged = database
+                        .ChangeTracker.Entries()
+                        .Where(entry =>
+                            entry.State
+                                is EntityState.Added
+                                    or EntityState.Modified
+                                    or EntityState.Deleted
+                        )
+                        .Select(entry =>
+                            (
+                                entry,
+                                entry.State == EntityState.Deleted
+                                    ? EntityState.Detached
+                                    : EntityState.Unchanged
+                            )
+                        )
+                        .ToArray();
                     await database.SaveChangesAsync(token);
                     RequireTransaction(database, transaction);
-                    await writes.RequireStoredAsync(database, token);
-                    RequireTransaction(database, transaction);
+                    if (staged.Any(item => item.Entry.State != item.Saved))
+                        throw new InvalidOperationException(
+                            "The projection save left staged writes unsaved or detached."
+                        );
                 }
 
                 await using var update = FeedStorage.Command(
@@ -420,9 +438,4 @@ public sealed class PostgresEventFeed<TContext>
                 "The callback replaced or completed the owning transaction."
             );
     }
-
-    private static void RejectCallbackSave(object? sender, SavingChangesEventArgs args) =>
-        throw new InvalidOperationException(
-            "Projection callbacks stage native changes; the selected feed operation saves them."
-        );
 }

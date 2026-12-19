@@ -105,8 +105,7 @@ staged evidence:
   messages the same way ([0050](0050-messaging-storage-seam.md));
 - aggregate rebuilding saves its own repair inside the caller's transaction
   ([0005](0005-aggregate-writes-and-rebuilding.md));
-- tenant ownership and event-stream append guards validate tracked state only and read nothing
-  from the database;
+- tenant ownership validates tracked state only and reads nothing from the database;
 - event-reaction dispatch runs in the save it belongs to: the save coordinator's prepare phase
   dispatches the events the registered sources and the operation sink hold at that save, which
   need not be tracked entities, and requires a current EF transaction only when events are

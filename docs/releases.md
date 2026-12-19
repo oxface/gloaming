@@ -62,8 +62,8 @@ optional `RELEASE_PLEASE_TOKEN` can be configured separately from registry publi
 
 The [NuGet changelog](../CHANGELOG.md) describes changes relevant to package consumers.
 The [Release Please config](../release-please-config.json) excludes
-GitHub automation, repository checks, application patterns, and standalone sample, test, and
-benchmark directories. The repository checks fail until every tracked directory in a
+GitHub automation, repository checks, application patterns, and standalone sample and test
+directories. The repository checks fail until every tracked directory in a
 `src/Gloaming.<Family>/` folder, other than its `Gloaming.*` package projects and `docs`, is on
 the exclusion list, and until every listed path exists. A commit that changes only the
 application patterns therefore appears in no changelog; compare the folder between release tags.

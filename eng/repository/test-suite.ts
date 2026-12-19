@@ -1,10 +1,10 @@
 // Runs one test suite with Nx: `node eng/repository/test-suite.ts <suite>`, called by the root
-// `test`, `test:integration`, `test:app` and `test:extended` scripts. With NX_BASE set (an
-// ordinary pull request in CI) it runs the suite's projects that Nx finds affected between NX_BASE
-// and NX_HEAD; otherwise every project of the suite. In CI (`CI` set) it runs the build that the
-// `build` job made instead of building, and writes reports to CI_REPORTS_DIR when that is set.
+// `test`, `test:integration` and `test:app` scripts. With NX_BASE set (an ordinary pull request
+// in CI) it runs the suite's projects that Nx finds affected between NX_BASE and NX_HEAD;
+// otherwise every project of the suite. In CI (`CI` set) it runs the build that the `build` job
+// made instead of building, and writes reports to CI_REPORTS_DIR when that is set.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -16,7 +16,6 @@ const suites = {
   fast: { target: "test", projects: "*.Tests" },
   library: { target: "test", projects: "*.IntegrationTests" },
   system: { target: "test", projects: "*.SystemTests" },
-  performance: { target: "performance", projects: "*.PerformanceTests" },
 } as const;
 
 const name = process.argv[2];
@@ -77,9 +76,9 @@ const args = [
   `--projects=${selected.join(",")}`,
   "--outputStyle=static",
   ...(ci ? ["--excludeTaskDependencies"] : []),
-  ...(name === "performance" ? ["--parallel=1"] : ci ? ["--parallel=3"] : []),
+  ...(ci ? ["--parallel=3"] : []),
 ];
-if (reports && suite.target === "test") {
+if (reports) {
   mkdirSync(reports, { recursive: true });
   args.push(
     `--results-directory=${reports}`,
@@ -94,11 +93,6 @@ if (name === "system")
   // A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
   run("timeout", ["--signal=INT", "--kill-after=20s", "20m", nx, ...args], env);
 else run(nx, args, env);
-
-if (reports && name === "performance") {
-  const results = resolve(root, ".artifacts/performance");
-  if (existsSync(results)) cpSync(results, reports, { recursive: true });
-}
 
 // The Wholesale journeys need the Aspire CLI of the AppHost's SDK, a trusted development HTTPS
 // certificate and Playwright's Chromium. Developers set these up once (samples/Wholesale/AppHost);

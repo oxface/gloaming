@@ -24,7 +24,6 @@ A test project's name selects its suite:
 | `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Ready PRs when affected; every `main` push and Release Please PR in full. |
 | `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ and Kafka brokers, timing races, deployment compatibility or anything slow. | Same as Fast. |
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Same as Fast. |
-| `.PerformanceTests` | Performance | BenchmarkDotNet suites. Reports only, no threshold. | Nightly. |
 
 A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
 for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
@@ -49,7 +48,8 @@ The workflows are callers of the shared workflows of `oxface/workflows`, pinned 
   A draft runs nothing and never reports `ci / required`. Runs of `main` pushes are never
   cancelled, so every merge gets a result of its own.
 - [`nightly.yml`](../../.github/workflows/nightly.yml): builds `main` and runs
-  `npm run test:extended`, the performance suites; a manual run can name another command.
+  `npm run test:extended`, the slow suites that pull requests and `main` pushes skip. No such
+  suite exists, so the command reports that and exits 0; a manual run can name another command.
 - [`release.yml`](../../.github/workflows/release.yml) publishes releases; see the
   [release pipeline](0035-release-pipeline.md).
 
@@ -71,7 +71,8 @@ setting.
 - A path map, scope job or selection modes beyond Nx affected selection on pull requests.
 - A release version-only classifier or a hard-coded fast project list.
 - Nx selection proofs; the suite membership test covers selection.
-- Performance run wrappers or report verifiers.
+- Performance suites, run wrappers or report verifiers: no threshold or reader consumed the
+  reports.
 - Host-smoke runs or system/browser runs separate from the Wholesale suite.
 - Tests of the workflow YAML or its shell steps.
 

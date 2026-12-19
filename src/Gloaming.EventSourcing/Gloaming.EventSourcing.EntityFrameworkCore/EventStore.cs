@@ -50,18 +50,6 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new InvalidOperationException(
                 "Configure one aggregate state before using the store."
             );
-        if (
-            !RequiredInlineStateExtensions.IsRegistered(
-                database.Model,
-                typeof(TStreamRecord),
-                typeof(TStoredEventRecord),
-                typeof(TInlineStateRecord),
-                streamType
-            )
-        )
-            throw new InvalidOperationException(
-                "Register this aggregate state in the native model/save contract."
-            );
         inlineStatePersistence = new InlineAggregatePersistence<
             TAggregate,
             TStreamRecord,
@@ -81,17 +69,6 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         if (expectedVersion is < 0)
             throw new ArgumentOutOfRangeException(nameof(expectedVersion));
         var transaction = RequireTransaction();
-        if (
-            inlineStatePersistence is null
-            && RequiredInlineStateExtensions.HasRegistration(
-                database.Model,
-                typeof(TStreamRecord),
-                streamType
-            )
-        )
-            throw new InvalidOperationException(
-                "Configure the registered inline aggregate state before writing."
-            );
         if (database.Set<TStreamRecord>().Local.Any(row => row.Id == id))
             throw new InvalidOperationException(
                 "Use one terminal append per stream in a fresh context."

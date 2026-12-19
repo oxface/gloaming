@@ -347,6 +347,59 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         await transaction.RollbackAsync(Token);
     }
 
+    // The one exception to that refusal: another context of the same type in the same operation
+    // scope shares the scoped interceptor and its session record, so it reads on the initialized
+    // connection without a transaction. A context of that type built for another operation scope
+    // and tenant has no record for the connection: its read needs a transaction, and its begin
+    // sees the first tenant as a non-empty baseline.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyASameTypeContextInTheSameOperationScopeSharesTheInitializedSession(
+        bool asynchronous
+    )
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await using var operation = new AdoptionOperation(
+            proof,
+            ProofDatabase.Alpha,
+            RlsScope.TransactionOrConnection
+        );
+        await using var other = new AdoptionOperation(
+            proof,
+            ProofDatabase.Beta,
+            RlsScope.TransactionOrConnection
+        );
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        var connection = notes.Database.GetDbConnection();
+
+        await using var sibling = operation.Adopting<ConsumerDatabase>(connection);
+        var bodies = sibling.Notes.IgnoreQueryFilters().Select(row => row.Body);
+        Assert.Equal(["Alpha"], asynchronous ? await bodies.ToArrayAsync(Token) : bodies.ToArray());
+        Assert.Null(sibling.Database.CurrentTransaction);
+
+        await using var foreign = other.Adopting<ConsumerDatabase>(connection);
+        var read = asynchronous
+            ? await Record.ExceptionAsync(() =>
+                foreign.Notes.IgnoreQueryFilters().CountAsync(Token)
+            )
+            : Record.Exception(() => foreign.Notes.IgnoreQueryFilters().Count());
+        Assert.Contains(
+            "Begin the owning native PostgreSQL transaction",
+            Assert.IsType<InvalidOperationException>(read).Message,
+            StringComparison.Ordinal
+        );
+        var begin = asynchronous
+            ? await Record.ExceptionAsync(() => foreign.Database.BeginTransactionAsync(Token))
+            : Record.Exception(() => foreign.Database.BeginTransaction());
+        Assert.Equal(
+            "RLS requires an empty tenant baseline and successful tenant setup.",
+            Assert.IsType<InvalidOperationException>(begin).Message
+        );
+        Assert.Null(foreign.Database.CurrentTransaction);
+    }
+
     [Fact]
     public async Task ACallerSuppliedOpenConnectionStaysTransactionOnly()
     {

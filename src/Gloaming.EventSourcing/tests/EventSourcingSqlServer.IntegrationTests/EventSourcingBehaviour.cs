@@ -16,8 +16,8 @@ public sealed class SqlServerConcurrencyTests(SqlServerFixture sqlServer)
 public sealed class SqlServerEventHistoryReaderTests(SqlServerFixture sqlServer)
     : EventHistoryReaderTests(new SqlServerDatabase(sqlServer));
 
-public sealed class SqlServerGuardTests(SqlServerFixture sqlServer)
-    : GuardTests(new SqlServerDatabase(sqlServer));
+public sealed class SqlServerChangeDetectionTests(SqlServerFixture sqlServer)
+    : ChangeDetectionTests(new SqlServerDatabase(sqlServer));
 
 public sealed class SqlServerKeyConfigurationTests(SqlServerFixture sqlServer)
     : KeyConfigurationTests(new SqlServerDatabase(sqlServer));
@@ -39,6 +39,3 @@ public sealed class SqlServerRegenerationTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerRegistrationTests(SqlServerFixture sqlServer)
     : RegistrationTests(new SqlServerDatabase(sqlServer));
-
-public sealed class SqlServerSaveAdmissionTests(SqlServerFixture sqlServer)
-    : SaveAdmissionTests(new SqlServerDatabase(sqlServer));

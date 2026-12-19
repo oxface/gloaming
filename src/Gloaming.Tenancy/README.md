@@ -16,8 +16,8 @@ The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates ad
 For PostgreSQL row security keyed by the operation tenant, select the separate optional
 [Persistence/PostgreSQL adapter](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md).
 
-See the [native operation recipe](docs/composition.md) and its
-[cross-family composition proofs](../../tests/ContextComposition.Tests/CompositionTests.cs).
+See the [native operation recipe](docs/composition.md) and the
+[test that runs it](../../tests/ContextComposition.Tests/CompositionTests.cs).
 
 Library tests:
 

@@ -78,7 +78,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
     )
     {
         var services = new ServiceCollection();
-        InboxTestHost.Register(services, connection);
+        RenderServices.AddRendering(services, connection);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<RenderDbContext>();

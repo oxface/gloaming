@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.AdoptionTests;
+using static Gloaming.Messaging.Delivery.IntegrationTests.Rendering.RenderingSteps;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
 
