@@ -1,4 +1,8 @@
 #nullable enable
+abstract Gloaming.CommandReceipts.CommandReceiptStore.CreateTableSql() -> string!
+abstract Gloaming.CommandReceipts.CommandReceiptStore.InsertCommand(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, Gloaming.CommandReceipts.CommandReceiptContent! result) -> System.Data.Common.DbCommand!
+abstract Gloaming.CommandReceipts.CommandReceiptStore.LockAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.CommandReceipts.CommandReceiptStore.ReadCommand(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key) -> System.Data.Common.DbCommand!
 Gloaming.CommandReceipts.CommandReceiptConflictException
 Gloaming.CommandReceipts.CommandReceiptConflictException.CommandReceiptConflictException() -> void
 Gloaming.CommandReceipts.CommandReceiptContent
@@ -14,7 +18,10 @@ Gloaming.CommandReceipts.CommandReceiptKey.Equals(Gloaming.CommandReceipts.Comma
 Gloaming.CommandReceipts.CommandReceiptKey.Operation.get -> string!
 Gloaming.CommandReceipts.CommandReceiptKey.OperationId.get -> System.Guid
 Gloaming.CommandReceipts.CommandReceiptKey.ScopeKey.get -> string!
-Gloaming.CommandReceipts.CommandReceiptRules
+Gloaming.CommandReceipts.CommandReceiptStore
+Gloaming.CommandReceipts.CommandReceiptStore.AcquireAsync(System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.CommandReceipts.CommandReceiptContent?>!
+Gloaming.CommandReceipts.CommandReceiptStore.CommandReceiptStore() -> void
+Gloaming.CommandReceipts.CommandReceiptStore.RetainAsync(System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, Gloaming.CommandReceipts.CommandReceiptContent! result, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 override Gloaming.CommandReceipts.CommandReceiptContent.Equals(object? obj) -> bool
 override Gloaming.CommandReceipts.CommandReceiptContent.GetHashCode() -> int
 override Gloaming.CommandReceipts.CommandReceiptContent.ToString() -> string!
@@ -25,5 +32,3 @@ static Gloaming.CommandReceipts.CommandReceiptContent.operator !=(Gloaming.Comma
 static Gloaming.CommandReceipts.CommandReceiptContent.operator ==(Gloaming.CommandReceipts.CommandReceiptContent? left, Gloaming.CommandReceipts.CommandReceiptContent? right) -> bool
 static Gloaming.CommandReceipts.CommandReceiptKey.operator !=(Gloaming.CommandReceipts.CommandReceiptKey? left, Gloaming.CommandReceipts.CommandReceiptKey? right) -> bool
 static Gloaming.CommandReceipts.CommandReceiptKey.operator ==(Gloaming.CommandReceipts.CommandReceiptKey? left, Gloaming.CommandReceipts.CommandReceiptKey? right) -> bool
-static Gloaming.CommandReceipts.CommandReceiptRules.Replay(string! input, string! retainedInput, int formatVersion, string! retainedPayload) -> Gloaming.CommandReceipts.CommandReceiptContent!
-static Gloaming.CommandReceipts.CommandReceiptRules.ValidateInput(string! input, string? paramName = null) -> void
