@@ -85,12 +85,15 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
     private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 }
 
-public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
+// readCommittedSnapshot: false gives SQL Server's default for a new database, where a read waits
+// for a writer's open transaction and one statement reads no snapshot.
+public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommittedSnapshot = true)
+    : TestDatabase
 {
     public override DatabaseProvider Provider => DatabaseProvider.SqlServer;
 
     public override Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
-        sqlServer.CreateDatabaseAsync(cancellationToken);
+        sqlServer.CreateDatabaseAsync(readCommittedSnapshot, cancellationToken);
 
     public override DbContextOptionsBuilder Use(
         DbContextOptionsBuilder options,
@@ -116,6 +119,8 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer) : TestDatabase
         exception is SqlException { Number: 2627 or 2601 };
 
     public override bool DefaultCollationIgnoresCase => true;
+
+    public override bool ReadsWaitForWriters => !readCommittedSnapshot;
 
     public override IServiceCollection AddEntityFramework(IServiceCollection services) =>
         services.AddEntityFrameworkSqlServer();

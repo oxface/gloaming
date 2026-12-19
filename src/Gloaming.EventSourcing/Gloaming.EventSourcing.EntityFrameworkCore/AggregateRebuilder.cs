@@ -72,8 +72,9 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             return null;
 
         EventStreamValidation.ValidateExistingStream(observedStream, streamType);
-        // One statement read the header and the state row's metadata, so no append committed
-        // between them: ahead state is corruption. Repair never decodes the old body.
+        // The reader repeated this observation of the header and the state row's metadata, so no
+        // append committed between them: ahead state is corruption. Repair never decodes the old
+        // body.
         if (persistedStateRow is not null && persistedStateRow.Version > observedStream.Version)
             throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
