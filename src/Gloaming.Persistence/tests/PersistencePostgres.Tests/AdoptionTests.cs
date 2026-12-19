@@ -291,6 +291,62 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         Assert.Null(journal.Database.CurrentTransaction);
     }
 
+    // A failed commit leaves the outcome unknown to the caller; here the server rolled the
+    // transaction back at a deferred constraint. The owner's lifetime ends there too, so a
+    // retained adopter is rejected before any SQL and the native object can't be adopted again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailedOwnerCommitEndsTheLifetimeForRetainedAndNewAdopters(bool asynchronous)
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        await proof.AdminSqlAsync(
+            "ALTER TABLE workspace.journal ADD CONSTRAINT journal_text_once UNIQUE (text) DEFERRABLE INITIALLY DEFERRED",
+            Token
+        );
+        await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+        var notes = operation.Notes;
+        await notes.Database.OpenConnectionAsync(Token);
+        var connection = notes.Database.GetDbConnection();
+        var transaction = await notes.Database.BeginTransactionAsync(Token);
+        var native = transaction.GetDbTransaction();
+        await using var journal = operation.Adopting<JournalDatabase>(connection);
+        await journal.Database.UseTransactionAsync(native, Token);
+
+        // A second "Alpha" entry passes the policy and fails only the deferred check at commit.
+        journal.Entries.Add(new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Alpha" });
+        await journal.SaveChangesAsync(Token);
+        var commit = asynchronous
+            ? await Record.ExceptionAsync(() => transaction.CommitAsync(Token))
+            : Record.Exception(transaction.Commit);
+        Assert.Equal(
+            PostgresErrorCodes.UniqueViolation,
+            Assert.IsType<PostgresException>(commit).SqlState
+        );
+
+        journal.Entries.Add(new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Stale" });
+        var stale = asynchronous
+            ? await Record.ExceptionAsync(() => journal.SaveChangesAsync(Token))
+            : Record.Exception(() => journal.SaveChanges());
+        Assert.Contains(
+            Ended,
+            Assert.IsType<InvalidOperationException>(stale).Message,
+            StringComparison.Ordinal
+        );
+
+        await using var renewed = operation.Adopting<JournalDatabase>(connection);
+        var adoption = asynchronous
+            ? await Record.ExceptionAsync(() => renewed.Database.UseTransactionAsync(native, Token))
+            : Record.Exception(() => renewed.Database.UseTransaction(native));
+        Assert.Contains(
+            Unobserved,
+            Assert.IsType<InvalidOperationException>(adoption).Message,
+            StringComparison.Ordinal
+        );
+        Assert.Null(renewed.Database.CurrentTransaction);
+        Assert.Equal(0L, await AdminCountAsync(proof, "journal", "text", "Stale"));
+    }
+
     // The reuse case: Npgsql gives a new transaction on the same connection the same native
     // object, so a retained adopter's wrapper would otherwise reach the replacement. The guard
     // rejects saves, queries, savepoints, commit and rollback before any of them reach the server;
