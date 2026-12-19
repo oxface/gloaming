@@ -13,6 +13,11 @@ public abstract class CommandReceiptStore
     /// <summary>Called by a database package's store; see the class remarks.</summary>
     protected CommandReceiptStore() { }
 
+    /// <summary>The most UTF-8 bytes a receipt keeps of its comparison input and, separately,
+    /// of its result payload: 1 MiB (1,048,576 bytes). Larger text is refused before the lock,
+    /// the insert or construction; pass a digest or a reference instead.</summary>
+    public const int MaxTextBytes = 1024 * 1024;
+
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns.</summary>
     public abstract string CreateTableSql();
 
@@ -23,8 +28,8 @@ public abstract class CommandReceiptStore
     /// unchanged.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
     /// <paramref name="key"/> or <paramref name="input"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL or is not
-    /// well-formed UTF-16; refused before the lock.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL, is not
+    /// well-formed UTF-16 or exceeds <see cref="MaxTextBytes"/>; refused before the lock.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended, or the store
     /// refused the transaction or did not get its lock.</exception>
     /// <exception cref="CommandReceiptConflictException">The key's retained input
@@ -63,8 +68,9 @@ public abstract class CommandReceiptStore
     /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
     /// <paramref name="key"/>, <paramref name="input"/> or <paramref name="result"/> is
     /// null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL or is not
-    /// well-formed UTF-16; refused before the insert.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL, is not
+    /// well-formed UTF-16 or exceeds <see cref="MaxTextBytes"/>; refused before the
+    /// insert.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended.</exception>
     public async Task RetainAsync(
         DbTransaction transaction,
@@ -120,9 +126,9 @@ public abstract class CommandReceiptStore
         CommandReceiptContent result
     );
 
-    // Text a store would not keep exactly is refused before the lock and the insert, so no
-    // refused input is granted execution or stored: a retry with the same input would conflict
-    // and a different input could replay.
+    // Text a store would not keep exactly, or that exceeds the budget, is refused before the lock
+    // and the insert, so no refused input is granted execution or stored: a retry with the same
+    // input would conflict and a different input could replay.
     private static void ValidateInput(string input)
     {
         ArgumentNullException.ThrowIfNull(input);

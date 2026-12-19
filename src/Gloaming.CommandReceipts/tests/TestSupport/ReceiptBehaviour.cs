@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text;
 
 namespace Gloaming.CommandReceipts.TestSupport;
 
@@ -109,27 +110,30 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await AssertCountsAsync(1);
     }
 
-    /// <summary>Text no store keeps exactly: PostgreSQL text can't hold NUL, Npgsql refuses an
-    /// unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with U+FFFD.</summary>
-    public static TheoryData<string> UnstorableText =>
-        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
+    /// <summary>Text every store refuses: text no store keeps exactly (PostgreSQL text can't hold
+    /// NUL, Npgsql refuses an unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace
+    /// it with U+FFFD), and text one UTF-8 byte over the budget.</summary>
+    public static TheoryData<string> RefusedText =>
+        ["nul", "unpaired-high", "unpaired-low", "reversed-pair", "over-budget"];
 
     [Theory]
-    [MemberData(nameof(UnstorableText))]
-    public async Task InputNoStoreKeepsExactlyIsRefusedBeforeExecution(string name)
+    [MemberData(nameof(RefusedText))]
+    public async Task RefusedInputIsRefusedBeforeExecution(string name)
     {
-        string input = Unstorable(name);
+        string input = Refused(name);
         var key = Key();
         await using (var connection = await H.OpenAsync(Token))
         {
             await using var transaction = await H.BeginAsync(connection, Token);
             AssertRefused(
+                name,
                 "input",
                 await Assert.ThrowsAsync<ArgumentException>(() =>
                     H.Receipts.AcquireAsync(transaction, key, input, Token)
                 )
             );
             AssertRefused(
+                name,
                 "input",
                 await Assert.ThrowsAsync<ArgumentException>(() =>
                     H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
@@ -143,8 +147,8 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Theory]
-    [MemberData(nameof(UnstorableText))]
-    public async Task AResultNoStoreKeepsExactlyIsRefusedBeforeStorage(string name)
+    [MemberData(nameof(RefusedText))]
+    public async Task ARefusedResultIsRefusedBeforeStorage(string name)
     {
         var key = Key();
         await using (var connection = await H.OpenAsync(Token))
@@ -153,16 +157,27 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
             Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
             await InsertEffectAsync(transaction);
             AssertRefused(
+                name,
                 "payload",
-                Assert.Throws<ArgumentException>(() =>
-                    new CommandReceiptContent(1, Unstorable(name))
-                )
+                Assert.Throws<ArgumentException>(() => new CommandReceiptContent(1, Refused(name)))
             );
             // The caller disposes the transaction instead of committing it.
         }
 
         await AssertCountsAsync(0);
         Assert.Null(await ExecuteAsync(key, "input", new(1, "executed")));
+    }
+
+    [Fact]
+    public async Task InputAndResultAtTheBudgetAreKeptExactly()
+    {
+        string text = AtBudget();
+        var key = Key();
+
+        Assert.Null(await ExecuteAsync(key, text, new(1, text)));
+        var replayed = await ExecuteAsync(key, text, new(1, "second"));
+        Assert.Equal(text, replayed?.Payload);
+        await AssertCountsAsync(1);
     }
 
     [Fact]
@@ -285,24 +300,42 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     /// <summary>A new key in one scope and operation.</summary>
     protected static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
 
-    /// <summary>The text an <see cref="UnstorableText"/> case names. Theory data carries only the
+    /// <summary>The text a <see cref="RefusedText"/> case names. Theory data carries only the
     /// name, so the test data itself stays well-formed.</summary>
-    protected static string Unstorable(string name) =>
+    protected static string Refused(string name) =>
         name switch
         {
             "nul" => "in\0put",
             "unpaired-high" => "input\uD800",
             "unpaired-low" => "\uDC00input",
-            _ => "input\uDC00\uD800",
+            "reversed-pair" => "input\uDC00\uD800",
+            _ => AtBudget() + "x",
         };
 
-    /// <summary>Asserts the shared receipt text rule refused the named parameter.</summary>
-    protected static void AssertRefused(string parameter, ArgumentException error)
+    /// <summary>Well-formed text of exactly <see cref="CommandReceiptStore.MaxTextBytes"/> UTF-8
+    /// bytes in fewer UTF-16 code units: two-, three- and four-byte characters, padded with
+    /// ASCII.</summary>
+    protected static string AtBudget()
+    {
+        const string unit = "é€\uD83D\uDE00"; // 2 + 3 + 4 UTF-8 bytes
+        int repeats = CommandReceiptStore.MaxTextBytes / 9;
+        string text =
+            string.Concat(Enumerable.Repeat(unit, repeats))
+            + new string('a', CommandReceiptStore.MaxTextBytes - repeats * 9);
+        Assert.Equal(CommandReceiptStore.MaxTextBytes, Encoding.UTF8.GetByteCount(text));
+        return text;
+    }
+
+    /// <summary>Asserts the shared receipt text rule refused the named parameter for the named
+    /// <see cref="RefusedText"/> case.</summary>
+    protected static void AssertRefused(string name, string parameter, ArgumentException error)
     {
         Assert.Equal(parameter, error.ParamName);
         Assert.Equal(
             new ArgumentException(
-                "Receipt text must be well-formed UTF-16 and contain no NUL.",
+                name == "over-budget"
+                    ? "Receipt text must be at most 1048576 bytes in UTF-8."
+                    : "Receipt text must be well-formed UTF-16 and contain no NUL.",
                 parameter
             ).Message,
             error.Message

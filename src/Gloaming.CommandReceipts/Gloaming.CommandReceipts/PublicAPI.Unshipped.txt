@@ -3,6 +3,7 @@ abstract Gloaming.CommandReceipts.CommandReceiptStore.CreateTableSql() -> string
 abstract Gloaming.CommandReceipts.CommandReceiptStore.InsertCommand(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, string! input, Gloaming.CommandReceipts.CommandReceiptContent! result) -> System.Data.Common.DbCommand!
 abstract Gloaming.CommandReceipts.CommandReceiptStore.LockAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.CommandReceipts.CommandReceiptStore.ReadCommand(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key) -> System.Data.Common.DbCommand!
+const Gloaming.CommandReceipts.CommandReceiptStore.MaxTextBytes = 1048576 -> int
 Gloaming.CommandReceipts.CommandReceiptConflictException
 Gloaming.CommandReceipts.CommandReceiptConflictException.CommandReceiptConflictException() -> void
 Gloaming.CommandReceipts.CommandReceiptContent
