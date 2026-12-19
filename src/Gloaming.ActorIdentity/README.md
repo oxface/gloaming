@@ -13,8 +13,8 @@ public contract and dependencies; the family is not an umbrella runtime package.
 Each package README states its setup, errors, consumer obligations and what it does not support.
 The [executable consumer](../../samples/Wholesale/Api/README.md) demonstrates adoption.
 
-See the [native operation recipe](../Gloaming.Tenancy/docs/composition.md) and its
-[cross-family composition proofs](../../tests/ContextComposition.Tests/CompositionTests.cs).
+See the [native operation recipe](../Gloaming.Tenancy/docs/composition.md) and the
+[test that runs it](../../tests/ContextComposition.Tests/CompositionTests.cs).
 
 Library tests:
 
