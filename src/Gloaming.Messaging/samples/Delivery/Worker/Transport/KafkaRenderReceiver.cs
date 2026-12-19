@@ -20,11 +20,20 @@ public sealed class KafkaRenderReceiver(
     /// <summary>
     /// Builds a consumer subscribed to <paramref name="topic"/> that never commits or stores a
     /// position by itself, so only <see cref="ReceiveAsync"/> advances the group, and that
-    /// returns only records. The group, bootstrap servers, reset policy, credentials and TLS
-    /// stay with the host.
+    /// returns only records. The group, bootstrap servers, credentials and TLS stay with the
+    /// host. The host must also choose <see cref="ConsumerConfig.AutoOffsetReset"/>: it decides
+    /// where a group with no usable committed position starts, and so whether a record that
+    /// failed before its first position commit is received again.
     /// </summary>
+    /// <exception cref="ArgumentException">No reset policy is set.</exception>
     public static IConsumer<byte[], byte[]> CreateConsumer(ConsumerConfig config, string topic)
     {
+        if (config.AutoOffsetReset is null)
+            throw new ArgumentException(
+                "Choose ConsumerConfig.AutoOffsetReset; Confluent's default Latest skips retained work.",
+                nameof(config)
+            );
+
         var consumer = new ConsumerBuilder<byte[], byte[]>(
             new ConsumerConfig(new Dictionary<string, string>(config))
             {
@@ -128,22 +137,24 @@ public sealed class KafkaRenderReceiver(
     }
 
     /// <summary>
-    /// Receives one record at a time until cancelled or until a record fails. A failure,
-    /// including a permanently inadmissible record, stops the loop without processing later
-    /// records. A failure before <c>Commit(record)</c> leaves the position where it was; an
-    /// exception from that call leaves its outcome uncertain (see <see cref="ReceiveAsync"/>).
-    /// The consumer has already fetched past the record, so close it before receiving again. A
-    /// new consumer resumes from a usable committed position; without one, it starts where the
-    /// host's reset policy says, which skips the failed record unless that policy replays it.
+    /// Receives one record at a time on the calling thread until cancelled or until a record
+    /// fails. A failure, including a permanently inadmissible record, stops the loop without
+    /// processing later records. A failure before <c>Commit(record)</c> leaves the position
+    /// where it was; an exception from that call leaves its outcome uncertain (see
+    /// <see cref="ReceiveAsync"/>). The consumer has already fetched past the record, so close
+    /// it before receiving again. A new consumer resumes from a usable committed position;
+    /// without one, it starts where the host's reset policy says, which skips the failed record
+    /// unless that policy replays it.
     /// <see cref="IConsumer{TKey, TValue}.Consume(CancellationToken)"/> blocks the calling
-    /// thread while it waits, so run the loop on a thread of its own.
+    /// thread while it waits, and the loop waits for each intake on that thread too, so run it
+    /// on a thread of its own, as <see cref="KafkaIntakeWorker"/> does.
     /// </summary>
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public void Run(CancellationToken cancellationToken)
     {
         while (true)
         {
             var record = consumer.Consume(cancellationToken);
-            await ReceiveAsync(record, cancellationToken);
+            ReceiveAsync(record, cancellationToken).GetAwaiter().GetResult();
         }
     }
 

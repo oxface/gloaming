@@ -53,45 +53,39 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             );
 
         string receiver = await ReceiverAsync();
+        string group = Guid.NewGuid().ToString();
+        using (var consumer = KafkaRenderReceiver.CreateConsumer(kafka.Consumer(group), topic))
+        using (var intake = new KafkaIntakeHost(receiver, consumer))
+        {
+            await intake.StartAsync(Token);
+            try
+            {
+                // The loop calls Consume again only after the record's intake and position commit.
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                while (
+                    !intake.Worker.ExecuteTask!.IsCompleted
+                    && intake.Consumer.ConsumeThreads.Count < 2
+                )
+                    await Task.Delay(50, timeout.Token);
+            }
+            finally
+            {
+                // Stopping waits until the worker's Consume returns and it closes the consumer.
+                await intake.StopAsync(Token);
+            }
+
+            // A worker that ended with its own error fails here with that error.
+            await intake.Worker.ExecuteTask!;
+            Assert.True(intake.Consumer.Closed);
+            // Every Consume, including those after an intake that completed asynchronously, ran
+            // on the worker's own thread rather than on the thread pool.
+            Assert.Single(intake.Consumer.ConsumeThreads.Distinct());
+            Assert.Equal(0, intake.Consumer.PoolConsumes);
+        }
+
+        Assert.Equal(new Offset(1), await PositionAsync(group, topic));
         await using var provider = Rendering(receiver);
-        using var consumer = KafkaRenderReceiver.CreateConsumer(
-            kafka.Consumer(Guid.NewGuid().ToString()),
-            topic
-        );
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var loop = Task.Run(
-            () =>
-                new KafkaRenderReceiver(
-                    consumer,
-                    provider.GetRequiredService<IServiceScopeFactory>()
-                ).RunAsync(stop.Token),
-            Token
-        );
-        try
-        {
-            await using var observer = DeliveryRows.Create(receiver);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            while (!loop.IsCompleted && !await observer.Set<InboxRow>().AnyAsync(timeout.Token))
-                await Task.Delay(50, timeout.Token);
-        }
-        finally
-        {
-            // Stop the loop on every exit and wait until its Consume returns, so the consumer is
-            // never closed or disposed while the loop still uses it.
-            await stop.CancelAsync();
-            await loop.ConfigureAwait(
-                ConfigureAwaitOptions.SuppressThrowing
-                    | ConfigureAwaitOptions.ContinueOnCapturedContext
-            );
-        }
-
-        // Cancellation reaches the loop only at its next Consume, after the position commit. A
-        // loop that ended with its own error fails here with that error.
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => loop);
-        Assert.Equal(new Offset(1), Committed(consumer, topic));
-        consumer.Close();
-
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await using var exports = DeliveryRows.Create(sender);
         await using var rendering = RenderDbContext.Create(receiver);
@@ -242,21 +236,21 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         }
 
         string group = Guid.NewGuid().ToString();
-        await using var provider = Rendering(receiver);
         using (var consumer = KafkaRenderReceiver.CreateConsumer(kafka.Consumer(group), topic))
+        using (var intake = new KafkaIntakeHost(receiver, consumer))
         {
-            var intake = new KafkaRenderReceiver(
-                consumer,
-                provider.GetRequiredService<IServiceScopeFactory>()
-            );
-            // Bounded, so a loop that skips the record and waits for more work fails the proof.
+            // Bounded, so a loop that skips the record and waits for more work fails the proof:
+            // the host then stops on this token and the worker ends without a fault.
             using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
             bounded.CancelAfter(TimeSpan.FromSeconds(30));
+            // Under StopHost, the host stops itself and rethrows the worker's fault.
             await Assert.ThrowsAsync<InvalidDataException>(() => intake.RunAsync(bounded.Token));
-            Assert.Equal(Offset.Unset, Committed(consumer, topic));
-            consumer.Close();
+            Assert.False(bounded.IsCancellationRequested, "The host did not stop itself.");
+            Assert.True(intake.Worker.ExecuteTask!.IsFaulted);
+            Assert.True(intake.Consumer.Closed);
         }
 
+        Assert.Equal(Offset.Unset, await PositionAsync(group, topic));
         await using (var observer = DeliveryRows.Create(receiver))
             Assert.Empty(await observer.Set<InboxRow>().ToArrayAsync(Token));
 
@@ -266,59 +260,18 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         restarted.Close();
     }
 
-    [Theory]
-    [InlineData(AutoOffsetReset.Earliest, true)]
-    [InlineData(null, false)]
-    public async Task WithoutACommittedPositionOnlyAReplayingResetPolicyRedeliversAFailedRecord(
-        AutoOffsetReset? reset,
-        bool replays
-    )
+    [Fact]
+    public void ConsumerCreationRequiresAnExplicitResetPolicy()
     {
-        string receiver = await ReceiverAsync();
-        string topic = await kafka.TopicAsync();
-        using var producer = Producer();
-        var foreign = Record(Render());
-        Replace(foreign.Headers, "producer-module", Encoding.UTF8.GetBytes("billing"));
-        await producer.ProduceAsync(topic, foreign, Token);
-
-        string group = Guid.NewGuid().ToString();
-        await using var provider = Rendering(receiver);
-        using (var consumer = KafkaRenderReceiver.CreateConsumer(kafka.Consumer(group), topic))
-        {
-            using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            bounded.CancelAfter(TimeSpan.FromSeconds(30));
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new KafkaRenderReceiver(
-                    consumer,
-                    provider.GetRequiredService<IServiceScopeFactory>()
-                ).RunAsync(bounded.Token)
-            );
-            Assert.Equal(Offset.Unset, Committed(consumer, topic));
-            consumer.Close();
-        }
-
-        // The group has no committed position, so the restarted member's reset policy decides
-        // where it starts. Latest starts at the end of the partition whenever the member resets,
-        // so publish until a record arrives.
-        var config = kafka.Consumer(group);
-        config.AutoOffsetReset = reset;
-        using var restarted = KafkaRenderReceiver.CreateConsumer(config, topic);
-        var publisher = new KafkaExportPublisher(producer, topic);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        ConsumeResult<byte[], byte[]>? next = null;
-        while (next is null)
-        {
-            await publisher.PublishAsync(Render(), timeout.Token);
-            next = restarted.Consume(TimeSpan.FromSeconds(1));
-        }
-
-        if (replays)
-            Assert.Equal(new Offset(0), next.Offset);
-        else
-            Assert.True(next.Offset > new Offset(0), $"Restarted at offset {next.Offset}.");
-
-        restarted.Close();
+        // Without a usable committed position, the reset policy decides whether a failed record
+        // is received again, so the host must choose it.
+        var failure = Assert.Throws<ArgumentException>(() =>
+            KafkaRenderReceiver.CreateConsumer(
+                new ConsumerConfig { GroupId = "g" },
+                "exports.render"
+            )
+        );
+        Assert.Equal("config", failure.ParamName);
     }
 
     public static TheoryData<string> Defects =>
@@ -457,6 +410,18 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             .Committed([new TopicPartition(topic, 0)], TimeSpan.FromSeconds(10))
             .Single()
             .Offset;
+
+    // Reads the group's committed position from the broker, without joining the group.
+    private async Task<Offset> PositionAsync(string group, string topic)
+    {
+        using var admin = new AdminClientBuilder(
+            new AdminClientConfig { BootstrapServers = kafka.BootstrapServers }
+        ).Build();
+        var groups = await admin.ListConsumerGroupOffsetsAsync([
+            new ConsumerGroupTopicPartitions(group, [new TopicPartition(topic, 0)]),
+        ]);
+        return groups.Single().Partitions.Single().Offset;
+    }
 
     private async Task<string> ReceiverAsync()
     {
