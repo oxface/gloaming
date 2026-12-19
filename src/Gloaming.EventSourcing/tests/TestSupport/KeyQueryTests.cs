@@ -90,7 +90,7 @@ public abstract class KeyQueryTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MissingReferenceKeyKeepsTheReadersExistingFailureContract(bool history)
+    public async Task AMissingReferenceKeyFailsTheReadAndTracksNothing(bool history)
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var options = provider

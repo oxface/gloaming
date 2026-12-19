@@ -7,8 +7,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
-// SQLite has no server-side sleep to hold an executing replacement, so the rebuild cancellation
-// proof is not derived here; see RebuildCancellationTests.
+// A single writer cannot run the competitor that holds the rebuild's row lock, so the rebuild
+// cancellation proof is not derived here; see RebuildCancellationTests.
 public sealed class SqliteAppendTests(SqliteFixture sqlite)
     : AppendTests(new SqliteDatabase(sqlite));
 

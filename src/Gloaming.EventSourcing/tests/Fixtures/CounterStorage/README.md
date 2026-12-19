@@ -15,7 +15,9 @@ the consumer's per database: jsonb on PostgreSQL, text through a value converter
 mapping holds no command path or business policy.
 
 The storage tests use it for encoding faults, JSON lifetime, provided-store version capture,
-alternate ownership prefixes and default-envelope compatibility. Wholesale owns append
-concurrency, rollback, bounded reads, history-dependent decisions and checked-in migrations.
+expected versions, alternate ownership prefixes and default-envelope compatibility. Append
+concurrency, rollback and bounded history reads are proven by the behaviour suite's other
+classes on their own [ledger fixture](../../TestSupport/RebuildConsumer.cs); Wholesale owns
+history-dependent decisions and checked-in migrations.
 See the [native EF package](../../../Gloaming.EventSourcing.EntityFrameworkCore/README.md) for
 append/rebuild responsibilities and limits.

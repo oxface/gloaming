@@ -792,7 +792,7 @@ public sealed class StagedParticipationTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    // Reports a natively ended transaction as Npgsql 10 does: a committed or rolled-back one keeps
+    // Reports a natively ended transaction as Npgsql does: a committed or rolled-back one keeps
     // its connection but refuses its isolation level, and a disposed one refuses both.
     private sealed class FakeDbTransaction(DbConnection? connection, IsolationLevel isolation)
         : DbTransaction
