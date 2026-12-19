@@ -5,8 +5,9 @@ Gloaming.Json payload admission, EF Core Relational and DI abstractions. It does
 the save coordinator, a database provider, tenancy, business Contracts or an event codec.
 PostgreSQL, SQL Server and SQLite are the verified runtimes; the
 [database support table](../../../docs/compatibility.md#database-support) states each database's
-limits, among them that `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
-through `DbException.SqlState`, which SqlClient leaves null.
+limits, among them that the single-argument `EventStreamConflicts.IsStreamConflict` recognizes a
+lost insert only through `DbException.SqlState`, which SqlClient leaves null, so SQL Server needs
+an `IUniqueViolationClassifier`.
 
 ## Model and save boundary
 
