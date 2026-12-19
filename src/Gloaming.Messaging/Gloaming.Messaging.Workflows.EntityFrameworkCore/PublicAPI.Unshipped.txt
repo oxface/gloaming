@@ -49,6 +49,7 @@ static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowModelBuilderExte
 static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowServiceCollectionExtensions.AddWorkflow<TDbContext, TStart, TState>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>! definition) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Workflows.WorkflowContext.operator !=(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
 static Gloaming.Messaging.Workflows.WorkflowContext.operator ==(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
-static Gloaming.Messaging.Workflows.WorkflowTurn<TState>.Complete(TState! state) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
-static Gloaming.Messaging.Workflows.WorkflowTurn<TState>.Request(TState! state, Gloaming.Messaging.OutgoingMessage! command, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
-static Gloaming.Messaging.Workflows.WorkflowTurn<TState>.WaitForInput(TState! state, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
+Gloaming.Messaging.Workflows.WorkflowTurn
+static Gloaming.Messaging.Workflows.WorkflowTurn.Complete<TState>(TState! state) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
+static Gloaming.Messaging.Workflows.WorkflowTurn.Request<TState>(TState! state, Gloaming.Messaging.OutgoingMessage! command, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
+static Gloaming.Messaging.Workflows.WorkflowTurn.WaitForInput<TState>(TState! state, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!

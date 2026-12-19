@@ -84,7 +84,7 @@ public sealed class WorkspaceMethods
 
         return reply.Succeeded
             ? Request(context, state, "activate", "activated")
-            : WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "create-refused" });
+            : WorkflowTurn.Complete(state with { Phase = "create-refused" });
     }
 
     private WorkflowTurn<WorkspaceState> Inspected(
@@ -97,7 +97,7 @@ public sealed class WorkspaceMethods
         Validate(state, reply);
         return reply.Succeeded
             ? Request(context, state, "activate", "activated")
-            : WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "inspect-refused" });
+            : WorkflowTurn.Complete(state with { Phase = "inspect-refused" });
     }
 
     private WorkflowTurn<WorkspaceState> Activated(
@@ -109,11 +109,11 @@ public sealed class WorkspaceMethods
         Invocations.Add("activated");
         Validate(state, reply);
         if (reply.Succeeded)
-            return WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "ready" });
+            return WorkflowTurn.Complete(state with { Phase = "ready" });
 
         return state.Created
             ? Request(context, state, "release", "released")
-            : WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "activation-refused" });
+            : WorkflowTurn.Complete(state with { Phase = "activation-refused" });
     }
 
     private WorkflowTurn<WorkspaceState> Released(
@@ -125,14 +125,8 @@ public sealed class WorkspaceMethods
         Invocations.Add("released");
         Validate(state, reply);
         return reply.Succeeded
-            ? WorkflowTurn<WorkspaceState>.Complete(state with { Phase = "compensated" })
-            : WorkflowTurn<WorkspaceState>.WaitForInput(
-                state with
-                {
-                    Phase = "release-refused",
-                },
-                "retry-release"
-            );
+            ? WorkflowTurn.Complete(state with { Phase = "compensated" })
+            : WorkflowTurn.WaitForInput(state with { Phase = "release-refused" }, "retry-release");
     }
 
     private WorkflowTurn<WorkspaceState> Retry(
@@ -151,7 +145,7 @@ public sealed class WorkspaceMethods
         string action,
         string continueAt
     ) =>
-        WorkflowTurn<WorkspaceState>.Request(
+        WorkflowTurn.Request(
             state with
             {
                 Phase = action,
