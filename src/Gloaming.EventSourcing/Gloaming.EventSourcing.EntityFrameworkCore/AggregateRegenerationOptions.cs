@@ -8,4 +8,11 @@ public sealed record AggregateRegenerationOptions
 
     /// <summary>Nonnegative delay before a recognized conflict is retried in a fresh attempt.</summary>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.Zero;
+
+    /// <summary>
+    /// The database's unique-violation rule, which recognizes a lost insert of missing state as
+    /// a conflict. Null recognizes SQLSTATE 23505 only, as Npgsql reports it; set it on SQL
+    /// Server. SQLite needs none: its single writer prevents the race.
+    /// </summary>
+    public IUniqueViolationClassifier? UniqueViolations { get; init; }
 }

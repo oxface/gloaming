@@ -55,7 +55,12 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken.ThrowIfCancellationRequested();
 
                 attempts++;
-                var (result, retryable) = await AttemptAsync(id, attempts, cancellationToken);
+                var (result, retryable) = await AttemptAsync(
+                    id,
+                    attempts,
+                    options.UniqueViolations,
+                    cancellationToken
+                );
 
                 capturedHead = result.CapturedHead;
                 if (!retryable || attempts == maxAttempts)
@@ -77,6 +82,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     private async Task<(AggregateRegenerationResult Result, bool Retryable)> AttemptAsync(
         Guid id,
         int attempt,
+        IUniqueViolationClassifier? uniqueViolations,
         CancellationToken cancellationToken
     )
     {
@@ -136,7 +142,11 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
             retryable =
                 !committing
                 && failure is DbUpdateException save
-                && EventStreamConflicts.IsStreamConflict(save)
+                && (
+                    uniqueViolations is null
+                        ? EventStreamConflicts.IsStreamConflict(save)
+                        : EventStreamConflicts.IsStreamConflict(save, uniqueViolations)
+                )
                 && save.Entries.All(entry => ReferenceEquals(entry.Context, database));
 
             var status =
