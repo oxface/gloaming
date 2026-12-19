@@ -62,7 +62,7 @@ without another push. For an external fork, the maintainer reviews the diff, inc
 workflow and build changes, before approving a run. Run fork validation only on standard
 GitHub-hosted runners with read-only credentials and no repository secrets.
 
-`Repository integrity` must actually pass for the current PR head before completing PR delivery.
+`ci / required` must actually pass for the current PR head before completing PR delivery.
 Use the same required check for maintainer and invited PRs. Choose any wider validation by
 the risk of the change, not by its author. Report checks that did not run or did not pass.
 The maintainer reviews outside patches and performs all merges; agents must not merge or

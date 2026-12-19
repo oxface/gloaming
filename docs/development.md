@@ -43,45 +43,68 @@ name; the [test guide](../tests/README.md#suites) lists them.
 
 | Task | Command |
 | --- | --- |
-| Build the full solution | `dotnet build Gloaming.slnx --no-restore` |
+| Build the full solution | `npm run build` |
 | Run the Fast suite (`*.Tests`) | `npm test` |
 | Run the Library suite (`*.IntegrationTests`) | `npm run test:integration` |
-| Run the Wholesale system and browser suite | `npm run test:wholesale` |
+| Run the Wholesale system and browser suite | `npm run test:app` |
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
-| Run the Fast suite and tooling checks | `npm run verify` |
-| Run the performance suites | `npm run perf` |
+| Pack the libraries and run the package smoke | `npm run package` |
+| Run the formatting, style, analyzer and tooling checks | `npm run verify` |
+| Run the performance suites | `npm run test:extended` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
 `npm run nx -- show projects -t test` and `npm run nx -- show projects -t performance`
-list the selectable projects. Nx builds a selected project's dependencies before its tests.
-
-[Validate pull requests and main](../.github/workflows/ci.yml) runs on ready PRs and pushes
-to `main`. It runs the repository checks, every Fast and Library test, and the NuGet pack
-plus the PackageSmoke consumer against those archives. The required
-`Repository integrity` job passes only when every other job passed. Drafts and closed PRs
-run no jobs, and their skipped gate never reports under the required name, because branch
-protection counts a skipped job under that name as passing. GitHub shows a skipped job's
-`name` expression unevaluated; evaluated, it would read `Repository integrity (deferred)`.
-A same-repository Release Please PR (any `release-please--` branch) also runs the
-[Wholesale system and browser suite](../.github/workflows/wholesale.yml). For a
-`release-please--` branch, even a fork's, `Repository integrity` fails unless that suite
-passed. Merging it publishes without waiting for the suites again: the merge's `main` push
-runs this workflow, but the release run does not depend on it. The release run packs the tag
-and runs PackageSmoke on those archives before publishing them. See
-[release operations](releases.md).
-
-[Nightly validation](../.github/workflows/nightly.yml) runs the Wholesale suite on `main`
-every night. To run it on demand, open that workflow in **Actions** and select
-**Run workflow**. Its `performance` option also runs the performance suites (currently only
-Messaging) and uploads their reports without a pass/fail threshold.
+list the selectable projects. Outside CI, Nx builds a selected project's dependencies before
+its tests. Set `NX_BASE` to a commit, for example `NX_BASE=origin/main npm test`, to run only
+the projects that Nx finds affected by the commits since it, as CI does on a pull request.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
-also needs the browser prerequisites below. The package smoke has its own prerequisites; see
-[package candidates and smoke](#package-candidates-and-smoke).
+also needs the browser prerequisites below. The package smoke and the link check run their
+containers on Docker too.
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
 [SDK installer](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)
 can install the version selected by global.json. Keep SDK selection explicit.
+
+## CI
+
+[CI](../.github/workflows/ci.yml) calls the shared validation workflow of
+[`oxface/workflows`](https://github.com/oxface/workflows/blob/main/docs/adoption.md), pinned to a
+commit, which runs the repository commands above. It runs on pull requests that are ready
+for review and on every push to `main`. A draft or closed pull request runs nothing: its run
+reports one skipped `ci` check, never the required check, so a pull request's head has no
+result until it is ready.
+Editing a ready pull request reruns CI only when the title changed. A newer push to a pull
+request cancels its older run; runs of `main` pushes are never cancelled, so every merge gets a
+result of its own.
+
+| Job | Runs | Checks |
+| --- | --- | --- |
+| `checks` | `npm run verify` | The pull request title ([`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request)) and the commit messages ([`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), with [`commitlint.config.mjs`](../commitlint.config.mjs)), then C# formatting, code style and analyzers and the [repository tooling check](../eng/repository/README.md) |
+| `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with warnings as errors. The test jobs restore its outputs and do not build |
+| `test` | `npm test` | The Fast suite |
+| `integration` | `npm run test:integration` | The Library suite |
+| `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI, trusting the development certificate and installing Chromium |
+| `package` | `npm run package` | Packs every library, requires exactly the shipping packages and their symbols, and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) on those archives |
+| `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
+
+On an ordinary pull request, each test command runs the projects of its suite that Nx finds
+affected between the pull request's base and the commit under test. Nx counts
+`Directory.Build.props`, `Directory.Packages.props` and `global.json` as inputs of every
+project, and [Architecture.Tests](../tests/Architecture.Tests/project.json) depends on every
+project because it reads their project files. A test that reads another project's files without
+referencing that project is not selected by a change to them. A push to `main` and a Release
+Please pull request (any `release-please--` branch) run the Fast, Library and Wholesale suites
+in full, and the release pull request's run is the release validation
+([release operations](releases.md)).
+
+[Nightly](../.github/workflows/nightly.yml) builds `main` every night and runs
+`npm run test:extended`, the performance suites, which report without a pass/fail threshold. To
+run another command on demand, open that workflow in **Actions**, select **Run workflow** and
+enter it, for example `test:app`. Test reports, Wholesale diagnostics and performance reports
+are kept as run artifacts for 7 days ([test reports](../tests/README.md#reports)).
+
+Actions are pinned to a full commit SHA; the repository's Actions settings require it.
 
 ## Native provider and process tests
 
@@ -117,9 +140,9 @@ The [AppHost guide](../samples/Wholesale/AppHost/README.md) covers Aspire, OIDC,
 and browser prerequisites. The runtime suite uses actual processes and containers:
 
 ~~~bash
-dotnet build samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj
+npm run build
 pwsh samples/Wholesale/SystemTests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
-npm run test:wholesale -- --excludeTaskDependencies
+npm run test:app
 ~~~
 
 Run local runtime graphs sequentially: container-network teardown can disturb another graph.
@@ -127,29 +150,30 @@ The Wholesale test host waits for Aspire cleanup during normal shutdown. Develop
 stays in its named volume.
 
 Use the AppHost guide's trust instructions for Linux browser and HTTPS tests. To retain
-diagnostics locally, create a results directory, set `WHOLESALE_RUNTIME_RESULTS` to its
-path, and append `--results-directory="$WHOLESALE_RUNTIME_RESULTS" --report-xunit-trx
---report-xunit-markdown` after `--` on the suite command. This retains AppHost state and
-recent logs alongside the Playwright traces and native test reports.
+diagnostics locally, set `CI_REPORTS_DIR` to a directory: the suite writes its native test
+reports to `system/` there and keeps AppHost state and recent logs beside the Playwright traces.
 
 ## Package candidates and smoke
 
-The [package guide](../eng/release/README.md) packs candidates with the native SDK. The
-[PackageSmoke consumer](../tests/PackageSmoke/README.md) then restores every packed library
-from that folder at its committed version, builds with warnings as errors and runs one
-PostgreSQL round trip; it needs a disposable PostgreSQL server. Applications consume published
-packages from NuGet.org; no custom local-feed service is needed.
+`npm run package` packs every library into `.artifacts/packages`, requires exactly each
+shipping package and its symbols at the committed version, starts a disposable PostgreSQL
+container on Docker and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md)
+against the archives: it restores every packed library at its committed version into a fresh
+NuGet cache, builds with warnings as errors and runs one PostgreSQL round trip. The
+[package guide](../eng/release/README.md) covers the pack arguments. Applications consume
+published packages from NuGet.org; no custom local-feed service is needed.
 
 For a new consuming application, start with
 [modular monolith patterns](../modular-monolith-patterns/README.md).
 
 ## Repository checks
 
-The [repository tooling](../eng/repository/README.md) checks verify tooling, the suite
-assignment of every test project, workflow action pins, and the local links in the
-repository's Markdown; `npm run verify` runs them with the Fast suite. Ignored local notes do
-not participate in published documentation. Project files are left to the .NET restore and
-build that CI runs: restore fails on a missing solution project, and the build fails on a
+`npm run verify` runs the checks of the CI `checks` job except the title and commit-message
+lints: C# formatting, code style and analyzers, then the
+[repository tooling check](../eng/repository/README.md) of tooling, the suite assignment of
+every test project, image pins and the local links in the repository's Markdown. Ignored local
+notes do not participate in published documentation. Project files are left to the .NET
+restore and build: restore fails on a missing solution project, and the build fails on a
 missing `Import` or `ProjectReference`. The native .NET checks run from the root:
 
 ~~~bash
@@ -158,9 +182,9 @@ dotnet format style Gloaming.slnx --verify-no-changes --no-restore
 dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
 ~~~
 
-CSharpier checks all C# from the root, including the PackageSmoke consumer, and
-runs in every CI repository check. Formatter upgrades are deliberate: Renovate does not update
-CSharpier, so a version bump lands with its reformat in one PR.
+CSharpier checks all C# from the root, including the PackageSmoke consumer. Formatter upgrades
+are deliberate: Renovate does not update CSharpier, so a version bump lands with its reformat in
+one PR.
 
 Inspect Nx's MSBuild graph with `npm run graph`. See the
 [Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection) for how Nx runs

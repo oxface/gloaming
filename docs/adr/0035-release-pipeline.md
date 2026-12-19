@@ -26,27 +26,30 @@ package metadata own versions and package selection; the version source is in
 
 ### Validate once, on the release PR
 
-The same-repository Release Please PR runs every check an ordinary PR runs, including the
-Fast and Library suites and the NuGet pack with PackageSmoke, plus the Wholesale system/browser
-suite; [test suites and CI layers](0039-test-suites-and-ci-layers.md) owns the workflows and
-the `Repository integrity` gate. Squash-merging that green PR is the maintainer's publication
-decision, after confirming that the successful run validated the current `main` and the current
-PR head ([release operations](../releases.md#from-pr-to-publish)). Publication does not wait for
+The same-repository Release Please PR runs every check an ordinary PR runs, and every suite in
+full rather than only the affected ones: Fast, Library and the Wholesale system/browser suite,
+plus the NuGet pack with PackageSmoke; [test suites and CI layers](0039-test-suites-and-ci-layers.md)
+owns the workflows and the required `ci / required` check. Squash-merging that green PR is the
+maintainer's publication decision, after confirming that the successful run validated the
+current `main` and the current PR head
+([release operations](../releases.md#from-pr-to-publish)). Publication does not wait for
 the merge commit's `main`-push validation, and there is no per-release environment approval: the
 release PR is the only review gate.
 
 ### Tag, pack, smoke, publish, announce
 
 One [`release.yml`](../../.github/workflows/release.yml) workflow runs Release Please on every
-`main` push. For a merged release PR, Release Please creates the tag immediately with a draft
+`main` push, through the shared release workflow of `oxface/workflows`. For a merged release PR,
+Release Please creates the tag immediately with a draft
 GitHub Release (`draft` with `force-tag-creation` in the
 [Release Please config](../../release-please-config.json)). The same run then:
 
-1. packs the libraries from the tag with the
-   [reusable NuGet package workflow](../../.github/workflows/nuget-packages.yml), which fails
+1. packs the libraries from the tag with `npm run package`
+   ([package tooling](../../eng/release/README.md)), which fails
    unless the committed version matches the tag and the pack produced exactly each shipping
    package and its symbols;
-2. runs the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) on those archives;
+2. runs the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) on those archives, in
+   the same command;
 3. publishes those archives to NuGet with trusted publishing;
 4. publishes the draft GitHub Release, only after the registry upload succeeded.
 

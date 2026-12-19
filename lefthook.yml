@@ -6,13 +6,13 @@ pre-commit:
     - name: csharpier
       glob: "*.{cs,csx,config,csproj,props,targets,slnx,xml}"
       run: dotnet csharpier check --include-generated {staged_files}
-    - name: references
+    - name: links
       glob: "*.md"
       # From the repository root: Git hooks export GIT_DIR, which makes Git treat the working
       # directory as the top of the work tree.
-      run: node eng/repository/check-references.ts
+      run: node eng/repository/links.ts
 
 commit-msg:
   jobs:
     - name: commitlint
-      run: ./eng/repository/node_modules/.bin/commitlint --config eng/repository/commitlint.config.mjs --edit {1}
+      run: ./eng/repository/node_modules/.bin/commitlint --edit {1}
