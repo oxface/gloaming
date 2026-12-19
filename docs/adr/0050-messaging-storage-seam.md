@@ -1,10 +1,6 @@
 # 0050: Messaging storage seam
 
-Date: 2026-12-15. Status: Accepted. In effect on `main`: everything except the Messaging shared
-sequences. Pending: the outbox dispatcher and inbox processor bases in `Gloaming.Messaging`;
-until they land, each Messaging database package carries its own copy of those sequences, a
-known exception to [0049](0049-package-boundaries-without-friend-access.md)'s rule against
-copies. The receipt store base in `Gloaming.CommandReceipts` is in effect.
+Date: 2026-12-15. Status: Implemented.
 
 ## Context
 
@@ -146,7 +142,8 @@ abstract base class whose protected steps Gloaming's database packages implement
 EF Core can express fully gets no database package.
 
 For Messaging, the outbox dispatch sequence and the inbox processing sequence live in
-`Gloaming.Messaging` as two abstract bases (pending, as the status line says): the base holds
+`Gloaming.Messaging` as two abstract bases, `OutboxDispatcher<TStore>` and
+`InboxProcessor<TStore>`: the base holds
 the control flow, the failure decisions, instrumentation, logging and exception wrapping, and
 each step is one database's statements, for example claiming one row, completing it, or
 reading and recording its failure counts under the row or database lock. Each database
@@ -224,14 +221,17 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   failures, the dead-letter records, pages and queries, the two accounting exceptions,
   `OutboxCompletionException`, `OutboxBacklogSnapshot` and `MessagingFailureCodes`;
 - `StorageTable`, the validated schema and table identity;
-- the abstract dispatcher and processor bases that hold the shared sequences (pending, as the
-  status line says);
-- the shared rules that each database package calls and that never call back:
-  `MessagingFailureRules` normalizes failure decisions and validates retry delays;
-  `RetainedEnvelope` rebuilds retained envelopes through current admission;
+- the abstract `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` bases that hold the
+  shared sequences, and the types their steps exchange: `RetainedOutgoing` and
+  `RetainedIncoming` (a claimed or locked row's stored values, the envelope as text, which the
+  base rebuilds through current admission), `FailureCounts` and `AccountedFailure`. The attempt
+  instrumentation and the normalization of failure decisions are internal to
+  `Gloaming.Messaging`, used only by the bases;
+- the shared rules that never call back into storage: `MessagingFailureRules` validates
+  failure codes and retry delays, which the bases apply to every decision;
   `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
   each database package keeps the paging SQL; `MessagingStorageRules` admits dispatcher and
-  processor options and retention batch sizes;
+  processor options, which the bases and each registration apply, and retention batch sizes;
 - the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
   `WorkflowSnapshot<TState>` and `WorkflowStatus`, which use only `IncomingMessage`.
 
@@ -252,7 +252,7 @@ stays free of DI.
 
 | Package | References | Contents |
 | --- | --- | --- |
-| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts, rules and sequence bases (pending) above. |
+| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts, rules and sequence bases above. |
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, Microsoft.Data.Sqlite | The same for SQLite. |
@@ -279,7 +279,10 @@ Messaging storage packages, 1,622 of SQL Server's 2,017 non-blank lines (80%) an
 SQLite's 1,952 (76%) match PostgreSQL's 1,918, and 1,414 are the same in all three, 896 of them
 neither comments nor punctuation alone. What differs is each step's statements, parameter
 binding and row mapping, and the isolation each database begins with; the control flow around
-them is the same. The counts come from a prefix-normalized GNU `diff` (its longest common
+them is the same. With the bases, measured the same way, the dispatcher and processor files
+hold 315 non-blank lines on PostgreSQL and 335 on SQL Server and SQLite; the 138 code lines
+still the same in all three are usings, step signatures, constructors, parameter binding, row
+mapping and the statement text each database owns. The counts come from a prefix-normalized GNU `diff` (its longest common
 subsequence, so a line counts once and in order), run in bash from the repository root; `code`
 counts lines that are neither comments nor punctuation alone:
 

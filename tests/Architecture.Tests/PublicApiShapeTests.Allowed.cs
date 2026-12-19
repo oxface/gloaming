@@ -115,6 +115,9 @@ public sealed partial class PublicApiShapeTests
             "R1 Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions.AddOutboxWorker<TStore>(services, options, openConnection) parameter openConnection: delegate"
         ] = HostingCard,
         [
+            "R1 Gloaming.Messaging.InboxProcessor<TStore>..ctor(options, failurePolicies, logger) parameter failurePolicies: delegate"
+        ] = HostingCard,
+        [
             "R1 Gloaming.Messaging.Postgres.PostgresInboxProcessor<TStore>..ctor(table, options, failurePolicies, logger) parameter failurePolicies: delegate"
         ] = HostingCard,
         [

@@ -100,7 +100,12 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
-        InboxRows.IdentityParameters(compare, subscriptionKey, message);
+        InboxRows.IdentityParameters(
+            compare,
+            subscriptionKey,
+            message.ProducerKey,
+            message.MessageId
+        );
         bool sameEnvelope;
         await using (var reader = await compare.ExecuteReaderAsync(cancellationToken))
         {

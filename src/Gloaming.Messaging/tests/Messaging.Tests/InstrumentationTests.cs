@@ -4,8 +4,9 @@ using Gloaming.Messaging.TestSupport;
 
 namespace Gloaming.Messaging.Tests;
 
-// The public attempt API emits the same native signals the PostgreSQL provider suites prove end
-// to end. Names stay literal here so a renamed constant fails instead of following along.
+// The internal attempt type that the dispatcher and processor bases use emits the same native
+// signals the PostgreSQL provider suites prove end to end. Names stay literal here so a renamed
+// constant fails instead of following along.
 public sealed class InstrumentationTests
 {
     private const string Parent = "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01";
@@ -154,22 +155,19 @@ public sealed class InstrumentationTests
     }
 
     [Theory]
-    [InlineData("dispatch", MessagingCompletion.Processed)]
-    [InlineData("process", MessagingCompletion.Published)]
-    [InlineData("process", MessagingCompletion.ClaimLost)]
-    [InlineData("dispatch", (MessagingCompletion)0)]
-    [InlineData("process", (MessagingCompletion)4)]
-    public void ACompletionOutsideTheOperationIsRejected(
-        string operation,
-        MessagingCompletion completion
-    )
+    [InlineData("dispatch", (int)MessagingCompletion.Processed)]
+    [InlineData("process", (int)MessagingCompletion.Published)]
+    [InlineData("process", (int)MessagingCompletion.ClaimLost)]
+    [InlineData("dispatch", 0)]
+    [InlineData("process", 4)]
+    public void ACompletionOutsideTheOperationIsRejected(string operation, int completion)
     {
         using var probe = new MessagingTelemetryProbe();
 
         using (var attempt = Start(operation, envelope: true))
         {
             var failure = Assert.Throws<ArgumentOutOfRangeException>(() =>
-                attempt.Complete(completion)
+                attempt.Complete((MessagingCompletion)completion)
             );
             Assert.Equal("completion", failure.ParamName);
         }

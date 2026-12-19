@@ -1,11 +1,11 @@
 using System.Data.Common;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>One SQLite inbox processing step from one inbox table, in the caller's transaction.</summary>
 /// <remarks>
+/// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its SQLite statements.
 /// The step's first statement takes the database write lock, so the caller's transaction holds the
 /// delivery as the only writer through the handler, completion and the caller's commit; every other
 /// writer on the database, business writes included, waits up to its connection's busy timeout. Keep
@@ -15,12 +15,9 @@ namespace Gloaming.Messaging.Sqlite;
 /// <see cref="SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
-public sealed partial class SqliteInboxProcessor<TStore> : IInboxProcessor<TStore>
+public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
 {
-    private readonly SqliteInboxRows storage;
-    private readonly InboxProcessingOptions options;
-    private readonly Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies;
-    private readonly ILogger? logger;
+    private readonly string table;
 
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
@@ -37,216 +34,118 @@ public sealed partial class SqliteInboxProcessor<TStore> : IInboxProcessor<TStor
         Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null,
         ILogger? logger = null
     )
+        : base(options, failurePolicies, logger)
     {
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
-        MessagingStorageRules.AdmitProcessingOptions(options);
-
-        storage = new(table);
-        this.options = options;
-        this.failurePolicies = failurePolicies;
-        this.logger = logger;
+        this.table = SqliteSql.Quote(table);
     }
 
     /// <inheritdoc />
-    public async Task<InboxProcessingResult> ProcessNextAsync(
-        DbTransaction transaction,
-        string subscriptionKey,
-        IInboxHandler<TStore> handler,
-        CancellationToken cancellationToken = default
-    )
+    protected override void RequireStep(DbTransaction transaction, string subscriptionKey)
     {
-        ArgumentNullException.ThrowIfNull(transaction);
         SqliteSql.RequireKey(subscriptionKey);
-        ArgumentNullException.ThrowIfNull(handler);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Inbox processing");
-
-        Guid? selectedMessageId = null;
-        bool unreadableEnvelope = false;
-        MessagingAttempt? attempt = null;
-        try
-        {
-            // The write lock, then one statement reads the delivery's retained envelope as text.
-            // Provider failures are not evidence that the envelope is invalid and are not charged.
-            var selected = await storage.SelectNextAsync(
-                transaction,
-                subscriptionKey,
-                cancellationToken
-            );
-            if (selected is null)
-                return InboxProcessingResult.NoWork;
-
-            cancellationToken.ThrowIfCancellationRequested();
-            IncomingMessage delivery;
-            try
-            {
-                delivery = selected.Decode();
-            }
-            catch (Exception materializationFailure)
-                when (materializationFailure is JsonException or ArgumentException)
-            {
-                unreadableEnvelope = true;
-                selectedMessageId = selected.MessageId;
-                attempt = MessagingInstrumentation.StartProcess(selected.MessageId);
-                // The same retained values fail again on every selection, so stop the row with
-                // a fixed technical code, as the outbox does. Operator retry restarts it.
-                await RecordFailureAsync(
-                    transaction,
-                    savepoint: null,
-                    subscriptionKey,
-                    selected,
-                    materializationFailure,
-                    () =>
-                        new InboxFailureDecision.DeadLetter(
-                            MessagingFailureCodes.MaterializationFailed
-                        )
-                );
-                attempt.Fail(materializationFailure);
-                // Validation messages can describe retained values; log the identity only.
-                if (logger is not null)
-                    AttemptFailed(logger, "process", selected.MessageId, null);
-
-                return InboxProcessingResult.FailureRecorded;
-            }
-
-            // The write lock predates this savepoint, so rollback of local effects keeps the
-            // delivery exclusive through failure accounting.
-            const string savepoint = "gloaming_inbox_work";
-            await transaction.SaveAsync(savepoint, cancellationToken);
-            selectedMessageId = delivery.MessageId;
-            attempt = MessagingInstrumentation.StartProcess(delivery);
-
-            // The caller's token governs the handler. Once its outcome is known, rollback to the
-            // savepoint, accounting and completion ignore it: cancelling them cannot undo the
-            // outcome and would only make it uncertain.
-            try
-            {
-                await handler.HandleAsync(
-                    new InboxDelivery(delivery, transaction),
-                    cancellationToken
-                );
-                await storage.CompleteAsync(
-                    transaction,
-                    subscriptionKey,
-                    delivery,
-                    CancellationToken.None
-                );
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception processingFailure)
-            {
-                await RecordFailureAsync(
-                    transaction,
-                    savepoint,
-                    subscriptionKey,
-                    selected,
-                    processingFailure,
-                    () =>
-                    {
-                        var policy = failurePolicies?.Invoke(subscriptionKey);
-                        return policy?.Decide(
-                            new InboxFailure(
-                                subscriptionKey,
-                                delivery,
-                                processingFailure,
-                                checked(selected.FailureCount + 1),
-                                checked(selected.FailuresSinceRedrive + 1)
-                            )
-                        )
-                            ?? (
-                                policy is null
-                                    ? new InboxFailureDecision.RetryAfter(
-                                        options.RetryDelay,
-                                        MessagingFailureCodes.ProcessingFailed
-                                    )
-                                    : throw new InvalidOperationException(
-                                        "An inbox failure policy returned no decision."
-                                    )
-                            );
-                    }
-                );
-
-                // The recorded failure is an outcome the caller's commit makes durable: a
-                // result, not an exception.
-                attempt.Fail(processingFailure);
-                if (logger is not null)
-                    AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
-
-                return InboxProcessingResult.FailureRecorded;
-            }
-
-            attempt.Complete(MessagingCompletion.Processed);
-            return InboxProcessingResult.Processed;
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            attempt?.Cancel();
-            // The caller rolls back pending local work.
-            throw;
-        }
-        catch (Exception failure) when (selectedMessageId is Guid messageId)
-        {
-            attempt?.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
-
-            throw;
-        }
-        finally
-        {
-            attempt?.Dispose();
-        }
     }
 
-    // Records the decision under the write lock, after rolling back to the savepoint when local
-    // work ran. Rollback, the decision and the write ignore the caller's token; any failure among
-    // them leaves accounting unconfirmed and keeps the original failure.
-    private async Task RecordFailureAsync(
+    /// <inheritdoc />
+    protected override async Task<RetainedIncoming?> LockNextAsync(
+        DbConnection connection,
         DbTransaction transaction,
-        string? savepoint,
         string subscriptionKey,
-        SqliteInboxRows.SelectedDelivery selected,
-        Exception failure,
-        Func<InboxFailureDecision> decide
+        CancellationToken cancellationToken
     )
     {
-        try
-        {
-            if (savepoint is not null)
-                await transaction.RollbackAsync(savepoint, CancellationToken.None);
+        // Takes the write lock first: the step then holds the delivery, as the only writer, until
+        // the caller's commit or rollback.
+        await SqliteSql.TakeWriteLockAsync(transaction, table, cancellationToken);
+        await using var command = SqliteSql.Command(
+            connection,
+            transaction,
+            $"""
+            SELECT producer_key, message_id, failure_count, failures_since_redrive,
+                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            FROM {table}
+            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
+                AND available_at <= {SqliteSql.Now}
+            ORDER BY available_at, received_at, producer_key, message_id
+            LIMIT 1
+            """
+        );
+        SqliteSql.Parameter(command, "subscription", subscriptionKey);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
 
-            await storage.RecordFailureAsync(
-                transaction,
-                subscriptionKey,
-                selected,
-                decide(),
-                CancellationToken.None
-            );
-        }
-        catch (Exception accountingFailure)
-        {
-            throw new InboxFailureAccountingException(
-                subscriptionKey,
-                selected.ProducerKey,
-                selected.MessageId,
-                failure,
-                accountingFailure
-            );
-        }
+        return new(
+            reader.GetString(0),
+            SqliteSql.Id(reader, 1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetString(6),
+            SqliteSql.Text(reader, 7),
+            SqliteSql.Text(reader, 8),
+            SqliteSql.Text(reader, 9),
+            SqliteSql.Text(reader, 10),
+            SqliteSql.Text(reader, 11)
+        );
     }
 
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Message {MessageId} {Operation} attempt failed."
-    )]
-    private static partial void AttemptFailed(
-        ILogger logger,
-        string operation,
-        Guid messageId,
-        Exception? failure
-    );
+    /// <inheritdoc />
+    protected override async Task<bool> CompleteAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string subscriptionKey,
+        RetainedIncoming delivery
+    )
+    {
+        await using var command = SqliteSql.Command(
+            connection,
+            transaction,
+            $"""
+            UPDATE {table} SET processed_at = {SqliteSql.Now}, revision = revision + 1
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
+                AND processed_at IS NULL AND dead_lettered_at IS NULL
+            """
+        );
+        SqliteInboxRows.IdentityParameters(
+            command,
+            subscriptionKey,
+            delivery.ProducerKey,
+            delivery.MessageId
+        );
+        return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> RecordFailureAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string subscriptionKey,
+        RetainedIncoming delivery,
+        AccountedFailure failure
+    )
+    {
+        await using var command = SqliteSql.Command(
+            connection,
+            transaction,
+            $"""
+            UPDATE {table}
+            SET failure_count = failure_count + 1, failures_since_redrive = failures_since_redrive + 1,
+                revision = revision + 1, last_failed_at = {SqliteSql.Now}, last_failure_code = @code,
+                dead_lettered_at = CASE WHEN @deadLetter THEN {SqliteSql.Now} ELSE NULL END,
+                available_at = CASE WHEN @deadLetter THEN available_at ELSE {SqliteSql.Now} + @delay END
+            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
+                AND processed_at IS NULL AND dead_lettered_at IS NULL
+            """
+        );
+        SqliteInboxRows.IdentityParameters(
+            command,
+            subscriptionKey,
+            delivery.ProducerKey,
+            delivery.MessageId
+        );
+        SqliteSql.FailureParameters(command, failure);
+        return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
+    }
 }

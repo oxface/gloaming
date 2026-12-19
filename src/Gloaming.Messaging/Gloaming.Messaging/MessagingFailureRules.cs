@@ -3,14 +3,14 @@ using System.Diagnostics.CodeAnalysis;
 namespace Gloaming.Messaging;
 
 /// <summary>
-/// The failure-accounting rules every outbox and inbox store applies before it writes a failure.
+/// The failure-code and retry-delay rules that failure policies and recorded failures follow.
 /// </summary>
 /// <remarks>
-/// A storage package calls these rules; they never call back into storage. Each store keeps its own
-/// locking, fence and accounting statement. These rules do not check whether a code can be stored
-/// by the selected provider. Callers must supply codes that the provider can store. A retry delay
-/// is nonnegative, and zero makes the message eligible again at once. The same delay rule applies
-/// to a role's configured default retry delay.
+/// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> apply them to a
+/// policy's decision before a store writes it. These rules do not check whether a code can be
+/// stored by the selected provider. Callers must supply codes that the provider can store. A retry
+/// delay is nonnegative, and zero makes the message eligible again at once. The same delay rule
+/// applies to a role's configured default retry delay.
 /// </remarks>
 public static class MessagingFailureRules
 {
@@ -29,12 +29,10 @@ public static class MessagingFailureRules
     /// <returns>True when the delay is zero or positive.</returns>
     public static bool AdmitsRetryDelay(TimeSpan delay) => delay >= TimeSpan.Zero;
 
-    /// <summary>Turns an inbox failure policy's decision into the code and delay a store records.</summary>
-    /// <param name="decision">The policy's decision.</param>
-    /// <returns>The accounted failure; a null retry delay dead-letters the delivery.</returns>
-    /// <exception cref="InvalidOperationException">The decision is null, unknown, has a negative
-    /// delay or an invalid code.</exception>
-    public static AccountedFailure Normalize(InboxFailureDecision? decision) =>
+    // Turns a policy's decision into the code and delay a store records; a null retry delay
+    // dead-letters. A null or unknown decision, a negative delay or an invalid code throws
+    // InvalidOperationException.
+    internal static AccountedFailure Normalize(InboxFailureDecision? decision) =>
         decision switch
         {
             InboxFailureDecision.RetryAfter retry => Retry("inbox", retry.Delay, retry.Code),
@@ -42,12 +40,7 @@ public static class MessagingFailureRules
             _ => throw InvalidDecision("inbox"),
         };
 
-    /// <summary>Turns an outbox failure policy's decision into the code and delay a store records.</summary>
-    /// <param name="decision">The policy's decision.</param>
-    /// <returns>The accounted failure; a null retry delay dead-letters the message.</returns>
-    /// <exception cref="InvalidOperationException">The decision is null, unknown, has a negative
-    /// delay or an invalid code.</exception>
-    public static AccountedFailure Normalize(OutboxFailureDecision? decision) =>
+    internal static AccountedFailure Normalize(OutboxFailureDecision? decision) =>
         decision switch
         {
             OutboxFailureDecision.RetryAfter retry => Retry("outbox", retry.Delay, retry.Code),

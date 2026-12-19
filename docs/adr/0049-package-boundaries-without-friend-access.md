@@ -4,8 +4,8 @@ Date: 2026-12-12. Status: Implemented.
 
 ## Context
 
-Gloaming packages share code: storage packages use the messaging core's attempt
-instrumentation ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)), a
+Gloaming packages share code: storage packages derive the messaging core's dispatch and
+processing sequences ([0050](0050-messaging-storage-seam.md)), a
 row-security provider reads which entity mappings tenant ownership supports
 ([0041](0041-postgres-tenant-row-security-scope.md)), and several capability packages use one
 staged-participation mechanism ([0047](0047-shared-staged-participation.md)). Without a public
@@ -59,7 +59,7 @@ source attributes and grants added by imports. It accepts no other grant.
 
 | Shared code | Public owner |
 | --- | --- |
-| Native messaging attempt instrumentation | `MessagingInstrumentation` in `Gloaming.Messaging`, for transports and providers: the `ActivitySource` and `Meter` names, and starting and completing an attempt with its outcome. The inbox processors and outbox dispatchers of the PostgreSQL, SQL Server and SQLite storage packages use it. |
+| Outbox dispatch and inbox processing ([0050](0050-messaging-storage-seam.md)) | The abstract `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` in `Gloaming.Messaging`, with the record types their protected steps exchange. The PostgreSQL, SQL Server and SQLite storage packages derive them; the attempt instrumentation ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)) moved inside `Gloaming.Messaging` and is internal, used only by the bases. |
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
 | Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
 | The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` in the same namespace, which all three packages reference for their save-coordinator registrations. |
