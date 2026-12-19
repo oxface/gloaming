@@ -9,7 +9,8 @@ No AggregateRoot base or mandatory event marker is supplied. Event types remain 
 records, including value records.
 
 EF registration selects tracked buffers through CollectFrom<TEntity>(selector) and other scoped
-buffers through CollectSources(provider, context). There is no base-type or property discovery.
+buffers through CollectSources<TSource>(), a scoped IPendingEventSource that the core dispatcher
+also takes. There is no base-type or property discovery.
 Missing source registration is a consumer integration omission, not something a tracker mirror fixes.
 Model requirements remain stable metadata; scoped providers/handlers stay outside cached models.
 

@@ -71,7 +71,7 @@ public abstract class RegistrationTests(TestDatabase database)
             .Raise(new RaisedFact());
         operation
             .ServiceProvider.GetRequiredService<EventReactionDispatcher<FirstModule>>()
-            .Dispatch(() => []);
+            .Dispatch(new NoSources());
         Assert.Equal(["first"], operation.ServiceProvider.GetRequiredService<List<string>>());
         Assert.Null(operation.ServiceProvider.GetService<IEventSink<SecondModule>>());
     }
@@ -152,14 +152,14 @@ public abstract class RegistrationTests(TestDatabase database)
         Assert.Equal(0, resolutions);
         Assert.Equal(1, first.PendingCount);
         Assert.Equal(0, second.PendingCount);
-        first.Dispatch(() => []);
-        first.Dispatch(() => []);
+        first.Dispatch(new NoSources());
+        first.Dispatch(new NoSources());
         Assert.Equal(1, resolutions);
         Assert.Equal(["first"], operation.ServiceProvider.GetRequiredService<List<string>>());
         operation
             .ServiceProvider.GetRequiredService<IEventSink<SecondModule>>()
             .Raise(new RaisedFact());
-        second.Dispatch(() => []);
+        second.Dispatch(new NoSources());
         Assert.Equal(
             ["first", "second"],
             operation.ServiceProvider.GetRequiredService<List<string>>()
@@ -238,4 +238,9 @@ public abstract class RegistrationTests(TestDatabase database)
     private sealed class FirstRecorder(List<string> trace) : Recorder("first", trace);
 
     private sealed class SecondRecorder(List<string> trace) : Recorder("second", trace);
+
+    private sealed class NoSources : IPendingEventSource
+    {
+        public IEnumerable<PendingEvents> Collect() => [];
+    }
 }

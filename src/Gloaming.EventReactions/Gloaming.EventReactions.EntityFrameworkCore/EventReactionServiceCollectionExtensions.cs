@@ -52,33 +52,41 @@ public static class EventReactionServiceCollectionExtensions
             (provider, context) =>
                 provider
                     .GetRequiredService<EventReactionDispatcher<TModule>>()
-                    .Dispatch(() => Sources(context, provider, registration)),
+                    .Dispatch(new SaveSources<TContext, TModule>(context, provider, registration)),
             (provider, context, token) =>
                 provider
                     .GetRequiredService<EventReactionDispatcher<TModule>>()
-                    .DispatchAsync(() => Sources(context, provider, registration), token)
+                    .DispatchAsync(
+                        new SaveSources<TContext, TModule>(context, provider, registration),
+                        token
+                    )
         );
     }
 
-    private static PendingEvents[] Sources<TContext, TModule>(
+    // A save's buffers on each wave: the registration's selected sources. Handling any pending
+    // event requires the owning transaction.
+    private sealed class SaveSources<TContext, TModule>(
         TContext context,
         IServiceProvider provider,
         EventReactionRegistration<TContext, TModule> registration
-    )
+    ) : IPendingEventSource
         where TContext : DbContext
     {
-        var sources = registration.Collect(provider, context).ToArray();
-        if (
-            (
-                provider.GetRequiredService<EventReactionDispatcher<TModule>>().PendingCount > 0
-                || sources.Any(source => source.Count > 0)
-            ) && context.Database.CurrentTransaction is null
-        )
-            throw new InvalidOperationException(
-                "Begin the owning transaction before handling domain events."
-            );
+        public IEnumerable<PendingEvents> Collect()
+        {
+            var sources = registration.Collect(provider, context).ToArray();
+            if (
+                (
+                    provider.GetRequiredService<EventReactionDispatcher<TModule>>().PendingCount > 0
+                    || sources.Any(source => source.Count > 0)
+                ) && context.Database.CurrentTransaction is null
+            )
+                throw new InvalidOperationException(
+                    "Begin the owning transaction before handling domain events."
+                );
 
-        return sources;
+            return sources;
+        }
     }
 
     private sealed class ContextRegistration<TContext>

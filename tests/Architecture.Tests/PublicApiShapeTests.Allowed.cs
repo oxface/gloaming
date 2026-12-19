@@ -98,15 +98,6 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
-        [
-            "R1 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectSources(collect) parameter collect: delegate"
-        ] = InterfacesCard,
-        [
-            "R1 Gloaming.EventReactions.EventReactionDispatcher<TModule>.Dispatch(collectSources) parameter collectSources: delegate"
-        ] = InterfacesCard,
-        [
-            "R1 Gloaming.EventReactions.EventReactionDispatcher<TModule>.DispatchAsync(collectSources, cancellationToken) parameter collectSources: delegate"
-        ] = InterfacesCard,
         // Gloaming.EventSourcing.EntityFrameworkCore.Postgres
         [
             "R1 Gloaming.EventSourcing.EntityFrameworkCore.Postgres.ProjectionGeneration<TContext>..ctor(name, generation, definitionId, apply) parameter apply: delegate"

@@ -1,8 +1,8 @@
 # Gloaming.EventReactions
 
 Composable local event capture and bounded reactions. Consumers own the event meaning, object model,
-subscriptions and persistence. Events can be ordinary records or value records; no event marker,
-aggregate base or source interface is required.
+subscriptions and persistence. Events can be ordinary records or value records; no event marker
+or aggregate base is required, and the objects that own event buffers implement no interface.
 
 | Package | Capability | Dependencies |
 | --- | --- | --- |

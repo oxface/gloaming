@@ -2,7 +2,7 @@
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.AddReaction<TEvent, THandler>() -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.CollectFrom<TEntity>(System.Func<TEntity!, Gloaming.EventReactions.PendingEvents!>! selectEvents) -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
-Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.CollectSources(System.Func<System.IServiceProvider!, TContext!, System.Collections.Generic.IEnumerable<Gloaming.EventReactions.PendingEvents!>!>! collect) -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
+Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.CollectSources<TSource>() -> Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.MaxReactionInvocations.get -> int
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.MaxReactionInvocations.set -> void
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionServiceCollectionExtensions
