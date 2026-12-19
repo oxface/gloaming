@@ -211,6 +211,12 @@ public sealed class LedgerRebuilder(
     }
 }
 
+// The database's unique-violation rule, as a consumer on that database writes it.
+public sealed class DatabaseUniqueViolations(TestDatabase provider) : IUniqueViolationClassifier
+{
+    public bool IsUniqueViolation(DbException exception) => provider.IsUniqueViolation(exception);
+}
+
 public static class RebuildConsumer
 {
     public static CancellationToken Token => TestContext.Current.CancellationToken;
