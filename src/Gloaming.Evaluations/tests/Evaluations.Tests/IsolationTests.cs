@@ -37,7 +37,7 @@ public sealed partial class RunnerTests
             Suite(),
             [target],
             new() { Repetitions = 6, MaxConcurrency = 2 },
-            Token
+            cancellationToken: Token
         );
         try
         {
@@ -73,7 +73,7 @@ public sealed partial class RunnerTests
             Suite(),
             [target],
             new() { TargetIds = selected },
-            Token
+            cancellationToken: Token
         );
         try
         {
