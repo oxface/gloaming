@@ -29,7 +29,10 @@ transaction, so the read after the lock sees the previous holder's commit.
 
 Every store must keep what it compares and returns exactly, so one text rule applies on every
 database: key text, comparison input and result payloads are well-formed UTF-16 with no NUL,
-and key text has no trailing space, which SQL Server ignores when it compares. Text outside the
+and key text has no trailing space, which SQL Server ignores when it compares. Comparison input
+and result payloads are also each at most 1 MiB in UTF-8, a fixed budget: receipts are retained
+for the module's lifetime and read back on every replay, so without it one accepted action could
+retain as much as the caller passes. Text outside the
 rule is refused before Acquire can grant execution and before anything is stored, never
 normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
 every store derives, the acquire and retain sequence; each store keeps its own SQL and lock as
@@ -64,7 +67,8 @@ transaction that read before acquiring fails closed once another connection has 
 
 One behaviour suite proves on each database that concurrent attempts on one key execute once,
 equal attempts replay exactly, changed input conflicts, comparison input outside the text rule
-is refused before execution and results outside it before storage, rollback leaves no receipt,
+or over the size budget is refused before execution and such results before storage, text at
+the budget is kept exactly, rollback leaves no receipt,
 owner removal reopens a key and key text is ordinal; the PostgreSQL suite also holds the
 current V1 lock vector in process and checks the key text rule, and the SQL Server suite holds
 one lock for every spelling of a table. The suites kill no process: the database itself

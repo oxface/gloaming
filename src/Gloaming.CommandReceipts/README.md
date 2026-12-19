@@ -85,6 +85,12 @@ the result. `AcquireAsync` and `RetainAsync` therefore refuse such input with an
 such a payload when it is constructed. Nothing is normalized; U+FFFD, supplementary characters,
 a byte-order mark and trailing spaces are kept exactly.
 
+Comparison input and the result payload are each at most `CommandReceiptStore.MaxTextBytes`,
+1 MiB (1,048,576 bytes) in UTF-8, on every database. Receipts are kept for the module's lifetime
+and every replay reads both back, so the budget bounds what one accepted action can retain.
+Larger text is refused the same way, before the lock, the insert or construction. Bound the
+comparison input yourself, or pass a digest of it, and retain a reference to a large result.
+
 One transaction holds a key until it ends. A competing same-key attempt waits, then reads in a
 new statement and sees the holder's commit: PostgreSQL and SQL Server require a
 `ReadCommitted` transaction for that (a transaction snapshot could predate the commit), and
@@ -152,8 +158,9 @@ replay cache.
 One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) drives each store through the
 `CommandReceiptStore` base on every database: eight concurrent attempts on one key execute once
 and all return its result, equal attempts replay the retained result exactly and changed input
-conflicts, input outside the text rule is refused before anything executes and results outside
-it before anything is stored, rollback leaves the key unclaimed, owner removal reopens a key,
+conflicts, input outside the text rule or over the size budget is refused before anything
+executes and such results before anything is stored, input and result at the budget are kept
+exactly, rollback leaves the key unclaimed, owner removal reopens a key,
 key text is ordinal, a waiting attempt replays what its holder commits, and an ended transaction
 is refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on

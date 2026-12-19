@@ -294,10 +294,12 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
 4. The stores' SQL applies no EF query filter and no EF command timeout: database permissions
    and row security apply, and commands use the connection string's command timeout.
 5. Text admission changed. Comparison input and result payloads must be well-formed UTF-16 with
-   no NUL on every database: `AcquireAsync` and `RetainAsync` reject other input, and the
-   `CommandReceiptContent` constructor rejects other payloads, as it already rejected NUL.
-   Scope and operation text follow the same rule and also may not end with a space. No stored
-   receipt is repaired or migrated.
+   no NUL on every database, and each at most 1 MiB (1,048,576 bytes) in UTF-8
+   (`CommandReceiptStore.MaxTextBytes`): `AcquireAsync` and `RetainAsync` reject other input, and
+   the `CommandReceiptContent` constructor rejects other payloads, as it already rejected NUL.
+   Pass a digest of a larger comparison input and a reference to a larger result.
+   Scope and operation text follow the same text rule and also may not end with a space. No
+   stored receipt is repaired or migrated.
 
 ### Messaging outbox and inbox move to Gloaming.Messaging.Postgres
 
