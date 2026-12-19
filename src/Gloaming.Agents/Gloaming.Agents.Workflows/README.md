@@ -6,11 +6,11 @@ independent native checkpoint store or the separately selected [EF store](../Glo
 ```csharp
 var checkpoints = NativeWorkflowExecution.Checkpoints(store);
 var events = await NativeWorkflowExecution.StartAsync(
-    graph, typedInput, checkpoints, observe: Observe, cancellationToken: token);
+    graph, typedInput, checkpoints, observer, cancellationToken: token);
 // Reconstruct the consumer's graph and store before a subsequent operation:
 var continued = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
     graph, selectedCheckpoint, checkpoints, selectedRequestId, response,
-    observe: Observe, cancellationToken: token);
+    observer, cancellationToken: token);
 ```
 
 The [evaluation example](../../Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md)
@@ -18,7 +18,7 @@ uses the same event drain without a checkpoint store:
 
 ```csharp
 var events = await NativeWorkflowExecution.StartWithoutCheckpointsAsync(
-    graph, typedInput, observe: Observe, cancellationToken: token);
+    graph, typedInput, observer, cancellationToken: token);
 ```
 
 Use this entry point for a single turn. It does not answer pending requests or retain
@@ -37,13 +37,36 @@ No custom human-input protocol or business checkpoint/head selection is introduc
 The observer sees native restoration and continuation events. Start returns its turn's events;
 resume returns continuation events after answering, excluding the initial restoration events.
 Each turn drains through the native pending-request halt, including checkpoint completion;
-the first request event alone is insufficient evidence of a retained checkpoint. Observers run
-synchronously and must not block indefinitely. Their exceptions abort the turn.
+the first request event alone is insufficient evidence of a retained checkpoint. An observer is an
+`IWorkflowEventObserver`; it runs synchronously and must not block indefinitely. Its exceptions
+abort the turn and propagate unchanged.
 
-Native workflow/executor exceptions are propagated after observation; a native workflow failure
-without an exception produces a payload-free InvalidOperationException. Cancellation aborts
-the turn and requests native run cancellation; stopping event enumeration alone does not stop
-native work. Runs are asynchronously disposed. No failure becomes a successful business result.
+A failure the workflow reports, through a workflow error event or an executor failure event,
+throws `WorkflowTurnFailedException`. MAF reports a checkpoint store's failure to write during
+the turn, such as `AgentCheckpointTooLargeException`, this way too. Its `InnerException` is the
+native exception, or null when the report carried none, and `ExecutorId` names the failed
+executor when an executor reported it.
+The one exemption is cancellation: a reported `OperationCanceledException` after the caller's
+token is cancelled surfaces as the caller's cancellation. An `OperationCanceledException` an
+executor raises on its own, such as a provider timeout, is a reported failure. Every other
+exception keeps its type, so a call site can tell a provider failure from a checkpoint restore,
+request selection or observer failure:
+
+```csharp
+try
+{
+    events = await NativeWorkflowExecution.StartAsync(graph, input, checkpoints, cancellationToken: token);
+}
+catch (WorkflowTurnFailedException failure)
+    when (failure.InnerException?.GetBaseException() is QuotaExceededException)
+{
+    // Map the consumer's own provider failure.
+}
+```
+
+Cancellation aborts the turn and requests native run cancellation; stopping event enumeration
+alone does not stop native work. Runs are asynchronously disposed. No failure becomes a
+successful business result.
 Caller rollback/context disposal, cancellation cooperation of tools, uncertain effects and
 recovery decisions remain explicit. No automatic retries or external-effect compensation occur.
 

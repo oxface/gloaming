@@ -118,6 +118,8 @@ public abstract partial class PersistenceTests
             )
         );
 
+        // MAF reports the store's refusal as a workflow failure, so the turn wraps it.
+        Assert.IsType<WorkflowTurnFailedException>(thrown);
         var refused = Assert.IsType<AgentCheckpointTooLargeException>(thrown.GetBaseException());
         Assert.Equal(64, refused.MaxBytes);
         Assert.Empty(await database.Set<AgentCheckpoint>().AsNoTracking().ToArrayAsync(Token));

@@ -41,15 +41,6 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.Conversations.EntityFrameworkCore.ConversationTranscriptCapabilityRegistration.AddConversationTranscriptValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
         ] = Selector,
-        [
-            "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.ResumeAsync<TRequest,TResponse>(graph, head, checkpoints, requestId, response, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowsCard,
-        [
-            "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.StartAsync<TInput>(graph, input, checkpoints, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowsCard,
-        [
-            "R1 Gloaming.Agents.Workflows.NativeWorkflowExecution.StartWithoutCheckpointsAsync<TInput>(graph, input, observe, cancellationToken) parameter observe: delegate"
-        ] = WorkflowsCard,
         // Gloaming.EntityFrameworkCore
         [
             "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matches(actual, expected, comparison) parameter comparison: delegate"

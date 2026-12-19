@@ -142,17 +142,19 @@ public abstract partial class PersistenceTests
                 cancellationToken: Token
             )
         );
-        var observed = new List<WorkflowEvent>();
+        var observed = new RecordedEvents();
         var result = await NativeWorkflowExecution.ResumeAsync<RightRequest, ReviewResponse>(
             MultiRequestGraph(),
             checkpoint,
             DemoProgram.Manager(fresh, Token),
             rightId,
             new(true, "right-only"),
-            observed.Add,
+            observed,
             Token
         );
-        Assert.Contains(observed.OfType<RequestInfoEvent>(), x => x.Request.RequestId == rightId);
+        Assert.Contains(observed.Events.OfType<RequestInfoEvent>(), x =>
+            x.Request.RequestId == rightId
+        );
         Assert.Contains(result.OfType<WorkflowOutputEvent>(), x =>
             Equals(x.Data, "right:right-only")
         );
@@ -168,29 +170,29 @@ public abstract partial class PersistenceTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var failure = new InvalidOperationException("deterministic-provider-failure");
             var client = new RecordingClient { BeforeResponse = _ => throw failure };
-            var observed = new List<WorkflowEvent>();
-            var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            var observed = new RecordedEvents();
+            var thrown = await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
                 NativeWorkflowExecution.StartAsync(
                     DemoWorkflow.Build(database, client),
                     new DraftInput("failure"),
                     DemoProgram.Manager(database, Token),
-                    observed.Add,
+                    observed,
                     Token
                 )
             );
             Assert.Same(failure, thrown.GetBaseException());
             Assert.Same(
                 observed
-                    .Select(x =>
+                    .Events.Select(x =>
                         x switch
                         {
-                            ExecutorFailedEvent failed => failed.Data as Exception,
+                            ExecutorFailedEvent failed => failed.Data,
                             WorkflowErrorEvent error => error.Exception,
                             _ => null,
                         }
                     )
                     .First(x => x is not null),
-                thrown
+                thrown.InnerException
             );
             await transaction.RollbackAsync(Token);
         }
