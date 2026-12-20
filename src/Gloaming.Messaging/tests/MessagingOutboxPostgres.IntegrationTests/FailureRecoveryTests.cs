@@ -170,6 +170,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     // The finishing statement waits for a row lock another transaction holds while the lease
     // expires. Only a successor's claim, which replaces the token, fences the outcome; on
     // PostgreSQL the waiting statement re-evaluates the token on the row that claim commits.
+    // The blocking transaction ends the lease itself, so the case needs no real-time wait.
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -200,7 +201,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                             attempts = attempts + 1, revision = revision + 1
                         RETURNING lease_token
                         """
-                        : "SELECT message_id FROM messages.pending FOR UPDATE",
+                        : """
+                        UPDATE messages.pending SET lease_until = clock_timestamp() - interval '1 second'
+                        RETURNING message_id
+                        """,
                     blocker,
                     locked
                 );
@@ -220,7 +224,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .Create(
                 database,
                 publisher,
-                new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
                 failurePolicy: Stop
             )
             .DispatchNextAsync(Token);
@@ -229,10 +233,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await WaitAsync(
                 connection,
                 "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'expiry-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
-            );
-            await WaitAsync(
-                connection,
-                "SELECT lease_until <= clock_timestamp() FROM messages.pending"
             );
             await locked!.CommitAsync(Token);
             Assert.Equal(
