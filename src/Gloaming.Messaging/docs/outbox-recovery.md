@@ -142,11 +142,17 @@ dispatching does not retry stopped work. A completed row needs no action. An und
 publish again after expiry with the same identity/payload. Dead-letter retry is inapplicable to
 both pending and completed work; there is no recovery command for completion faults.
 
-While completion stays broken, each attempt claims the next eligible message, publishes it and
-fails to complete it: every pending message is published and then, after each lease expiry,
-published again, one attempt per failure delay, without consuming the failure budget, as other
-dispatchers or a restarted host would. Alerting on the critical entry, readiness, process
-restart policy and host exit code remain consumer responsibilities.
+While completion stays broken, each attempt claims the eligible message due first, publishes it
+and fails to complete it, leaving it leased. The next attempt, one failure delay later, takes
+the next eligible message only while the earlier leases are live; once the first lease expires,
+that message is claimed and published again. The worker therefore cycles over the first-due
+messages it can claim within one `LeaseDuration`, about one per `FailureDelay`, republishing each
+after every lease expiry, and the messages behind them are not published. When `FailureDelay` is
+at least `LeaseDuration`, every attempt republishes the first-due message and none behind it is
+published. A completion whose response was lost committed after all: that message is dispatched
+and leaves the cycle. None of this consumes the failure budget, as with other dispatchers or a
+restarted host. Alerting on the critical entry, readiness, process restart policy and host exit
+code remain consumer responsibilities.
 
 ## Authorized inspection and retry
 

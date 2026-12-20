@@ -124,9 +124,11 @@ composition; the optional RabbitMQ session is [0021](0021-optional-rabbitmq-sess
 
 - Counts are committed failure observations, not executions or crashes; a budget caps recorded
   failures across replicas and restarts.
-- A worker whose accounting path or commit stays broken retries the same delivery every failure
-  delay, running its handler each time (unless its envelope is unreadable) without consuming the
-  failure budget, until the dependency is repaired; deliveries behind it on that worker wait.
+- A worker whose accounting path stays broken, or whose commit keeps being rejected, retries the
+  same delivery every failure delay, running its handler each time (unless its envelope is
+  unreadable) without consuming the failure budget, until the dependency is repaired; deliveries
+  behind it on that worker wait. A commit whose response was lost committed the recorded failure:
+  it counts against the budget and its retry delay holds the delivery back.
   Retrying an unrepaired row fails rebuild again.
 - Consumers apply the DDL and grants before deploying, and every processor, operator and cleaner
   of one inbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility

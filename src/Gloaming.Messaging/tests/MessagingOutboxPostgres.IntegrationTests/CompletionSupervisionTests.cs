@@ -82,6 +82,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                     connection,
                     "ALTER TABLE messages.pending DROP CONSTRAINT completion_unavailable"
                 );
+
             next = await EnqueueAsync(connection);
             await WaitAsync(
                 connection,
