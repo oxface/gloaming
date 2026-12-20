@@ -13,6 +13,7 @@ Gloaming.Tenancy.TenantContextAccessor.Dispose() -> void
 Gloaming.Tenancy.TenantContextAccessor.Initialize(Gloaming.Tenancy.TenantContext! context) -> void
 Gloaming.Tenancy.TenantContextAccessor.TenantContextAccessor() -> void
 Gloaming.Tenancy.TenantContextRequirements
+Gloaming.Tenancy.TenantContextServiceCollectionExtensions
 Gloaming.Tenancy.TenantId
 Gloaming.Tenancy.TenantId.<Clone>$() -> Gloaming.Tenancy.TenantId!
 Gloaming.Tenancy.TenantId.Equals(Gloaming.Tenancy.TenantId? other) -> bool
@@ -31,5 +32,6 @@ static Gloaming.Tenancy.TenantContext.operator !=(Gloaming.Tenancy.TenantContext
 static Gloaming.Tenancy.TenantContext.operator ==(Gloaming.Tenancy.TenantContext? left, Gloaming.Tenancy.TenantContext? right) -> bool
 static Gloaming.Tenancy.TenantContext.Tenantless() -> Gloaming.Tenancy.TenantContext!
 static Gloaming.Tenancy.TenantContextRequirements.RequireTenant(this Gloaming.Tenancy.TenantContext! context) -> Gloaming.Tenancy.TenantId!
+static Gloaming.Tenancy.TenantContextServiceCollectionExtensions.AddTenantContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Tenancy.TenantId.operator !=(Gloaming.Tenancy.TenantId? left, Gloaming.Tenancy.TenantId? right) -> bool
 static Gloaming.Tenancy.TenantId.operator ==(Gloaming.Tenancy.TenantId? left, Gloaming.Tenancy.TenantId? right) -> bool
