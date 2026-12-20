@@ -11,6 +11,8 @@ public sealed class PackageDependencyTests
     private const string Ef = "Microsoft.EntityFrameworkCore";
     private const string EfRelational = "Microsoft.EntityFrameworkCore.Relational";
     private const string Logging = "Microsoft.Extensions.Logging.Abstractions";
+    private const string DependencyInjection =
+        "Microsoft.Extensions.DependencyInjection.Abstractions";
     private const string NpgsqlEf = "Npgsql.EntityFrameworkCore.PostgreSQL";
     private const string AspNetCore = "Microsoft.AspNetCore.App";
     private const string Hosting = "Gloaming.Messaging.Hosting";
@@ -251,6 +253,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.CommandReceipts"] = [],
         // The broker lifecycle uses no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, "RabbitMQ.Client"],
+        // The context cores ship one registration method each, on the shared framework's DI
+        // abstractions, and nothing else.
+        [ActorIdentity] = [DependencyInjection],
+        [Tenancy] = [DependencyInjection],
     };
 
     // Optional packages: no other package depends on them.
