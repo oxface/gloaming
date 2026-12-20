@@ -91,7 +91,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 
         await RetainFailureAsync(provider, Message(producer: "other"));
         await RetainFailureAsync(provider, Message(), "render.other");
-        provider.GetRequiredService<FailureRecoveryTests.FailureScenario>().Decide =
+        provider.GetRequiredService<FailureScenario>().Decide =
             _ => new InboxFailureDecision.DeadLetter("Review");
         await RetainFailureAsync(provider, Message());
         await SqlAsync(
@@ -160,7 +160,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     public async Task InspectionSelectsDetachedMetadataAndExcludesOtherLifecycleStates()
     {
         string connection = await DatabaseAsync(postgres);
-        using var capture = new ReadCapture(connection);
         await using var provider = DeadLetterProvider(connection);
         var original = Message(json: "{\"private-payload\":\"must-not-be-selected\"}");
         await RetainFailureAsync(provider, original);
@@ -171,7 +170,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var waiting = Message();
         await ReceiveAsync(provider, waiting);
 
-        capture.Commands.Clear();
+        using var capture = new PostgresStatements(connection);
         await using var scope = provider.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
@@ -192,8 +191,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Null(await letters.GetAsync("render", "exports", Guid.NewGuid(), Token));
         Assert.Empty(database.ChangeTracker.Entries());
         Assert.Null(database.Database.CurrentTransaction);
-        Assert.NotEmpty(capture.Commands);
-        foreach (string sql in capture.Commands.ToArray())
+        Assert.NotEmpty(capture.All);
+        foreach (string sql in capture.All.ToArray())
         {
             Assert.DoesNotContain("payload", sql, StringComparison.Ordinal);
             Assert.DoesNotContain("tenant_key", sql, StringComparison.Ordinal);
@@ -391,12 +390,9 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             }
         );
         services.AddSingleton(
-            new FailureRecoveryTests.FailureScenario
-            {
-                Decide = _ => new InboxFailureDecision.DeadLetter("review"),
-            }
+            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
         );
-        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>();
+        services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render.other");
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
 
@@ -438,40 +434,5 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         : DbContext(options)
     {
         internal static StorageTable Table { get; } = new("receiver", "inbox_archive");
-    }
-
-    // Records the statements Npgsql sends to one proof database. Storage commands run on the
-    // caller's ADO.NET transaction, so EF command interceptors never see them.
-    private sealed class ReadCapture : IDisposable
-    {
-        private readonly ActivityListener listener;
-
-        internal ReadCapture(string connection)
-        {
-            string database = new NpgsqlConnectionStringBuilder(connection).Database!;
-            listener = new ActivityListener
-            {
-                ShouldListenTo = source => source.Name == "Npgsql",
-                Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
-                    ActivitySamplingResult.AllDataAndRecorded,
-                ActivityStopped = activity =>
-                {
-                    if (
-                        activity.GetTagItem("db.namespace") as string == database
-                        && (
-                            activity.GetTagItem("db.query.text")
-                            ?? activity.GetTagItem("db.statement")
-                        )
-                            is string text
-                    )
-                        Commands.Enqueue(text);
-                },
-            };
-            ActivitySource.AddActivityListener(listener);
-        }
-
-        internal ConcurrentQueue<string> Commands { get; } = new();
-
-        public void Dispose() => listener.Dispose();
     }
 }

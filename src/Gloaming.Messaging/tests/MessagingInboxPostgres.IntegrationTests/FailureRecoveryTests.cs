@@ -17,20 +17,6 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 {
-    public sealed class FailureScenario
-    {
-        public Func<InboxFailure, InboxFailureDecision> Decide { get; set; } =
-            failure =>
-                failure.FailuresSinceRedrive < 2
-                    ? new InboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(10), "temporary")
-                    : new InboxFailureDecision.DeadLetter("review");
-    }
-
-    public sealed class Policy(FailureScenario scenario) : IInboxFailurePolicy<InboxConsumer>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) => scenario.Decide(failure);
-    }
-
     private static ServiceProvider RecoveryProvider(
         string connection,
         HandlerScenario handler,
@@ -40,7 +26,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         var services = Services(connection, handler);
         services.AddSingleton(policy ?? new FailureScenario());
-        services.AddInboxFailurePolicy<InboxConsumer, Policy>();
+        services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         if (interceptor is not null)
             services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(interceptor));
@@ -79,35 +65,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .SingleAsync(row => row.MessageId == messageId, Token);
     }
 
-    private static Task FailAfterSaveAsync(
-        InboxConsumer database,
-        IncomingMessage message,
-        CancellationToken token
-    ) => SaveThenFailAsync(database, message, token);
-
-    private static async Task SaveThenFailAsync(
-        InboxConsumer database,
-        IncomingMessage message,
-        CancellationToken token
-    )
-    {
-        database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-        await new PostgresOutbox<InboxConsumer>(Outbox).EnqueueAsync(
-            database.Database.CurrentTransaction!.GetDbTransaction(),
-            OutgoingMessage.FromPayload(
-                Guid.NewGuid(),
-                "replies",
-                "handled",
-                1,
-                new { message.MessageId },
-                new JsonSerializerOptions()
-            ),
-            token
-        );
-        await database.SaveChangesAsync(token);
-        throw new IOException("private handler details must not become a durable code");
-    }
-
     [Fact]
     public async Task CountsSurviveFreshProvidersAndRepeatedRedrivePreservesIdentityAndDeduplication()
     {
@@ -125,7 +82,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             "00-12345678901234567890123456789012-1234567890123456-01",
             "proof=retained"
         );
-        var handler = new HandlerScenario { OnHandle = FailAfterSaveAsync };
+        var handler = new HandlerScenario { OnHandle = SaveThenFail() };
         await using (var first = RecoveryProvider(connection, handler))
         {
             await ReceiveAsync(first, message);
@@ -215,7 +172,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
-        var handler = new HandlerScenario { OnHandle = FailAfterSaveAsync };
+        var handler = new HandlerScenario { OnHandle = SaveThenFail() };
         var policy = new FailureScenario
         {
             Decide = _ => new InboxFailureDecision.DeadLetter("review"),
@@ -241,18 +198,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var pending = ProcessAsync(provider);
         try
         {
-            await WaitAsync(async () =>
-            {
-                await using var observer = Context(connection);
-                return await observer
-                        .Database.SqlQueryRaw<long>(
-                            """
-                            SELECT count(*) AS "Value" FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-                            WHERE a.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted
-                            """
-                        )
-                        .SingleAsync(Token) == 1;
-            });
+            await AwaitBlockedAsync(connection, waitEvent: "advisory");
             await using var read = Context(connection);
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
             Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
@@ -317,7 +263,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var message = Message();
         await using var provider = RecoveryProvider(
             connection,
-            new HandlerScenario { OnHandle = FailAfterSaveAsync },
+            new HandlerScenario { OnHandle = SaveThenFail() },
             new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
         );
         await ReceiveAsync(provider, message);
@@ -328,18 +274,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await owner.Database.ExecuteSqlRawAsync("SELECT 1 FROM receiver.inbox FOR UPDATE", Token);
         var first = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
         var second = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
-        await WaitAsync(async () =>
-        {
-            await using var observer = Context(connection);
-            return await observer
-                    .Database.SqlQueryRaw<long>(
-                        """
-                        SELECT count(*) AS "Value" FROM pg_stat_activity
-                        WHERE datname = current_database() AND wait_event_type = 'Lock'
-                        """
-                    )
-                    .SingleAsync(Token) == 2;
-        });
+        await AwaitBlockedAsync(connection, count: 2);
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
         await transaction.CommitAsync(Token);
         var results = await Task.WhenAll(first, second);
@@ -380,7 +315,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
         await using var provider = RecoveryProvider(
             connection,
-            new HandlerScenario { OnHandle = FailAfterSaveAsync },
+            new HandlerScenario { OnHandle = SaveThenFail() },
             policy
         );
         var message = Message();
@@ -440,7 +375,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         };
         await using var provider = RecoveryProvider(
             connection,
-            new HandlerScenario { OnHandle = FailAfterSaveAsync },
+            new HandlerScenario { OnHandle = SaveThenFail() },
             policy
         );
         var message = Message();
@@ -462,7 +397,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     public async Task LostCommitResponseNeverAddsCompensatingAccounting(bool handlerFails)
     {
         string connection = await DatabaseAsync(postgres);
-        var handler = new HandlerScenario { OnHandle = handlerFails ? FailAfterSaveAsync : null };
+        var handler = new HandlerScenario { OnHandle = handlerFails ? SaveThenFail() : null };
         var message = Message();
         await using (var intake = Provider(connection))
             await ReceiveAsync(intake, message);
@@ -490,9 +425,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
-        services.AddInboxFailurePolicy<InboxConsumer, Policy>();
+        services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         Assert.Throws<InvalidOperationException>(() =>
-            services.AddInboxFailurePolicy<InboxConsumer, Policy>()
+            services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>()
         );
         await using var provider = RecoveryProvider(connection, new HandlerScenario());
         await using var scope = provider.CreateAsyncScope();
@@ -600,7 +535,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
             kill.Parameters.AddWithValue("pid", pid);
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
-            handler.OnHandle = successorFails ? FailAfterSaveAsync : null;
+            handler.OnHandle = successorFails ? SaveThenFail() : null;
             Assert.Equal(
                 successorFails
                     ? InboxProcessingResult.FailureRecorded
@@ -638,7 +573,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     public async Task OperatorRetryRejectedByTheDatabaseLeavesTheDeadLetterRetryable()
     {
         string connection = await DatabaseAsync(postgres);
-        var handler = new HandlerScenario { OnHandle = FailAfterSaveAsync };
+        var handler = new HandlerScenario { OnHandle = SaveThenFail() };
         await using var provider = RecoveryProvider(
             connection,
             handler,
@@ -885,23 +820,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             await ReceiveAsync(intake, message);
         await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        string database = new NpgsqlConnectionStringBuilder(connection).Database!;
-        using var listener = new ActivityListener
+        using var statements = new PostgresStatements(connection, text =>
         {
-            ShouldListenTo = source => source.Name == "Npgsql",
-            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
-                ActivitySamplingResult.AllDataAndRecorded,
-            ActivityStopped = activity =>
-            {
-                if (
-                    activity.GetTagItem("db.namespace") as string == database
-                    && activity.GetTagItem("db.query.text") is string text
-                    && text.Contains("FOR UPDATE SKIP LOCKED", StringComparison.Ordinal)
-                )
-                    cancellation.Cancel();
-            },
-        };
-        ActivitySource.AddActivityListener(listener);
+            if (text.Contains("FOR UPDATE SKIP LOCKED", StringComparison.Ordinal))
+                cancellation.Cancel();
+        });
         await using var provider = Provider(connection);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>

@@ -59,16 +59,7 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
             .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
             .ReceiveAsync(competing.GetDbTransaction(), "render", message, Token);
         // Observe the actual unique-key wait, rather than guessing concurrency from a sleep.
-        await WaitAsync(async () =>
-        {
-            await using var observer = new NpgsqlConnection(connection);
-            await observer.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO %')",
-                observer
-            );
-            return await command.ExecuteScalarAsync(Token) is true;
-        });
+        await AwaitBlockedAsync(connection);
         if (winnerCommits)
             await winning.CommitAsync(Token);
         else

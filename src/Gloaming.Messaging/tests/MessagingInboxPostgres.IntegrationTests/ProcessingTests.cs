@@ -125,19 +125,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         await ReceiveAsync(provider, Message());
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var processing = ProcessAsync(provider, cancel.Token);
-        await WaitAsync(async () =>
-        {
-            await using var observer = new NpgsqlConnection(connection);
-            await observer.OpenAsync(Token);
-            await using var blocked = new NpgsqlCommand(
-                """
-                SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-                WHERE a.datname = current_database() AND l.locktype = 'advisory' AND NOT l.granted
-                """,
-                observer
-            );
-            return (long)(await blocked.ExecuteScalarAsync(Token))! == 1;
-        });
+        await AwaitBlockedAsync(connection, waitEvent: "advisory");
         await cancel.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => processing);
         await using (var unlock = new NpgsqlCommand("SELECT pg_advisory_unlock(310044)", holder))
