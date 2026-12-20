@@ -57,7 +57,7 @@ and inbox deduplication lifetime independently; cleanup is not completed-message
 
 Database grants and row security, where the database has them, govern visible/deletable rows;
 EF query filters are not applied. On PostgreSQL the minimum privileges are schema USAGE, table
-DELETE and SELECT on message_id, destination, dispatched_at, dead_lettered_at, lease_token and
+DELETE and SELECT on message_id, route_key, dispatched_at, dead_lettered_at, lease_token and
 lease_until; the proofs establish them only there. No payload SELECT, INSERT or UPDATE is
 required. Dispatch credentials need no DELETE and cannot delete. Use separately admitted
 maintenance authority instead of expanding dispatcher or HTTP operator permissions.
@@ -75,7 +75,7 @@ finite command or scheduled job with a separately credentialed maintenance conne
 explicit UTC cutoff and batch size. Any check of that login's effective privileges is
 consumer policy: the library checks no grants.
 
-The storage package's outbox DDL creates a partial `(destination, dispatched_at, message_id)`
+The storage package's outbox DDL creates a partial `(route_key, dispatched_at, message_id)`
 index on dispatched rows, which serves the batch's route, cutoff and completion order. Every
 dispatch completion therefore also writes this index. Exports' single migration creates it with
 the outbox table. Apply consumer migrations explicitly before cleanup. The index lets a batch

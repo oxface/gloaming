@@ -55,11 +55,13 @@ or retry state.
 Database grants and row security, where the database has them, define visible rows. EF query
 filters are **not** applied. Admission
 must authorize both route and credential/RLS context; a route parameter alone grants no
-authority. On PostgreSQL, metadata-only readers need schema USAGE and SELECT on destination,
+authority. On PostgreSQL, metadata-only readers need schema USAGE and SELECT on route_key,
 dispatched_at, dead_lettered_at, available_at, lease_until and queued_at; the proofs establish
 these grants only there. Payload/identity SELECT and lifecycle UPDATE are unnecessary. Dispatch
-credentials already read these columns; the read needs no additional index and the library
-reconciles no permissions.
+credentials already read these columns, and the library reconciles no permissions. The read
+counts pending rows through the pending index and dead letters through the dead-letter index,
+so its cost follows the pending backlog of every route and the route's own dead letters, never
+the dispatched rows that retention keeps.
 
 ## Health checks and gauges
 

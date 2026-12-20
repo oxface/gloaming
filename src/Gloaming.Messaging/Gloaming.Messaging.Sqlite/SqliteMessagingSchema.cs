@@ -23,7 +23,7 @@ public static class SqliteMessagingSchema
         return $"""
             CREATE TABLE {quoted} (
                 message_id TEXT NOT NULL PRIMARY KEY,
-                destination TEXT NOT NULL,
+                route_key TEXT NOT NULL,
                 message_name TEXT NOT NULL,
                 schema_version INTEGER NOT NULL,
                 payload TEXT NOT NULL,
@@ -62,11 +62,11 @@ public static class SqliteMessagingSchema
             CREATE INDEX {SqliteSql.Index(
                 table,
                 "dead_letters"
-            )} ON {name} (destination, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
+            )} ON {name} (route_key, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX {SqliteSql.Index(
                 table,
                 "completed"
-            )} ON {name} (destination, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
+            )} ON {name} (route_key, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
             """;
     }
 

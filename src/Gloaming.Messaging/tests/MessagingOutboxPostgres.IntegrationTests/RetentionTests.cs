@@ -148,7 +148,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         await SqlAsync(
             connection,
             """
-            INSERT INTO messages.pending (message_id, destination, message_name, schema_version, payload, attempts, dispatched_at)
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
             SELECT gen_random_uuid(), CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, 'exports.render', 2,
                 '{}'::jsonb, 1, timestamptz '2020-01-01Z' - g * interval '1 second'
             FROM generate_series(1, 2000) AS g;
@@ -176,10 +176,10 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             node.IndexCondition?.Contains("dispatched_at <", StringComparison.Ordinal) == true
         );
         Assert.EndsWith(
-            "ON messages.pending USING btree (destination, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
+            "ON messages.pending USING btree (route_key, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
             scan.IndexDefinition
         );
-        Assert.Contains("destination = 'exports'", scan.IndexCondition, StringComparison.Ordinal);
+        Assert.Contains("route_key = 'exports'", scan.IndexCondition, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -444,7 +444,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'retention-proof';
             GRANT USAGE ON SCHEMA messages TO "{role}";
-            GRANT SELECT(message_id, destination, dispatched_at, dead_lettered_at, lease_token, lease_until), DELETE
+            GRANT SELECT(message_id, route_key, dispatched_at, dead_lettered_at, lease_token, lease_until), DELETE
                 ON messages.pending TO "{role}";
             ALTER TABLE messages.pending ENABLE ROW LEVEL SECURITY;
             CREATE POLICY admitted_read ON messages.pending FOR SELECT TO "{role}" USING (tenant_key = 'tenant-alpha');

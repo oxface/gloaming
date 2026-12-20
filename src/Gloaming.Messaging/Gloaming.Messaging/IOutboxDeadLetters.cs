@@ -15,6 +15,8 @@ public interface IOutboxDeadLetters<TStore>
     /// <param name="query">Page size, code filter and continuation.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A detached page.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     Task<OutboxDeadLetterPage> ListAsync(
         DbTransaction transaction,
         string routeKey,
@@ -28,6 +30,8 @@ public interface IOutboxDeadLetters<TStore>
     /// <param name="messageId">The retained identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Detached metadata, or null.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     Task<OutboxDeadLetter?> GetAsync(
         DbTransaction transaction,
         string routeKey,
@@ -44,6 +48,8 @@ public interface IOutboxDeadLetters<TStore>
     /// <param name="expectedRevision">The revision the operator observed.</param>
     /// <param name="cancellationToken">Cancels the retry.</param>
     /// <returns>Whether the transition was written in the transaction.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     Task<OutboxRetryResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,

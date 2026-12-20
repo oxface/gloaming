@@ -21,7 +21,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         await LocalWorkflowProof.SqlAsync(
             proof.Sales,
             """
-            INSERT INTO sales.outbox_messages (message_id, destination, message_name, schema_version, payload, tenant_key, attempts)
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
             VALUES (gen_random_uuid(), 'unselected.destination', 'unselected.message', 1, '{}', 'wholesale-alpha', 0)
             """,
             token
@@ -36,7 +36,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
             1,
             await LocalWorkflowProof.CountAsync(
                 proof.Sales,
-                "SELECT count(*) FROM sales.outbox_messages WHERE destination = 'unselected.destination' AND attempts = 0 AND revision = 0 AND lease_token IS NULL AND lease_until IS NULL AND dispatched_at IS NULL",
+                "SELECT count(*) FROM sales.outbox_messages WHERE route_key = 'unselected.destination' AND attempts = 0 AND revision = 0 AND lease_token IS NULL AND lease_until IS NULL AND dispatched_at IS NULL",
                 token
             )
         );

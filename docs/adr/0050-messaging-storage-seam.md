@@ -566,8 +566,11 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   confirmed with a captured plan, is that with a sort in the plan `UPDLOCK` locks every row read
   and `READPAST` makes other workers see no work. The published DDL keeps the order, and
   reordering its keys fails the shared proof that four workers share a backlog.
-- SQL Server keys compare under a binary collation, but `=` ignores trailing spaces, and the
-  key columns are `nvarchar(200)`. Handler errors that end the whole transaction (a deadlock,
+- SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
+  shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
+  space on every database. The key columns are `nvarchar(256)`, the length the rule admits; the
+  inbox primary key is nonclustered, because two such keys and the message id exceed the 900
+  bytes of a clustered key. Handler errors that end the whole transaction (a deadlock,
   `XACT_ABORT`) leave no savepoint, so the processing step cannot charge them. Intake's
   `HOLDLOCK` key-range locks last until the caller's transaction ends, so two transactions that
   each take intakes of distinct identities in crossing key gaps, or that hold other locks, can

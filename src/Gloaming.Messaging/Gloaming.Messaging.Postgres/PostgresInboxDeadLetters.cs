@@ -43,8 +43,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -74,8 +74,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
@@ -99,8 +99,8 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);

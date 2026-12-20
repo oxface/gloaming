@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Transactions;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -198,7 +199,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'diagnostic-proof';
             GRANT USAGE ON SCHEMA messages TO "{role}";
-            GRANT SELECT (destination, dispatched_at, dead_lettered_at, available_at, lease_until, queued_at)
+            GRANT SELECT (route_key, dispatched_at, dead_lettered_at, available_at, lease_until, queued_at)
                 ON messages.pending TO "{role}";
             ALTER TABLE messages.pending ENABLE ROW LEVEL SECURITY;
             CREATE POLICY admitted_backlog ON messages.pending TO "{role}" USING (tenant_key = 'tenant-alpha');
@@ -262,6 +263,63 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
                 "exports",
                 Token
             )
+        );
+    }
+
+    // Retention keeps dispatched rows, so a read that scanned them would cost the retained
+    // history on every poll. Both counts use a partial index, and no dispatched row is read.
+    [Fact]
+    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
+            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 1, clock_timestamp()
+            FROM generate_series(1, 10000);
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts)
+            SELECT gen_random_uuid(), CASE WHEN g % 2 = 0 THEN 'exports' ELSE 'other' END, 'exports.render', 2, '{}'::jsonb, 0
+            FROM generate_series(1, 20) AS g;
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts,
+                failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
+            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 1, 1, 1, clock_timestamp(), 'failed', clock_timestamp()
+            FROM generate_series(1, 3);
+            ANALYZE messages.pending;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+        {
+            var snapshot = await database.ReadBacklogAsync("exports", Token);
+            Assert.Equal(10, snapshot.Pending);
+            Assert.Equal(3, snapshot.DeadLetters);
+        }
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("statement_timestamp()"),
+            new Dictionary<string, object> { ["route"] = "exports" },
+            Token
+        );
+        Assert.DoesNotContain(plan, node => node.Type == "Seq Scan");
+        Assert.Contains(plan, node =>
+            node.IndexDefinition?.EndsWith(
+                "WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                StringComparison.Ordinal
+            ) == true
+        );
+        Assert.Contains(plan, node =>
+            node.IndexDefinition?.EndsWith(
+                "WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
+                StringComparison.Ordinal
+            ) == true
+        );
+        Assert.DoesNotContain(plan, node =>
+            node.IndexDefinition?.EndsWith(
+                "WHERE (dispatched_at IS NOT NULL)",
+                StringComparison.Ordinal
+            ) == true
         );
     }
 }

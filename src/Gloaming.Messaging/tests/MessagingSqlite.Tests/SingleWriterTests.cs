@@ -113,70 +113,6 @@ public sealed class SingleWriterTests : IAsyncLifetime
         );
     }
 
-    // Microsoft.Data.Sqlite stores an unpaired surrogate as U+FFFD, so two different keys would
-    // become one. The package refuses such keys before any SQL (a dispatcher's route keys already at
-    // registration), and fails a failure code with one at its accounting statement, as Npgsql's
-    // strict UTF-8 does.
-    [Fact]
-    public async Task TextThatSqliteWouldChangeIsRefusedBeforeAnyWrite()
-    {
-        var caller = await OpenAsync();
-        await using (var transaction = caller.BeginTransaction(deferred: true))
-        {
-            await Assert.ThrowsAsync<ArgumentException>("subscriptionKey", () =>
-                Inbox.ReceiveAsync(transaction, "billing\uD800", Incoming(), Token)
-            );
-            await Assert.ThrowsAsync<ArgumentException>("subscriptionKey", () =>
-                new SqliteInboxProcessor<SingleWriterTests>(
-                    SqliteBilling.Inbox,
-                    new(TimeSpan.Zero)
-                ).ProcessNextAsync(transaction, "billing\uDC00", new GatedHandler(), Token)
-            );
-            Assert.Throws<ArgumentException>("options", () =>
-                new SqliteOutboxDispatcher<SingleWriterTests>(
-                    SqliteBilling.Outbox,
-                    new RefusingPublisher(),
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["billing\uDC00"] }
-                )
-            );
-            Assert.Throws<ArgumentException>("options", () =>
-                new ServiceCollection().AddSqliteOutboxDispatcher<
-                    SingleWriterTests,
-                    RefusingPublisher
-                >(
-                    SqliteBilling.Outbox,
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["billing\uDC00"] }
-                )
-            );
-
-            // Nothing ran: the deferred transaction never took the write lock.
-            var competitor = await OpenAsync(timeoutSeconds: 1);
-            await ExecuteAsync(competitor, "INSERT INTO \"invoices\" (id) VALUES ('free')");
-            await transaction.CommitAsync(Token);
-        }
-
-        await ReceiveAsync(Incoming());
-        await using (var transaction = caller.BeginTransaction())
-        {
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                new SqliteInboxProcessor<SingleWriterTests>(
-                    SqliteBilling.Inbox,
-                    new(TimeSpan.Zero),
-                    new CodePolicy("billing.failed\uD800")
-                ).ProcessNextAsync(transaction, Subscription, new GatedHandler(fails: true), Token)
-            );
-            Assert.IsType<ArgumentException>(failure.AccountingFailure);
-        }
-
-        Assert.Equal(
-            1L,
-            await CountAsync(
-                "\"main\".\"billing_inbox\"",
-                "failure_count = 0 AND processed_at IS NULL"
-            )
-        );
-    }
-
     // A retained row that current admission rejects is dead-lettered under the hold the store
     // already has, with the fixed technical code, and never reaches a publisher or handler.
     [Fact]
@@ -187,7 +123,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         await ExecuteAsync(
             setup,
             $"""
-            INSERT INTO "main"."billing""outbox" (message_id, destination, message_name, schema_version, payload, attempts)
+            INSERT INTO "main"."billing""outbox" (message_id, route_key, message_name, schema_version, payload, attempts)
             VALUES ('{Guid.NewGuid():D}', 'billing.invoiced', '{tooLong}', 1, '{"{}"}', 0);
             INSERT INTO "main"."billing_inbox" (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version, payload)
             VALUES ('{Subscription}', 'orders', '{Guid.NewGuid():D}', '{Guid.NewGuid():D}', '{tooLong}', 1, '{"{}"}');

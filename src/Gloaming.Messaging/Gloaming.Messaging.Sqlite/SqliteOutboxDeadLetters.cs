@@ -14,7 +14,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
 {
     private const string Operation = "Outbox dead-letter operations";
     private const string Columns = """
-        message_id, destination, message_name, schema_version, revision, attempts, failure_count,
+        message_id, route_key, message_name, schema_version, revision, attempts, failure_count,
         failures_since_redrive, queued_at, dead_lettered_at, last_failure_code, last_failed_at,
         redrive_count, last_redriven_at
         """;
@@ -41,7 +41,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -70,7 +70,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
@@ -92,7 +92,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         cancellationToken.ThrowIfCancellationRequested();
@@ -104,7 +104,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
             UPDATE {table}
             SET dead_lettered_at = NULL, available_at = {SqliteSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqliteSql.Now}
-            WHERE destination = @route AND message_id = @id AND revision = @revision
+            WHERE route_key = @route AND message_id = @id AND revision = @revision
                 AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
                 AND lease_token IS NULL AND lease_until IS NULL
             """
@@ -122,7 +122,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
             transaction,
             $"""
             SELECT {Columns} FROM {table}
-            WHERE destination = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
+            WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);

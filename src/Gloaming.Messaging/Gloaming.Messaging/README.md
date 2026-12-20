@@ -32,8 +32,7 @@ RouteKey is a logical routing key chosen by the producer; the publisher maps it 
 transport targets, and no router or topology manager is supplied. MessageName and SchemaVersion
 identify the wire payload contract independently of routing; a CLR class name is not
 automatically the wire name. TenantKey is opaque metadata: Messaging does not interpret it,
-admit tenants, bind execution context or include it in the outbox primary key. The CLR members
-RouteKey and TenantKey map to the `destination` and `tenant_key` columns.
+admit tenants, bind execution context or include it in the outbox primary key.
 
 Typed construction returns a non-generic envelope, so payload types stop at the serialization
 boundary. `FromPayload` serializes the value at construction; later changes to the object do not
@@ -151,8 +150,14 @@ package keeps its own SQL, locking and fences, and the rules never call back int
   rejects a null or blank name or one containing NUL with `ArgumentException` and keeps both
   names exactly as given; each database package quotes them with its own rule and may reject
   names its database cannot hold.
-- `MessagingFailureRules.IsCode` checks only that a failure code is nonblank and at most
-  `MaximumCodeLength` (128) UTF-16 code units, and `AdmitsRetryDelay` that a delay is
+- `MessagingStorageRules.AdmitKey` admits a route, subscription or producer key: nonblank
+  text that `TextAdmission` admits (at most 256 UTF-16 code units, no NUL, no unpaired
+  surrogate) and that doesn't end in a space, which SQL Server's `=` ignores. Every store applies
+  it to every key it is given, before any SQL, and the envelopes apply it to their route and
+  producer keys, so a key names the same lane on every database. A refusal is an
+  `ArgumentException` naming the parameter.
+- `MessagingFailureRules.AdmitCode` admits a failure code by the same text rule with at most
+  `MaximumCodeLength` (128) UTF-16 code units, and `AdmitsRetryDelay` checks that a delay is
   nonnegative. The bases apply both to a policy's decision before a store records it; a null
   or unknown decision, an invalid code or a negative retry delay is an `InvalidOperationException`
   that fails the accounting, so it surfaces as the `AccountingFailure` of
@@ -166,7 +171,7 @@ package keeps its own SQL, locking and fences, and the rules never call back int
   implement. Each storage package keeps its own paging SQL.
 - `MessagingStorageRules` admits a store's options before any database work:
   `AdmitDispatchOptions` (positive lease, nonnegative retry delay, and route keys that are null
-  or a nonempty collection with no null or blank entry, copied so later changes to the caller's
+  or a nonempty collection of keys `AdmitKey` admits, copied so later changes to the caller's
   collection can't retarget a live dispatcher), `AdmitProcessingOptions` (nonnegative
   retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
   `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`. The bases
@@ -174,12 +179,9 @@ package keeps its own SQL, locking and fences, and the rules never call back int
 
 ### Failure codes
 
-Failure policies and dead-letter code filters use codes that pass `MessagingFailureRules.IsCode`
-and that the selected database can store; each storage package states its own limits
-([PostgreSQL](../Gloaming.Messaging.Postgres/README.md#failure-codes),
-[SQL Server](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql),
-[SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions)). Use a safe, fixed vocabulary,
-never exception text, payload or credentials.
+Failure policies and dead-letter code filters use codes that pass
+`MessagingFailureRules.AdmitCode`, which every supported database stores and compares as
+written. Use a safe, fixed vocabulary, never exception text, payload or credentials.
 
 ## Payload admission
 
@@ -208,16 +210,19 @@ transaction; classify it the same way. Producer keys, route keys, message names,
 correlation and causation IDs are admitted by
 [`TextAdmission`](../../Gloaming.Json/README.md#text-admission): each is at most 256 UTF-16
 code units with no NUL character or unpaired surrogate, so a peer-supplied header cannot make a
-retained row, the producer key in the inbox primary key or a span attribute unbounded. On
-PostgreSQL in a UTF-8 database, an admitted envelope's intake therefore fails only for storage,
-transaction or receipt-conflict reasons; SQL Server keys hold fewer code units
-([SQL Server differences](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
-The subscription key is the consumer's configuration and is not admitted.
+retained row, the producer key in the inbox primary key or a span attribute unbounded. The route
+and producer keys also refuse a trailing space ([shared storage rules](#shared-storage-rules)). On every supported
+database (PostgreSQL in a UTF-8 database), an admitted envelope's intake therefore fails only for
+storage, transaction or receipt-conflict reasons.
+The subscription key is the consumer's configuration; each store admits it with
+`MessagingStorageRules.AdmitKey`, not envelope admission.
 
 ### Payload size across a hop
 
-SQL Server and SQLite stores keep the payload text as given and hand it on as stored. PostgreSQL
-stores JSONB, which renders a space after every `,` and `:` and every number in positional form.
+SQL Server and SQLite stores keep the payload text without its insignificant whitespace (SQL
+Server with [`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering), SQLite with
+`json()`), its strings as written, and hand it on as stored. PostgreSQL stores JSONB, which
+renders a space after every `,` and `:` and every number in positional form.
 The PostgreSQL outbox dispatcher, before the publisher receives the envelope, and the inbox
 processor, before the handler does, remove that whitespace with
 [`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering). A payload without

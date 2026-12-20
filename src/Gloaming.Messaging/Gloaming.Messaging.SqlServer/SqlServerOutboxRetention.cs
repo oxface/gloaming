@@ -22,9 +22,10 @@ public static class SqlServerOutboxRetention
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
     /// the database's future.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<int> DeleteCompletedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -36,7 +37,7 @@ public static class SqlServerOutboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqlServerSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);
@@ -55,7 +56,7 @@ public static class SqlServerOutboxRetention
             $"""
             WITH candidates AS (
                 SELECT TOP (@batch) * FROM {quoted}
-                WHERE destination = @route AND dispatched_at < @cutoff
+                WHERE route_key = @route AND dispatched_at < @cutoff
                     AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL
                 ORDER BY dispatched_at, message_id
             )

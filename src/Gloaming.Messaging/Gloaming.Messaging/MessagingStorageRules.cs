@@ -1,8 +1,11 @@
+using System.Diagnostics.CodeAnalysis;
+using Gloaming.Json;
+
 namespace Gloaming.Messaging;
 
 /// <summary>
-/// The option rules every outbox and inbox store applies before it touches the database: dispatcher
-/// and processor options and retention batch sizes.
+/// The rules every outbox and inbox store applies before it touches the database: route,
+/// subscription and producer keys, dispatcher and processor options and retention batch sizes.
 /// </summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> apply the option
@@ -22,7 +25,8 @@ public static class MessagingStorageRules
     /// caller's collection don't change the selection.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a blank key.</exception>
+    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
+    /// <see cref="AdmitKey"/> refuses.</exception>
     public static OutboxDispatchOptions AdmitDispatchOptions(OutboxDispatchOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -37,16 +41,57 @@ public static class MessagingStorageRules
                 "Use a positive lease duration and nonnegative retry delay."
             );
 
-        if (
-            copied.RouteKeys is { } routes
-            && (routes.Count == 0 || routes.Any(string.IsNullOrWhiteSpace))
-        )
-            throw new ArgumentException(
-                "Route selection must contain only nonblank keys, or be null for all routes.",
-                nameof(options)
-            );
+        if (copied.RouteKeys is { } routes)
+        {
+            if (routes.Count == 0)
+                throw new ArgumentException(
+                    "Route selection must contain at least one key, or be null for all routes.",
+                    nameof(options)
+                );
+
+            foreach (string? route in routes)
+            {
+                if (route is null)
+                    throw new ArgumentException(
+                        "Route selection cannot contain a null key.",
+                        nameof(options)
+                    );
+
+                AdmitKey(route, nameof(options));
+            }
+        }
 
         return copied;
+    }
+
+    /// <summary>Checks a route, subscription or producer key before any database work.</summary>
+    /// <param name="key">The key.</param>
+    /// <param name="paramName">The caller's parameter name, reported as
+    /// <see cref="ArgumentException.ParamName"/>.</param>
+    /// <remarks>
+    /// A key is nonblank text that <see cref="TextAdmission"/> admits (at most 256 UTF-16 code
+    /// units, no NUL and no unpaired surrogate) and that doesn't end in a space. SQL Server's
+    /// <c>=</c> ignores trailing spaces under every collation, so <c>orders</c> and
+    /// <c>orders </c> would otherwise name one lane there and two elsewhere. Every store applies
+    /// this rule to every key it is given, and the envelopes apply it to their route and producer
+    /// keys, so one key means the same lane on every database.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="key"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is blank, longer than 256
+    /// UTF-16 code units, contains NUL or an unpaired surrogate, or ends in a space.</exception>
+    public static void AdmitKey([NotNull] string? key, string paramName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key, paramName);
+        TextAdmission.Admit(key, paramName);
+        RefuseTrailingSpace(key, paramName);
+    }
+
+    // SQL Server's = pads the shorter operand with spaces, so text that differs only in trailing
+    // spaces compares equal there.
+    internal static void RefuseTrailingSpace(string text, string paramName)
+    {
+        if (text[^1] == ' ')
+            throw new ArgumentException("Keys and failure codes cannot end in a space.", paramName);
     }
 
     /// <summary>Checks an inbox processor's options.</summary>

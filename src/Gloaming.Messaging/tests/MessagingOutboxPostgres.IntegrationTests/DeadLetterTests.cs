@@ -50,7 +50,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         {
             await native.OpenAsync(Token);
             await using var command = new NpgsqlCommand(
-                "SELECT array_agg(message_id ORDER BY message_id) FROM messages.pending WHERE destination = 'exports' AND dead_lettered_at IS NOT NULL",
+                "SELECT array_agg(message_id ORDER BY message_id) FROM messages.pending WHERE route_key = 'exports' AND dead_lettered_at IS NOT NULL",
                 native
             );
             expected = (Guid[])(await command.ExecuteScalarAsync(Token))!;
@@ -392,7 +392,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             $"""
             CREATE ROLE {operatorLogin} LOGIN PASSWORD 'proof-operator' NOSUPERUSER NOBYPASSRLS;
             GRANT USAGE ON SCHEMA messages TO {operatorLogin};
-            GRANT SELECT (message_id, destination, message_name, schema_version, revision, attempts,
+            GRANT SELECT (message_id, route_key, message_name, schema_version, revision, attempts,
                 failure_count, failures_since_redrive, queued_at, dead_lettered_at, last_failure_code,
                 last_failed_at, redrive_count, last_redriven_at, dispatched_at, lease_token, lease_until)
                 ON messages.pending TO {operatorLogin};

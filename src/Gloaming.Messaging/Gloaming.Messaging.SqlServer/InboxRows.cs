@@ -16,7 +16,7 @@ internal sealed class InboxRows(StorageTable table)
         IdentityParameters(command, subscriptionKey, message.ProducerKey, message.MessageId);
         SqlServerSql.Parameter(command, "name", message.MessageName);
         SqlServerSql.Parameter(command, "schema", message.SchemaVersion);
-        SqlServerSql.Parameter(command, "payload", message.Payload.GetRawText());
+        SqlServerSql.Parameter(command, "payload", SqlServerSql.Payload(message.Payload));
         SqlServerSql.Parameter(command, "tenant", message.TenantKey);
         SqlServerSql.Parameter(command, "correlation", message.CorrelationId);
         SqlServerSql.Parameter(command, "causation", message.CausationId);
@@ -35,4 +35,26 @@ internal sealed class InboxRows(StorageTable table)
         SqlServerSql.Parameter(command, "producer", producerKey);
         SqlServerSql.Parameter(command, "id", messageId);
     }
+
+    // The columns of a retained delivery, in the order Retained reads them.
+    internal const string RetainedColumns = """
+        producer_key, message_id, failure_count, failures_since_redrive, message_name,
+        schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+        """;
+
+    internal static RetainedIncoming Retained(DbDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetGuid(1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetString(6),
+            SqlServerSql.Text(reader, 7),
+            SqlServerSql.Text(reader, 8),
+            SqlServerSql.Text(reader, 9),
+            SqlServerSql.Text(reader, 10),
+            SqlServerSql.Text(reader, 11)
+        );
 }

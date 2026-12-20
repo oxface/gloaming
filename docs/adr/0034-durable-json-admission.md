@@ -139,8 +139,9 @@ budget. JSONB renders a string no longer than it was written (it decodes escapes
 `\u00e9` and escapes only `"`, `\` and control characters, which JSON requires escaped anyway), and
 compaction copies strings unchanged, so a payload without exponent numbers is handed on no
 longer than it was measured; each number written with an exponent can still be up to 32
-characters longer. SQL Server and SQLite store the given
-text and hand it on as stored. The helper is public in `Gloaming.Json` because two packages use
+characters longer. SQL Server and SQLite store the given text without its insignificant
+whitespace (SQL Server with `JsonbRendering.Compact`, SQLite with `json()`) and hand it on as
+stored. The helper is public in `Gloaming.Json` because two packages use
 it, the PostgreSQL Messaging stores and the PostgreSQL EF Messaging package, and 0049 rules out
 copies and friend access; `Gloaming.Json` already owns the JSONB rules.
 
@@ -248,11 +249,11 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
 - Consumers still bound raw transport bodies, request sizes, collection counts and their own
   decoder limits before parsing; the store's budget applies only to the parsed value it writes.
   Workflow input, state and ledgers have no size budget. Admission does not classify sensitive
-  audit fields. The subscription key is consumer configuration and is not admitted.
-- On SQL Server, route, subscription and producer keys hold at most 200 UTF-16 code units, below
-  the text rule's 256. The SQL Server stores refuse a longer key with `ArgumentException` before
-  any SQL, as admission refuses an envelope, instead of failing the insert as a storage error
-  ([SQL Server key length](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
+  audit fields. The subscription key is consumer configuration; the stores admit it with the
+  Messaging key rule, not the envelope.
+- Route, subscription and producer keys hold the text rule's 256 UTF-16 code units on every
+  database; the SQL Server inbox primary key is nonclustered so that two such keys fit it
+  ([SQL Server tables](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md)).
   A non-UTF-8 PostgreSQL database can reject escaped characters it cannot represent; consumers
   using one bound their payloads themselves.
 

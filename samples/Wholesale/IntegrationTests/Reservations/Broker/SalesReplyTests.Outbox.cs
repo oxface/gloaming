@@ -62,7 +62,7 @@ public sealed partial class SalesReplyTests
         await using var insert = new NpgsqlCommand(
             """
             SELECT set_config('app.tenant_key', @tenant, true);
-            INSERT INTO sales.outbox_messages (message_id, destination, message_name, schema_version, payload, tenant_key, attempts)
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
             VALUES (@id, 'inventory.reserve-stock', 'inventory.reserve-stock', 1, '{}'::jsonb, @tenant, 0);
             """,
             connection,

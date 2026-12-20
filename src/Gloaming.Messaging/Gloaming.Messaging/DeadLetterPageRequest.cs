@@ -58,12 +58,14 @@ public sealed class DeadLetterPageRequest
     /// <param name="table">The dead letters' table.</param>
     /// <param name="lane">The exact lane keys, such as the route, or the subscription and producer.</param>
     /// <param name="pageSize">From 1 through <see cref="MaximumPageSize"/>.</param>
-    /// <param name="failureCode">An exact code by <see cref="MessagingFailureRules.IsCode"/>, or null.</param>
+    /// <param name="failureCode">An exact code that <see cref="MessagingFailureRules.AdmitCode"/> admits,
+    /// or null.</param>
     /// <param name="after">A continuation from a previous page of the same query, or null.</param>
     /// <returns>The admitted request.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The page size is out of range.</exception>
-    /// <exception cref="ArgumentException">The failure code is blank or too long, or the continuation
-    /// is malformed or belongs to another store, table, lane or filter.</exception>
+    /// <exception cref="ArgumentException">The failure code is one that
+    /// <see cref="MessagingFailureRules.AdmitCode"/> refuses, or the continuation is malformed or
+    /// belongs to another store, table, lane or filter.</exception>
     public static DeadLetterPageRequest Admit(
         string store,
         StorageTable table,
@@ -78,11 +80,8 @@ public sealed class DeadLetterPageRequest
         ArgumentNullException.ThrowIfNull(lane);
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, MaximumPageSize);
-        if (failureCode is { } code && !MessagingFailureRules.IsCode(code))
-            throw new ArgumentException(
-                $"Use a nonblank failure code of at most {MessagingFailureRules.MaximumCodeLength} characters.",
-                nameof(failureCode)
-            );
+        if (failureCode is not null)
+            MessagingFailureRules.AdmitCode(failureCode, nameof(failureCode));
 
         string?[] identity = [store, table.Schema, table.Name, .. lane, failureCode];
         string scope = Convert.ToHexString(

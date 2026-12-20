@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.Sqlite.Tests;
 
 // SQLite statements the shared storage suite never runs: route selection, retry delays and the
 // backlog's delayed count, dead-letter paging and redrive fences, retention cutoffs and scope, and
-// the intake comparison that differs from PostgreSQL's. Each proof uses its own database file.
+// the backlog read's query plan. Each proof uses its own database file.
 public sealed class SqliteStatementTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
@@ -35,7 +35,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         SqliteBilling.DeleteDatabase(connection);
     }
 
-    // The claim filters destinations through json_each over the selected route keys: the older
+    // The claim filters routes through json_each over the selected route keys: the older
     // message on an unselected route stays queued.
     [Fact]
     public async Task ADispatcherWithRouteKeysClaimsOnlyThoseRoutes()
@@ -101,6 +101,59 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         );
         Assert.NotNull(backlog.OldestEligibleAge);
         await transaction.CommitAsync(Token);
+    }
+
+    // Retention keeps dispatched rows, so a backlog read that scanned them would cost the
+    // retained history on every poll. The statement the read runs, captured with SQLite's trace
+    // hook, counts pending rows from the pending index and dead letters from the dead-letter
+    // index; no step scans the table itself.
+    [Fact]
+    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    {
+        var session = await OpenAsync();
+        var traced = new List<string>();
+        SQLitePCL.raw.sqlite3_trace(
+            session.Handle,
+            (SQLitePCL.strdelegate_trace)((_, statement) => traced.Add(statement)),
+            null
+        );
+        await using (var transaction = session.BeginTransaction(deferred: true))
+        {
+            await SqliteOutboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                OutboxTable,
+                "route.a",
+                Token
+            );
+            await transaction.CommitAsync(Token);
+        }
+
+        SQLitePCL.raw.sqlite3_trace(session.Handle, (SQLitePCL.strdelegate_trace?)null, null);
+        await using var plan = session.CreateCommand();
+        plan.CommandText =
+            "EXPLAIN QUERY PLAN "
+            + Assert.Single(traced, text =>
+                text.Contains("dead_lettered_at IS NOT NULL", StringComparison.Ordinal)
+            );
+        var steps = new List<string>();
+        await using (var reader = await plan.ExecuteReaderAsync(Token))
+            while (await reader.ReadAsync(Token))
+                steps.Add(reader.GetString(3));
+
+        string table = $"main.{OutboxTable.Name}";
+        Assert.Contains(steps, step =>
+            step.StartsWith(
+                $"SCAN {table} USING INDEX {OutboxTable.Name}_pending",
+                StringComparison.Ordinal
+            )
+        );
+        Assert.Contains(steps, step =>
+            step.StartsWith(
+                $"SEARCH {table} USING INDEX {OutboxTable.Name}_dead_letters",
+                StringComparison.Ordinal
+            )
+        );
+        Assert.DoesNotContain(steps, step => step == $"SCAN {table}");
     }
 
     // An inbox failure with a retry delay moves available_at into the future, and the processing
@@ -409,50 +462,6 @@ public sealed class SqliteStatementTests : IAsyncLifetime
                 10,
                 Token
             )
-        );
-        await transaction.CommitAsync(Token);
-    }
-
-    // The README's documented difference from PostgreSQL: intake stores and compares
-    // json()-minified text, so whitespace is equal and a different property order is a conflict.
-    // The first intake is not minified, so storing its text unchanged would fail the replays.
-    [Fact]
-    public async Task IntakeTreatsWhitespaceAsEqualAndPropertyOrderAsAConflict()
-    {
-        Guid id = Guid.NewGuid();
-        var session = await OpenAsync();
-        var inbox = new SqliteInbox<SqliteStatementTests>(InboxTable);
-
-        await using var transaction = session.BeginTransaction(deferred: true);
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await inbox.ReceiveAsync(
-                transaction,
-                Subscription,
-                Incoming(id, """{ "b" : 2 ,  "a" : 1 }"""),
-                Token
-            )
-        );
-        Assert.Equal(
-            InboxReceiveResult.AlreadyReceived,
-            await inbox.ReceiveAsync(
-                transaction,
-                Subscription,
-                Incoming(id, """{"b":2,"a":1}"""),
-                Token
-            )
-        );
-        Assert.Equal(
-            InboxReceiveResult.AlreadyReceived,
-            await inbox.ReceiveAsync(
-                transaction,
-                Subscription,
-                Incoming(id, """{"b": 2, "a": 1}"""),
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
-            inbox.ReceiveAsync(transaction, Subscription, Incoming(id, """{"a":1,"b":2}"""), Token)
         );
         await transaction.CommitAsync(Token);
     }

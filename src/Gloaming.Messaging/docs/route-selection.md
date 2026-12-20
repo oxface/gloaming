@@ -23,12 +23,12 @@ Neither depends on a transport or sample.
 `IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules) admits the keys
 during registration or when the dispatcher is resolved, before database I/O. Keys are exact and
-case-sensitive; whitespace is not trimmed (SQL Server ignores trailing spaces in comparisons;
-see its [differences](../Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
+case-sensitive; whitespace is not trimmed, and a key that ends in a space is refused, because
+SQL Server's `=` ignores trailing spaces.
 Configuration changes require a fresh dispatcher.
 
 Claims apply a parameterized route predicate before their row locking; on PostgreSQL it is
-`destination COLLATE "C" = ANY(@routeKeys)` before `FOR UPDATE SKIP LOCKED`. The predicate is
+`route_key COLLATE "C" = ANY(@routeKeys)` before `FOR UPDATE SKIP LOCKED`. The predicate is
 omitted for null. Excluded rows keep their attempts, revision, lease and completion state.
 On PostgreSQL and SQL Server disjoint publishers can progress concurrently. On SQLite every
 dispatcher still waits for the database write lock, so route selection splits publishers but

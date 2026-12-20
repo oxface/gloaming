@@ -232,33 +232,14 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(4L, await CountAsync("billing.inbox"));
     }
 
+    // Keys compare under a binary collation, so keys that differ only in case are two identities,
+    // as on PostgreSQL and SQLite. Trailing spaces, which = ignores under every collation, never
+    // reach the table: the shared key rule refuses them.
     [Fact]
-    public async Task IntakeComparesPayloadsAsJsonValues()
-    {
-        var original = Incoming("""{"amount":7,"currency":"EUR"}""");
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
-
-        // Member order, whitespace, escapes and number spelling don't make a different payload.
-        var respelled = Incoming(
-            """{ "currency": "\u0045UR", "amount": 7.0 }""",
-            original.MessageId
-        );
-        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(respelled));
-
-        var changed = Incoming("""{"amount":8,"currency":"EUR"}""", original.MessageId);
-        await Assert.ThrowsAsync<InboxMessageConflictException>(() => ReceiveAsync(changed));
-    }
-
-    // Documented limit: keys compare under a binary collation, which tells case apart, but SQL
-    // Server's = ignores trailing spaces under every collation.
-    [Fact]
-    public async Task KeysThatDifferOnlyInTrailingSpacesShareOneIdentity()
+    public async Task KeysThatDifferOnlyInCaseAreDistinctIdentities()
     {
         var original = Incoming();
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
-
-        var padded = Incoming(producer: "orders ", id: original.MessageId);
-        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(padded));
 
         var otherCase = Incoming(producer: "Orders", id: original.MessageId);
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(otherCase));
@@ -599,6 +580,60 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             ),
             StringComparison.Ordinal
         );
+    }
+
+    // Retention keeps dispatched rows, so a backlog read that scanned them would cost the
+    // retained history on every poll. The pending and dead-letter counts each read their filtered
+    // index, which includes the filter columns: without them SQL Server cannot prove a row meets
+    // the filter and scans the clustered index instead (12,298 against 226 logical reads in the
+    // measurement in the PR).
+    [Fact]
+    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    {
+        var session = await OpenAsync();
+        await using (var seed = session.CreateCommand())
+        {
+            seed.CommandText = """
+                INSERT INTO billing."outbox]messages" (message_id, route_key, message_name, schema_version, payload, attempts, dispatched_at)
+                SELECT NEWID(), N'billing.invoiced', N'billing.invoiced', 1, N'{}', 1, SYSDATETIMEOFFSET()
+                FROM (SELECT TOP (20000) 1 AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+                INSERT INTO billing."outbox]messages" (message_id, route_key, message_name, schema_version, payload, attempts)
+                SELECT NEWID(), CASE WHEN n % 2 = 0 THEN N'billing.invoiced' ELSE N'billing.other' END, N'billing.invoiced', 1, N'{}', 0
+                FROM (SELECT TOP (2000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+                INSERT INTO billing."outbox]messages" (message_id, route_key, message_name, schema_version, payload, attempts,
+                    failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
+                SELECT NEWID(), N'billing.invoiced', N'billing.invoiced', 1, N'{}', 1, 1, 1, SYSDATETIMEOFFSET(), N'failed', SYSDATETIMEOFFSET()
+                FROM (SELECT TOP (3) 1 AS n FROM sys.all_objects) AS rows;
+                UPDATE STATISTICS billing."outbox]messages" WITH FULLSCAN;
+                ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+                """;
+            await seed.ExecuteNonQueryAsync(Token);
+        }
+
+        var backlog = await InTransactionAsync(await OpenAsync(), transaction =>
+            SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                (SqlTransaction)transaction,
+                SqlServerBilling.Outbox,
+                Route,
+                Token
+            )
+        );
+        Assert.Equal(1000, backlog.Pending);
+        Assert.Equal(3, backlog.DeadLetters);
+
+        await using var plan = session.CreateCommand();
+        plan.CommandText = """
+            SELECT CAST(query_plan AS nvarchar(max)) FROM sys.dm_exec_query_stats AS stats
+            CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
+            CROSS APPLY sys.dm_exec_query_plan(stats.plan_handle)
+            WHERE CHARINDEX(N'DECLARE @at datetimeoffset(7)', statement.text) > 0
+            """;
+        string xml = (string)(await plan.ExecuteScalarAsync(Token))!;
+        string[] read = System
+            .Text.RegularExpressions.Regex.Matches(xml, "<Object [^>]*Index=\"([^\"]+)\"")
+            .Select(match => match.Groups[1].Value)
+            .ToArray();
+        Assert.Equal(["[ix_pending]", "[ix_dead_letters]"], read);
     }
 
     private async Task<SqlConnection> OpenAsync()

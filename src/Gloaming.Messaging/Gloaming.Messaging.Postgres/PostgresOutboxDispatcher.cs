@@ -30,7 +30,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes, or the route
-    /// selection is empty or holds a blank key.</exception>
+    /// selection is empty or holds a key that <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     public PostgresOutboxDispatcher(
@@ -71,7 +71,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 SELECT message_id FROM {table}
                 WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
                   AND (lease_until IS NULL OR lease_until <= statement_timestamp())
-                  {(routeKeys is null ? "" : "AND destination COLLATE \"C\" = ANY(@routeKeys)")}
+                  {(routeKeys is null ? "" : "AND route_key COLLATE \"C\" = ANY(@routeKeys)")}
                 ORDER BY available_at, queued_at, message_id
                 FOR UPDATE SKIP LOCKED LIMIT 1
             )
@@ -79,7 +79,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             SET lease_token = @token, lease_until = clock_timestamp() + @duration,
                 attempts = outgoing.attempts + 1, revision = outgoing.revision + 1
             FROM candidate WHERE outgoing.message_id = candidate.message_id
-            RETURNING outgoing.message_id, destination, message_name, schema_version, payload, tenant_key,
+            RETURNING outgoing.message_id, route_key, message_name, schema_version, payload, tenant_key,
                       correlation_id, causation_id, trace_parent, trace_state
             """
         );

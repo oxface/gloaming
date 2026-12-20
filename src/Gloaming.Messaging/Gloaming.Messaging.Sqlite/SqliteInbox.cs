@@ -39,8 +39,6 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <remarks>The payload is compared after SQLite's <c>json()</c> minification: whitespace
-    /// differences are equal, but a different property order or string escaping conflicts.</remarks>
     /// <exception cref="DBConcurrencyException">The insert found a retained row that the comparison
     /// then could not read, which the write lock rules out unless another process changed the
     /// database file outside SQLite's locking.</exception>
@@ -52,7 +50,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(subscriptionKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
@@ -75,29 +73,39 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         if (await insert.ExecuteScalarAsync(cancellationToken) is not null)
             return InboxReceiveResult.Queued;
 
-        // Compare business content only: a retry may carry a different transport span. The first
-        // committed intake retains its diagnostic context.
+        // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
+        // different transport span, and the first committed intake retains its diagnostic context.
         await using var compare = SqliteSql.Command(
             transaction,
             $"""
-            SELECT message_name = @name AND schema_version = @schema AND payload = json(@payload)
-              AND tenant_key IS @tenant AND correlation_id IS @correlation AND causation_id IS @causation
+            SELECT {SqliteInboxRows.RetainedColumns}
             FROM {storage.Table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
         );
-        SqliteInboxRows.EnvelopeParameters(compare, subscriptionKey, message);
-        return await compare.ExecuteScalarAsync(cancellationToken) switch
+        SqliteInboxRows.IdentityParameters(
+            compare,
+            subscriptionKey,
+            message.ProducerKey,
+            message.MessageId
+        );
+        RetainedIncoming retained;
+        await using (var reader = await compare.ExecuteReaderAsync(cancellationToken))
         {
-            null => throw new DBConcurrencyException(
-                "Inbox intake found a retained receipt it could not read under the database write lock."
-            ),
-            1L => InboxReceiveResult.AlreadyReceived,
-            _ => throw new InboxMessageConflictException(
+            if (!await reader.ReadAsync(cancellationToken))
+                throw new DBConcurrencyException(
+                    "Inbox intake found a retained receipt it could not read under the database write lock."
+                );
+
+            retained = SqliteInboxRows.Retained(reader);
+        }
+
+        return retained.HasSameContent(message)
+            ? InboxReceiveResult.AlreadyReceived
+            : throw new InboxMessageConflictException(
                 subscriptionKey,
                 message.ProducerKey,
                 message.MessageId
-            ),
-        };
+            );
     }
 }

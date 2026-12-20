@@ -83,8 +83,10 @@ key changes deduplication/dispatch meaning and needs deliberate migration.
 
 AlreadyReceived compares a retained row whether pending, dead-lettered or processed. Equal
 MessageName, SchemaVersion, Payload, TenantKey, CorrelationId and CausationId are required.
-Payloads compare as JSON values on PostgreSQL and SQL Server and as minified text on SQLite; each
-package README states its comparison. Changed tenant metadata under the same key is a conflict,
+Payloads compare as JSON values on every database
+(`RetainedIncoming.HasSameContent`; PostgreSQL evaluates the same rule as JSONB equality):
+property order, insignificant whitespace, string escapes and number spelling such as `1.0` for
+`1` don't make a different payload, while array order does. Changed tenant metadata under the same key is a conflict,
 not a new delivery. A conflict throws `InboxMessageConflictException`, which carries the
 conflicting key without payload/tenant details in its error text. Transport code must not treat
 that conflict as accepted duplication. Trace context is not compared

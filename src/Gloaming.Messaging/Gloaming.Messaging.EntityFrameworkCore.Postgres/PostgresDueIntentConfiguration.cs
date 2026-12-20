@@ -55,7 +55,7 @@ public static class PostgresDueIntentConfiguration
             .HasColumnType("integer")
             .IsConcurrencyToken();
         row.Property(value => value.MessageId).HasColumnName("message_id").ValueGeneratedNever();
-        row.Property(value => value.RouteKey).HasColumnName("destination");
+        row.Property(value => value.RouteKey).HasColumnName("route_key");
         row.Property(value => value.MessageName).HasColumnName("message_name");
         row.Property(value => value.SchemaVersion).HasColumnName("schema_version");
         row.Property(value => value.Payload).HasColumnName("payload").HasColumnType("jsonb");

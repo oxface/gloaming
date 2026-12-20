@@ -53,7 +53,7 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
             transaction,
             $"""
             INSERT INTO {table}
-              (message_id, destination, message_name, schema_version, payload, tenant_key,
+              (message_id, route_key, message_name, schema_version, payload, tenant_key,
                correlation_id, causation_id, trace_parent, trace_state, attempts)
             VALUES (@id, @route, @name, @schema, json(@payload), @tenant,
                     @correlation, @causation, @traceParent, @traceState, 0)

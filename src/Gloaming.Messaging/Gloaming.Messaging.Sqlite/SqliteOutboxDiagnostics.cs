@@ -17,6 +17,8 @@ public static class SqliteOutboxDiagnostics
     /// <param name="routeKey">The exact route.</param>
     /// <param name="cancellationToken">Cancels the statement.</param>
     /// <returns>The route's backlog at the statement's database time.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
@@ -27,27 +29,38 @@ public static class SqliteOutboxDiagnostics
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqliteSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = SqliteSql.Quote(table);
         cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Outbox diagnostics");
         // One aggregate row is computed in one statement step, so every 'now' below is one time.
+        // Each subquery repeats one partial index's predicate, so the read uses the pending and
+        // dead-letter indexes and never reads the dispatched rows that retention keeps.
         await using var command = SqliteSql.Command(
             transaction,
             $"""
             SELECT {SqliteSql.Now} AS observed,
-                count(*) FILTER (WHERE dead_lettered_at IS NULL),
-                count(*) FILTER (WHERE dead_lettered_at IS NULL AND available_at <= {SqliteSql.Now}
-                    AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})),
-                count(*) FILTER (WHERE dead_lettered_at IS NULL AND available_at > {SqliteSql.Now}
-                    AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})),
-                count(*) FILTER (WHERE dead_lettered_at IS NULL AND lease_until > {SqliteSql.Now}),
-                count(*) FILTER (WHERE dead_lettered_at IS NOT NULL),
-                min(queued_at) FILTER (WHERE dead_lettered_at IS NULL AND available_at <= {SqliteSql.Now}
-                    AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now}))
-            FROM {quoted}
-            WHERE destination = @route AND dispatched_at IS NULL
+                pending.total, pending.eligible, pending.delayed, pending.leased,
+                (
+                    SELECT count(*)
+                    FROM {quoted}
+                    WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
+                ),
+                pending.oldest_eligible
+            FROM (
+                SELECT
+                    count(*) AS total,
+                    count(*) FILTER (WHERE available_at <= {SqliteSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})) AS eligible,
+                    count(*) FILTER (WHERE available_at > {SqliteSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})) AS delayed,
+                    count(*) FILTER (WHERE lease_until > {SqliteSql.Now}) AS leased,
+                    min(queued_at) FILTER (WHERE available_at <= {SqliteSql.Now}
+                        AND (lease_until IS NULL OR lease_until <= {SqliteSql.Now})) AS oldest_eligible
+                FROM {quoted}
+                WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NULL
+            ) AS pending
             """
         );
         SqliteSql.Parameter(command, "route", routeKey);

@@ -3,7 +3,7 @@ abstract Gloaming.Messaging.InboxFailureDecision.<Clone>$() -> Gloaming.Messagin
 abstract Gloaming.Messaging.InboxProcessor<TStore>.CompleteAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.RetainedIncoming! delivery) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.InboxProcessor<TStore>.LockNextAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! subscriptionKey, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedIncoming?>!
 abstract Gloaming.Messaging.InboxProcessor<TStore>.RecordFailureAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.RetainedIncoming! delivery, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
-abstract Gloaming.Messaging.InboxProcessor<TStore>.RequireStep(System.Data.Common.DbTransaction! transaction, string! subscriptionKey) -> void
+abstract Gloaming.Messaging.InboxProcessor<TStore>.RequireStep(System.Data.Common.DbTransaction! transaction) -> void
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.BeginTransactionAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Data.Common.DbTransaction!>
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.ClaimAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedOutgoing?>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.CompleteAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<bool>!
@@ -393,6 +393,7 @@ Gloaming.Messaging.RetainedIncoming.FailureCount.get -> long
 Gloaming.Messaging.RetainedIncoming.FailureCount.init -> void
 Gloaming.Messaging.RetainedIncoming.FailuresSinceRedrive.get -> long
 Gloaming.Messaging.RetainedIncoming.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.RetainedIncoming.HasSameContent(Gloaming.Messaging.IncomingMessage! message) -> bool
 Gloaming.Messaging.RetainedIncoming.MessageId.get -> System.Guid
 Gloaming.Messaging.RetainedIncoming.MessageId.init -> void
 Gloaming.Messaging.RetainedIncoming.MessageName.get -> string!
@@ -587,8 +588,9 @@ static Gloaming.Messaging.InboxFailureDecision.RetryAfter.operator ==(Gloaming.M
 static Gloaming.Messaging.InboxProcessingOptions.operator !=(Gloaming.Messaging.InboxProcessingOptions? left, Gloaming.Messaging.InboxProcessingOptions? right) -> bool
 static Gloaming.Messaging.InboxProcessingOptions.operator ==(Gloaming.Messaging.InboxProcessingOptions? left, Gloaming.Messaging.InboxProcessingOptions? right) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitsRetryDelay(System.TimeSpan delay) -> bool
-static Gloaming.Messaging.MessagingFailureRules.IsCode(string? code) -> bool
+static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! paramName) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> Gloaming.Messaging.OutboxDispatchOptions!
+static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingOptions(Gloaming.Messaging.InboxProcessingOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
 static Gloaming.Messaging.OutboxBacklogSnapshot.operator !=(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
