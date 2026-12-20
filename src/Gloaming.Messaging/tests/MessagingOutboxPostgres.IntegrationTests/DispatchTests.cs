@@ -271,6 +271,10 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             Assert.True(row.AvailableAt > row.QueuedAt.AddMinutes(1));
     }
 
+    // The dispatcher cancels a publisher at three quarters of the lease and records the
+    // failure while the claim still holds, so no successor can claim the row before the charge.
+    // The lease leaves a second between the deadline and lease_until for the accounting
+    // statement.
     [Fact]
     public async Task PublisherSlowerThanTheLeaseIsCancelledChargedAndNoLongerBlocksItsRoute()
     {
@@ -278,6 +282,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var slow = await EnqueueAsync(connection);
         var later = await EnqueueAsync(connection);
         OutboxFailure? charged = null;
+        DateTimeOffset? leaseUntil = null;
         var policy = new OutboxRecoveryProof.Policy(failure =>
         {
             charged = failure;
@@ -285,16 +290,21 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         });
         var publisher = new RecordingPublisher
         {
-            OnPublish = (message, token) =>
-                message.MessageId == slow.MessageId
-                    ? Task.Delay(Timeout.InfiniteTimeSpan, token)
-                    : Task.CompletedTask,
+            OnPublish = async (message, token) =>
+            {
+                if (message.MessageId != slow.MessageId)
+                    return;
+                leaseUntil = (
+                    await OutboxRecoveryProof.ReadAsync(connection, slow.MessageId)
+                ).LeaseUntil;
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
         };
         await using var context = Context(connection);
         var dispatcher = RegisteredDispatcher.Create(
             context,
             publisher,
-            new(TimeSpan.FromSeconds(2), TimeSpan.Zero),
+            new(TimeSpan.FromSeconds(4), TimeSpan.Zero),
             policy
         );
 
@@ -313,6 +323,11 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         Assert.Equal("slow", row.LastFailureCode);
         Assert.Null(row.LeaseToken);
         Assert.Null(row.DispatchedAt);
+        Assert.NotNull(leaseUntil);
+        Assert.True(
+            row.LastFailedAt < leaseUntil,
+            $"The failure was recorded at {row.LastFailedAt:O}, after the lease ended at {leaseUntil:O}."
+        );
         Assert.Equal(OutboxDispatchResult.Published, await dispatcher.DispatchNextAsync(Token));
         Assert.Equal(
             [slow.MessageId, later.MessageId],
