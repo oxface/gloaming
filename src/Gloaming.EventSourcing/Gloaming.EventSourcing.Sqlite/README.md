@@ -25,7 +25,8 @@ declared column's affinity (`WholeNumber` an `INT` type, every other type a `TEX
 type), that keys and the version are `NOT NULL`, that the event key is the complete primary key in
 declared order, and that every retained row holds a value of its declared type: integers stored as
 integers, UUIDs as hyphenated text in either case, instants as ISO 8601 date-and-time text with or
-without an offset, and JSON as valid JSON text. Text without an offset is read as UTC, so store a
+without an offset, naming a calendar date that exists and an hour below 24, and JSON as valid JSON
+text. Text without an offset is read as UTC, so store a
 `DateTime` in UTC; Microsoft.Data.Sqlite and EF store a `DateTimeOffset` with its offset.
 Baseline history must begin at 1 without per-stream gaps or duplicates. A failed check aborts the
 script with its message, such as `Feed source rows require valid declared column values`. The

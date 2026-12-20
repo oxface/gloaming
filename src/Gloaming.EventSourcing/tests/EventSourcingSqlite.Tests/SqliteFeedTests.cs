@@ -184,6 +184,15 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01', '{}')",
         "Feed source rows require valid declared column values"
     )]
+    // They also roll an impossible date or an hour of 24 over instead of refusing it.
+    [InlineData(
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-02-30 01:02:03+00:00', '{}')",
+        "Feed source rows require valid declared column values"
+    )]
+    [InlineData(
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01T24:30:00Z', '{}')",
+        "Feed source rows require valid declared column values"
+    )]
     [InlineData(
         "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 2, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')",
         "Feed baseline requires contiguous positive per-stream history"

@@ -225,8 +225,11 @@ public static class SqliteEventFeedSchema
                     EventFeedColumnType.WholeNumber => $"typeof({value}) = 'integer'",
                     EventFeedColumnType.Uuid =>
                         $"typeof({value}) = 'text' AND lower({value}) GLOB '{Hex(8)}-{Hex(4)}-{Hex(4)}-{Hex(4)}-{Hex(12)}'",
+                    // The date-and-time part must survive a round trip: SQLite's date functions
+                    // roll an impossible date or an hour of 24 over to a later instant.
                     EventFeedColumnType.Timestamp =>
-                        $"typeof({value}) = 'text' AND {value} GLOB '{Digits(4)}-{Digits(2)}-{Digits(2)}[ T]{Digits(2)}:{Digits(2)}:{Digits(2)}*' AND {Timestamp(value)} IS NOT NULL",
+                        $"typeof({value}) = 'text' AND {value} GLOB '{Digits(4)}-{Digits(2)}-{Digits(2)}[ T]{Digits(2)}:{Digits(2)}:{Digits(2)}*' AND {Timestamp(value)} IS NOT NULL"
+                            + $" AND datetime(julianday(substr({value}, 1, 19))) IS replace(substr({value}, 1, 19), 'T', ' ')",
                     EventFeedColumnType.Json => $"typeof({value}) = 'text' AND json_valid({value})",
                     _ => $"typeof({value}) = 'text'",
                 };
