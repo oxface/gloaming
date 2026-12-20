@@ -27,12 +27,30 @@ Gloaming.Messaging.AccountedFailure.Deconstruct(out string! Code, out System.Tim
 Gloaming.Messaging.AccountedFailure.Equals(Gloaming.Messaging.AccountedFailure other) -> bool
 Gloaming.Messaging.AccountedFailure.RetryDelay.get -> System.TimeSpan?
 Gloaming.Messaging.AccountedFailure.RetryDelay.init -> void
+Gloaming.Messaging.DeadLetterPage<TItem>
+Gloaming.Messaging.DeadLetterPage<TItem>.<Clone>$() -> Gloaming.Messaging.DeadLetterPage<TItem>!
+Gloaming.Messaging.DeadLetterPage<TItem>.DeadLetterPage(System.Collections.Generic.IReadOnlyList<TItem>! Items, string? NextCursor) -> void
+Gloaming.Messaging.DeadLetterPage<TItem>.Deconstruct(out System.Collections.Generic.IReadOnlyList<TItem>! Items, out string? NextCursor) -> void
+Gloaming.Messaging.DeadLetterPage<TItem>.Equals(Gloaming.Messaging.DeadLetterPage<TItem>? other) -> bool
+Gloaming.Messaging.DeadLetterPage<TItem>.Items.get -> System.Collections.Generic.IReadOnlyList<TItem>!
+Gloaming.Messaging.DeadLetterPage<TItem>.Items.init -> void
+Gloaming.Messaging.DeadLetterPage<TItem>.NextCursor.get -> string?
+Gloaming.Messaging.DeadLetterPage<TItem>.NextCursor.init -> void
 Gloaming.Messaging.DeadLetterPageRequest
-Gloaming.Messaging.DeadLetterPageRequest.After.get -> (System.DateTimeOffset DeadLetteredAt, System.Guid MessageId)?
+Gloaming.Messaging.DeadLetterPageRequest.After.get -> Gloaming.Messaging.DeadLetterPosition?
 Gloaming.Messaging.DeadLetterPageRequest.FailureCode.get -> string?
-Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed, System.Func<TItem, (System.DateTimeOffset DeadLetteredAt, System.Guid MessageId)>! position) -> (TItem[]! Items, string? Continuation)
+Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(System.Collections.Generic.IReadOnlyList<TItem>! observed) -> Gloaming.Messaging.DeadLetterPage<TItem>!
 Gloaming.Messaging.DeadLetterPageRequest.PageSize.get -> int
 Gloaming.Messaging.DeadLetterPageRequest.ReadLimit.get -> int
+Gloaming.Messaging.DeadLetterPosition
+Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.get -> System.DateTimeOffset
+Gloaming.Messaging.DeadLetterPosition.DeadLetteredAt.init -> void
+Gloaming.Messaging.DeadLetterPosition.DeadLetterPosition() -> void
+Gloaming.Messaging.DeadLetterPosition.DeadLetterPosition(System.DateTimeOffset DeadLetteredAt, System.Guid MessageId) -> void
+Gloaming.Messaging.DeadLetterPosition.Deconstruct(out System.DateTimeOffset DeadLetteredAt, out System.Guid MessageId) -> void
+Gloaming.Messaging.DeadLetterPosition.Equals(Gloaming.Messaging.DeadLetterPosition other) -> bool
+Gloaming.Messaging.DeadLetterPosition.MessageId.get -> System.Guid
+Gloaming.Messaging.DeadLetterPosition.MessageId.init -> void
 Gloaming.Messaging.FailureCounts
 Gloaming.Messaging.FailureCounts.Deconstruct(out long FailureCount, out long FailuresSinceRedrive) -> void
 Gloaming.Messaging.FailureCounts.Equals(Gloaming.Messaging.FailureCounts other) -> bool
@@ -42,6 +60,9 @@ Gloaming.Messaging.FailureCounts.FailureCounts() -> void
 Gloaming.Messaging.FailureCounts.FailureCounts(long FailureCount, long FailuresSinceRedrive) -> void
 Gloaming.Messaging.FailureCounts.FailuresSinceRedrive.get -> long
 Gloaming.Messaging.FailureCounts.FailuresSinceRedrive.init -> void
+Gloaming.Messaging.IDeadLetter
+Gloaming.Messaging.IDeadLetter.DeadLetteredAt.get -> System.DateTimeOffset
+Gloaming.Messaging.IDeadLetter.MessageId.get -> System.Guid
 Gloaming.Messaging.IInbox<TStore>
 Gloaming.Messaging.IInbox<TStore>.ReceiveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IncomingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxReceiveResult>!
 Gloaming.Messaging.IInboxDeadLetters<TStore>
@@ -449,6 +470,10 @@ Gloaming.Messaging.Workflows.WorkflowStatus.AwaitingInput = 3 -> Gloaming.Messag
 Gloaming.Messaging.Workflows.WorkflowStatus.Completed = 2 -> Gloaming.Messaging.Workflows.WorkflowStatus
 Gloaming.Messaging.Workflows.WorkflowStatus.Waiting = 1 -> Gloaming.Messaging.Workflows.WorkflowStatus
 override Gloaming.Messaging.AccountedFailure.GetHashCode() -> int
+override Gloaming.Messaging.DeadLetterPage<TItem>.Equals(object? obj) -> bool
+override Gloaming.Messaging.DeadLetterPage<TItem>.GetHashCode() -> int
+override Gloaming.Messaging.DeadLetterPage<TItem>.ToString() -> string!
+override Gloaming.Messaging.DeadLetterPosition.GetHashCode() -> int
 override Gloaming.Messaging.FailureCounts.GetHashCode() -> int
 override Gloaming.Messaging.InboxDeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxDeadLetter.GetHashCode() -> int
@@ -529,7 +554,11 @@ override sealed Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Equals(Gloam
 override sealed Gloaming.Messaging.OutboxFailureDecision.RetryAfter.Equals(Gloaming.Messaging.OutboxFailureDecision? other) -> bool
 static Gloaming.Messaging.AccountedFailure.operator !=(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
 static Gloaming.Messaging.AccountedFailure.operator ==(Gloaming.Messaging.AccountedFailure left, Gloaming.Messaging.AccountedFailure right) -> bool
+static Gloaming.Messaging.DeadLetterPage<TItem>.operator !=(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
+static Gloaming.Messaging.DeadLetterPage<TItem>.operator ==(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
 static Gloaming.Messaging.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, int pageSize, string? failureCode, string? after) -> Gloaming.Messaging.DeadLetterPageRequest!
+static Gloaming.Messaging.DeadLetterPosition.operator !=(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
+static Gloaming.Messaging.DeadLetterPosition.operator ==(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
 static Gloaming.Messaging.FailureCounts.operator !=(Gloaming.Messaging.FailureCounts left, Gloaming.Messaging.FailureCounts right) -> bool
 static Gloaming.Messaging.FailureCounts.operator ==(Gloaming.Messaging.FailureCounts left, Gloaming.Messaging.FailureCounts right) -> bool
 static Gloaming.Messaging.InboxDeadLetter.operator !=(Gloaming.Messaging.InboxDeadLetter? left, Gloaming.Messaging.InboxDeadLetter? right) -> bool
@@ -592,6 +621,8 @@ virtual Gloaming.Messaging.OutboxFailureDecision.PrintMembers(System.Text.String
 ~Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.Equals(Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? other) -> bool
 ~override Gloaming.Messaging.AccountedFailure.Equals(object obj) -> bool
 ~override Gloaming.Messaging.AccountedFailure.ToString() -> string
+~override Gloaming.Messaging.DeadLetterPosition.Equals(object obj) -> bool
+~override Gloaming.Messaging.DeadLetterPosition.ToString() -> string
 ~override Gloaming.Messaging.FailureCounts.Equals(object obj) -> bool
 ~override Gloaming.Messaging.FailureCounts.ToString() -> string
 ~static Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>.operator !=(Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? left, Gloaming.Messaging.Workflows.WorkflowSnapshot<TState>? right) -> bool

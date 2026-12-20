@@ -28,13 +28,13 @@ internal static class SqliteDeadLetterPages
         return sql + " ORDER BY dead_lettered_at, message_id LIMIT @limit";
     }
 
-    internal static async Task<(TItem[] Items, string? NextCursor)> ReadAsync<TItem>(
+    internal static async Task<DeadLetterPage<TItem>> ReadAsync<TItem>(
         DbCommand command,
         DeadLetterPageRequest request,
         Func<DbDataReader, TItem> item,
-        Func<TItem, (DateTimeOffset DeadLetteredAt, Guid MessageId)> position,
         CancellationToken cancellationToken
     )
+        where TItem : IDeadLetter
     {
         List<TItem> observed = [];
         await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
@@ -43,6 +43,6 @@ internal static class SqliteDeadLetterPages
                 observed.Add(item(reader));
         }
 
-        return request.Page(observed, position);
+        return request.Page(observed);
     }
 }
