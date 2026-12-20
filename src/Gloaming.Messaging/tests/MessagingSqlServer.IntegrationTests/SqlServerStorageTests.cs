@@ -630,14 +630,30 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(1000, backlog.Pending);
         Assert.Equal(3, backlog.DeadLetters);
 
+        // The plan cache is instance-wide and every proof database runs the same statement text,
+        // so read only the plan compiled in this proof's database, and exclude this query itself.
         await using var plan = session.CreateCommand();
         plan.CommandText = """
-            SELECT CAST(query_plan AS nvarchar(max)) FROM sys.dm_exec_query_stats AS stats
-            CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
-            CROSS APPLY sys.dm_exec_query_plan(stats.plan_handle)
-            WHERE CHARINDEX(N'DECLARE @at datetimeoffset(7)', statement.text) > 0
+            SELECT CAST(compiled.query_plan AS nvarchar(max))
+            FROM (
+                SELECT DISTINCT stats.plan_handle
+                FROM sys.dm_exec_query_stats AS stats
+                CROSS APPLY sys.dm_exec_sql_text(stats.sql_handle) AS statement
+                WHERE CHARINDEX(N'DECLARE @at datetimeoffset(7)', statement.text) > 0
+                    AND CHARINDEX(N'dm_exec_query_stats', statement.text) = 0
+            ) AS cached
+            CROSS APPLY sys.dm_exec_query_plan(cached.plan_handle) AS compiled
+            WHERE compiled.dbid = DB_ID()
             """;
-        string xml = (string)(await plan.ExecuteScalarAsync(Token))!;
+        var plans = new List<string>();
+        await using (var reader = await plan.ExecuteReaderAsync(Token))
+        {
+            while (await reader.ReadAsync(Token))
+            {
+                plans.Add(reader.GetString(0));
+            }
+        }
+        string xml = Assert.Single(plans);
         string[] read = System
             .Text.RegularExpressions.Regex.Matches(xml, "<Object [^>]*Index=\"([^\"]+)\"")
             .Select(match => match.Groups[1].Value)
