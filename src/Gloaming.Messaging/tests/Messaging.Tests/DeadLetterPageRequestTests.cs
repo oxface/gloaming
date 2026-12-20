@@ -68,11 +68,20 @@ public sealed class DeadLetterPageRequestTests
     [InlineData("")]
     [InlineData("not base64!")]
     [InlineData("e30")]
+    [InlineData("bnVsbA")]
     public void AMalformedContinuationIsRejected(string continuation)
     {
         var rejection = Assert.Throws<ArgumentException>(() => Admit(continuation));
         Assert.Equal("after", rejection.ParamName);
     }
+
+    // "bnVsbA" above is the JSON null; this is one character past the continuation bound.
+    [Fact]
+    public void AnOverlongContinuationIsRejected() =>
+        Assert.Equal(
+            "after",
+            Assert.Throws<ArgumentException>(() => Admit(new string('A', 1025))).ParamName
+        );
 
     [Theory]
     [InlineData(0)]

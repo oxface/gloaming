@@ -126,6 +126,16 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         );
     }
 
+    // The registration applies the shared retry-delay rule (StorageRulesTests) to its default.
+    [Fact]
+    public void ANegativeDefaultRetryDelayIsRejectedAtRegistration() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
+                Inbox,
+                new(TimeSpan.FromTicks(-1))
+            )
+        );
+
     [Fact]
     public void ASecondProcessorForOneContextRejectsInsteadOfDroppingItsOptions()
     {
