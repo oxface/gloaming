@@ -16,6 +16,8 @@ public static class SqliteEventFeedSchema
         "Feed event key must be the complete primary key in declared order",
         "Feed source rows require valid declared column values",
         "Feed baseline requires contiguous positive per-stream history",
+        "Feed stream and event keys require at most 512 bytes",
+        "Feed event keys must be unique per source",
     ];
 
     /// <summary>
@@ -70,6 +72,7 @@ public static class SqliteEventFeedSchema
             string info = $"pragma_table_info({tableName}, {schemaName})";
             string version = "r." + SqliteFeedSql.Quote(source.VersionColumn);
             string stream = Key(source, source.StreamKeyColumns, "r");
+            string eventKey = Key(source, source.EventKeyColumns, "r");
             sql.AppendLine(
                 CultureInfo.InvariantCulture,
                 $"""
@@ -91,10 +94,12 @@ public static class SqliteEventFeedSchema
                 INSERT INTO temp.gloaming_feed_install SELECT 4 WHERE EXISTS (SELECT 1 FROM {table} r WHERE NOT ({Valid(source, "r")}));
                 INSERT INTO temp.gloaming_feed_install SELECT 5 WHERE EXISTS (SELECT 1 FROM {table} r GROUP BY {stream}
                     HAVING min({version}) <> 1 OR max({version}) <> count(*) OR count(DISTINCT {version}) <> count(*));
+                INSERT INTO temp.gloaming_feed_install SELECT 6 WHERE EXISTS (SELECT 1 FROM {table} r WHERE {Oversized(stream, eventKey)});
+                INSERT INTO temp.gloaming_feed_install SELECT 7 WHERE EXISTS (SELECT 1 FROM {table} r GROUP BY {eventKey} HAVING count(*) > 1);
                 """
             );
             baseline.Add(
-                $"SELECT {Literal(source.Name)} source, {stream} stream_key, {version} version, {Key(source, source.EventKeyColumns, "r")} event_key, {Envelope(source, "r")} envelope FROM {table} r"
+                $"SELECT {Literal(source.Name)} source, {stream} stream_key, {version} version, {eventKey} event_key, {Envelope(source, "r")} envelope FROM {table} r"
             );
         }
 
@@ -134,23 +139,27 @@ public static class SqliteEventFeedSchema
             string name = Literal(source.Name);
             string version = "NEW." + SqliteFeedSql.Quote(source.VersionColumn);
             string stream = Key(source, source.StreamKeyColumns, "NEW");
+            string eventKey = Key(source, source.EventKeyColumns, "NEW");
             // Trigger bodies name tables without a schema: they resolve in the trigger's database.
             // Without transaction identity each row gets its own position, so a stream's rows
-            // must arrive in version order: capture refuses any other.
+            // must arrive in version order: capture refuses any other. A writer's INSERT OR
+            // IGNORE or OR FAIL also governs the constraints of the trigger's own insert, which
+            // could then skip the entry yet keep the source row. So each entry constraint that a
+            // valid row can violate (key sizes, the stream's version, the event key) is checked
+            // first with RAISE(ABORT), which undoes the whole statement under any conflict policy.
             sql.AppendLine(
                 CultureInfo.InvariantCulture,
                 $"""
                 CREATE TRIGGER {schema}."gloaming_feed_capture_{index}" AFTER INSERT ON {table} BEGIN
                     SELECT RAISE(ABORT, {Literal(Failures[3])}) WHERE NOT ({Valid(source, "NEW")});
+                    SELECT RAISE(ABORT, {Literal(Failures[5])}) WHERE {Oversized(stream, eventKey)};
                     SELECT RAISE(ABORT, 'Feed capture requires each stream''s next version') WHERE {version} IS NOT 1 + coalesce(
                         (SELECT max(version) FROM "feed_entries" WHERE source = {name} AND stream_key = {stream}), 0);
+                    SELECT RAISE(ABORT, {Literal(Failures[6])}) WHERE EXISTS (
+                        SELECT 1 FROM "feed_entries" WHERE source = {name} AND event_key = {eventKey});
                     UPDATE "feed_head" SET position = position + 1 WHERE singleton = 1;
                     INSERT INTO "feed_entries"(position, source, stream_key, version, event_key, envelope, envelope_bytes)
-                    SELECT h.position, {name}, {stream}, {version}, {Key(
-                    source,
-                    source.EventKeyColumns,
-                    "NEW"
-                )},
+                    SELECT h.position, {name}, {stream}, {version}, {eventKey},
                         e.envelope, length(CAST(e.envelope AS BLOB))
                     FROM "feed_head" h, (SELECT {Envelope(
                     source,
@@ -211,6 +220,10 @@ public static class SqliteEventFeedSchema
             source.Columns.Select(column => Literal(column.Name) + ", " + Value(column, row))
         )
         + ")";
+
+    // The entries table's key limit: 512 UTF-8 bytes of each rendered JSON array.
+    private static string Oversized(string stream, string eventKey) =>
+        $"(length(CAST({stream} AS BLOB)) > 512 OR length(CAST({eventKey} AS BLOB)) > 512)";
 
     // SQLite types values per row, so each declared column's stored value is checked before it
     // is rendered: a null, or a value the rendering accepts.
