@@ -154,6 +154,15 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 .Items
                 .Count
         );
+        // The store builds the lane from both keys; DeadLetterPageRequestTests proves the rest.
+        var otherSubscription = await Assert.ThrowsAsync<ArgumentException>(() =>
+            letters.ListAsync("other", "exports", new(2, "review", first.NextCursor), Token)
+        );
+        Assert.Equal("after", otherSubscription.ParamName);
+        var otherProducer = await Assert.ThrowsAsync<ArgumentException>(() =>
+            letters.ListAsync("render", "other", new(2, "review", first.NextCursor), Token)
+        );
+        Assert.Equal("after", otherProducer.ParamName);
     }
 
     [Fact]
