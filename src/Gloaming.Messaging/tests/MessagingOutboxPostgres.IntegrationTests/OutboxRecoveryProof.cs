@@ -1,8 +1,6 @@
-using System.Data.Common;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
@@ -30,17 +28,11 @@ internal static class OutboxRecoveryProof
 
     internal static async Task<T> StoreAsync<T>(
         string connection,
-        Func<CommittedOutboxDeadLetters<OutboxConsumer>, Task<T>> call,
-        DbTransactionInterceptor? interceptor = null
+        Func<CommittedOutboxDeadLetters<OutboxConsumer>, Task<T>> call
     )
     {
         var services = new ServiceCollection();
-        services.AddDbContext<OutboxConsumer>(options =>
-        {
-            options.UseNpgsql(connection);
-            if (interceptor is not null)
-                options.AddInterceptors(interceptor);
-        });
+        services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(connection));
         services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -87,22 +79,5 @@ internal static class OutboxRecoveryProof
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         while (!await ScalarAsync(connection, observedCondition))
             await Task.Delay(10, deadline.Token);
-    }
-
-    internal sealed class LostCommitResponse(int commitNumber) : DbTransactionInterceptor
-    {
-        private int commits;
-
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (Interlocked.Increment(ref commits) == commitNumber)
-                throw new IOException("response lost after actual PostgreSQL commit");
-
-            return Task.CompletedTask;
-        }
     }
 }

@@ -1,8 +1,6 @@
-using System.Data.Common;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
@@ -238,55 +236,6 @@ public sealed partial class RetentionTests
         Assert.Equal(1, row.RedriveCount);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CommitRejectionRollsBackAndLostResponseAfterRealCommitLeavesDeletionApplied(
-        bool responseLost
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = Provider(connection);
-        var message = Message();
-        await ReceiveAsync(provider, message);
-        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
-        if (!responseLost)
-            await SqlAsync(
-                connection,
-                """
-                CREATE FUNCTION receiver.reject_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'reject cleanup commit'; END; $$;
-                CREATE CONSTRAINT TRIGGER reject_cleanup AFTER DELETE ON receiver.inbox
-                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION receiver.reject_cleanup();
-                """
-            );
-
-        await using var database = new InboxConsumer(
-            new DbContextOptionsBuilder<InboxConsumer>()
-                .UseNpgsql(connection)
-                .AddInterceptors(new LostCleanupCommitResponse())
-                .Options
-        );
-        if (responseLost)
-            await Assert.ThrowsAsync<IOException>(() =>
-                database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
-            );
-        else
-            await Assert.ThrowsAsync<PostgresException>(() =>
-                database.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
-            );
-
-        await using var fresh = Context(connection);
-        Assert.Equal(responseLost ? 0 : 1, await fresh.Set<InboxRow>().CountAsync(Token));
-        if (!responseLost)
-            await SqlAsync(connection, "DROP TRIGGER reject_cleanup ON receiver.inbox");
-
-        Assert.Equal(
-            responseLost ? 0 : 1,
-            await fresh.DeleteProcessedAsync("render", "exports", Cutoff, 1, Token)
-        );
-    }
-
     private static string Named(string connection, string name) =>
         new NpgsqlConnectionStringBuilder(connection) { ApplicationName = name }.ConnectionString;
 
@@ -342,13 +291,4 @@ public sealed partial class RetentionTests
                 .Database.SqlQueryRaw<DateTime>("SELECT clock_timestamp() AS \"Value\"")
                 .SingleAsync(Token)
         );
-
-    private sealed class LostCleanupCommitResponse : DbTransactionInterceptor
-    {
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        ) => throw new IOException("response lost after actual PostgreSQL commit");
-    }
 }

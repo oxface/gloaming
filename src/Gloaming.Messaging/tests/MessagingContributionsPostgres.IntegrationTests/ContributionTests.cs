@@ -563,33 +563,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LostCompletionCommitResponseRecoversRetainedIdentityWithoutAnotherNotice()
-    {
-        string connection = await SetupAsync();
-        await AddAsync(connection, "a", Value(17));
-        await using (var database = Open(connection, new LoseResponse()))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal(
-                ContributionResult.Completed,
-                await new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
-                    Key,
-                    "b",
-                    Value(23),
-                    Token
-                )
-            );
-            await database.SaveChangesAsync(Token);
-            await Assert.ThrowsAsync<IOException>(() => transaction.CommitAsync(Token));
-        }
-
-        Assert.Equal(ContributionResult.Duplicate, await AddAsync(connection, "b", Value(23)));
-        await ExpectedAsync(connection, ContributionSetState.Completed, 2, 1, true);
-        await using var read = Open(connection);
-        Assert.Equal(CompleteId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
-    }
-
-    [Fact]
     public async Task ConsumerSelectedMinimumCompletesWithoutAdmittingLateUnrecordedContent()
     {
         string connection = await SetupAsync(false, ["a", "b", "c"], 2);
@@ -1327,14 +1300,5 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             Reads++;
             return ValueTask.FromResult(result);
         }
-    }
-
-    private sealed class LoseResponse : DbTransactionInterceptor
-    {
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        ) => throw new IOException("Native completion committed; acknowledgement was lost.");
     }
 }

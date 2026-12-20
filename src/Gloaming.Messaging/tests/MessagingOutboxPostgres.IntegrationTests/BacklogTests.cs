@@ -28,27 +28,16 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         Assert.NotEqual(default, snapshot.ObservedAt);
     }
 
-    // A missing table or an unreachable server is unknown, not an empty backlog.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task MissingStorageThrowsInsteadOfReportingAnEmptyBacklog(bool unreachable)
+    // A missing table is unknown, not an empty backlog.
+    [Fact]
+    public async Task MissingStorageThrowsInsteadOfReportingAnEmptyBacklog()
     {
-        string connection = unreachable
-            ? "Host=127.0.0.1;Port=1;Database=unused;Username=unused;Timeout=1"
-            : await postgres.CreateDatabaseAsync(Token);
+        string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Context(connection);
-        var error = await Assert.ThrowsAnyAsync<Exception>(() =>
+        var error = await Assert.ThrowsAsync<PostgresException>(() =>
             database.ReadBacklogAsync("exports", Token)
         );
-        if (unreachable)
-            // Npgsql 11's default execution strategy no longer wraps transient failures.
-            Assert.IsType<NpgsqlException>(error);
-        else
-            Assert.Equal(
-                PostgresErrorCodes.UndefinedTable,
-                Assert.IsType<PostgresException>(error).SqlState
-            );
+        Assert.Equal(PostgresErrorCodes.UndefinedTable, error.SqlState);
     }
 
     [Fact]

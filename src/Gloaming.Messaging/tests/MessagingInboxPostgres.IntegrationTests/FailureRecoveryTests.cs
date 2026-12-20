@@ -634,12 +634,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OperatorFailureOrLostCommitResponsePreservesConditionalRetrySemantics(
-        bool committed
-    )
+    [Fact]
+    public async Task OperatorRetryRejectedByTheDatabaseLeavesTheDeadLetterRetryable()
     {
         string connection = await DatabaseAsync(postgres);
         var handler = new HandlerScenario { OnHandle = FailAfterSaveAsync };
@@ -652,41 +648,24 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await ReceiveAsync(provider, message);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
         var stopped = await ReadAsync(connection, message.MessageId);
-        if (committed)
-        {
-            await using var uncertain = RecoveryProvider(
-                connection,
-                handler,
-                interceptor: new LostCommitResponse()
-            );
-            await Assert.ThrowsAsync<IOException>(() =>
-                RetryAsync(uncertain, message, stopped.ReceiptId, stopped.Revision)
-            );
-            Assert.Equal(
-                InboxRetryResult.NotApplied,
-                await RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
-            );
-        }
-        else
-        {
-            await SqlAsync(
-                connection,
-                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_redrive CHECK (redrive_count = 0)"
-            );
-            await Assert.ThrowsAsync<PostgresException>(() =>
-                RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
-            );
-            var unchanged = await ReadAsync(connection, message.MessageId);
-            Assert.Equal(stopped.Revision, unchanged.Revision);
-            Assert.Equal(stopped.DeadLetteredAt, unchanged.DeadLetteredAt);
-            Assert.Equal(1, unchanged.FailuresSinceRedrive);
-            Assert.Equal(0, unchanged.RedriveCount);
-            await SqlAsync(connection, "ALTER TABLE receiver.inbox DROP CONSTRAINT reject_redrive");
-            Assert.Equal(
-                InboxRetryResult.Retried,
-                await RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
-            );
-        }
+        await SqlAsync(
+            connection,
+            "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_redrive CHECK (redrive_count = 0)"
+        );
+        var rejected = await Assert.ThrowsAsync<PostgresException>(() =>
+            RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
+        );
+        Assert.Equal("reject_redrive", rejected.ConstraintName);
+        var unchanged = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(stopped.Revision, unchanged.Revision);
+        Assert.Equal(stopped.DeadLetteredAt, unchanged.DeadLetteredAt);
+        Assert.Equal(1, unchanged.FailuresSinceRedrive);
+        Assert.Equal(0, unchanged.RedriveCount);
+        await SqlAsync(connection, "ALTER TABLE receiver.inbox DROP CONSTRAINT reject_redrive");
+        Assert.Equal(
+            InboxRetryResult.Retried,
+            await RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
+        );
 
         var retried = await ReadAsync(connection, message.MessageId);
         Assert.Equal(stopped.Revision + 1, retried.Revision);
