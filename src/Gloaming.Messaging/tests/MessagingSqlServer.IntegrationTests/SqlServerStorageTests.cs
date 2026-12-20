@@ -455,23 +455,32 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             IsolationLevel.Serializable,
             Token
         );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Inbox.ReceiveAsync(serializable, Subscription, Incoming(), Token)
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new SqlServerInboxProcessor<Billing>(
-                SqlServerBilling.Inbox,
-                new(TimeSpan.Zero)
-            ).ProcessNextAsync(serializable, Subscription, new AbortingHandler(), Token)
-        );
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SqlServerOutboxDiagnostics.ReadBacklogAsync(
-                serializable,
-                SqlServerBilling.Outbox,
-                Route,
-                Token
-            )
-        );
+        foreach (
+            (string operation, Func<Task> call) in new (string, Func<Task>)[]
+            {
+                ("Inbox intake", () =>
+                    Inbox.ReceiveAsync(serializable, Subscription, Incoming(), Token)
+                ),
+                ("Inbox processing", () =>
+                    new SqlServerInboxProcessor<Billing>(
+                        SqlServerBilling.Inbox,
+                        new(TimeSpan.Zero)
+                    ).ProcessNextAsync(serializable, Subscription, new AbortingHandler(), Token)
+                ),
+                ("Outbox diagnostics", () =>
+                    SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                        serializable,
+                        SqlServerBilling.Outbox,
+                        Route,
+                        Token
+                    )
+                ),
+            }
+        )
+            Assert.Equal(
+                $"{operation} requires the caller's open ReadCommitted transaction without an ambient transaction.",
+                (await Assert.ThrowsAsync<InvalidOperationException>(call)).Message
+            );
 
         // Enqueue keeps the caller's isolation level.
         await Outbox.EnqueueAsync(serializable, Message(), Token);
