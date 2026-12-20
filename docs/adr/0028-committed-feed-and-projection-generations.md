@@ -9,45 +9,67 @@ over multiple streams. Allocated identities, timestamps and transaction-start or
 late commit or reverse actual stream publication. Two native consumers need retained history,
 atomic projection progress, restart and a separately selected visible generation.
 
-Add an optional `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` package, independent of the
-provider-free aggregate/store packages. The owner explicitly selected strict feed ordering with
-its transaction writer-lock cost. Consumer-reviewed migration SQL locks a fixed source set,
-copies a synthetic baseline and installs capture triggers. A transactional head row serializes
-capturing transactions until commit/rollback. Native transaction identity groups work only.
-Persisted complete key text uses `C` collation, avoiding locale-dependent JSONB comparison.
+The committed feed's contract is database-neutral and lives in the provider-free
+`Gloaming.EventSourcing` package. Inside the EventSourcing family, one optional package per
+database implements it: `Gloaming.EventSourcing.Postgres` and `Gloaming.EventSourcing.Sqlite`,
+each over the caller's ADO.NET connection and transaction and with no EF dependency. As in
+[0050](0050-messaging-storage-seam.md), the read, turn and activation sequences are written once in
+the abstract `EventFeed` base, whose protected steps each database package implements; there is no
+public provider interface and no SQL-dialect layer. SQL Server has no feed.
 
-The public seam consists of explicit bounded read, one projection turn and conditional activation.
-A fresh consumer-established scope and ReadCommitted transaction own the reducer callback's writes,
-native save, exact checkpoint update and commit. A generation lock excludes duplicate workers.
-The turn trusts the context's save: it reads no output back. It checks only the change tracker,
-which costs no read, so that a save left with a staged insert or update pending or detached, or a
-staged deletion pending, cannot advance the checkpoint silently. A stored read would guard only
-against the consumer's own code ([library test](../conventions/library-design.md#library-test),
-question 3).
+Capture is a trigger on every database, so no writer bypasses the feed by omitting a call.
+Consumer-reviewed migration SQL checks a fixed source set, copies a synthetic baseline and installs
+the capture triggers. Each source declares its captured columns and their types, and every
+database renders them into one canonical JSON envelope, so a reducer is portable between
+databases. On PostgreSQL the owner selected strict feed ordering with its transaction writer-lock
+cost: a transactional head row serializes capturing transactions until commit or rollback, native
+transaction identity groups one transaction's rows at one position, and persisted complete key
+text uses `C` collation, avoiding locale-dependent JSONB comparison. SQLite gets a weaker,
+documented contract for single-node and test use: one position per captured row with no
+transaction grouping, capture that refuses a stream version out of order, and turns and
+activations that hold the single database writer for their whole transaction. Neither feed
+supports row-level security on its sources.
+
+The public seam consists of an explicit bounded read, one projection turn and conditional
+activation, each on the caller's transaction; the caller commits only an applied turn or a
+successful activation. A generation lock excludes duplicate workers. The EF package's projection
+runner owns, for EF reducers, a fresh consumer-established scope, a ReadCommitted transaction, the
+reducer's writes, the native save, the exact checkpoint update and the commit. It trusts the
+context's save and reads no output back. It checks only the change tracker, which costs no read,
+so that a save left with a staged insert or update pending or detached, or a staged deletion
+pending, cannot advance the checkpoint silently. A stored read would guard only against the
+consumer's own code ([library test](../conventions/library-design.md#library-test), question 3).
 Unacknowledged commit yields Indeterminate without automatic callback retry; fresh retained state
 determines recovery. Poison input stops progress. Cleanup diagnostics preserve known commits.
 
 Activation fences writers and verifies catch-up before changing an expected active pointer.
 Already active is an idempotent observation despite subsequent lag. Consumers qualify output
-rows by generation and ownership; readers join pointer and output in one statement/stable snapshot.
-Original historical cross-stream commit order cannot be reconstructed during populated bootstrap.
+rows by generation and ownership; readers join pointer and output in one statement or stable
+snapshot. Original historical cross-stream commit order cannot be reconstructed during populated
+bootstrap.
 
 ## Ownership and consequences
 
-The module owns capture/cursor/checkpoint/activation protocol locality. Consumers own source and
-output migrations, admission, typed readers, reducer meaning, workers, trusted credentials,
-deployment, supervision, mixed-reader migration, draining and retention. The initial source model
-is ordinary append-only tables without RLS/inheritance/partitioning/rules. Runtime writers do not
-own feed objects; fixed security-definer capture runs as a restricted migration owner. No startup
-DDL, projection fleet, message runtime, automatic source expansion or history deletion is selected.
+The module owns capture, cursor, checkpoint and activation protocol locality. Consumers own source
+and output migrations, admission, typed readers, reducer meaning, workers, trusted credentials,
+deployment, supervision, mixed-reader migration, draining and retention. Sources are ordinary
+append-only tables without RLS, inheritance, partitioning or rules. On PostgreSQL runtime writers
+do not own feed objects; fixed security-definer capture runs as a restricted migration owner.
+SQLite has no roles, so any connection that writes the file can change the feed. No startup DDL,
+projection fleet, message runtime, automatic source expansion or history deletion is selected.
 
-The deletion test would redistribute the same commit-safety and recovery protocol across both
-adapters. The independent native interface therefore adds depth; generic provider/handler registries
-would add interface cost. A slow source transaction deliberately blocks the complete selected feed.
-This is measured technical publication order, not domain causality, FIFO delivery or external
-exactly-once effects. Required inline command aggregates keep the exact-head contract of
+The deletion test would redistribute the same commit-safety and recovery protocol across each
+database and each reducer style. The neutral base therefore adds depth; generic provider or
+handler registries would add interface cost. A slow source transaction deliberately blocks the
+complete selected feed on PostgreSQL, and a slow reducer blocks every writer on SQLite. This is
+measured technical publication order, not domain causality, FIFO delivery or external exactly-once
+effects. Required inline command aggregates keep the exact-head contract of
 [0005](0005-aggregate-writes-and-rebuilding.md).
 
-The [package contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
-owns supported setup and limits. Its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/README.md)
+The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),
+the [PostgreSQL](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md) and
+[SQLite](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/README.md) packages and the
+[EF runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
+own supported setup and limits. The [shared feed suite](../../src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj)
+and its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/README.md)
 own the executable proofs.

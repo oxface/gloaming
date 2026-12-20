@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.CounterStorage;
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.TestSupport.Storage;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -83,29 +83,21 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
             )
             .AddDbContext<StorageDbContext>(options => options.UseNpgsql(connection))
             .BuildServiceProvider();
-        var feed = new PostgresEventFeed<StorageDbContext>(
+        var runner = new ProjectionRunner<StorageDbContext>(
             services.GetRequiredService<IServiceScopeFactory>(),
-            JournalFeed
+            new PostgresEventFeed(JournalFeed)
         );
         var seen = new List<FeedEvent>();
-        var projection = ProjectionFixture.Create<StorageDbContext>(
-            "admission",
-            "v1",
-            "admission-v1",
-            (_, _, page, _) =>
-            {
-                seen.AddRange(page.Events);
-                return Task.CompletedTask;
-            }
-        );
+        var projection = new Collecting(seen);
         // The documented headroom covers a full payload plus the supplied envelope's columns.
         var limits = new FeedLimits(1, 2 * PayloadBudget);
-        ProjectionResult turn;
+        var generation = new ProjectionGeneration("admission", "v1", "admission-v1");
+        ProjectionTurnResult turn;
         do
         {
-            turn = await feed.ProjectNextAsync(projection, limits, Token);
-            Assert.True(turn.Status is ProjectionStatus.Applied or ProjectionStatus.NoWork);
-        } while (turn.Status == ProjectionStatus.Applied);
+            turn = await runner.ProjectNextAsync(generation, projection, limits, Token);
+            Assert.True(turn.Status is ProjectionTurnStatus.Applied or ProjectionTurnStatus.NoWork);
+        } while (turn.Status == ProjectionTurnStatus.Applied);
 
         var counter = seen.Where(item => item.StreamKey[0].GetGuid() == DemoData.CounterId)
             .ToArray();
@@ -126,12 +118,44 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
         await using var transaction = await session.BeginTransactionAsync(Token);
         string sql =
             "CREATE SCHEMA feed;\n"
-            + EventFeedInstallation.Create(
+            + PostgresEventFeedSchema.Create(
                 JournalFeed,
-                [new("facts", "journal", "facts", ["stream_id"], "stream_version", ["event_id"])]
+                [
+                    new(
+                        "facts",
+                        "journal",
+                        "facts",
+                        [
+                            new("event_id", EventFeedColumnType.Uuid),
+                            new("stream_id", EventFeedColumnType.Uuid),
+                            new("stream_version", EventFeedColumnType.WholeNumber),
+                            new("event_name", EventFeedColumnType.Text),
+                            new("schema_version", EventFeedColumnType.WholeNumber),
+                            new("recorded_at", EventFeedColumnType.Timestamp),
+                            new("payload", EventFeedColumnType.Json),
+                        ],
+                        ["stream_id"],
+                        "stream_version",
+                        ["event_id"]
+                    ),
+                ]
             );
         await using var command = new NpgsqlCommand(sql, session, transaction);
         await command.ExecuteNonQueryAsync(Token);
         await transaction.CommitAsync(Token);
+    }
+
+    private sealed class Collecting(List<FeedEvent> seen) : IProjection<StorageDbContext>
+    {
+        public Task ApplyAsync(
+            StorageDbContext database,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        )
+        {
+            seen.AddRange(page.Events);
+            return Task.CompletedTask;
+        }
     }
 }

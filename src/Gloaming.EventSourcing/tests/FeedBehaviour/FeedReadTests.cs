@@ -1,0 +1,438 @@
+using System.Data.Common;
+using System.Text;
+using System.Text.Json;
+using Gloaming.EventSourcing.FeedProof;
+using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
+
+namespace Gloaming.EventSourcing.FeedBehaviour;
+
+// Capture and bounded reads, as every database package promises them. Each database derives this
+// class once; behaviour only one database has lives in that database's suite.
+public abstract class FeedReadTests(FeedHarness harness)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly FeedLimits Limits = new(32, 1024 * 1024);
+
+    [Fact]
+    public void InstallationRejectsAnEmptyOrDuplicatedSourceSelection() =>
+        Assert.All(
+            new EventFeedSource[][] { [], [harness.Sources[0], harness.Sources[0]] },
+            selection =>
+                Assert.Equal(
+                    "Select one to 32 distinct source names and tables.",
+                    Assert.Throws<ArgumentException>(() => harness.InstallSql(selection)).Message
+                )
+        );
+
+    [Theory]
+    [InlineData(63, true)]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    [InlineData(128, false)]
+    public async Task PayloadDepthAgreesWithTheBoundedEnvelope(int depth, bool accepted)
+    {
+        string connection = await harness.CreateAsync();
+        string payload = new string('[', depth) + "1" + new string(']', depth);
+        await harness.ReviewAsync(connection, "tenant", "deep", 1, payload);
+
+        if (!accepted)
+        {
+            await Assert.ThrowsAnyAsync<JsonException>(() =>
+                harness.ReadAsync(connection, harness.Start, Limits)
+            );
+            return;
+        }
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        var item = Assert.Single(page.Events);
+        var retained = item.Envelope.GetProperty("payload");
+        for (int index = 0; index < depth; index++)
+            retained = Assert.Single(retained.EnumerateArray());
+
+        Assert.Equal(1, retained.GetInt32());
+        Assert.False(page.HasMore);
+        Assert.Empty((await harness.ReadAsync(connection, page.Next, Limits)).Events);
+    }
+
+    // The envelope holds exactly the declared columns, each rendered by its declared type: the
+    // same JSON values on every database, whatever form the consumer's writer stored.
+    [Fact]
+    public async Task TheEnvelopeRendersEachDeclaredColumnTheSameWayOnEveryDatabase()
+    {
+        var id = Guid.Parse("0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4");
+        var stream = Guid.Parse("f0e1d2c3-b4a5-4968-8776-655443322110");
+        string connection = await harness.CreateAsync();
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            await harness.LedgerAsync(transaction, 1, 10, stream: stream, id: id);
+            await transaction.CommitAsync(Token);
+        }
+
+        var item = Assert.Single(
+            (await harness.ReadAsync(connection, harness.Start, Limits)).Events
+        );
+        Assert.Equal(
+            ["id", "name", "payload", "recorded_at", "schema", "stream_id", "version"],
+            item.Envelope.EnumerateObject()
+                .Select(member => member.Name)
+                .Order(StringComparer.Ordinal)
+        );
+        Assert.Equal(
+            "0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4",
+            item.Envelope.GetProperty("id").GetString()
+        );
+        Assert.Equal(
+            "f0e1d2c3-b4a5-4968-8776-655443322110",
+            item.Envelope.GetProperty("stream_id").GetString()
+        );
+        Assert.Equal(JsonValueKind.Number, item.Envelope.GetProperty("version").ValueKind);
+        Assert.Equal(1, item.Envelope.GetProperty("version").GetInt64());
+        Assert.Equal("ledger.adjusted", item.Envelope.GetProperty("name").GetString());
+        Assert.Equal(1, item.Envelope.GetProperty("schema").GetInt32());
+        Assert.Equal(
+            "2026-12-20T01:02:03.123456Z",
+            item.Envelope.GetProperty("recorded_at").GetString()
+        );
+        Assert.True(
+            JsonElement.DeepEquals(
+                JsonElement.Parse("""{"amount":10}"""),
+                item.Envelope.GetProperty("payload")
+            )
+        );
+        Assert.Equal(
+            ["f0e1d2c3-b4a5-4968-8776-655443322110"],
+            item.StreamKey.EnumerateArray().Select(key => key.GetString())
+        );
+        Assert.Equal(
+            ["0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4"],
+            item.EventKey.EnumerateArray().Select(key => key.GetString())
+        );
+    }
+
+    [Fact]
+    public async Task PopulatedBaselineAndMultiSourceTransactionsUseCompleteKeysAndStreamOrder()
+    {
+        string connection = await harness.CreateAsync(install: false);
+        await harness.LedgerAsync(connection, 1, 10);
+        await harness.InstallAsync(connection);
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            await harness.LedgerAsync(transaction, 2, 5);
+            await harness.ReviewAsync(transaction, "Tenant", "same", 1);
+            await harness.LedgerAsync(transaction, 3, 7);
+            await harness.ReviewAsync(transaction, "tenant", "same", 1);
+            await transaction.CommitAsync(Token);
+        }
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal(
+            [1L, 2L, 3L],
+            page.Events.Where(x => x.Source == "ledger").Select(x => x.Version)
+        );
+        Assert.Equal(
+            ["Tenant", "tenant"],
+            page.Events.Where(x => x.Source == "reviews").Select(x => x.StreamKey[0].GetString())
+        );
+        Assert.Equal(5, page.Events.Count);
+        Assert.Equal(1, page.Events[0].Position);
+        Assert.Equal(
+            page.Events.Select(x => x.Position).Order(),
+            page.Events.Select(x => x.Position)
+        );
+        Assert.Equal(
+            10,
+            page.Events[0].Envelope.GetProperty("payload").GetProperty("amount").GetInt32()
+        );
+        Assert.False(page.HasMore);
+        Assert.Empty(
+            (await harness.ReadAsync(connection, FeedCursor.Parse(page.Next.Value), Limits)).Events
+        );
+    }
+
+    [Fact]
+    public async Task RollbackBeforeAndAfterFirstCapturePreservesAtomicHeadAndRows()
+    {
+        string connection = await harness.CreateAsync();
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            await transaction.SaveAsync("before", Token);
+            await harness.LedgerAsync(transaction, 1, 999);
+            await transaction.RollbackAsync("before", Token);
+            await harness.LedgerAsync(transaction, 1, 10);
+            await transaction.SaveAsync("after", Token);
+            await harness.LedgerAsync(transaction, 2, 999);
+            await transaction.RollbackAsync("after", Token);
+            await harness.LedgerAsync(transaction, 2, 5);
+            await transaction.CommitAsync(Token);
+        }
+
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal(
+            [10, 5],
+            page.Events.Select(x =>
+                x.Envelope.GetProperty("payload").GetProperty("amount").GetInt32()
+            )
+        );
+        // The head moved past the rolled-back captures only where their rows remain.
+        Assert.Equal(page.Events[^1].Position, page.ObservedHead);
+        Assert.InRange(page.ObservedHead, 2, 3);
+    }
+
+    [Fact]
+    public async Task BoundedPagesResumeAndRejectAnOversizedFirstEvent()
+    {
+        string connection = await harness.CreateAsync();
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            for (int version = 1; version <= 5; version++)
+                await harness.LedgerAsync(transaction, version, version);
+
+            await transaction.CommitAsync(Token);
+        }
+
+        var cursor = harness.Start;
+        var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
+            harness.ReadAsync(connection, cursor, new(2, 1))
+        );
+        Assert.Equal("ledger", tooLarge.SourceName);
+        Assert.Equal(
+            $"Feed event at position {tooLarge.Position} in ledger requires {tooLarge.Bytes} JSON bytes.",
+            tooLarge.Message
+        );
+        var observed = new List<long>();
+        FeedPage page;
+        do
+        {
+            page = await harness.ReadAsync(
+                connection,
+                FeedCursor.Parse(cursor.Value),
+                new(2, 1024 * 1024)
+            );
+            Assert.InRange(page.Events.Count, 1, 2);
+            observed.AddRange(page.Events.Select(x => x.Version));
+            cursor = page.Next;
+        } while (page.HasMore);
+
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], observed);
+        Assert.Empty((await harness.ReadAsync(connection, cursor, Limits)).Events);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.ReadAsync(connection, FeedCursor.Start(Guid.NewGuid()), Limits)
+        );
+    }
+
+    // Pages of one event resume inside the baseline and inside multi-source transactions, with
+    // later commits arriving between reads. They deliver the same sequence as one page holding
+    // everything.
+    [Fact]
+    public async Task PageSizeDoesNotChangeTheDeliveredSequence()
+    {
+        var a = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
+        var b = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
+        string connection = await harness.CreateAsync(install: false);
+        await harness.LedgerAsync(connection, 1, 1, stream: b);
+        await harness.LedgerAsync(connection, 1, 1, stream: a);
+        await harness.LedgerAsync(connection, 2, 1, stream: a);
+        await harness.ReviewAsync(connection, "tenant", "r1", 1);
+        await harness.ReviewAsync(connection, "Tenant", "r1", 1);
+        await harness.InstallAsync(connection);
+        await TransactionAsync(async transaction =>
+        {
+            await harness.ReviewAsync(transaction, "tenant", "r1", 2);
+            await harness.LedgerAsync(transaction, 2, 1, stream: b);
+            await harness.ReviewAsync(transaction, "Tenant", "r2", 1);
+            await harness.LedgerAsync(transaction, 3, 1, stream: a);
+        });
+
+        var paged = new List<string>();
+        var cursor = harness.Start;
+        FeedPage page;
+        for (int turn = 0; ; turn++)
+        {
+            if (turn == 3)
+                await harness.LedgerAsync(connection, 4, 1, stream: a);
+            else if (turn == 7)
+                await TransactionAsync(async transaction =>
+                {
+                    await harness.ReviewAsync(transaction, "tenant", "r1", 3);
+                    await harness.LedgerAsync(transaction, 3, 1, stream: b);
+                });
+
+            page = await harness.ReadAsync(connection, cursor, new(1, 1024 * 1024));
+            if (page.Events.Count == 0 && turn > 7)
+                break;
+
+            Assert.InRange(page.Events.Count, 0, 1);
+            paged.AddRange(page.Events.Select(Trace));
+            cursor = page.Next;
+        }
+
+        page = await harness.ReadAsync(connection, harness.Start, new(4096, 1024 * 1024));
+        Assert.False(page.HasMore);
+        Assert.Equal(12, paged.Count);
+        Assert.Equal(page.Events.Select(Trace), paged);
+
+        async Task TransactionAsync(Func<DbTransaction, Task> write)
+        {
+            await using var session = await harness.OpenAsync(connection);
+            await using var transaction = await session.BeginTransactionAsync(Token);
+            await write(transaction);
+            await transaction.CommitAsync(Token);
+        }
+    }
+
+    private static string Trace(FeedEvent item) =>
+        string.Join(
+            ' ',
+            item.Position,
+            item.Source,
+            string.Join(',', item.StreamKey.EnumerateArray().Select(key => key.GetString())),
+            item.Version
+        );
+
+    // The byte budget counts each envelope's stored JSON text in UTF-8.
+    [Fact]
+    public async Task PageByteBudgetCountsStoredUtf8EnvelopeBytes()
+    {
+        string connection = await harness.CreateAsync();
+        // 'é' is two UTF-8 bytes.
+        string payload = $$"""{"note":"{{new string('é', 100)}}"}""";
+        for (int version = 1; version <= 2; version++)
+            await harness.ReviewAsync(connection, "tenant", "text", version, payload);
+
+        var utf8 = new List<long>();
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var query = session.CreateCommand())
+        {
+            query.CommandText =
+                $"SELECT CAST(envelope AS text), envelope_bytes FROM {harness.FeedTable("feed_entries")} ORDER BY position";
+            await using var reader = await query.ExecuteReaderAsync(Token);
+            while (await reader.ReadAsync(Token))
+            {
+                utf8.Add(Encoding.UTF8.GetByteCount(reader.GetString(0)));
+                Assert.Equal(utf8[^1], reader.GetInt64(1));
+            }
+        }
+
+        Assert.Equal(2, utf8.Count);
+        var start = harness.Start;
+        var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
+            harness.ReadAsync(connection, start, new(32, utf8[0] - 1))
+        );
+        Assert.Equal(utf8[0], tooLarge.Bytes);
+        var bounded = await harness.ReadAsync(connection, start, new(32, utf8[0] + utf8[1] - 1));
+        Assert.Equal([1L], bounded.Events.Select(x => x.Version));
+        Assert.True(bounded.HasMore);
+        var complete = await harness.ReadAsync(connection, start, new(32, utf8[0] + utf8[1]));
+        Assert.Equal([1L, 2L], complete.Events.Select(x => x.Version));
+        Assert.False(complete.HasMore);
+        Assert.Equal(
+            new string('é', 100),
+            complete.Events[1].Envelope.GetProperty("payload").GetProperty("note").GetString()
+        );
+    }
+
+    [Theory]
+    [InlineData("UPDATE {0} SET schema = 2")]
+    [InlineData("DELETE FROM {0}")]
+    public async Task RetainedSourceMutationIsRefused(string sql)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await Assert.ThrowsAnyAsync<DbException>(() =>
+            harness.SqlAsync(
+                connection,
+                string.Format(
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    sql,
+                    harness.Table("ledger")
+                )
+            )
+        );
+        Assert.Equal(1, await harness.CountAsync(connection, harness.Table("ledger")));
+    }
+
+    // A read on the caller's transaction sees the committed head in that transaction's snapshot;
+    // a transaction of another connection is refused.
+    [Fact]
+    public async Task AReadRunsOnTheCallersTransaction()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = await harness.OpenAsync(connection);
+        await using var other = await harness.OpenAsync(connection);
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            var page = await harness.Feed.ReadAsync(
+                session,
+                transaction,
+                harness.Start,
+                Limits,
+                Token
+            );
+            Assert.Equal([1L], page.Events.Select(x => x.Version));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                harness.Feed.ReadAsync(other, transaction, harness.Start, Limits, Token)
+            );
+        }
+    }
+
+    [Fact]
+    public async Task LargestSupportedEscapedKeysReturnARestorableCursor()
+    {
+        string connection = await harness.CreateAsync(install: false);
+        await harness.SqlAsync(
+            connection,
+            $"CREATE TABLE {harness.Table("large")}(id text NOT NULL PRIMARY KEY, stream text NOT NULL, version bigint NOT NULL)"
+        );
+        await harness.InstallAsync(
+            connection,
+            [
+                new EventFeedSource(
+                    "large",
+                    harness.SourceSchema,
+                    "large",
+                    [
+                        new("id", EventFeedColumnType.Text),
+                        new("stream", EventFeedColumnType.Text),
+                        new("version", EventFeedColumnType.WholeNumber),
+                    ],
+                    ["stream"],
+                    "version",
+                    ["id"]
+                ),
+            ]
+        );
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            foreach (var (id, version) in new[] { ('<', 1L), ('>', 2L) })
+            {
+                await using var insert = session.CreateCommand();
+                insert.Transaction = transaction;
+                insert.CommandText =
+                    $"INSERT INTO {harness.Table("large")} VALUES(@id, @stream, @version)";
+                FeedHarness.Parameter(insert, "id", new string(id, 500));
+                FeedHarness.Parameter(insert, "stream", new string('<', 500));
+                FeedHarness.Parameter(insert, "version", version);
+                await insert.ExecuteNonQueryAsync(Token);
+            }
+
+            await transaction.CommitAsync(Token);
+        }
+
+        var first = await harness.ReadAsync(connection, harness.Start, new(1, 1024 * 1024));
+        Assert.True(first.HasMore);
+        Assert.True(first.Next.Value.Length > 8192);
+        var second = await harness.ReadAsync(
+            connection,
+            FeedCursor.Parse(first.Next.Value),
+            Limits
+        );
+        Assert.Equal(2, Assert.Single(second.Events).Version);
+        Assert.False(second.HasMore);
+    }
+}

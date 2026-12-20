@@ -1,0 +1,532 @@
+using System.Data.Common;
+using System.Text.Json;
+
+namespace Gloaming.EventSourcing;
+
+/// <summary>
+/// Bounded reads, projection turns and generation activation over one installed committed feed,
+/// on the caller's connection and transaction. The sequences are the same on every database and
+/// live here; each database package derives a sealed feed whose protected steps issue that
+/// database's statements.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The object holds the feed location and opens no connection. A turn or activation runs on the
+/// caller's transaction, and the caller commits it when the result asks for it
+/// (<see cref="ProjectionTurnStatus.Applied"/>, <see cref="ActivationStatus.Activated"/>) or
+/// rolls it back; any exception leaves the outcome to the caller, who rolls back. A caller that
+/// wants the commit and its uncertainty handled, and an EF context for the reducer, uses the EF
+/// projection runner instead.
+/// </para>
+/// <para>
+/// Gloaming's database packages derive this class; it is not a supported extension point, and its
+/// protected steps may change in any release together with those packages.
+/// </para>
+/// </remarks>
+public abstract class EventFeed
+{
+    // One captured source-row object around the ordinary 64-level JSON payload.
+    private const int MaxEnvelopeDepth = 65;
+
+    /// <summary>Called by a database package's feed; see the class remarks.</summary>
+    /// <param name="location">The installed feed's schema and identity.</param>
+    protected EventFeed(EventFeedLocation location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+
+        Location = location;
+    }
+
+    /// <summary>The installed feed's schema and identity.</summary>
+    public EventFeedLocation Location { get; }
+
+    /// <summary>Reads one bounded page of committed events after a cursor, in one snapshot, with
+    /// no writes or consumer callback.</summary>
+    /// <param name="connection">The caller's open connection.</param>
+    /// <param name="transaction">The caller's transaction on that connection, or null to read
+    /// outside one. It must not have captured feed rows it has not committed.</param>
+    /// <param name="after">The cursor to read after; it must belong to this feed.</param>
+    /// <param name="limits">The page's event and byte bounds.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The events, the continuation and the observed head.</returns>
+    /// <exception cref="ArgumentException">The cursor belongs to another feed.</exception>
+    /// <exception cref="FeedEventTooLargeException">The first event after the cursor exceeds the
+    /// byte bound.</exception>
+    /// <exception cref="JsonException">A retained envelope nests deeper than 65 containers.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended or belongs to another
+    /// connection, or the installed feed differs from this one.</exception>
+    public Task<FeedPage> ReadAsync(
+        DbConnection connection,
+        DbTransaction? transaction,
+        FeedCursor after,
+        FeedLimits limits,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(after);
+        ArgumentNullException.ThrowIfNull(limits);
+        if (after.FeedId != Location.FeedId)
+            throw new ArgumentException("The cursor belongs to another feed.", nameof(after));
+
+        if (transaction is not null && Connection(transaction) != connection)
+            throw new InvalidOperationException(
+                "The caller's transaction belongs to another connection."
+            );
+
+        return PageAsync(connection, transaction, after, limits, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs one projection turn on the caller's transaction: takes the generation lock, creates
+    /// the checkpoint at <see cref="FeedCursor.Start"/> on the first turn, reads the next page
+    /// after it, lets the reducer write that page's output and advances the checkpoint.
+    /// </summary>
+    /// <remarks>
+    /// The reducer writes generation-qualified output on the turn's transaction; it must not end
+    /// that transaction, append source facts or perform external effects, and it can run again
+    /// after a rollback. Commit when the result is <see cref="ProjectionTurnStatus.Applied"/>;
+    /// <see cref="ProjectionTurnStatus.NoWork"/> and <see cref="ProjectionTurnStatus.Busy"/> wrote
+    /// nothing. Roll back after an exception.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction, under the database package's
+    /// isolation rule.</param>
+    /// <param name="generation">The generation to advance.</param>
+    /// <param name="projection">The reducer that writes a page's output.</param>
+    /// <param name="limits">The page's event and byte bounds.</param>
+    /// <param name="cancellationToken">Cancels the turn.</param>
+    /// <returns><see cref="ProjectionTurnStatus.Applied"/>, <see cref="ProjectionTurnStatus.NoWork"/>
+    /// or <see cref="ProjectionTurnStatus.Busy"/>, with the page read for the first two.</returns>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, the
+    /// transaction has ended or breaks the isolation rule, the generation retains another
+    /// definition, the checkpoint belongs to another feed or was changed outside this turn, or the
+    /// reducer ended the transaction.</exception>
+    public async Task<ProjectionTurnResult> ProjectNextAsync(
+        DbTransaction transaction,
+        ProjectionGeneration generation,
+        IProjection projection,
+        FeedLimits limits,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ArgumentNullException.ThrowIfNull(generation);
+        ArgumentNullException.ThrowIfNull(projection);
+        ArgumentNullException.ThrowIfNull(limits);
+        var connection = Begin(transaction, cancellationToken);
+
+        if (
+            !await TryLockAsync(
+                transaction,
+                generation.Name,
+                generation.Generation,
+                cancellationToken
+            )
+        )
+            return new(ProjectionTurnStatus.Busy);
+
+        bool created = await StartCheckpointAsync(
+            transaction,
+            generation.Name,
+            generation.Generation,
+            generation.DefinitionId,
+            FeedCursor.Start(Location.FeedId).Value,
+            cancellationToken
+        );
+        var (definition, after) = await CheckpointAsync(
+            transaction,
+            generation.Name,
+            generation.Generation,
+            cancellationToken
+        );
+        if (!StringComparer.Ordinal.Equals(definition, generation.DefinitionId))
+            throw new InvalidOperationException(
+                "This generation retains another reducer definition. Use a new generation."
+            );
+
+        var page = await PageAsync(connection, transaction, after, limits, cancellationToken);
+        // An idle turn has nothing to retain, so it writes nothing.
+        if (!created && page.Events.Count == 0 && page.Next.Equals(after))
+            return new(ProjectionTurnStatus.NoWork, page);
+
+        if (page.Events.Count > 0)
+        {
+            await projection.ApplyAsync(
+                transaction,
+                generation.Generation,
+                page,
+                cancellationToken
+            );
+            if (transaction.Connection is null)
+                throw new InvalidOperationException(
+                    "The projection completed the turn's transaction."
+                );
+        }
+
+        if (
+            !await AdvanceCheckpointAsync(
+                transaction,
+                generation.Name,
+                generation.Generation,
+                generation.DefinitionId,
+                after.Value,
+                page.Next.Value,
+                cancellationToken
+            )
+        )
+            throw new InvalidOperationException(
+                "The original checkpoint was changed outside this turn."
+            );
+
+        return new(ProjectionTurnStatus.Applied, page);
+    }
+
+    /// <summary>
+    /// Changes a projection's active pointer to a caught-up candidate generation on the caller's
+    /// transaction. It takes the candidate's generation lock, fences source writers, and changes
+    /// the pointer only when it still names the expected generation and no retained event remains
+    /// after the candidate's checkpoint.
+    /// </summary>
+    /// <remarks>
+    /// Commit when the result is <see cref="ActivationStatus.Activated"/>; the other results wrote
+    /// nothing. Roll back after an exception. The fence holds until the transaction ends.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction, under the database package's
+    /// isolation rule.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The candidate generation, which has a checkpoint.</param>
+    /// <param name="expectedActiveGeneration">The generation the pointer must name now, or null
+    /// when it must name none.</param>
+    /// <param name="cancellationToken">Cancels the activation.</param>
+    /// <returns>The activation outcome.</returns>
+    /// <exception cref="ArgumentException">A name or generation is blank, longer than 256
+    /// characters or contains NUL.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, the
+    /// transaction has ended or breaks the isolation rule, the candidate has no checkpoint, or the
+    /// installed feed or checkpoint belongs to another feed.</exception>
+    public async Task<ActivationResult> ActivateAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        string? expectedActiveGeneration,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        ProjectionGeneration.Identity(name);
+        ProjectionGeneration.Identity(generation);
+        if (expectedActiveGeneration is not null)
+            ProjectionGeneration.Identity(expectedActiveGeneration);
+
+        Begin(transaction, cancellationToken);
+        if (!await TryLockAsync(transaction, name, generation, cancellationToken))
+            return new(ActivationStatus.Busy);
+
+        var (_, cursor) = await CheckpointAsync(transaction, name, generation, cancellationToken);
+        var head = await FenceAsync(transaction, cancellationToken);
+        RequireHead(head, cursor.Position);
+
+        string? active = await ReadActiveAsync(transaction, name, cancellationToken);
+        if (StringComparer.Ordinal.Equals(active, generation))
+            return new(ActivationStatus.AlreadyActive);
+
+        if (!StringComparer.Ordinal.Equals(active, expectedActiveGeneration))
+            return new(ActivationStatus.Conflict);
+
+        if (await HasEntriesAfterAsync(transaction, cursor, cancellationToken))
+            return new(ActivationStatus.NotCaughtUp);
+
+        await WriteActiveAsync(transaction, name, generation, cancellationToken);
+        return new(ActivationStatus.Activated);
+    }
+
+    /// <summary>Checks the database's rule for a turn's or activation's transaction, such as its
+    /// isolation level and driver; called before any statement.</summary>
+    /// <param name="transaction">The caller's open transaction.</param>
+    protected abstract void RequireTransaction(DbTransaction transaction);
+
+    /// <summary>
+    /// Reads, in one snapshot, the feed head and at most <see cref="FeedLimits.MaxEvents"/> plus
+    /// one entries after the cursor through the head, in feed order. An entry carries its envelope
+    /// text only when it is among the first <see cref="FeedLimits.MaxEvents"/> and the stored
+    /// envelope bytes through it stay within <see cref="FeedLimits.MaxPayloadBytes"/>.
+    /// </summary>
+    /// <param name="connection">The caller's open connection.</param>
+    /// <param name="transaction">The caller's transaction on it, or null.</param>
+    /// <param name="after">The cursor to read after.</param>
+    /// <param name="limits">The page bounds.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The head, null when no head row exists, and the entries.</returns>
+    protected abstract Task<RetainedFeedPage> ReadRetainedAsync(
+        DbConnection connection,
+        DbTransaction? transaction,
+        FeedCursor after,
+        FeedLimits limits,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Takes the generation lock for the rest of the transaction, or reports that
+    /// another transaction holds it.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The generation.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>True when this transaction holds the lock.</returns>
+    protected abstract Task<bool> TryLockAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Inserts the generation's checkpoint at the given cursor unless one exists.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The generation.</param>
+    /// <param name="definitionId">The reducer's definition identity.</param>
+    /// <param name="cursor">The starting cursor value.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>True when the step inserted the checkpoint.</returns>
+    protected abstract Task<bool> StartCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        string definitionId,
+        string cursor,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Reads the generation's checkpoint and holds it until the transaction ends.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The generation.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>The retained checkpoint, or null when none exists.</returns>
+    protected abstract Task<RetainedCheckpoint?> ReadCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Moves the checkpoint from one cursor to the next when it still holds the first
+    /// and the definition.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The generation.</param>
+    /// <param name="definitionId">The retained definition identity.</param>
+    /// <param name="afterCursor">The cursor value the turn read after.</param>
+    /// <param name="nextCursor">The cursor value to retain.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>True when exactly one checkpoint moved.</returns>
+    protected abstract Task<bool> AdvanceCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        string definitionId,
+        string afterCursor,
+        string nextCursor,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Reads the feed head and holds it until the transaction ends, so no source writer
+    /// can capture meanwhile.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>The head, or null when no head row exists.</returns>
+    protected abstract Task<RetainedFeedHead?> FenceAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Reads the projection's active generation and holds the pointer until the
+    /// transaction ends.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>The active generation, or null when the projection has none.</returns>
+    protected abstract Task<string?> ReadActiveAsync(
+        DbTransaction transaction,
+        string name,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Checks whether any retained entry follows the cursor, without reading
+    /// envelopes.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="cursor">The candidate's retained cursor.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>True when an entry follows the cursor.</returns>
+    protected abstract Task<bool> HasEntriesAfterAsync(
+        DbTransaction transaction,
+        FeedCursor cursor,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>Sets the projection's active pointer to the generation.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="name">The projection name.</param>
+    /// <param name="generation">The generation to activate.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>A task that completes when the pointer is written.</returns>
+    protected abstract Task WriteActiveAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    );
+
+    private DbConnection Begin(DbTransaction transaction, CancellationToken cancellationToken)
+    {
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "Feed turns and activation run on the caller's transaction; ambient transactions are unsupported."
+            );
+
+        var connection = Connection(transaction);
+        RequireTransaction(transaction);
+        cancellationToken.ThrowIfCancellationRequested();
+        return connection;
+    }
+
+    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
+    // keeps it and refuses the transaction's commands itself.
+    private static DbConnection Connection(DbTransaction transaction) =>
+        transaction.Connection
+        ?? throw new InvalidOperationException("The caller's transaction has ended.");
+
+    private async Task<(string Definition, FeedCursor Cursor)> CheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    )
+    {
+        var checkpoint = await ReadCheckpointAsync(transaction, name, generation, cancellationToken)
+            ?? throw new InvalidOperationException("No retained candidate checkpoint exists.");
+        var cursor = FeedCursor.Parse(checkpoint.Cursor);
+        if (cursor.FeedId != Location.FeedId)
+            throw new InvalidOperationException("The checkpoint belongs to another feed.");
+
+        return (checkpoint.DefinitionId, cursor);
+    }
+
+    private void RequireHead(RetainedFeedHead? head, long position)
+    {
+        if (
+            head is null
+            || head.Protocol != 1
+            || head.FeedId != Location.FeedId
+            || position > head.Position
+        )
+            throw new InvalidOperationException(
+                "The retained feed identity, protocol or cursor head differs."
+            );
+    }
+
+    private async Task<FeedPage> PageAsync(
+        DbConnection connection,
+        DbTransaction? transaction,
+        FeedCursor after,
+        FeedLimits limits,
+        CancellationToken cancellationToken
+    )
+    {
+        var retained = await ReadRetainedAsync(
+            connection,
+            transaction,
+            after,
+            limits,
+            cancellationToken
+        );
+        RequireHead(retained.Head, after.Position);
+
+        var events = new List<FeedEvent>();
+        bool more = false;
+        foreach (var entry in retained.Entries)
+        {
+            if (entry.Envelope is null)
+            {
+                if (events.Count == 0)
+                    throw new FeedEventTooLargeException(
+                        entry.Position,
+                        entry.Source,
+                        entry.EventKey,
+                        entry.EnvelopeBytes
+                    );
+
+                more = true;
+                break;
+            }
+
+            events.Add(
+                new(
+                    entry.Position,
+                    entry.Source,
+                    Json(entry.StreamKey),
+                    entry.Version,
+                    Json(entry.EventKey),
+                    Json(entry.Envelope)
+                )
+            );
+        }
+
+        FeedCursor next = more
+            ? FeedCursor.After(Location.FeedId, events[^1])
+            : FeedCursor.Fence(Location.FeedId, retained.Head!.Position);
+        return new(events.AsReadOnly(), next, retained.Head!.Position, more);
+    }
+
+    private static JsonElement Json(string value)
+    {
+        // The envelope adds one container to a supported payload. Keep nesting bounded
+        // independently of the page byte budget.
+        using var parsed = JsonDocument.Parse(
+            value,
+            new JsonDocumentOptions { MaxDepth = MaxEnvelopeDepth }
+        );
+        return parsed.RootElement.Clone();
+    }
+}
+
+/// <summary>The feed head a step read: the installed protocol, feed identity and committed head
+/// position. Exchanged between <see cref="EventFeed"/> and its database packages' steps.</summary>
+/// <param name="Protocol">The installed feed protocol.</param>
+/// <param name="FeedId">The installed feed identity.</param>
+/// <param name="Position">The committed head position.</param>
+public sealed record RetainedFeedHead(int Protocol, Guid FeedId, long Position);
+
+/// <summary>One retained feed entry a read step returned. Exchanged between
+/// <see cref="EventFeed"/> and its database packages' steps.</summary>
+/// <param name="Position">The entry's feed position.</param>
+/// <param name="Source">The source name.</param>
+/// <param name="StreamKey">The stream key's stored JSON text.</param>
+/// <param name="Version">The stream version.</param>
+/// <param name="EventKey">The event key's stored JSON text.</param>
+/// <param name="Envelope">The envelope's stored JSON text, or null when the page bounds hold the
+/// entry back.</param>
+/// <param name="EnvelopeBytes">The stored envelope's UTF-8 length.</param>
+public sealed record RetainedFeedEntry(
+    long Position,
+    string Source,
+    string StreamKey,
+    long Version,
+    string EventKey,
+    string? Envelope,
+    long EnvelopeBytes
+);
+
+/// <summary>A read step's head and entries. Exchanged between <see cref="EventFeed"/> and its
+/// database packages' steps.</summary>
+/// <param name="Head">The head, or null when no head row exists.</param>
+/// <param name="Entries">The entries in feed order.</param>
+public sealed record RetainedFeedPage(
+    RetainedFeedHead? Head,
+    IReadOnlyList<RetainedFeedEntry> Entries
+);
+
+/// <summary>A generation's retained checkpoint. Exchanged between <see cref="EventFeed"/> and its
+/// database packages' steps.</summary>
+/// <param name="DefinitionId">The retained reducer definition identity.</param>
+/// <param name="Cursor">The retained cursor value.</param>
+public sealed record RetainedCheckpoint(string DefinitionId, string Cursor);

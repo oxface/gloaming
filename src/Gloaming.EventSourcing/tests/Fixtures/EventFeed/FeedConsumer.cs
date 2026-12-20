@@ -1,79 +1,98 @@
 using System.Text.Json;
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.EventSourcing.FeedProof;
 
+// The feed's native consumer: an ordinary ledger journal and a tenant-qualified review journal,
+// generation-qualified output tables and their reducers. The ledger reducer sums signed amounts;
+// the review reducer counts named facts with complete case-sensitive ownership keys. Both read
+// only the canonical envelope, so the same reducers run on every database. Migrations and
+// business readers stay consumer-owned; this is a disposable library proof.
 public static class FeedConsumer
 {
-    public static readonly EventFeedLocation Location = new(
-        "feed",
-        Guid.Parse("00000000-0000-0000-0000-000000000081")
-    );
+    public static readonly Guid FeedId = Guid.Parse("00000000-0000-0000-0000-000000000081");
     public static readonly Guid StreamId = Guid.Parse("00000000-0000-0000-0000-000000000082");
-    public static readonly EventFeedSource[] Sources =
-    [
-        new("ledger", "app", "ledger", ["stream_id"], "version", ["id"]),
-        new("reviews", "app", "reviews", ["tenant", "review"], "version", ["tenant", "id"]),
-    ];
 
-    public static async Task SchemaAsync(string connection, CancellationToken token)
-    {
-        await SqlAsync(
-            connection,
-            """
-            CREATE SCHEMA app; CREATE SCHEMA feed;
-            CREATE TABLE app.ledger(id uuid PRIMARY KEY, stream_id uuid NOT NULL, version bigint NOT NULL,
-                name text NOT NULL, schema integer NOT NULL, payload jsonb NOT NULL, UNIQUE(stream_id, version));
-            CREATE TABLE app.reviews(tenant text COLLATE "C" NOT NULL, id uuid NOT NULL, review text COLLATE "C" NOT NULL,
-                version bigint NOT NULL, name text NOT NULL, schema integer NOT NULL, payload jsonb NOT NULL,
-                PRIMARY KEY(tenant, id), UNIQUE(tenant, review, version));
-            CREATE TABLE app.ledger_view(generation text COLLATE "C" NOT NULL, id uuid NOT NULL, amount integer NOT NULL,
-                PRIMARY KEY(generation, id));
-            CREATE TABLE app.review_view(generation text COLLATE "C" NOT NULL, tenant text COLLATE "C" NOT NULL,
-                review text COLLATE "C" NOT NULL, amount integer NOT NULL, PRIMARY KEY(generation, tenant, review));
-            """,
-            token
-        );
-    }
+    // The PostgreSQL proof keeps the feed in its own schema beside the consumer's app schema.
+    public static readonly EventFeedLocation PostgresLocation = new("feed", FeedId);
 
-    public static async Task InstallAsync(string connection, CancellationToken token)
-    {
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(token);
-        await using var transaction = await session.BeginTransactionAsync(token);
-        await using var command = new NpgsqlCommand(
-            EventFeedInstallation.Create(Location, Sources),
-            session,
-            transaction
-        );
-        await command.ExecuteNonQueryAsync(token);
-        await transaction.CommitAsync(token);
-    }
+    public const string PostgresSchema = """
+        CREATE SCHEMA app; CREATE SCHEMA feed;
+        CREATE TABLE app.ledger(id uuid PRIMARY KEY, stream_id uuid NOT NULL, version bigint NOT NULL,
+            name text NOT NULL, schema integer NOT NULL, recorded_at timestamptz NOT NULL,
+            payload jsonb NOT NULL, UNIQUE(stream_id, version));
+        CREATE TABLE app.reviews(tenant text COLLATE "C" NOT NULL, id uuid NOT NULL, review text COLLATE "C" NOT NULL,
+            version bigint NOT NULL, name text NOT NULL, schema integer NOT NULL, payload jsonb NOT NULL,
+            PRIMARY KEY(tenant, id), UNIQUE(tenant, review, version));
+        CREATE TABLE app.ledger_view(generation text COLLATE "C" NOT NULL, id uuid NOT NULL, amount integer NOT NULL,
+            PRIMARY KEY(generation, id));
+        CREATE TABLE app.review_view(generation text COLLATE "C" NOT NULL, tenant text COLLATE "C" NOT NULL,
+            review text COLLATE "C" NOT NULL, amount integer NOT NULL, PRIMARY KEY(generation, tenant, review));
+        """;
 
-    public static ServiceProvider Services(string connection, params IInterceptor[] interceptors) =>
-        new ServiceCollection()
-            .AddDbContext<Views>(options =>
-                options.UseNpgsql(connection).AddInterceptors(interceptors)
-            )
-            .BuildServiceProvider();
+    // Seven fractional digits: the envelope keeps six.
+    public static readonly DateTimeOffset RecordedAt = new DateTimeOffset(
+        2026,
+        12,
+        20,
+        1,
+        2,
+        3,
+        TimeSpan.Zero
+    ).AddTicks(1234567);
 
-    public static PostgresEventFeed<Views> Feed(ServiceProvider services) =>
-        new(services.GetRequiredService<IServiceScopeFactory>(), Location);
+    public static EventFeedSource[] Sources(string schema) =>
+        [
+            new(
+                "ledger",
+                schema,
+                "ledger",
+                [
+                    new("id", EventFeedColumnType.Uuid),
+                    new("stream_id", EventFeedColumnType.Uuid),
+                    new("version", EventFeedColumnType.WholeNumber),
+                    new("name", EventFeedColumnType.Text),
+                    new("schema", EventFeedColumnType.WholeNumber),
+                    new("recorded_at", EventFeedColumnType.Timestamp),
+                    new("payload", EventFeedColumnType.Json),
+                ],
+                ["stream_id"],
+                "version",
+                ["id"]
+            ),
+            new(
+                "reviews",
+                schema,
+                "reviews",
+                [
+                    new("tenant", EventFeedColumnType.Text),
+                    new("id", EventFeedColumnType.Uuid),
+                    new("review", EventFeedColumnType.Text),
+                    new("version", EventFeedColumnType.WholeNumber),
+                    new("name", EventFeedColumnType.Text),
+                    new("schema", EventFeedColumnType.WholeNumber),
+                    new("payload", EventFeedColumnType.Json),
+                ],
+                ["tenant", "review"],
+                "version",
+                ["tenant", "id"]
+            ),
+        ];
 
-    public static ProjectionGeneration<Views> Ledger(
+    public static ProjectionGeneration Ledger(
         string generation = "v1",
         string definition = "ledger-v1"
-    ) => new("ledger", generation, definition, new LedgerProjection());
+    ) => new("ledger", generation, definition);
 
-    public static ProjectionGeneration<Views> Reviews(string generation = "v1") =>
-        new("reviews", generation, "review-count-v1", new ReviewsProjection());
+    public static ProjectionGeneration Reviews(string generation = "v1") =>
+        new("reviews", generation, "review-count-v1");
+
+    public static readonly IProjection<Views> LedgerProjection = new LedgerReducer();
+    public static readonly IProjection<Views> ReviewsProjection = new ReviewsReducer();
 
     // Sums each ledger stream's adjustments into one row per generation.
-    private sealed class LedgerProjection : IProjection<Views>
+    private sealed class LedgerReducer : IProjection<Views>
     {
         public async Task ApplyAsync(
             Views database,
@@ -107,7 +126,7 @@ public static class FeedConsumer
     }
 
     // Counts each tenant's review contributions into one row per generation.
-    private sealed class ReviewsProjection : IProjection<Views>
+    private sealed class ReviewsReducer : IProjection<Views>
     {
         public async Task ApplyAsync(
             Views database,
@@ -162,50 +181,19 @@ public static class FeedConsumer
             );
     }
 
-    public static async Task SqlAsync(string connection, string sql, CancellationToken token)
+    // One test's reducer, written inline.
+    public sealed class Inline(Func<Views, string, FeedPage, CancellationToken, Task> apply)
+        : IProjection<Views>
     {
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(token);
-        await using var command = new NpgsqlCommand(sql, session);
-        await command.ExecuteNonQueryAsync(token);
+        public Task ApplyAsync(
+            Views database,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        ) => apply(database, generation, page, cancellationToken);
     }
 
-    public static async Task LedgerAsync(
-        NpgsqlConnection session,
-        NpgsqlTransaction transaction,
-        long version,
-        int amount,
-        CancellationToken token,
-        string name = "ledger.adjusted"
-    )
-    {
-        await using var command = new NpgsqlCommand(
-            "INSERT INTO app.ledger VALUES(@id, @stream, @version, @name, 1, @payload::jsonb)",
-            session,
-            transaction
-        );
-        command.Parameters.AddWithValue("id", Guid.NewGuid());
-        command.Parameters.AddWithValue("stream", StreamId);
-        command.Parameters.AddWithValue("version", version);
-        command.Parameters.AddWithValue("name", name);
-        command.Parameters.AddWithValue("payload", JsonSerializer.Serialize(new { amount }));
-        await command.ExecuteNonQueryAsync(token);
-    }
-
-    public static async Task LedgerAsync(
-        string connection,
-        long version,
-        int amount,
-        CancellationToken token,
-        string name = "ledger.adjusted"
-    )
-    {
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(token);
-        await using var transaction = await session.BeginTransactionAsync(token);
-        await LedgerAsync(session, transaction, version, amount, token, name);
-        await transaction.CommitAsync(token);
-    }
+    public static string Payload(int amount) => JsonSerializer.Serialize(new { amount });
 
     public sealed class Views(DbContextOptions<Views> options) : DbContext(options)
     {

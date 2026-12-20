@@ -21,7 +21,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | Logical action/result retention and cooperating-writer serialization on the caller's PostgreSQL, SQL Server or SQLite transaction. |
 | [Events](src/Gloaming.Events/README.md) | Independent JSON serialization/upcasting and event-history utilities. |
 | [EventReactions](src/Gloaming.EventReactions/README.md) | Local event buffers, ordered reactions and optional EF preparation. |
-| [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregate bookkeeping, optional native EF write/rebuild operations and PostgreSQL committed feed/secondary projection generations. |
+| [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregate bookkeeping, optional native EF write/rebuild operations and a committed feed with secondary projection generations on PostgreSQL or SQLite. |
 | [Json](src/Gloaming.Json/README.md) | Depth, PostgreSQL JSONB storability and number-expansion admission and a store-owned UTF-8 size budget for durable JSON values, and length and PostgreSQL text admission for identity text, shared by Messaging, event storage and Auditing. |
 | [Auditing](src/Gloaming.Auditing/README.md) | Explicit accepted-change envelopes and transactional EF staging. |
 | [Messaging](src/Gloaming.Messaging/README.md) | Incoming/outgoing envelopes, callable inbox/outbox roles, optional polling hosts, PostgreSQL, SQL Server and SQLite delivery and bounded continuations. |

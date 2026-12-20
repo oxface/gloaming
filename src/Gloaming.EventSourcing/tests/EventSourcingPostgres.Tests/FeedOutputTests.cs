@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,7 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
+    private readonly PostgresFeedHarness harness = new(postgres);
 
     // The turn trusts the context's save and the callback's own SQL. It reads no output back, so
     // any EF mapping and any write path inside the turn's transaction commits with the checkpoint.
@@ -28,11 +30,9 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        var generation = ProjectionFixture.Create<Outputs>(
-            "outputs",
-            "v1",
-            "outputs-v1",
+        await harness.LedgerAsync(connection, 1, 10);
+        var generation = new ProjectionGeneration("outputs", "v1", "outputs-v1");
+        var projection = new Inline(
             async (db, selected, _, ct) =>
             {
                 if (path == "array")
@@ -59,17 +59,17 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
             }
         );
         await using var services = Services(connection);
-        var feed = new PostgresEventFeed<Outputs>(
+        var runner = new ProjectionRunner<Outputs>(
             services.GetRequiredService<IServiceScopeFactory>(),
-            Location
+            harness.Feed
         );
 
-        ProjectionResult? result = null;
+        ProjectionTurnResult? result = null;
         string[] statements = await NpgsqlStatementsAsync(async () =>
-            result = await feed.ProjectNextAsync(generation, Limits, Token)
+            result = await runner.ProjectNextAsync(generation, projection, Limits, Token)
         );
 
-        Assert.Equal(ProjectionStatus.Applied, result!.Status);
+        Assert.Equal(ProjectionTurnStatus.Applied, result!.Status);
         string[] reads = statements
             .Where(statement =>
                 statement.Contains(table, StringComparison.Ordinal)
@@ -78,8 +78,8 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
             .ToArray();
         Assert.True(reads.Length == 0, string.Join(Environment.NewLine, reads));
         Assert.Equal(
-            ProjectionStatus.NoWork,
-            (await feed.ProjectNextAsync(generation, Limits, Token)).Status
+            ProjectionTurnStatus.NoWork,
+            (await runner.ProjectNextAsync(generation, projection, Limits, Token)).Status
         );
         await using var session = new NpgsqlConnection(connection);
         await session.OpenAsync(Token);
@@ -96,16 +96,13 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
     public async Task TurnSavesOnlyDetectedEditsWhenAutomaticDetectionIsOff(bool detect, int stored)
     {
         string connection = await SetupAsync();
-        await SqlAsync(
+        await harness.SqlAsync(
             connection,
-            "INSERT INTO app.amounts(generation, amount) VALUES ('v1', 1);",
-            Token
+            "INSERT INTO app.amounts(generation, amount) VALUES ('v1', 1);"
         );
-        await LedgerAsync(connection, 1, 10, Token);
-        var generation = ProjectionFixture.Create<Outputs>(
-            "outputs",
-            "v1",
-            "outputs-v1",
+        await harness.LedgerAsync(connection, 1, 10);
+        var generation = new ProjectionGeneration("outputs", "v1", "outputs-v1");
+        var projection = new Inline(
             async (db, _, _, ct) =>
             {
                 db.ChangeTracker.AutoDetectChangesEnabled = false;
@@ -116,18 +113,18 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
             }
         );
         await using var services = Services(connection);
-        var feed = new PostgresEventFeed<Outputs>(
+        var runner = new ProjectionRunner<Outputs>(
             services.GetRequiredService<IServiceScopeFactory>(),
-            Location
+            harness.Feed
         );
 
         Assert.Equal(
-            ProjectionStatus.Applied,
-            (await feed.ProjectNextAsync(generation, Limits, Token)).Status
+            ProjectionTurnStatus.Applied,
+            (await runner.ProjectNextAsync(generation, projection, Limits, Token)).Status
         );
         Assert.Equal(
-            ProjectionStatus.NoWork,
-            (await feed.ProjectNextAsync(generation, Limits, Token)).Status
+            ProjectionTurnStatus.NoWork,
+            (await runner.ProjectNextAsync(generation, projection, Limits, Token)).Status
         );
         await using var session = new NpgsqlConnection(connection);
         await session.OpenAsync(Token);
@@ -167,10 +164,8 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
 
     private async Task<string> SetupAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await SchemaAsync(connection, Token);
-        await InstallAsync(connection, Token);
-        await SqlAsync(
+        string connection = await harness.CreateAsync();
+        await harness.SqlAsync(
             connection,
             """
             CREATE TABLE app.amounts(id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
@@ -179,8 +174,7 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
                 generation text NOT NULL, amounts integer[] NOT NULL);
             CREATE TABLE app.complex_rows(id integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
                 generation text NOT NULL, point_value integer NOT NULL);
-            """,
-            Token
+            """
         );
         return connection;
     }
@@ -189,6 +183,17 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
         new ServiceCollection()
             .AddDbContext<Outputs>(options => options.UseNpgsql(connection))
             .BuildServiceProvider();
+
+    private sealed class Inline(Func<Outputs, string, FeedPage, CancellationToken, Task> apply)
+        : IProjection<Outputs>
+    {
+        public Task ApplyAsync(
+            Outputs database,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        ) => apply(database, generation, page, cancellationToken);
+    }
 
     private sealed class Outputs(DbContextOptions<Outputs> options) : DbContext(options)
     {

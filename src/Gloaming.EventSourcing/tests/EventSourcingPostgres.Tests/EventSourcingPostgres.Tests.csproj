@@ -4,8 +4,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../Fixtures/EventFeed/EventFeed.Proof.csproj" />
-    <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/Gloaming.EventSourcing.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../FeedBehaviour/EventSourcing.FeedBehaviour.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../Fixtures/CounterStorage/CounterStorage.Proof.csproj" />

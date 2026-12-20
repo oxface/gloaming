@@ -84,14 +84,25 @@ public sealed class PackageDependencyTests
         ["Gloaming.Events.History"] = Declares(),
         ["Gloaming.Events.Serialization"] = Declares(),
         ["Gloaming.EventSourcing"] = Declares(),
+        // The projection runner's callback guard uses ParticipationTransactions.Current (ADR 0047).
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EventSourcing", "Gloaming.Events.History", "Gloaming.Json"],
+            projects:
+            [
+                "Gloaming.EntityFrameworkCore",
+                "Gloaming.EventSourcing",
+                "Gloaming.Events.History",
+                "Gloaming.Json",
+            ],
             packages: [EfRelational]
         ),
-        // The feed's callback guard uses ParticipationTransactions.Current (ADR 0047).
-        ["Gloaming.EventSourcing.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [NpgsqlEf]
+        // The committed feed per database over the caller's ADO.NET transaction.
+        ["Gloaming.EventSourcing.Postgres"] = Declares(
+            projects: ["Gloaming.EventSourcing"],
+            packages: ["Npgsql"]
+        ),
+        ["Gloaming.EventSourcing.Sqlite"] = Declares(
+            projects: ["Gloaming.EventSourcing"],
+            packages: ["Microsoft.Data.Sqlite"]
         ),
         ["Gloaming.Json"] = Declares(),
         ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
@@ -193,17 +204,18 @@ public sealed class PackageDependencyTests
         ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef]),
         ["Gloaming.Events.History"] = Excludes(packages: ["Gloaming.Events.Serialization"]),
         ["Gloaming.Events.Serialization"] = Excludes(packages: ["Gloaming.Events.History"]),
-        // The aggregate core needs no event history, EF or JSON serializer.
-        ["Gloaming.EventSourcing"] = Excludes(
-            families: [Events],
-            prefixes: [Ef, "System.Text.Json"]
-        ),
+        // The aggregate core needs no event history or EF. Its committed feed contract carries the
+        // canonical envelope as System.Text.Json values, so the shared framework's JSON is allowed.
+        ["Gloaming.EventSourcing"] = Excludes(families: [Events], prefixes: [Ef]),
         // Event storage uses history integrity, not the payload codec.
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.Events.Serialization"]
         ),
         // The storage-neutral contracts and the workers name no EF package, so a store without
         // EF can implement them (ADR 0050).
+        // The feed packages serve EF and non-EF callers; EF projection turns are the EF package's.
+        ["Gloaming.EventSourcing.Postgres"] = Excludes(prefixes: [Ef]),
+        ["Gloaming.EventSourcing.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql"]),
         [Messaging] = Excludes(prefixes: [Ef]),
         [Hosting] = Excludes(prefixes: [Ef]),
         // The ADO.NET storage names no EF package (ADR 0050).
@@ -245,6 +257,8 @@ public sealed class PackageDependencyTests
     private static readonly string[] OptionalPackages =
     [
         "Gloaming.Auditing.EntityFrameworkCore",
+        "Gloaming.EventSourcing.Postgres",
+        "Gloaming.EventSourcing.Sqlite",
         Hosting,
         "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",

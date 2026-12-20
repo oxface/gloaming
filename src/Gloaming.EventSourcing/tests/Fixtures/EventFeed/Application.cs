@@ -1,10 +1,13 @@
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventSourcing.FeedProof;
 
+// Runs one ledger turn against the PostgreSQL feed and holds it before or after the turn's save,
+// so a parent test can kill the process inside the turn it owns.
 public static class Application
 {
     public static async Task Main(string[] args)
@@ -18,10 +21,17 @@ public static class Application
                 options.UseNpgsql(connection).AddInterceptors(new SaveBarrier(phase))
             )
             .BuildServiceProvider();
-        var result = await FeedConsumer
-            .Feed(services)
-            .ProjectNextAsync(FeedConsumer.Ledger(), new(32, 1024 * 1024), deadline.Token);
-        if (result.Status != ProjectionStatus.Applied)
+        var runner = new ProjectionRunner<FeedConsumer.Views>(
+            services.GetRequiredService<IServiceScopeFactory>(),
+            new PostgresEventFeed(FeedConsumer.PostgresLocation)
+        );
+        var result = await runner.ProjectNextAsync(
+            FeedConsumer.Ledger(),
+            FeedConsumer.LedgerProjection,
+            new(32, 1024 * 1024),
+            deadline.Token
+        );
+        if (result.Status != ProjectionTurnStatus.Applied)
             throw new InvalidOperationException(
                 "The independent projection did not apply.",
                 result.Error

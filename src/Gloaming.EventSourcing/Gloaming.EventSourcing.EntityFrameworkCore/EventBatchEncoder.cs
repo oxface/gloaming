@@ -99,6 +99,16 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         )
             throw new InvalidOperationException("Use an untracked stream observation once.");
 
+        // Version 7 ids carry the recorded millisecond, which every event of one append shares.
+        // EF orders a save's inserts into one table by key, so the ids are sorted before they are
+        // assigned in version order: a capture trigger then sees a stream's rows in version order,
+        // which the SQLite committed feed requires. A recorded time before the Unix epoch throws
+        // here, before anything is tracked.
+        Guid[] ids = new Guid[events.Length];
+        for (int index = 0; index < ids.Length; index++)
+            ids[index] = Guid.CreateVersion7(recordedAt);
+        Array.Sort(ids);
+
         var rows = new List<TStoredEventRecord>();
         var uniqueRows = new HashSet<TStoredEventRecord>(ReferenceEqualityComparer.Instance);
         for (int index = 0; index < events.Length; index++)
@@ -119,9 +129,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException("Supply a nonnull JSON event payload.");
 
-            // A version 7 id carries the recorded millisecond; a recorded time before the Unix
-            // epoch throws here, before anything is tracked.
-            row.EventId = Guid.CreateVersion7(recordedAt);
+            row.EventId = ids[index];
             row.StreamId = streamRecord.Id;
             row.StreamVersion = checked(streamRecord.Version + index + 1);
             row.RecordedAt = recordedAt;
