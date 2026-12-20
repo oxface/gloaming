@@ -60,16 +60,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             provider,
             Message(first.MessageId, "changed-attempt")
         );
-        await InboxProof.WaitAsync(async () =>
-        {
-            // Poll outside the intake transaction so PostgreSQL does not retain an old statistics snapshot.
-            await using var observer = InboxProof.Context(connection);
-            return await observer
-                    .Database.SqlQueryRaw<long>(
-                        "SELECT count(*) AS \"Value\" FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
-                    )
-                    .SingleAsync(InboxProof.Token) > 0;
-        });
+        await InboxProof.AwaitBlockedAsync(connection);
         await transaction.CommitAsync(InboxProof.Token);
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await duplicate);
 

@@ -90,27 +90,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         );
 
         var processingFailure = new IOException("handler failed after saving");
-        var handler = new HandlerScenario
-        {
-            OnHandle = async (database, message, token) =>
-            {
-                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                await new PostgresOutbox<InboxConsumer>(Outbox).EnqueueAsync(
-                    database.Database.CurrentTransaction!.GetDbTransaction(),
-                    OutgoingMessage.FromPayload(
-                        Guid.NewGuid(),
-                        "replies",
-                        "handled",
-                        1,
-                        new { message.MessageId },
-                        new JsonSerializerOptions()
-                    ),
-                    token
-                );
-                await database.SaveChangesAsync(token);
-                throw processingFailure;
-            },
-        };
+        var handler = new HandlerScenario { OnHandle = SaveThenFail(processingFailure) };
         var services = Services(connection, handler);
         services.AddScoped<
             IInboxTransactionSource<InboxConsumer>,

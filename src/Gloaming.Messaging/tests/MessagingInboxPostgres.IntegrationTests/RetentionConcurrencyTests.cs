@@ -43,7 +43,7 @@ public sealed partial class RetentionTests
             provider,
             changed ? Message(message.MessageId, "{\"value\":2}") : message
         );
-        await AwaitBackendAsync(connection, "intake-delete-wait");
+        await AwaitBlockedAsync(connection, applicationName: "intake-delete-wait");
         if (deleteCommits)
             await transaction.CommitAsync(token);
         else
@@ -91,9 +91,13 @@ public sealed partial class RetentionTests
         await using var first = Context(Named(connection, "cleaner-first"));
         await using var second = Context(Named(connection, "cleaner-second"));
         var firstCall = first.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await AwaitBackendAsync(connection, "cleaner-first", "advisory");
+        await AwaitBlockedAsync(
+            connection,
+            applicationName: "cleaner-first",
+            waitEvent: "advisory"
+        );
         var secondCall = second.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await AwaitBackendAsync(connection, "cleaner-second");
+        await AwaitBlockedAsync(connection, applicationName: "cleaner-second");
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await ReleaseSqlAsync(gate, 282002);
         Assert.Equal(1, await firstCall);
@@ -140,7 +144,7 @@ public sealed partial class RetentionTests
         string name = rejectCompletion ? "processing-rollback" : "processing-commit";
         await using var processor = Provider(Named(connection, name));
         var processing = ProcessAsync(processor);
-        await AwaitBackendAsync(connection, name, "advisory");
+        await AwaitBlockedAsync(connection, applicationName: name, waitEvent: "advisory");
         await using var maintenance = Context(connection);
         Assert.Equal(
             1,
@@ -217,7 +221,11 @@ public sealed partial class RetentionTests
             observed.Revision,
             token
         );
-        await AwaitBackendAsync(connection, "operator-retention", "advisory");
+        await AwaitBlockedAsync(
+            connection,
+            applicationName: "operator-retention",
+            waitEvent: "advisory"
+        );
         await using var maintenance = Context(connection);
         Assert.Equal(
             0,
@@ -262,28 +270,6 @@ public sealed partial class RetentionTests
         command.Parameters.AddWithValue("key", key);
         await command.ExecuteNonQueryAsync(Token);
     }
-
-    private static Task AwaitBackendAsync(
-        string connection,
-        string name,
-        string? waitEvent = null
-    ) =>
-        WaitAsync(async () =>
-        {
-            await using var observer = new NpgsqlConnection(connection);
-            await observer.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = @name AND wait_event_type = 'Lock' AND (@event IS NULL OR wait_event = @event))",
-                observer
-            );
-            command.Parameters.AddWithValue("name", name);
-            command.Parameters.AddWithValue(
-                "event",
-                NpgsqlTypes.NpgsqlDbType.Text,
-                (object?)waitEvent ?? DBNull.Value
-            );
-            return await command.ExecuteScalarAsync(Token) is true;
-        });
 
     private static async Task<DateTimeOffset> DatabaseNowAsync(DbContext database) =>
         new(

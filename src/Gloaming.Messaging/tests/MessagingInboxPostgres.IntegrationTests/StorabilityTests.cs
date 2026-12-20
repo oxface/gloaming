@@ -114,18 +114,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         // U+1F600 and U+10FFFF, with a pair at each end of the value.
         const string paired = "\ud83d\ude00a\udbff\udfffb\ud83d\ude00";
         var handled = new List<IncomingMessage>();
-        await using var provider = Provider(
-            connection,
-            new HandlerScenario
-            {
-                OnHandle = (database, message, _) =>
-                {
-                    handled.Add(message);
-                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                    return Task.CompletedTask;
-                },
-            }
-        );
+        await using var provider = Provider(connection, Recording(handled));
         var message = Envelope(
             producer: paired,
             name: "exports.render",
@@ -164,18 +153,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         string connection = await DatabaseAsync(fixture);
         string widest = Widest(256);
         var handled = new List<IncomingMessage>();
-        await using var provider = Provider(
-            connection,
-            new HandlerScenario
-            {
-                OnHandle = (database, message, _) =>
-                {
-                    handled.Add(message);
-                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                    return Task.CompletedTask;
-                },
-            }
-        );
+        await using var provider = Provider(connection, Recording(handled));
         var message = Envelope(
             producer: widest,
             name: "exports.render",
@@ -211,18 +189,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     {
         string connection = await DatabaseAsync(fixture);
         var handled = new List<IncomingMessage>();
-        await using var provider = Provider(
-            connection,
-            new HandlerScenario
-            {
-                OnHandle = (database, message, _) =>
-                {
-                    handled.Add(message);
-                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                    return Task.CompletedTask;
-                },
-            }
-        );
+        await using var provider = Provider(connection, Recording(handled));
         var message = Envelope(parent: parent, state: state);
 
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
@@ -245,18 +212,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         string connection = await DatabaseAsync(fixture);
         const string state = "congo=t61rcWkgMzE,\trojo=00f067aa0ba902b7";
         var handled = new List<IncomingMessage>();
-        await using var provider = Provider(
-            connection,
-            new HandlerScenario
-            {
-                OnHandle = (database, message, _) =>
-                {
-                    handled.Add(message);
-                    database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
-                    return Task.CompletedTask;
-                },
-            }
-        );
+        await using var provider = Provider(connection, Recording(handled));
 
         Assert.Equal(
             InboxReceiveResult.Queued,
@@ -322,6 +278,18 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
             state
         );
     }
+
+    // A handler that records each delivered envelope and saves one business row.
+    private static HandlerScenario Recording(List<IncomingMessage> handled) =>
+        new()
+        {
+            OnHandle = (database, message, _) =>
+            {
+                handled.Add(message);
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                return Task.CompletedTask;
+            },
+        };
 
     private static async Task<T> ScalarAsync<T>(string connection, string expression)
     {

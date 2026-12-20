@@ -25,12 +25,9 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         };
         var services = Services(connection, scenario);
         services.AddSingleton(
-            new FailureRecoveryTests.FailureScenario
-            {
-                Decide = _ => new InboxFailureDecision.DeadLetter("review"),
-            }
+            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
         );
-        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>();
+        services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         await using var provider = services.BuildServiceProvider();
         var message = Message();
@@ -66,17 +63,6 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(original.Revision, recreated.Revision);
         Assert.NotEqual(original.ReceiptId, recreated.ReceiptId);
         Assert.NotEqual(Guid.Empty, recreated.ReceiptId);
-        Assert.Equal(
-            InboxRetryResult.NotApplied,
-            await letters.RetryAsync(
-                "render",
-                "exports",
-                message.MessageId,
-                original.ReceiptId,
-                original.Revision,
-                Token
-            )
-        );
         Assert.Equal(
             InboxRetryResult.NotApplied,
             await letters.RetryAsync(
@@ -293,16 +279,11 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         var arrival = ReceiveAsync(contender, message);
         try
         {
-            await WaitAsync(async () =>
-            {
-                await using var observer = new NpgsqlConnection(connection);
-                await observer.OpenAsync(Token);
-                await using var command = new NpgsqlCommand(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'intake-delete-gap' AND wait_event = 'advisory')",
-                    observer
-                );
-                return await command.ExecuteScalarAsync(Token) is true;
-            });
+            await AwaitBlockedAsync(
+                connection,
+                applicationName: "intake-delete-gap",
+                waitEvent: "advisory"
+            );
             await SqlAsync(connection, "DELETE FROM receiver.inbox WHERE processed_at IS NOT NULL");
         }
         finally

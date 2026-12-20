@@ -47,6 +47,21 @@ public sealed class HandlerScenario
     public bool Reply { get; set; }
 }
 
+// The failure policy a test supplies: retries twice, then dead-letters, unless replaced.
+public sealed class FailureScenario
+{
+    public Func<InboxFailure, InboxFailureDecision> Decide { get; set; } =
+        failure =>
+            failure.FailuresSinceRedrive < 2
+                ? new InboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(10), "temporary")
+                : new InboxFailureDecision.DeadLetter("review");
+}
+
+public sealed class ScenarioPolicy(FailureScenario scenario) : IInboxFailurePolicy<InboxConsumer>
+{
+    public InboxFailureDecision Decide(InboxFailure failure) => scenario.Decide(failure);
+}
+
 public sealed class LocalHandler(
     InboxConsumer database,
     HandlerScenario scenario,
@@ -222,4 +237,65 @@ internal static class InboxProof
         while (!await condition().WaitAsync(timeout.Token))
             await Task.Delay(10, timeout.Token);
     }
+
+    // Waits until at least `count` backends of this proof database wait for a lock, optionally
+    // of one application or one wait event (advisory, transactionid, tuple). Observing the wait
+    // proves the race rather than guessing it from a sleep. Each poll uses a fresh connection, so
+    // PostgreSQL does not keep an old statistics snapshot.
+    internal static Task AwaitBlockedAsync(
+        string connection,
+        int count = 1,
+        string? applicationName = null,
+        string? waitEvent = null
+    ) =>
+        WaitAsync(async () =>
+        {
+            await using var observer = new NpgsqlConnection(connection);
+            await observer.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT count(*) FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+                  AND (@name IS NULL OR application_name = @name)
+                  AND (@event IS NULL OR wait_event = @event)
+                """,
+                observer
+            );
+            command.Parameters.AddWithValue(
+                "name",
+                NpgsqlTypes.NpgsqlDbType.Text,
+                (object?)applicationName ?? DBNull.Value
+            );
+            command.Parameters.AddWithValue(
+                "event",
+                NpgsqlTypes.NpgsqlDbType.Text,
+                (object?)waitEvent ?? DBNull.Value
+            );
+            return (long)(await command.ExecuteScalarAsync(Token))! >= count;
+        });
+
+    // A handler that saves a business row and enqueues a reply in the delivery's transaction,
+    // then fails, so a test can show that failure accounting rolls back both.
+    internal static Func<InboxConsumer, IncomingMessage, CancellationToken, Task> SaveThenFail(
+        Exception? failure = null
+    ) =>
+        async (database, message, token) =>
+        {
+            database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+            await new PostgresOutbox<InboxConsumer>(Outbox).EnqueueAsync(
+                database.Database.CurrentTransaction!.GetDbTransaction(),
+                OutgoingMessage.FromPayload(
+                    Guid.NewGuid(),
+                    "replies",
+                    "handled",
+                    1,
+                    new { message.MessageId },
+                    new JsonSerializerOptions()
+                ),
+                token
+            );
+            await database.SaveChangesAsync(token);
+            throw failure
+                ?? new IOException("private handler details must not become a durable code");
+        };
 }

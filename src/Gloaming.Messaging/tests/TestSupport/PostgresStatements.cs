@@ -14,7 +14,7 @@ public sealed class PostgresStatements : IDisposable
     private readonly ConcurrentQueue<string> sent = new();
     private readonly ActivityListener listener;
 
-    public PostgresStatements(string connection)
+    public PostgresStatements(string connection, Action<string>? onSent = null)
     {
         database = new NpgsqlConnectionStringBuilder(connection).Database!;
         listener = new ActivityListener
@@ -22,6 +22,8 @@ public sealed class PostgresStatements : IDisposable
             ShouldListenTo = source => source.Name == "Npgsql",
             Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
                 ActivitySamplingResult.AllDataAndRecorded,
+            // The activity stops after the statement's reader is disposed, so a callback runs
+            // before the caller's next step.
             ActivityStopped = activity =>
             {
                 if (
@@ -29,11 +31,17 @@ public sealed class PostgresStatements : IDisposable
                     && (activity.GetTagItem("db.query.text") ?? activity.GetTagItem("db.statement"))
                         is string text
                 )
+                {
                     sent.Enqueue(text);
+                    onSent?.Invoke(text);
+                }
             },
         };
         ActivitySource.AddActivityListener(listener);
     }
+
+    // Every recorded statement, in the order the activities stopped.
+    public IReadOnlyCollection<string> All => sent;
 
     // The one recorded statement that contains the fragment.
     public string Sent(string fragment) =>
