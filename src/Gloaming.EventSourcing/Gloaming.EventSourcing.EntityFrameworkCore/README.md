@@ -506,7 +506,8 @@ Any entity type EF can save can be an output. A page can hold events of several 
 projection's credentials must be able to write every row a page produces. Reducers bound their
 own fan-out; page limits do not bound how many output rows a reducer stages.
 
-Poison input, native constraint, checkpoint or save failures and other exceptions return `Failed`
+Poison input, native constraint, checkpoint or save failures and other exceptions, including the
+`ArgumentException` for an activation's invalid name or generation, return `Failed`
 with `Error`; cancellation before commit returns `Cancelled`; once commit starts, a missing
 acknowledgment returns `Indeterminate`. Inspect retained state before deciding whether to resume
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
