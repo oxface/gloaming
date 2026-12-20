@@ -245,6 +245,20 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         Assert.Equal("v2:22", await ActiveLedgerAsync(connection));
     }
 
+    // The runner reports an invalid name or generation as a failed activation, like every other
+    // exception inside its owned transaction.
+    [Theory]
+    [InlineData(" ", "v1")]
+    [InlineData("ledger", "")]
+    public async Task AnInvalidActivationIdentityFailsTheActivation(string name, string generation)
+    {
+        string connection = await harness.CreateAsync();
+        await using var services = harness.Services(connection);
+        var result = await harness.Runner(services).ActivateAsync(name, generation, null, Token);
+        Assert.Equal(ActivationStatus.Failed, result.Status);
+        Assert.IsType<ArgumentException>(result.Error);
+    }
+
     // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
     // generation backfills from Start, and a reader that joins the active pointer sees only it.
     [Fact]
