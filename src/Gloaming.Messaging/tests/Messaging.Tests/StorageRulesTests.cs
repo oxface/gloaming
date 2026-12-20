@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.Tests;
 
-// The store option rules without a database: each database package's dispatcher, processor and
-// retention suites prove the same rules through its own store.
+// The store option rules without a database. Each database store calls them, and its suite
+// proves once that it applies them before touching storage.
 public sealed class StorageRulesTests
 {
     [Fact]

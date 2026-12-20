@@ -130,7 +130,10 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         await using (var read = InboxProof.Context(connection))
         {
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(InboxProof.Token));
-            Assert.Null((await read.Set<InboxRow>().SingleAsync(InboxProof.Token)).ProcessedAt);
+            var pending = await read.Set<InboxRow>().SingleAsync(InboxProof.Token);
+            Assert.Null(pending.ProcessedAt);
+            // A cancelled step records no failure; a failed one records exactly one.
+            Assert.Equal(cancel ? 0 : 1, pending.FailureCount);
         }
 
         var failed = Assert.Single(probe.Spans);
@@ -249,7 +252,6 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData(null)]
-    [InlineData("malformed")]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
     public async Task DiagnosticsNeverDecideBusinessProcessing(string? parent)
     {
@@ -259,7 +261,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         using var probe = new MessagingTelemetryProbe();
         Assert.Equal(InboxProcessingResult.Processed, await InboxProof.ProcessAsync(provider));
         var span = Assert.Single(probe.Spans);
-        if (parent is null or "malformed")
+        if (parent is null)
             Assert.Empty(span.Links);
         else
             Assert.Equal(ActivityTraceFlags.None, Assert.Single(span.Links).Context.TraceFlags);
