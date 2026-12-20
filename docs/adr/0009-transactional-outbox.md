@@ -86,10 +86,16 @@ process.
 The optional sequential worker invokes the same operation in fresh scopes; it applies no
 migrations, activates no producer publication and discovers no modules. After `FailureRecorded` or
 `ClaimLost` it polls at once, as the recorded delay holds back that message, not the lane. On
-either exception it logs a critical diagnostic and faults without another poll, unless the host
-has already requested shutdown: then it returns with no critical log and nothing for the host to
-supervise. Native `HostOptions.BackgroundServiceExceptionBehavior` governs the host, and the
-library sets no host-wide option.
+either exception it logs a critical diagnostic naming the MessageId, waits its failure delay and
+polls again in a fresh scope, as after any other exception: the message keeps its lease until
+expiry, and other messages and the host's other workers keep running. A worker that stopped
+instead would widen one database's fault to every worker in a modular host without making the
+outcome any more certain. The cost is containment: while completion stays broken, each attempt
+publishes the next eligible message and leaves it leased, so the backlog is published and, after
+each lease expiry, published again, without consuming failure budgets, as a supervisor
+restarting the host would. Only a failure to resolve the worker's services or to dispose an
+attempt's scope faults it; native `HostOptions.BackgroundServiceExceptionBehavior` governs the
+host then, and the library sets no host-wide option.
 
 ### Dead letters and operator retry
 

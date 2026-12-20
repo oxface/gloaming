@@ -86,12 +86,14 @@ a known outcome uncertain. A lost commit response is ambiguous; nothing writes a
 
 The optional sequential worker runs each step in a fresh scope, in a transaction it begins from
 the consumer's `IInboxTransactionSource<TStore>`, commits once and disposes, with cooperative
-cancellation, and polls again at once after `FailureRecorded`. It faults without another poll on
-`InboxFailureAccountingException`, or when the commit fails after `FailureRecorded`, including a
-rejected or unanswered commit: it logs a
-critical diagnostic and surfaces the original error to native host supervision. If the host has
-already requested shutdown, it returns instead, with no critical log and nothing for the host
-to supervise. The library sets no host-wide option.
+cancellation, and polls again at once after `FailureRecorded`. On
+`InboxFailureAccountingException` it logs a critical diagnostic with the delivery's identity; on
+any other exception from the attempt, including a rejected or unanswered commit, an error. Either
+way it disposes the transaction, which rolls back whatever did not commit (an unanswered commit
+may have), waits its failure delay and polls again in a fresh scope. A lost connection during an
+attempt therefore heals once the server has rolled back, and the host's other workers keep
+running. Only a failure to resolve the worker's services or to dispose an attempt's scope faults
+it, for native host supervision. The library sets no host-wide option.
 
 ### Dead letters and receipt generations
 
@@ -122,8 +124,10 @@ composition; the optional RabbitMQ session is [0021](0021-optional-rabbitmq-sess
 
 - Counts are committed failure observations, not executions or crashes; a budget caps recorded
   failures across replicas and restarts.
-- A faulted worker pauses every delivery it serves until repaired and restarted. Retrying an
-  unrepaired row fails rebuild again.
+- A worker whose accounting path or commit stays broken retries the same delivery every failure
+  delay, running its handler each time (unless its envelope is unreadable) without consuming the
+  failure budget, until the dependency is repaired; deliveries behind it on that worker wait.
+  Retrying an unrepaired row fails rebuild again.
 - Consumers apply the DDL and grants before deploying, and every processor, operator and cleaner
   of one inbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility
   ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).

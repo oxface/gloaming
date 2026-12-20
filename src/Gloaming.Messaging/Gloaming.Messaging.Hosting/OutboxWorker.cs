@@ -27,10 +27,7 @@ internal sealed partial class OutboxWorker<TStore>(
             != OutboxDispatchResult.NoWork;
     }
 
-    protected override Exception? Unconfirmed(Exception failure) =>
-        failure is OutboxFailureAccountingException or OutboxCompletionException ? failure : null;
-
-    protected override void LogUnconfirmed(Exception failure)
+    protected override void LogFailure(Exception failure)
     {
         switch (failure)
         {
@@ -40,14 +37,15 @@ internal sealed partial class OutboxWorker<TStore>(
             case OutboxCompletionException completion:
                 CompletionNotConfirmed(logger, completion, completion.MessageId);
                 break;
+            default:
+                DispatchFailed(logger, failure);
+                break;
         }
     }
 
-    protected override void LogFailure(Exception failure) => DispatchFailed(logger, failure);
-
     [LoggerMessage(
         Level = LogLevel.Critical,
-        Message = "Outbox failure accounting was not confirmed for {MessageId}; stopping the worker."
+        Message = "Outbox failure accounting was not confirmed for {MessageId}; retrying in a fresh scope."
     )]
     private static partial void AccountingNotConfirmed(
         ILogger logger,
@@ -57,7 +55,7 @@ internal sealed partial class OutboxWorker<TStore>(
 
     [LoggerMessage(
         Level = LogLevel.Critical,
-        Message = "Outbox completion was not confirmed for {MessageId}; stopping the worker."
+        Message = "Outbox completion was not confirmed for {MessageId}; retrying in a fresh scope."
     )]
     private static partial void CompletionNotConfirmed(
         ILogger logger,

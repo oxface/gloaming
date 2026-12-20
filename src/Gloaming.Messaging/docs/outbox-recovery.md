@@ -131,20 +131,22 @@ requested cancellation waits for these bounded writes (each statement is bounded
 timeout; the host's shutdown timeout still ends the process).
 
 For what the optional outbox worker does on either exception, see the
-[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract).
-Direct dispatcher callers own equivalent supervision: catch `OutboxCompletionException`, record
-its MessageId, suspend that dispatch lane and inspect fresh storage after repair.
+[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract): it
+logs a critical entry naming the MessageId, waits its failure delay and dispatches on. Direct
+dispatcher callers own equivalent supervision: record the MessageId from either exception, keep
+dispatching or back off as they choose, and inspect fresh storage after repair.
 
-Repair the failing dependency and inspect fresh state before restarting dispatch. A retained
-abandoned claim waits for expiry. A dead letter requires separately authorized retry; restarting
-a worker does not retry stopped work. A completed row needs no action. An undispatched row can
+Repair the failing dependency and inspect fresh state; a running worker resumes on its own. A
+retained abandoned claim waits for expiry. A dead letter requires separately authorized retry;
+dispatching does not retry stopped work. A completed row needs no action. An undispatched row can
 publish again after expiry with the same identity/payload. Dead-letter retry is inapplicable to
 both pending and completed work; there is no recovery command for completion faults.
 
-Stopping one worker contains its polling loop. Other dispatchers or an external supervisor
-that repeatedly restarts an unrepaired host can still repeat accepted deliveries after expiry,
-without consuming the failure budget. Host exit code, alerting, readiness, process restart
-policy and progress while the worker is stopped remain consumer responsibilities.
+While completion stays broken, each attempt claims the next eligible message, publishes it and
+fails to complete it: every pending message is published and then, after each lease expiry,
+published again, one attempt per failure delay, without consuming the failure budget, as other
+dispatchers or a restarted host would. Alerting on the critical entry, readiness, process
+restart policy and host exit code remain consumer responsibilities.
 
 ## Authorized inspection and retry
 

@@ -51,7 +51,9 @@ which branches on `InboxFailure.SubscriptionKey` when the store has several subs
 dispatcher its store's outbox policy.
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
-and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults.
+and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults. A worker
+faults only when it cannot resolve its services or dispose an attempt's scope; storage and
+connection faults are retried (see the [failure contract](#execution-and-failure-contract)).
 On .NET 11, `StopHost` stops the host after a worker fault and then rethrows the fault from
 `RunAsync`, `StopAsync` and `WaitForShutdownAsync`, so an unhandled fault ends the process
 with a failure status. To choose the status instead, catch it in the host:
@@ -98,20 +100,23 @@ Storage, durable retry eligibility, leases and failure classification remain wit
 callable operation, and the connection or transaction with the consumer's source; the polling
 delay is not the durable retry schedule.
 
-Unconfirmed outbox failure accounting or completion faults the outbox worker without another
-poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
-if the commit fails after the step returns `FailureRecorded`, including a rejected commit and
-a lost commit response. It logs a critical
-supervision diagnostic and surfaces the original exception to the native host in either case.
-`HostOptions.BackgroundServiceExceptionBehavior` decides the host's response: `StopHost`, the
-native default, shuts down the whole host; `Ignore` leaves the host running with this worker
-faulted and does not restart it. The library installs no host-wide setting.
-A failed commit may already have persisted accounting: inspect fresh storage and do not write
-compensating failure metadata. Other attempt exceptions (including a connection or transaction
-failure before selection) are logged and retried in a fresh scope after `FailureDelay`; they
-never establish that an external publisher rejected the message. Requested shutdown ends the
-worker normally, after any completion or failure accounting already under way, without a
-critical log. See [outbox recovery](../docs/outbox-recovery.md) and
+Every attempt exception is logged and retried in a fresh scope after `FailureDelay`, including a
+lost connection during an attempt, so a store's outage does not stop the host or its other
+workers. `OutboxFailureAccountingException`, `OutboxCompletionException` and
+`InboxFailureAccountingException` are logged as critical with the message's identity, because
+the operation could not confirm the failure it was recording or the completion. The outbox
+message keeps its lease until it expires and can then publish again, unless the unconfirmed
+write committed after all; the inbox delivery's accounting ran in the worker's transaction, which
+rolls back, so the delivery stays uncharged and the next attempt can run its handler again. Every
+other exception, including a connection or transaction failure before selection and a failed
+commit after the step returned, is logged as an error. A failed commit may already have
+persisted the step's outcome: inspect fresh storage and do not write compensating failure
+metadata. None of these establishes that an external publisher rejected the message. There is
+no consecutive-fault limit: while accounting or completion stays broken, the worker logs one
+critical entry per attempt, `FailureDelay` apart, and alerting on it is the consumer's.
+Requested shutdown ends the worker without a fault, after any completion or failure accounting
+already under way; an attempt that throws during shutdown is still logged. See
+[outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees and repair steps.
 
 Cooperative cancellation reaches the operation and prevents subsequent attempts. A
@@ -126,5 +131,5 @@ which native logger categories follow.
 
 Executable hosts include [the worker example](../samples/Delivery/README.md) and
 [Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup
-validation, fresh scopes, cancellation and fatal supervision. Persistence-only adoption does
-not require Hosting abstractions.
+validation, fresh scopes, cancellation, retry after a lost connection and fatal resolution
+faults. Persistence-only adoption does not require Hosting abstractions.

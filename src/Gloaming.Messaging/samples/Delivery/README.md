@@ -123,7 +123,7 @@ The delivery suite retains transaction/adoption, migration, schema, broker, oper
 process proofs. Linux child processes run against real PostgreSQL/RabbitMQ containers: a
 processor killed inside its transaction and its replacement, a confirmed publisher killed before
 completion with lease expiry and deduplicated redelivery, live broker loss followed by fresh
-roles, and an accounting fault that stops the process until repair. They exercise this
+roles, and an accounting fault that the running worker retries until repair. They exercise this
 composition, not external exactly-once effects, throughput or an external deployment
 supervisor. The Kafka proofs run in process against PostgreSQL and an `apache/kafka` container.
 They need Docker Engine. Tests use private databases, queues
