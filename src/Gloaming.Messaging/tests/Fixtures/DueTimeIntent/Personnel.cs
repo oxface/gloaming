@@ -1,13 +1,8 @@
-using System.Text.Json;
-using Gloaming.CommandReceipts;
-using Gloaming.CommandReceipts.Postgres;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.DueTimeProof;
@@ -27,14 +22,10 @@ internal abstract class NativeDatabase(DbContextOptions options) : DbContext(opt
         .BuildServiceProvider();
 
     // Each call builds new options, and so a new save coordinator.
-    internal static DbContextOptions<TContext> Options<TContext>(
-        string connection,
-        params IInterceptor[] interceptors
-    )
+    internal static DbContextOptions<TContext> Options<TContext>(string connection)
         where TContext : NativeDatabase =>
         new DbContextOptionsBuilder<TContext>()
             .UseNpgsql(connection)
-            .AddInterceptors(interceptors)
             .ConfigureGloamingCapabilities<TContext>(Capabilities)
             .Options;
 }
@@ -50,15 +41,6 @@ internal sealed class PersonnelDatabase(DbContextOptions<PersonnelDatabase> opti
         cases.HasKey(row => new { row.ScopeKey, row.Id });
         cases.Property(row => row.ScopeKey).HasColumnName("scope_key").UseCollation("C");
         cases.Property(row => row.Id).HasColumnName("id");
-        var notices = model.Entity<ReminderNotice>();
-        notices.ToTable("reminder_notices", "personnel_proof");
-        notices.HasKey(row => new
-        {
-            row.ScopeKey,
-            row.CaseId,
-            row.OccurrenceId,
-        });
-        notices.Property(row => row.ScopeKey).UseCollation("C");
     }
 }
 
@@ -79,82 +61,11 @@ internal sealed class ProbationCase
     public CaseStatus Status { get; set; }
 }
 
-internal sealed class ReminderNotice
-{
-    public string ScopeKey { get; set; } = null!;
-    public Guid CaseId { get; set; }
-    public Guid OccurrenceId { get; set; }
-    public string Recipient { get; set; } = null!;
-}
-
+// Stages a reminder occurrence with each case, and suppresses it when the case changes. Each
+// change starts a new generation; the library reports whether the old one was still pending.
 internal static class Personnel
 {
     internal const string Route = "personnel.reminder";
-
-    // Personnel's receipt table, created from the store's DDL beside the EF schema.
-    internal static readonly PostgresCommandReceipts Receipts = new("personnel_proof");
-
-    private static readonly JsonSerializerOptions CommandJson = new()
-    {
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-    };
-
-    // Logical reschedule identity belongs to the admitted command, not to the timer occurrence.
-    internal static async Task<Replacement> ReplaceOnceAsync(
-        PersonnelDatabase database,
-        string scope,
-        Guid operationId,
-        Guid id,
-        string assignee,
-        DateTimeOffset due,
-        CancellationToken token
-    )
-    {
-        if (
-            !await database
-                .Set<ProbationCase>()
-                .AnyAsync(row => row.ScopeKey == scope && row.Id == id, token)
-        )
-            throw new InvalidOperationException("Admit an existing case before exposing a result.");
-
-        string input = JsonSerializer.Serialize(
-            new
-            {
-                Id = id,
-                Assignee = assignee,
-                Due = due,
-            },
-            CommandJson
-        );
-        var transaction = database.Database.CurrentTransaction?.GetDbTransaction()
-            ?? throw new InvalidOperationException("Begin the reschedule through the context.");
-        var key = new CommandReceiptKey(scope, "replace-reminder", operationId);
-        var retained = await Receipts.AcquireAsync(transaction, key, input, token);
-        if (retained is not null)
-        {
-            if (retained.FormatVersion != 1)
-                throw new InvalidDataException("Deploy a compatible reschedule result reader.");
-
-            var replay = JsonSerializer.Deserialize<Replacement>(retained.Payload, CommandJson)
-                ?? throw new InvalidDataException("A reschedule result is required.");
-            if (replay.Occurrence == Guid.Empty || !Enum.IsDefined(replay.Previous))
-                throw new InvalidDataException("Invalid retained reschedule result.");
-
-            return replay;
-        }
-
-        var result = await ReplaceAsync(database, scope, id, assignee, due, token);
-        var response = new Replacement(result.Occurrence, result.Previous);
-        await Receipts.RetainAsync(
-            transaction,
-            key,
-            input,
-            new(1, JsonSerializer.Serialize(response, CommandJson)),
-            token
-        );
-        return response;
-    }
 
     internal static Guid Open(
         PersonnelDatabase database,
@@ -233,53 +144,6 @@ internal static class Personnel
         return result;
     }
 
-    internal static async Task<Acceptance> AcceptAsync(
-        PersonnelDatabase database,
-        string scope,
-        OutgoingMessage message,
-        DateTimeOffset now,
-        CancellationToken token
-    )
-    {
-        NativeDueIntents.RequireInstant(now);
-        var payload = Payloads.Read(message, scope, Route);
-        var row = await LockAsync(database, scope, payload.SourceId, token);
-        if (
-            row is null
-            || row.Status != CaseStatus.Active
-            || row.OccurrenceId != payload.OccurrenceId
-        )
-            return Acceptance.Stale;
-
-        if (row.DueAt > now)
-            return Acceptance.NotDue;
-
-        if (
-            await database
-                .Set<ReminderNotice>()
-                .AnyAsync(
-                    value =>
-                        value.ScopeKey == scope
-                        && value.CaseId == row.Id
-                        && value.OccurrenceId == row.OccurrenceId,
-                    token
-                )
-        )
-            return Acceptance.Duplicate;
-
-        // This is an accepted notification intent. No SMTP/external effect runs in this transaction.
-        database.Add(
-            new ReminderNotice
-            {
-                ScopeKey = scope,
-                CaseId = row.Id,
-                OccurrenceId = row.OccurrenceId,
-                Recipient = row.Assignee,
-            }
-        );
-        return Acceptance.Accepted;
-    }
-
     private static void Stage(PersonnelDatabase database, ProbationCase row) =>
         NativeDueIntents.Stage(
             database,
@@ -297,8 +161,6 @@ internal static class Personnel
         CancellationToken token
     )
     {
-        NativeDueIntents.RequireTransaction(database);
-
         var rows = await database
             .Set<ProbationCase>()
             .FromSql(
@@ -308,5 +170,3 @@ internal static class Personnel
         return rows.SingleOrDefault();
     }
 }
-
-internal sealed record Replacement(Guid Occurrence, Suppression Previous);

@@ -52,7 +52,7 @@ public sealed partial class DueTimeIntentTests
     }
 
     [Fact]
-    public async Task CancellationRacingLockedReleaseReportsTooLateAndReceiverRejectsItsGeneration()
+    public async Task CancellationRacingLockedReleaseWaitsAndReportsTooLate()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
@@ -68,12 +68,9 @@ public sealed partial class DueTimeIntentTests
         await releaser.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
         Assert.Equal(Suppression.AlreadyReleased, await cancellation);
-        Assert.Equal(
-            Acceptance.Stale,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due)
-        );
         await using var read = PersonnelContext(connection);
-        Assert.Equal(0, await read.Set<ReminderNotice>().CountAsync(Token));
+        Assert.Equal(IntentState.Released, (await read.Set<DueIntent>().SingleAsync(Token)).State);
+        Assert.Equal(1, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -94,45 +91,9 @@ public sealed partial class DueTimeIntentTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancellation);
         await releaser.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-        Assert.Equal(
-            Acceptance.Accepted,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due)
-        );
         await using var read = PersonnelContext(connection);
-        Assert.Equal(
-            CaseStatus.Active,
-            (await read.Set<ProbationCase>().SingleAsync(Token)).Status
-        );
-    }
-
-    [Fact]
-    public async Task ReceiverAndCancellationSerializeAtTheOwningBusinessRow()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        await OpenAsync(connection, id);
-        await ReleaseAsync(connection, Due);
-        var message = await DispatchAsync(connection);
-        await using var receiver = PersonnelContext(connection);
-        await using var transaction = await receiver.Database.BeginTransactionAsync(Token);
-        Assert.Equal(
-            Acceptance.Accepted,
-            await Personnel.AcceptAsync(receiver, Scope, message, Due, Token)
-        );
-        var cancellation = WriteAsync(connection, database =>
-            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
-        );
-        await WaitForBlockedAsync(connection);
-        Assert.False(cancellation.IsCompleted);
-        await receiver.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        Assert.Equal(Suppression.AlreadyReleased, await cancellation);
-        await using var read = PersonnelContext(connection);
-        Assert.Equal(1, await read.Set<ReminderNotice>().CountAsync(Token));
-        Assert.Equal(
-            CaseStatus.Cancelled,
-            (await read.Set<ProbationCase>().SingleAsync(Token)).Status
-        );
+        Assert.Equal(IntentState.Released, (await read.Set<DueIntent>().SingleAsync(Token)).State);
+        Assert.Equal(1, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -140,7 +101,7 @@ public sealed partial class DueTimeIntentTests
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
-        await OpenAsync(connection, id);
+        Guid old = await OpenAsync(connection, id);
         await using var releaser = PersonnelContext(connection);
         await using var transaction = await releaser.Database.BeginTransactionAsync(Token);
         await NativeDueIntents.ReleaseAsync(releaser, Scope, Due, 1, Token);
@@ -150,12 +111,11 @@ public sealed partial class DueTimeIntentTests
         await WaitForBlockedAsync(connection);
         await releaser.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-        Assert.Equal(Suppression.AlreadyReleased, (await extension).Previous);
-        Assert.Equal(
-            Acceptance.Stale,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due.AddDays(7))
-        );
+        var replacement = await extension;
+        Assert.Equal(Suppression.AlreadyReleased, replacement.Previous);
+        Assert.Equal(old, OccurrenceOf(await DispatchAsync(connection)));
         Assert.Empty(await ReleaseAsync(connection, Due));
         Assert.Single(await ReleaseAsync(connection, Due.AddDays(7)));
+        Assert.Equal(replacement.Occurrence, OccurrenceOf(await DispatchAsync(connection)));
     }
 }
