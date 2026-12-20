@@ -186,6 +186,29 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Contains("The required operation tenant is null.", failure.Message);
     }
 
+    // A context saving with another context's model (native UseModel) does not declare the
+    // member that model's filter reads, so the guard refuses rather than read the tenant.
+    [Fact]
+    public void ASavingContextWithoutTheFilteredMemberIsInvalidConfiguration()
+    {
+        IModel model;
+        using (var declaring = new SecondSourceContext(Options(), Alpha, Beta))
+            model = declaring.Model;
+        using var context = new ForeignModelContext(
+            new DbContextOptionsBuilder(Options()).UseModel(model).Options
+        );
+        context.Set<AccountReference>().Add(Row(Alpha));
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            context.ValidateDetectedTenantChanges()
+        );
+        Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
+        Assert.Equal(
+            $"Tenant ownership validation failed for '{typeof(AccountReference).FullName}': "
+                + "The saving context does not declare the member the ownership filter reads.",
+            failure.Message
+        );
+    }
+
     [Fact]
     public void RequirementReasonValuesStartAtOneAndReserveZero()
     {
@@ -499,6 +522,17 @@ public abstract class OwnershipTests(TestDatabase provider)
             account.Property(row => row.Id).ValueGeneratedNever();
             account.HasTenantOwnership(row => row.WorkspaceKey, () => Workspace, "Workspace");
         }
+    }
+
+    // Declares no ownership itself; it saves with another context's model.
+    private sealed class ForeignModelContext(DbContextOptions options) : DbContext(options)
+    {
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<ForeignModelContext>()
+            .BuildServiceProvider();
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<ForeignModelContext>(Capabilities);
     }
 
     // A Guid-owned and a string-owned entity in one context, each with its own private member.
