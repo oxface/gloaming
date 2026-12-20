@@ -119,6 +119,8 @@ public sealed partial class RetentionTests
         );
     }
 
+    // Each delivery role runs its library operations under the documented grants
+    // (docs/inbox-recovery.md) and still cannot delete.
     [Theory]
     [InlineData("intake")]
     [InlineData("processor")]
@@ -141,9 +143,89 @@ public sealed partial class RetentionTests
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
             GRANT SELECT, {grant} ON receiver.inbox TO "{role}";
+            GRANT INSERT ON receiver.handled TO "{role}";
             """
         );
         string runtime = RoleConnection(connection, role);
+        switch (kind)
+        {
+            case "intake":
+            {
+                await using var provider = Provider(runtime);
+                var message = Message();
+                Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
+                Assert.Equal(
+                    InboxReceiveResult.AlreadyReceived,
+                    await ReceiveAsync(provider, message)
+                );
+                break;
+            }
+            case "processor":
+            {
+                var handled = Message();
+                var failing = Message();
+                await using (var owner = Provider(connection))
+                {
+                    await ReceiveAsync(owner, handled);
+                    await ReceiveAsync(owner, failing);
+                }
+
+                await using var provider = Provider(
+                    runtime,
+                    new HandlerScenario
+                    {
+                        OnHandle = (database, message, _) =>
+                        {
+                            if (message.MessageId == failing.MessageId)
+                                throw new IOException("handler failed");
+                            database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                            return Task.CompletedTask;
+                        },
+                    }
+                );
+                Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+                Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+                await using var read = Context(connection);
+                var rows = await read.Set<InboxRow>().AsNoTracking().ToArrayAsync(Token);
+                Assert.NotNull(rows.Single(row => row.MessageId == handled.MessageId).ProcessedAt);
+                Assert.Equal(
+                    1,
+                    rows.Single(row => row.MessageId == failing.MessageId).FailureCount
+                );
+                break;
+            }
+            default:
+            {
+                var message = Message();
+                await using (var owner = Provider(connection))
+                    await ReceiveAsync(owner, message);
+                await SqlAsync(
+                    connection,
+                    "UPDATE receiver.inbox SET revision = 1, failure_count = 1, failures_since_redrive = 1, last_failed_at = clock_timestamp(), last_failure_code = 'review', dead_lettered_at = clock_timestamp()"
+                );
+                await using var read = Context(connection);
+                var stopped = await read.Set<InboxRow>().AsNoTracking().SingleAsync(Token);
+                var services = Services(runtime);
+                services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
+                await using var provider = services.BuildServiceProvider();
+                await using var scope = provider.CreateAsyncScope();
+                Assert.Equal(
+                    InboxRetryResult.Retried,
+                    await scope
+                        .ServiceProvider.InboxDeadLetters<InboxConsumer>()
+                        .RetryAsync(
+                            "render",
+                            "exports",
+                            message.MessageId,
+                            stopped.ReceiptId,
+                            stopped.Revision,
+                            Token
+                        )
+                );
+                break;
+            }
+        }
+
         Assert.Equal(
             PostgresErrorCodes.InsufficientPrivilege,
             (
@@ -152,13 +234,6 @@ public sealed partial class RetentionTests
                 )
             ).SqlState
         );
-        if (kind == "intake")
-        {
-            await using var provider = Provider(runtime);
-            var message = Message();
-            Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, message));
-            Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(provider, message));
-        }
     }
 
     [Fact]
