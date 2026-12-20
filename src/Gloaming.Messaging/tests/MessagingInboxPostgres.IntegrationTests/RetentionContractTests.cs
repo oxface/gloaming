@@ -116,11 +116,9 @@ public sealed partial class RetentionTests
         Assert.Equal(0, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(1001)]
-    public async Task InvalidBatchRejectsWithoutOpeningStorage(int batch) =>
+    // The batch rule itself is StorageRulesTests.RetentionBatchesHoldOneThroughOneThousandRows.
+    [Fact]
+    public async Task InvalidBatchRejectsWithoutOpeningStorage() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             PostgresInboxRetention.DeleteProcessedBatchAsync(
                 new UntouchableTransaction(),
@@ -128,7 +126,7 @@ public sealed partial class RetentionTests
                 "render",
                 "exports",
                 Cutoff,
-                batch,
+                1001,
                 Token
             )
         );

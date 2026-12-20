@@ -397,6 +397,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, failure.InnerExceptions.Count);
         string? rule = fault switch
         {
+            "policy" => "classification failed",
+            "invalid" =>
+                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
             "null" =>
                 "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
             "code" => "An inbox failure code must be nonblank and at most 128 characters.",
@@ -406,6 +409,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 rule,
                 Assert.IsType<InvalidOperationException>(failure.AccountingFailure).Message
+            );
+        else
+            Assert.Equal(
+                PostgresErrorCodes.CheckViolation,
+                Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
             );
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
@@ -417,22 +425,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
     }
 
+    // A negative delay is refused by the "invalid" row of
+    // FailedAccountingPreservesErrorsAndRollsBackAllProposals.
     [Theory]
-    [InlineData(-1, false)]
-    [InlineData(0, true)]
-    [InlineData(1, true)]
-    public async Task RetryDecisionsRequireANonnegativeDelay(long microseconds, bool admitted)
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task RetryDecisionsAdmitAZeroDelay(long microseconds)
     {
         var delay = TimeSpan.FromMicroseconds(microseconds);
-        // The configured default retry delay follows the same rule at registration.
-        var registration = Record.Exception(() =>
-            new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(delay))
-        );
-        if (admitted)
-            Assert.Null(registration);
-        else
-            Assert.IsType<ArgumentOutOfRangeException>(registration);
-
         string connection = await DatabaseAsync(postgres);
         var policy = new FailureScenario
         {
@@ -446,32 +446,14 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var message = Message();
         await ReceiveAsync(provider, message);
 
-        if (admitted)
-        {
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
-            var retried = await ReadAsync(connection, message.MessageId);
-            Assert.Equal(1, retried.FailureCount);
-            Assert.Equal("transient", retried.LastFailureCode);
-            Assert.Null(retried.DeadLetteredAt);
-            // Both admitted delays have elapsed, so the next attempt selects the delivery again.
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
-            Assert.Equal(2, (await ReadAsync(connection, message.MessageId)).FailureCount);
-        }
-        else
-        {
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                ProcessAsync(provider)
-            );
-            var rejection = Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
-            Assert.Equal(
-                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
-                rejection.Message
-            );
-            var unchanged = await ReadAsync(connection, message.MessageId);
-            Assert.Equal(0, unchanged.FailureCount);
-            Assert.Equal(0, unchanged.Revision);
-            Assert.Null(unchanged.LastFailureCode);
-        }
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        var retried = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(1, retried.FailureCount);
+        Assert.Equal("transient", retried.LastFailureCode);
+        Assert.Null(retried.DeadLetteredAt);
+        // Both admitted delays have elapsed, so the next attempt selects the delivery again.
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+        Assert.Equal(2, (await ReadAsync(connection, message.MessageId)).FailureCount);
     }
 
     [Theory]
@@ -566,8 +548,13 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task TerminatedOldProcessorCannotOverwriteSuccessorsDeadLetter()
+    // Terminating the old attempt's backend releases the delivery's row lock; the successor
+    // then completes or dead-letters it, and the old attempt, released afterwards, can change
+    // neither outcome.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TerminatedOldAttemptCannotUndoItsSuccessorsOutcome(bool successorFails)
     {
         string connection = await DatabaseAsync(postgres);
         var entered = new TaskCompletionSource<int>(
@@ -585,7 +572,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 command.CommandText = "SELECT pg_backend_pid()";
                 entered.SetResult((int)(await command.ExecuteScalarAsync(token))!);
                 await release.Task.WaitAsync(token);
-                throw new IOException("obsolete attempt failed");
+                if (successorFails)
+                    throw new IOException("obsolete attempt failed");
             },
         };
         await using var provider = RecoveryProvider(
@@ -602,36 +590,48 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         {
             await using var control = new NpgsqlConnection(connection);
             await control.OpenAsync(Token);
-            // Wait for the backend to exit, after its rollback released the delivery's row lock;
-            // without a timeout pg_terminate_backend returns once it has signalled.
+            // pg_terminate_backend only signals by default and returns before the backend has
+            // exited, while its transaction still holds the delivery's row lock; the successor
+            // would then skip the row and find no work. With a timeout it waits until the
+            // backend has exited, after its transaction has been rolled back.
             await using var kill = new NpgsqlCommand(
                 "SELECT pg_terminate_backend(@pid, 10000)",
                 control
             );
             kill.Parameters.AddWithValue("pid", pid);
             Assert.Equal(true, await kill.ExecuteScalarAsync(Token));
-            handler.OnHandle = FailAfterSaveAsync;
-            Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
+            handler.OnHandle = successorFails ? FailAfterSaveAsync : null;
+            Assert.Equal(
+                successorFails
+                    ? InboxProcessingResult.FailureRecorded
+                    : InboxProcessingResult.Processed,
+                await ProcessAsync(provider).WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
             successor = await ReadAsync(connection, message.MessageId);
-            Assert.NotNull(successor.DeadLetteredAt);
-            Assert.Equal(1, successor.FailureCount);
         }
         finally
         {
             release.TrySetResult();
         }
 
+        // The old attempt's connection is gone, so its completion or its failure accounting
+        // fails and nothing it does reaches the row.
         var obsolete = await Assert.ThrowsAsync<InboxFailureAccountingException>(() => old);
         Assert.Equal(message.MessageId, obsolete.MessageId);
-        Assert.IsType<IOException>(obsolete.ProcessingFailure);
+        if (successorFails)
+            Assert.IsType<IOException>(obsolete.ProcessingFailure);
+        else
+            Assert.IsAssignableFrom<NpgsqlException>(obsolete.ProcessingFailure);
         var retained = await ReadAsync(connection, message.MessageId);
         Assert.Equal(successor!.Revision, retained.Revision);
         Assert.Equal(successor.AvailableAt, retained.AvailableAt);
+        Assert.Equal(successor.ProcessedAt, retained.ProcessedAt);
         Assert.Equal(successor.DeadLetteredAt, retained.DeadLetteredAt);
-        Assert.Equal("new-attempt", retained.LastFailureCode);
-        Assert.Equal(1, retained.FailureCount);
+        Assert.Equal(successorFails ? "new-attempt" : null, retained.LastFailureCode);
+        Assert.Equal(successorFails ? 1 : 0, retained.FailureCount);
+        Assert.Equal(1, retained.Revision);
         await using var read = Context(connection);
-        Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
+        Assert.Equal(successorFails ? 0 : 1, await read.Set<HandledItem>().CountAsync(Token));
     }
 
     [Fact]

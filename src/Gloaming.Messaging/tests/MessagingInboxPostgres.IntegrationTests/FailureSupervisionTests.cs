@@ -76,20 +76,18 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
     }
 
-    [Theory]
-    [InlineData("policy")]
-    [InlineData("sql")]
-    [InlineData("materialization")]
-    public async Task AccountingFaultEndsWorkerAfterOneAttemptAndRollsBackExecutedEffects(
-        string fault
-    )
+    // The worker stops on any InboxFailureAccountingException. Which faults produce one is
+    // proven at step level: FailureRecoveryTests.FailedAccountingPreservesErrorsAndRollsBack-
+    // AllProposals (policy, SQL, invalid decisions) and UnreadableDeliveryAccountingPreserves-
+    // Failures (an unreadable row).
+    [Fact]
+    public async Task AccountingFaultEndsWorkerAfterOneAttemptAndRollsBackExecutedEffects()
     {
         string connection = await DatabaseAsync(postgres);
-        if (fault is "sql" or "materialization")
-            await SqlAsync(
-                connection,
-                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
-            );
+        await SqlAsync(
+            connection,
+            "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
+        );
 
         var processingFailure = new IOException("handler failed after saving");
         var handler = new HandlerScenario
@@ -114,9 +112,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             },
         };
         var services = Services(connection, handler);
-        if (fault == "policy")
-            services.AddInboxFailurePolicy<InboxConsumer, ThrowingPolicy>();
-
         services.AddScoped<
             IInboxTransactionSource<InboxConsumer>,
             EfInboxTransactionSource<InboxConsumer>
@@ -128,8 +123,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await using var provider = services.BuildServiceProvider();
         var original = Message();
         await ReceiveAsync(provider, original);
-        if (fault == "materialization")
-            await SqlAsync(connection, "UPDATE receiver.inbox SET correlation_id = ''");
         var worker = Assert.IsAssignableFrom<BackgroundService>(
             Assert.Single(provider.GetServices<IHostedService>())
         );
@@ -142,27 +135,18 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Equal("render", failure.SubscriptionKey);
             Assert.Equal(original.ProducerKey, failure.ProducerKey);
             Assert.Equal(original.MessageId, failure.MessageId);
-            if (fault == "materialization")
-                Assert.IsType<ArgumentException>(failure.ProcessingFailure);
-            else
-                Assert.Same(processingFailure, failure.ProcessingFailure);
-            if (fault is "sql" or "materialization")
-                Assert.Equal(
-                    PostgresErrorCodes.CheckViolation,
-                    Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
-                );
-            else
-                Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
+            Assert.Same(processingFailure, failure.ProcessingFailure);
+            Assert.Equal(
+                PostgresErrorCodes.CheckViolation,
+                Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
+            );
         }
         finally
         {
             await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
-        if (fault == "materialization")
-            Assert.Empty(handler.Contexts);
-        else
-            Assert.Single(handler.Contexts);
+        Assert.Single(handler.Contexts);
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
         Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
@@ -389,12 +373,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await using var read = Context(connection);
         Assert.Equal(7, (await read.Set<HandledItem>().SingleAsync(Token)).Value);
         Assert.NotNull((await read.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
-    }
-
-    public sealed class ThrowingPolicy : IInboxFailurePolicy<InboxConsumer>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) =>
-            throw new InvalidOperationException("classification failed");
     }
 
     private sealed class DisconnectAfterFirstBegin(string database) : DbTransactionInterceptor

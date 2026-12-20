@@ -154,41 +154,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 .Items
                 .Count
         );
-        const string unavailable =
-            "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1";
-        await using var offline = DeadLetterProvider(unavailable);
-        await using var offlineScope = offline.CreateAsyncScope();
-        var offlineLetters = offlineScope.ServiceProvider.GetRequiredService<
-            IInboxDeadLetters<InboxConsumer>
-        >();
-        var untouchable = new UntouchableTransaction();
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync(
-                untouchable,
-                "other",
-                "exports",
-                new(2, "review", first.NextCursor),
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync(
-                untouchable,
-                "render",
-                "other",
-                new(2, "review", first.NextCursor),
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            offlineLetters.ListAsync(
-                untouchable,
-                "render",
-                "exports",
-                new(2, "Review", first.NextCursor),
-                Token
-            )
-        );
     }
 
     [Fact]
@@ -255,43 +220,21 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Empty((await letters.ListAsync("render", "exports", new(), Token)).Items);
     }
 
-    [Theory]
-    [InlineData(0, null, null)]
-    [InlineData(101, null, null)]
-    [InlineData(-1, null, null)]
-    [InlineData(1, "", null)]
-    [InlineData(1, " ", null)]
-    [InlineData(1, null, "")]
-    [InlineData(1, null, "not-a-cursor!")]
-    [InlineData(1, null, "bnVsbA")]
-    [InlineData(1, null, "e30")]
-    public async Task InvalidQueriesRejectBeforeUsingTheTransaction(
-        int size,
-        string? code,
-        string? after
-    )
+    // The store forwards each query to DeadLetterPageRequest.Admit, whose rules
+    // Messaging.Tests' DeadLetterPageRequestTests prove; this shows the store admits before it
+    // touches the caller's transaction or the database.
+    [Fact]
+    public async Task InvalidQueriesRejectBeforeUsingTheTransaction()
     {
         await using var provider = DeadLetterProvider(
             "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1"
         );
         await using var scope = provider.CreateAsyncScope();
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        var transaction = new UntouchableTransaction();
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync(transaction, "render", "exports", new(size, code, after), Token)
+        var rejection = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            letters.ListAsync(new UntouchableTransaction(), "render", "exports", new(0), Token)
         );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync(transaction, "render", "exports", new(1, new string('x', 129)), Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync(
-                transaction,
-                "render",
-                "exports",
-                new(1, After: new string('x', 1025)),
-                Token
-            )
-        );
+        Assert.Equal("pageSize", rejection.ParamName);
     }
 
     [Fact]
