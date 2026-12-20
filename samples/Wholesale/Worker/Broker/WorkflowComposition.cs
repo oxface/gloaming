@@ -1,3 +1,4 @@
+using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
@@ -21,13 +22,8 @@ public static class WorkflowComposition
         ArgumentNullException.ThrowIfNull(organizations);
 
         services.AddSingleton(organizations);
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddInventoryDatabase(inventoryConnection);
         services.AddStockIssueRequests();
         services.AddStockReservationOrders();

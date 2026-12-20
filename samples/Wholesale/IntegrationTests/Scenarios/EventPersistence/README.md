@@ -9,9 +9,9 @@ inline current state. See
 ## Composition and fixtures
 
 [`DemoComposition`](DemoComposition.cs) registers a scoped `DemoClock` as the `TimeProvider`, a
-scoped tenant accessor, `AddInventoryDatabase`, `AddStockPositionHistory`,
-`AddStockPositionCommands` and `AddStockPositionQueries`. [`DemoClock`](DemoClock.cs)'s
-`WithClock` extension sets the scope's time.
+scoped tenant and actor context (`AddTenantContext`, `AddActorContext`), `AddInventoryDatabase`,
+`AddStockPositionHistory`, `AddStockPositionCommands` and `AddStockPositionQueries`.
+[`DemoClock`](DemoClock.cs)'s `WithClock` extension sets the scope's time.
 
 [`FixtureHistories`](FixtureHistories.cs) builds a three-event history from the
 [Inventory literals](../../Fixtures/Inventory/README.md) with a fixed stream ID and timestamps.

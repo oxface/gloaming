@@ -14,20 +14,8 @@ public static class DraftOrderComposition
         ArgumentException.ThrowIfNullOrWhiteSpace(connection);
 
         var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ActorContextAccessor>();
-        services.AddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.AddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddSalesDatabase(connection);
         services.AddInventoryDatabase(connection);
         services.AddInventoryQueries();
