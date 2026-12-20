@@ -1,6 +1,7 @@
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EntityFrameworkCore;
 
@@ -16,14 +17,15 @@ public static class PartitionedRecordsCapabilityRegistration
     /// </summary>
     /// <remarks>
     /// Every partitioned record the context inserts must belong to the one partition
-    /// <paramref name="partitionKey"/> returns. The first registration for a context wins; later
-    /// calls are ignored.
+    /// <paramref name="partitionKey"/> returns, and no tracked one may be modified or deleted. The
+    /// first registration for a context wins; later calls are ignored.
     /// </remarks>
     /// <typeparam name="TContext">The saving context.</typeparam>
     /// <param name="services">The application's service collection.</param>
     /// <param name="partitionKey">
-    /// Returns the context's admitted partition key. It is called only when a save inserts a
-    /// partitioned record.
+    /// Returns the context's admitted partition key. It is called once per save, and only when the
+    /// save inserts a partitioned record; its result must pass
+    /// <see cref="PartitionedRecords.RequireKey"/>.
     /// </param>
     /// <returns><paramref name="services"/>.</returns>
     public static IServiceCollection AddPartitionedRecordsValidation<TContext>(
@@ -32,12 +34,26 @@ public static class PartitionedRecordsCapabilityRegistration
     )
         where TContext : DbContext
     {
+        ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(partitionKey);
 
-        return services.TryAddGloamingCapability<TContext>(
-            PartitionedRecords.CapabilityKey,
-            CapabilityPhase.Validate,
-            (_, context) => PartitionedRecords.ValidateTracked(context, () => partitionKey(context))
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<ISaveCapability<TContext>>(
+                new Guard<TContext>(partitionKey)
+            )
         );
+        return services;
+    }
+
+    private sealed class Guard<TContext>(Func<TContext, string> partitionKey)
+        : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => PartitionedRecords.CapabilityKey;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) =>
+            PartitionedRecords.ValidateTracked(context, () => partitionKey(context));
     }
 }

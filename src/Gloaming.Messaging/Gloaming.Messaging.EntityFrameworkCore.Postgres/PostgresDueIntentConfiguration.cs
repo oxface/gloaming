@@ -85,12 +85,20 @@ public static class PostgresDueIntentConfiguration
         ArgumentNullException.ThrowIfNull(services);
 
         services.TryAddScoped<PostgresDueIntents<TContext>>();
-        return services.TryAddGloamingCapability<TContext>(
-            Capability,
-            CapabilityPhase.Validate,
-            (_, database) => DueIntentScope.For(database).Validate(database),
-            (_, database, token) => DueIntentScope.For(database).ValidateAsync(database, token)
-        );
+        return services.TryAddGloamingCapability<TContext, DueIntentGuard<TContext>>();
+    }
+
+    private sealed class DueIntentGuard<TContext> : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => Capability;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) => DueIntentScope.For(context).Validate(context);
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+            DueIntentScope.For(context).ValidateAsync(context, cancellationToken);
     }
 
     // Operations splice the delimited table name into an EF format string, where a brace would

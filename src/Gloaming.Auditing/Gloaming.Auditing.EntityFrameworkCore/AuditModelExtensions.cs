@@ -1,6 +1,7 @@
 using Gloaming.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
@@ -13,10 +14,7 @@ public static class AuditModelExtensions
     // The stored reads compare every DateTimeOffset, the envelope's and any the consumer maps, by
     // AuditRecord.MatchesStoredTime. Other properties use the default comparison, which already
     // ignores the member order JSONB stores.
-    private static readonly PropertyComparison StoredTime = (_, stored, tracked) =>
-        (stored, tracked) is (DateTimeOffset storedTime, DateTimeOffset trackedTime)
-            ? AuditRecord.MatchesStoredTime(storedTime, trackedTime)
-            : null;
+    private static readonly StoredTimeComparison StoredTime = new();
 
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
@@ -141,5 +139,13 @@ public static class AuditModelExtensions
         }
 
         return unchanged;
+    }
+
+    private sealed class StoredTimeComparison : IPropertyComparison
+    {
+        public bool? Matches(IProperty metadata, object? actual, object? expected) =>
+            (actual, expected) is (DateTimeOffset storedTime, DateTimeOffset trackedTime)
+                ? AuditRecord.MatchesStoredTime(storedTime, trackedTime)
+                : null;
     }
 }

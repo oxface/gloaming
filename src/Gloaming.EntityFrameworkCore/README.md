@@ -55,17 +55,18 @@ coordinator keeps each context lease's operation apart, so contexts can share it
 `AddDbContextFactory`, `AddPooledDbContextFactory` and context pooling serve all their contexts
 from one installation, and a pooled instance starts each lease with a new operation.
 
-Capabilities run with the provider given at installation. From scoped `AddDbContext`
-configuration that is the operation's provider. A factory or pool gives the root provider, which
-suits only capabilities that resolve no scoped service; event reactions and the PostgreSQL tenant
-row-security capability resolve scoped services, so their contexts use scoped `AddDbContext`. A
+The save coordinator resolves the registered capabilities from the provider given at
+installation, once per model, and keeps them for the contexts built from those options. From
+scoped `AddDbContext` configuration that is the operation's provider. A factory or pool gives the
+root provider, which suits only singleton capabilities; event reactions and the PostgreSQL tenant
+row-security capability are scoped, so their contexts use scoped `AddDbContext`. A
 context built without DI installs the save coordinator from `OnConfiguring`, with a provider that
 holds its registrations:
 
 ```csharp
 public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
 {
-    // The guards resolve no scoped service, so one provider serves every context.
+    // The guards are singletons, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddAuditValidation<LedgerContext>()
         .BuildServiceProvider();
@@ -80,9 +81,9 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 
 Both native sync and async paths run selected Prepare bindings, then selected Validate bindings.
 Registration order is preserved within each phase. Validators therefore see handler-created work
-even when registered first, and inspect the proposal rather than change it. Async validation
-defaults to the sync callback; asynchronous preparation supplies its own path. Domain handlers
-lacking sync support reject sync saves.
+even when registered first, and inspect the proposal rather than change it. An async save calls
+`RunAsync`, whose default implementation calls `Run`; a capability that reads the database or
+prepares asynchronously implements it. Domain handlers lacking sync support reject sync saves.
 
 When the plan has a Validate binding and automatic change detection is on, the save coordinator
 runs one full change-detection pass before the validators and suspends automatic detection while
@@ -102,14 +103,40 @@ the same. With it off, Gloaming's own staging operations detect only the rows th
 saves a workflow turn with automatic detection on and off: the save scans the tracker twice with
 it on, once in the save coordinator and once in EF, and not at all with it off.
 
-Feature authors declare RequireGloamingCapability(key, registration) during model construction and
-register TryAddGloamingCapability<TContext>(key, phase, execute, executeAsync). Keys are ordinal,
-stable and feature-owned; choose unique keys. `registration` names the service-collection call that
-registers the key, such as `AddAuditValidation`, and is the declaration's annotation value. A save
-of a model that declares a key with no binding for its context fails before any preparation runs,
-with `Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
-first binding for a context/key wins, like native TryAdd. Unselected bindings are not executed.
-The save coordinator reads the model's declarations once per model and caches them on it.
+Feature authors declare RequireGloamingCapability(key, registration) during model construction,
+implement `ISaveCapability<TContext>` and register it with
+`TryAddGloamingCapability<TContext, TCapability>(lifetime)`:
+
+```csharp
+public static IServiceCollection AddReservationValidation<TContext>(this IServiceCollection services)
+    where TContext : DbContext =>
+    services.TryAddGloamingCapability<TContext, ReservationGuard<TContext>>();
+
+internal sealed class ReservationGuard<TContext> : ISaveCapability<TContext>
+    where TContext : DbContext
+{
+    public string Key => "reservations";
+
+    public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+    public void Run(TContext context) => ReservationParticipation.Verify(context);
+
+    public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+        ReservationParticipation.VerifyAsync(context, cancellationToken);
+}
+```
+
+The service provider constructs the capability, so it takes its dependencies through its
+constructor; a capability that takes scoped services registers with `ServiceLifetime.Scoped`.
+Keys are ordinal, stable and feature-owned; choose unique keys. `registration` names the
+service-collection call that registers the key, such as `AddAuditValidation`, and is the
+declaration's annotation value. A save of a model that declares a key with no capability for its
+context fails before any preparation runs, with
+`Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
+registration uses native `TryAddEnumerable`: registering the same capability type again for a
+context is ignored. Two capability types with one key for a context, a blank key or an undefined
+phase fail every save of a model that declares a capability. Unselected capabilities are not
+run. The save coordinator reads the model's declarations once per model and caches them on it.
 `RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
 refuse work its context's model doesn't select.
 
@@ -149,7 +176,7 @@ internal sealed class ReservationParticipation
 {
     // Private: other code can add no proposal and present no evidence this guard accepts.
     private static readonly StagedParticipation<Proposal> Participation =
-        new("reservation", ParticipationTransaction.NativeReadCommitted);
+        new("reservation", ParticipationTransaction.NativeReadCommitted, new Rules());
 
     internal static void Stage(DbContext database, ReservationRow row)
     {
@@ -169,9 +196,17 @@ internal sealed class ReservationParticipation
         }
     }
 
-    // Registered as the capability's Validate binding with TryAddGloamingCapability.
+    // Called from the capability's Run and RunAsync.
+    internal static void Verify(DbContext database) => Participation.For(database).Verify();
+
     internal static Task VerifyAsync(DbContext database, CancellationToken cancellationToken) =>
-        Participation.For(database).VerifyAsync(proposals =>
+        Participation.For(database).VerifyAsync(cancellationToken);
+
+    private sealed class Rules : IParticipationRules<Proposal>
+    {
+        public IEnumerable<StoredParticipant> Inspect(
+            DbContext database,
+            IReadOnlyList<Proposal> proposals)
         {
             List<StoredParticipant> unchanged = [];
             foreach (var entry in database.ChangeTracker.Entries<ReservationRow>())
@@ -191,15 +226,17 @@ internal sealed class ReservationParticipation
             }
 
             return unchanged;
-        }, cancellationToken);
+        }
+    }
 
     private sealed record Proposal(ReservationRow Row, PropertyValues Values);
 }
 ```
 
 The capability keeps its proposal record, its rules against writes no proposal explains, its
-allowed transitions and its messages. The API keeps the rest, and the capability author takes on
-these obligations:
+allowed transitions and its messages. It gives its rules, an `IParticipationRules<TProposal>`, to
+the `StagedParticipation` once, and every `Verify` runs them on the saving context. The API keeps
+the rest, and the capability author takes on these obligations:
 
 - **Lease association.** `For` returns the state of the context's current lease, identified by
   `DbContext.ContextId`, and the scope keeps that context, so its methods take none. A pooled
@@ -234,7 +271,7 @@ these obligations:
   would detect the consumer's own edits for it. `ParticipantValues.Matches`
   treats two `JsonElement` values as equal only when both are defined and structurally equal, two
   `DateTimeOffset` values only when instant and offset are equal, and other values through the
-  property's value comparer. A `PropertyComparison` override decides individual properties and
+  property's value comparer. An `IPropertyComparison` override decides individual properties and
   returns `null` for the rest. `MatchesExceptGenerated` skips properties EF marks as generated
   (any `ValueGenerated` other than `Never`), such as values an `INSERT ... RETURNING` fills in
   after a save.
@@ -269,11 +306,9 @@ uses `PartitionedRecords`: `RequireKey(value, paramName)` accepts a nonblank key
 calls `PartitionedRecords.RequireValidation(modelBuilder)`, which declares the shared
 `partitioned-records` capability. The consumer registers that capability once per context with
 `services.AddPartitionedRecordsValidation<TContext>(context => …)`, whose selector returns the
-admitted partition. Its guard, `ValidateTracked(database, partitionKey)`, rejects every tracked
-`IPartitionedRecord` that is modified or deleted and every inserted one outside the admitted
-partition, resolving that partition once and only when the save inserts. It reads the detected
-tracker, so call it from a Validate binding. Agent history, agent checkpoints and conversation
-transcripts use it.
+admitted partition. Its guard rejects every tracked `IPartitionedRecord` that is modified or
+deleted and every inserted one outside the admitted partition, calling the selector once and only
+when the save inserts. Agent history, agent checkpoints and conversation transcripts use it.
 
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay

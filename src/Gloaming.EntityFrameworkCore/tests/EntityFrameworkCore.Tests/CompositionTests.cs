@@ -18,19 +18,12 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<ProbeContext>(
-            "probe",
-            CapabilityPhase.Validate,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+        AddCallback<ProbeContext>(services, "unselected", CapabilityPhase.Prepare, (_, _) =>
+            throw new InvalidOperationException("Unselected work must not run.")
         );
-        services.TryAddGloamingCapability<ProbeContext>(
-            "unselected",
-            CapabilityPhase.Prepare,
-            (_, _) => throw new InvalidOperationException("Unselected work must not run.")
-        );
-        services.TryAddGloamingCapability<ProbeContext>("probe", CapabilityPhase.Prepare, (_, _) =>
-            throw new InvalidOperationException("The first binding must win.")
-        );
+        // The same capability type again is ignored, whatever its lifetime.
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>();
         services.AddDbContext<ProbeContext>(
             (provider, options) =>
                 options
@@ -44,7 +37,78 @@ public sealed class CompositionTests
         await using var scope = provider.CreateAsyncScope();
         await SaveAsync(scope.ServiceProvider.GetRequiredService<ProbeContext>(), synchronous);
         Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+        Assert.Single(services, service => service.ImplementationType == typeof(CountingProbe));
     }
+
+    // An asynchronous save of a capability that implements only Run runs Run.
+    [Fact]
+    public async Task ACapabilityWithoutRunAsyncRunsSynchronouslyInAnAsynchronousSave()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+        AddContext<ProbeContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ProbeContext>().SaveChangesAsync(Token);
+        Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+    }
+
+    // Two capability types with one key, a blank key or an undefined phase fail every save of a
+    // model that declares a capability, before any capability runs.
+    [Theory]
+    [InlineData(
+        "probe",
+        CapabilityPhase.Validate,
+        "Register one capability with the 'probe' key for ProbeContext."
+    )]
+    [InlineData(
+        " ",
+        CapabilityPhase.Validate,
+        "Give the Callback`1 capability for ProbeContext a nonblank key and a defined phase."
+    )]
+    [InlineData(
+        "other",
+        (CapabilityPhase)0,
+        "Give the Callback`1 capability for ProbeContext a nonblank key and a defined phase."
+    )]
+    public async Task InvalidCapabilitiesFailEverySave(
+        string key,
+        CapabilityPhase phase,
+        string message
+    )
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+        AddCallback<ProbeContext>(services, key, phase, (_, _) => { });
+        AddContext<ProbeContext>(services);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<ProbeContext>();
+        foreach (bool synchronous in new[] { true, false, true })
+        {
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                SaveAsync(database, synchronous)
+            );
+            Assert.Equal(message, failure.Message);
+        }
+
+        Assert.Equal(0, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+    }
+
+    [Fact]
+    public void RegistrationRejectsAnUndefinedLifetime() =>
+        Assert.Equal(
+            "lifetime",
+            Assert
+                .Throws<ArgumentOutOfRangeException>(() =>
+                    new ServiceCollection().TryAddGloamingCapability<ProbeContext, CountingProbe>(
+                        (ServiceLifetime)7
+                    )
+                )
+                .ParamName
+        );
 
     [Theory]
     [InlineData(false)]
@@ -53,10 +117,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<MissingContext>(
-            "probe",
-            CapabilityPhase.Prepare,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        AddCallback<MissingContext>(services, "probe", CapabilityPhase.Prepare, (provider, _) =>
+            provider.GetRequiredService<Counter>().Count++
         );
         services.AddDbContext<MissingContext>(
             (provider, options) =>
@@ -105,12 +167,10 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<ProbeContext>(
-            "probe",
-            CapabilityPhase.Validate,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        AddCallback<ProbeContext>(services, "probe", CapabilityPhase.Validate, (provider, _) =>
+            provider.GetRequiredService<Counter>().Count++
         );
-        services.TryAddGloamingCapability<PlainContext>("probe", CapabilityPhase.Validate, (_, _) =>
+        AddCallback<PlainContext>(services, "probe", CapabilityPhase.Validate, (_, _) =>
             throw new InvalidOperationException("This model has no requirement.")
         );
         services.AddDbContext<ProbeContext>(
@@ -149,7 +209,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         var trace = new List<string>();
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "validate-first",
             CapabilityPhase.Validate,
             (_, context) =>
@@ -159,7 +220,8 @@ public sealed class CompositionTests
                 trace.Add("validate-first");
             }
         );
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "prepare-first",
             CapabilityPhase.Prepare,
             (_, context) =>
@@ -168,16 +230,13 @@ public sealed class CompositionTests
                 trace.Add("prepare-first");
             }
         );
-        services.TryAddGloamingCapability<TrackedContext>(
-            "validate-last",
-            CapabilityPhase.Validate,
-            (_, _) =>
-            {
-                trace.Add("validate-last");
-                throw new ValidationStopped();
-            }
-        );
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(services, "validate-last", CapabilityPhase.Validate, (_, _) =>
+        {
+            trace.Add("validate-last");
+            throw new ValidationStopped();
+        });
+        AddCallback<TrackedContext>(
+            services,
             "prepare-last",
             CapabilityPhase.Prepare,
             (_, context) =>
@@ -209,7 +268,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<ProbeContext>(
+        AddCallback<ProbeContext>(
+            services,
             "probe",
             CapabilityPhase.Prepare,
             (provider, context) =>
@@ -244,15 +304,11 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<ProbeContext>(
-            "probe",
-            CapabilityPhase.Validate,
-            (provider, _) =>
-            {
-                if (++provider.GetRequiredService<Counter>().Count == 1)
-                    throw new ValidationStopped();
-            }
-        );
+        AddCallback<ProbeContext>(services, "probe", CapabilityPhase.Validate, (provider, _) =>
+        {
+            if (++provider.GetRequiredService<Counter>().Count == 1)
+                throw new ValidationStopped();
+        });
         AddContext<ProbeContext>(services);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -273,10 +329,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<ProbeContext>(
-            "probe",
-            CapabilityPhase.Prepare,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        AddCallback<ProbeContext>(services, "probe", CapabilityPhase.Prepare, (provider, _) =>
+            provider.GetRequiredService<Counter>().Count++
         );
         AddContext<ProbeContext>(services, suppress: true);
         AddContext<PlainContext>(services, suppress: true);
@@ -297,7 +351,7 @@ public sealed class CompositionTests
     public async Task AnotherContextsBindingCannotSatisfyARequiredCapability(bool synchronous)
     {
         var services = new ServiceCollection();
-        services.TryAddGloamingCapability<PlainContext>("probe", CapabilityPhase.Validate, (_, _) =>
+        AddCallback<PlainContext>(services, "probe", CapabilityPhase.Validate, (_, _) =>
             throw new ValidationStopped()
         );
         AddContext<ProbeContext>(services);
@@ -317,7 +371,8 @@ public sealed class CompositionTests
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<MissingContext>(
+        AddCallback<MissingContext>(
+            services,
             "probe",
             CapabilityPhase.Prepare,
             (_, _) => throw new ValidationStopped(),
@@ -332,7 +387,8 @@ public sealed class CompositionTests
                 return Task.CompletedTask;
             }
         );
-        services.TryAddGloamingCapability<MissingContext>(
+        AddCallback<MissingContext>(
+            services,
             "missing",
             CapabilityPhase.Validate,
             (_, _) => throw new ValidationStopped(),
@@ -363,17 +419,20 @@ public sealed class CompositionTests
         var services = new ServiceCollection();
         var scans = new List<string>();
         void Count(object? sender, DetectChangesEventArgs args) => scans.Add("scan");
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "prepare-first",
             CapabilityPhase.Prepare,
             (_, context) => context.ChangeTracker.DetectingAllChanges += Count
         );
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "prepare-last",
             CapabilityPhase.Prepare,
             (_, context) => context.Item.Value = 3
         );
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "validate-first",
             CapabilityPhase.Validate,
             (_, context) =>
@@ -385,7 +444,8 @@ public sealed class CompositionTests
                 scans.Add("validate-first");
             }
         );
-        services.TryAddGloamingCapability<TrackedContext>(
+        AddCallback<TrackedContext>(
+            services,
             "validate-last",
             CapabilityPhase.Validate,
             (_, context) =>
@@ -421,7 +481,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         var seen = new List<EntityState>();
-        services.TryAddGloamingCapability<ValidatedContext>(
+        AddCallback<ValidatedContext>(
+            services,
             "validate",
             CapabilityPhase.Validate,
             (_, context) =>
@@ -467,10 +528,8 @@ public sealed class CompositionTests
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
-        services.TryAddGloamingCapability<PreparedContext>(
-            "prepare",
-            CapabilityPhase.Prepare,
-            (provider, _) => provider.GetRequiredService<Counter>().Count++
+        AddCallback<PreparedContext>(services, "prepare", CapabilityPhase.Prepare, (provider, _) =>
+            provider.GetRequiredService<Counter>().Count++
         );
         AddContext<PreparedContext>(services);
         await using var provider = services.BuildServiceProvider();
@@ -498,7 +557,8 @@ public sealed class CompositionTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int validations = 0;
         var services = new ServiceCollection();
-        services.TryAddGloamingCapability<ProbeContext>(
+        AddCallback<ProbeContext>(
+            services,
             "probe",
             CapabilityPhase.Validate,
             (_, context) =>
@@ -572,6 +632,58 @@ public sealed class CompositionTests
                 options.ConfigureGloamingCapabilities<TContext>(provider);
             }
         );
+
+    // Registers a test capability built from callbacks that receive the operation's provider.
+    // Native AddScoped keeps every callback, whereas the library's TryAdd keeps one per type.
+    private static void AddCallback<TContext>(
+        IServiceCollection services,
+        string key,
+        CapabilityPhase phase,
+        Action<IServiceProvider, TContext> run,
+        Func<IServiceProvider, TContext, CancellationToken, Task>? runAsync = null
+    )
+        where TContext : DbContext =>
+        services.AddScoped<ISaveCapability<TContext>>(provider => new Callback<TContext>(
+            key,
+            phase,
+            context => run(provider, context),
+            runAsync is null ? null : (context, token) => runAsync(provider, context, token)
+        ));
+
+    private sealed class Callback<TContext>(
+        string key,
+        CapabilityPhase phase,
+        Action<TContext> run,
+        Func<TContext, CancellationToken, Task>? runAsync
+    ) : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => key;
+
+        public CapabilityPhase Phase => phase;
+
+        public void Run(TContext context) => run(context);
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken)
+        {
+            if (runAsync is not null)
+                return runAsync(context, cancellationToken);
+
+            run(context);
+            return Task.CompletedTask;
+        }
+    }
+
+    // A scoped capability that takes its dependency through its constructor and implements only
+    // Run.
+    private sealed class CountingProbe(Counter counter) : ISaveCapability<ProbeContext>
+    {
+        public string Key => "probe";
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(ProbeContext context) => counter.Count++;
+    }
 
     private sealed class SuppressSave : SaveChangesInterceptor
     {

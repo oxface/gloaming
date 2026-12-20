@@ -1,6 +1,7 @@
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.Persistence.EntityFrameworkCore;
 
@@ -15,12 +16,27 @@ public static class TenantCapabilityRegistration
         where TContext : DbContext
         where TKey : notnull
     {
+        ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(requireTenant);
 
-        return services.TryAddGloamingCapability<TContext>(
-            TenantOwnershipMetadata.Capability,
-            CapabilityPhase.Validate,
-            (_, context) => context.ValidateTenantChanges(() => requireTenant(context))
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<ISaveCapability<TContext>>(
+                new OwnershipGuard<TContext, TKey>(requireTenant)
+            )
         );
+        return services;
+    }
+
+    private sealed class OwnershipGuard<TContext, TKey>(Func<TContext, TKey> requireTenant)
+        : ISaveCapability<TContext>
+        where TContext : DbContext
+        where TKey : notnull
+    {
+        public string Key => TenantOwnershipMetadata.Capability;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) =>
+            context.ValidateTenantChanges(() => requireTenant(context));
     }
 }

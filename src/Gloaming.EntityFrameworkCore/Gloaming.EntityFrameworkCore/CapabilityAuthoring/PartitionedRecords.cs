@@ -11,7 +11,8 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// the partition it admitted. A mapping of an <see cref="IPartitionedRecord"/> calls
 /// <see cref="RequireValidation"/>, and the consumer registers
 /// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation"/> once per
-/// context.
+/// context, whose save guard rejects a tracked record that is modified or deleted, and an inserted
+/// one whose partition isn't the admitted one.
 /// </remarks>
 public static class PartitionedRecords
 {
@@ -44,22 +45,10 @@ public static class PartitionedRecords
             throw new ArgumentException("Storage keys must not exceed 200 characters.", paramName);
     }
 
-    /// <summary>
-    /// Rejects a tracked <see cref="IPartitionedRecord"/> that is modified or deleted, and an
-    /// inserted one whose partition isn't the admitted one.
-    /// </summary>
-    /// <param name="database">The saving context, as a Validate binding receives it.</param>
-    /// <param name="partitionKey">
-    /// Returns the context's admitted partition key. It is called once, and only when the save
-    /// inserts a record; its result must pass <see cref="RequireKey"/>.
-    /// </param>
-    /// <exception cref="InvalidOperationException">A record is changed, removed or foreign.</exception>
-    /// <exception cref="ArgumentException">The admitted partition key isn't a valid storage key.</exception>
-    public static void ValidateTracked(DbContext database, Func<string> partitionKey)
+    // The registered save guard. The admitted partition is resolved once, and only when the save
+    // inserts a record.
+    internal static void ValidateTracked(DbContext database, Func<string> partitionKey)
     {
-        ArgumentNullException.ThrowIfNull(database);
-        ArgumentNullException.ThrowIfNull(partitionKey);
-
         string? partition = null;
         foreach (var entry in database.ChangeTracker.Entries<IPartitionedRecord>())
         {

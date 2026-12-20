@@ -8,10 +8,10 @@ namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 internal static class WorkflowSaveChangesExtensions
 {
     internal static void ValidateWorkflowChanges(this DbContext database) =>
-        WorkflowScope.For(database).Validate(database);
+        WorkflowScope.For(database).Validate();
 
     internal static Task ValidateWorkflowChangesAsync(
         DbContext database,
         CancellationToken cancellationToken
-    ) => WorkflowScope.For(database).ValidateAsync(database, cancellationToken);
+    ) => WorkflowScope.For(database).ValidateAsync(cancellationToken);
 }

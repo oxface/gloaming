@@ -1,0 +1,48 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Gloaming.EntityFrameworkCore;
+
+/// <summary>
+/// One save capability of a context type: the preparation or validation the save coordinator runs
+/// when the context's model declares <see cref="Key"/>.
+/// </summary>
+/// <typeparam name="TContext">The saving context type.</typeparam>
+/// <remarks>
+/// Register an implementation with
+/// <see cref="CapabilityConfiguration.TryAddGloamingCapability{TContext, TCapability}(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.DependencyInjection.ServiceLifetime)"/>.
+/// The coordinator resolves the registered capabilities from the provider it was installed with,
+/// once per model, and keeps them for later saves of contexts built from the same options. A
+/// capability that keeps per-operation state therefore registers scoped and is installed with
+/// the operation's provider.
+/// </remarks>
+public interface ISaveCapability<in TContext>
+    where TContext : DbContext
+{
+    /// <summary>
+    /// The key the model declares with
+    /// <see cref="CapabilityConfiguration.RequireGloamingCapability(ModelBuilder, string, string)"/>.
+    /// Keys are ordinal; one context type has at most one capability per key.
+    /// </summary>
+    string Key { get; }
+
+    /// <summary>When the capability runs in a save.</summary>
+    CapabilityPhase Phase { get; }
+
+    /// <summary>Runs the capability for a synchronous save.</summary>
+    /// <param name="context">The saving context.</param>
+    void Run(TContext context);
+
+    /// <summary>Runs the capability for an asynchronous save.</summary>
+    /// <param name="context">The saving context.</param>
+    /// <param name="cancellationToken">The save's cancellation token.</param>
+    /// <returns>A task that completes when the capability has run.</returns>
+    /// <remarks>
+    /// The default implementation calls <see cref="Run"/>. A capability that reads or writes the
+    /// database implements it with asynchronous calls.
+    /// </remarks>
+    Task RunAsync(TContext context, CancellationToken cancellationToken)
+    {
+        Run(context);
+        return Task.CompletedTask;
+    }
+}

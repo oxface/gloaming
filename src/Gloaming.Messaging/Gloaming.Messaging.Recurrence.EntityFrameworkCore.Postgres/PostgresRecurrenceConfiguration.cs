@@ -66,12 +66,20 @@ public static class PostgresRecurrenceConfiguration
 
         services.AddPostgresDueIntents<TContext>();
         services.TryAddScoped<PostgresRecurringIntents<TContext>>();
-        return services.TryAddGloamingCapability<TContext>(
-            Capability,
-            CapabilityPhase.Validate,
-            (_, database) => RecurrenceScope.For(database).Validate(database),
-            (_, database, token) => RecurrenceScope.For(database).ValidateAsync(database, token)
-        );
+        return services.TryAddGloamingCapability<TContext, RecurrenceGuard<TContext>>();
+    }
+
+    private sealed class RecurrenceGuard<TContext> : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => Capability;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) => RecurrenceScope.For(context).Validate(context);
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+            RecurrenceScope.For(context).ValidateAsync(context, cancellationToken);
     }
 
     internal static void Identifier(string name, string paramName)
