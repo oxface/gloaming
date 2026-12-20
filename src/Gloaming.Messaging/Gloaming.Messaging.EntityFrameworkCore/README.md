@@ -4,8 +4,8 @@ The thin EF Core adapter for the storage-neutral roles in
 [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). References Gloaming.Messaging
 and native EF Core Relational. No Npgsql, broker, Hosting, Events, EventSourcing, Persistence or
 Tenancy dependency. Optional workers live in [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md),
-which this package does not reference; its `EfMessaging` members are ready-made bodies for the
-workers' delegates.
+which this package does not reference; its connection and transaction sources are what those
+workers resolve for a context-backed store.
 
 The adapter references no database provider. The shared
 [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) runs through a context
@@ -43,21 +43,22 @@ var result = await dispatcher.DispatchNextAsync(
 
 The [outbox guide](../docs/outbox.md#dispatch) states the dispatch results.
 
-## Hosting delegate bodies
+## Hosting sources
 
-`EfMessaging.OpenDispatchConnectionAsync<TContext>` and
-`EfMessaging.ProcessInTransactionAsync<TContext>` fit the delegates of the optional workers. The
-first resolves the attempt scope's context and opens its connection as above. The second begins a
-ReadCommitted transaction through the scope's context, runs the processing step with it and
-commits when the step returns, ignoring the attempt's token; an exception from the step disposes
-the transaction, which rolls it back. The body throws `InvalidOperationException` when the
-context already has a transaction.
+`EfOutboxConnectionSource<TContext>` and `EfInboxTransactionSource<TContext>` implement the
+`IOutboxConnectionSource<TStore>` and `IInboxTransactionSource<TStore>` the optional workers
+resolve, for a store keyed by its context. Register them scoped. The connection source opens
+the attempt scope's context connection with `OpenDispatchConnectionAsync` as above. The
+transaction source begins a ReadCommitted transaction through the context, so EF's transaction
+interceptors see the begin and the commit; its commit ignores cancellation, and
+disposal without a commit rolls back. It throws `InvalidOperationException` when the context
+already has a transaction.
 
 ```csharp
-services.AddOutboxWorker<ExportDbContext>(
-    polling, EfMessaging.OpenDispatchConnectionAsync<ExportDbContext>);
-services.AddInboxWorker<RenderDbContext>(
-    "rendering.jobs", polling, EfMessaging.ProcessInTransactionAsync<RenderDbContext>);
+services.AddScoped<IOutboxConnectionSource<ExportDbContext>, EfOutboxConnectionSource<ExportDbContext>>();
+services.AddScoped<IInboxTransactionSource<RenderDbContext>, EfInboxTransactionSource<RenderDbContext>>();
+services.AddOutboxWorker<ExportDbContext>(polling);
+services.AddInboxWorker<RenderDbContext>("rendering.jobs", polling);
 ```
 
 Callable dispatch and processing require no worker or Hosting dependency. Hosts can supply their
@@ -89,7 +90,7 @@ public sealed class RenderExportHandler(RenderDbContext database)
 ```
 
 Begin the step's transaction through the same context, for example with
-`ProcessInTransactionAsync`; a delivery on another transaction throws
+`EfInboxTransactionSource<TContext>`; a delivery on another transaction throws
 `InvalidOperationException`. No adoption with `UseTransaction` is needed, so EF's interceptors
 keep running for the handler's writes.
 

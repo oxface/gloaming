@@ -218,7 +218,7 @@ Begin the transaction through the context so EF's transaction interceptors run, 
 The [EF context suite](../tests/MessagingSqlServer.IntegrationTests/EfContextStorageTests.cs)
 runs the shared behaviour suite through a SQL Server context, and the
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an
-`EfInboxHandler`'s tracked changes in a step begun by `EfMessaging.ProcessInTransactionAsync`. The
+`EfInboxHandler`'s tracked changes in a step begun by `EfInboxTransactionSource<TContext>`. The
 [EF adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md) describes the EF path.
 
 ## Registration

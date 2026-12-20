@@ -75,6 +75,11 @@ Gloaming.Messaging.IInboxHandler<TStore>
 Gloaming.Messaging.IInboxHandler<TStore>.HandleAsync(Gloaming.Messaging.InboxDelivery! delivery, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IInboxProcessor<TStore>
 Gloaming.Messaging.IInboxProcessor<TStore>.ProcessNextAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IInboxHandler<TStore>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxProcessingResult>!
+Gloaming.Messaging.IInboxTransaction
+Gloaming.Messaging.IInboxTransaction.CommitAsync() -> System.Threading.Tasks.Task!
+Gloaming.Messaging.IInboxTransaction.Transaction.get -> System.Data.Common.DbTransaction!
+Gloaming.Messaging.IInboxTransactionSource<TStore>
+Gloaming.Messaging.IInboxTransactionSource<TStore>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
 Gloaming.Messaging.IMessagePublisher
 Gloaming.Messaging.IMessagePublisher.PublishAsync(Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.InboxDeadLetter
@@ -218,6 +223,8 @@ Gloaming.Messaging.IncomingMessage.TraceParent.get -> string?
 Gloaming.Messaging.IncomingMessage.TraceState.get -> string?
 Gloaming.Messaging.IOutbox<TStore>
 Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.IOutboxConnectionSource<TStore>
+Gloaming.Messaging.IOutboxConnectionSource<TStore>.OpenAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.GetAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, System.Guid messageId, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDeadLetter?>!
 Gloaming.Messaging.IOutboxDeadLetters<TStore>.ListAsync(System.Data.Common.DbTransaction! transaction, string! routeKey, Gloaming.Messaging.OutboxDeadLetterQuery! query, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDeadLetterPage!>!

@@ -165,8 +165,9 @@ a role are the optional parts the consumer installs: the Hosting workers call
 `IOutboxDispatcher` and `IInboxProcessor`, and Workflows, due intents and contribution sets call
 `IOutbox`, the way the dispatcher calls the consumer's `IMessagePublisher`. Recurrence takes the
 outbox only to build its finite due intents, which it stages and suppresses but never enqueues;
-due-intent release enqueues them. A Hosting worker's delegate is the consumer's own code; the EF
-adapter only offers ready-made bodies for a context and calls neither Hosting nor a database
+due-intent release enqueues them. The connection and transaction sources a Hosting worker
+resolves are registered by the consumer, which may use the EF adapter's implementations for a
+context; they supply no storage step, and the EF adapter calls neither Hosting nor a database
 package.
 
 Protected members are visible to any assembly that derives from a base, so nothing stops a
@@ -241,10 +242,16 @@ type or model configuration for the Messaging tables: the stores use the table i
 dead letters with SQL and provide DDL text for consumer-owned migrations. Consumer models may map
 their own read views or policy metadata; storage never consults them.
 
-**Hosting is EF-free.** The `Gloaming.Messaging.Hosting` workers resolve the role in a fresh
-scope and take one consumer-supplied delegate with BCL types that yields the open connection
-(outbox) or runs one step in a transaction (inbox). The step takes its handler as an argument,
-so Hosting, the one part that resolves keyed handlers from DI, holds the registration helpers
+**Hosting is EF-free.** The `Gloaming.Messaging.Hosting` workers resolve the role and a
+consumer-registered source in a fresh scope: an `IOutboxConnectionSource<TStore>` yields the open
+connection (outbox), and an `IInboxTransactionSource<TStore>` begins an `IInboxTransaction`
+(inbox), which the worker commits after one step and disposes. The worker, not a consumer
+callback, sequences begin, step, commit and dispose, and runs neither the step nor the commit
+twice. The commit goes through the source's object, so a context-backed source commits through
+EF and its transaction interceptors still run. The sources use BCL types only and live in
+`Gloaming.Messaging`, so the EF adapter implements them without referencing Hosting. The step
+takes its handler as an argument, so Hosting, the one part that resolves keyed handlers from DI,
+holds the registration helpers
 `AddOutboxFailurePolicy`, `AddInboxFailurePolicy` and `AddInboxHandler`; `Gloaming.Messaging`
 stays free of DI.
 
@@ -256,7 +263,7 @@ stays free of DI.
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, Microsoft.Data.Sqlite | The same for SQLite. |
-| [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the Hosting delegate bodies. It references no database package. |
+| [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers and the three registration helpers. |
 
 The storage packages reference no EF package, `Gloaming.Messaging` and Hosting name no EF package
@@ -536,8 +543,8 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   rows of due intents, contributions and workflows are not staged participants of
   [0047](0047-shared-staged-participation.md); due intents, contributions, recurrence, Workflows
   and audit stay in staged participation.
-- An EF consumer awaits `EnqueueAsync` on its context's transaction, supplies the Hosting
-  connection delegate, names the table identity in the database package's registration, and
+- An EF consumer awaits `EnqueueAsync` on its context's transaction, registers the Hosting
+  connection source, names the table identity in the database package's registration, and
   expects `FailureRecorded`, not an exception, for an accounted publication failure; that
   exception reaches it only through the dispatcher's logger, and the stored row keeps only the
   failure code.

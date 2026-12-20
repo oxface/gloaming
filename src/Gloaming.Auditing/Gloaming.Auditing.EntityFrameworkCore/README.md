@@ -71,7 +71,7 @@ You can save several times in that transaction; disposal never commits. After a 
 failed participant or cancellation, roll back and continue with a fresh context. Consumer code
 owns retry and the reconciliation of an ambiguous commit response. Inside a transactional inbox
 handler, stage only: the processing step's caller begins the transaction (for example with
-`EfMessaging.ProcessInTransactionAsync`), the `EfInboxHandler` base saves, and the caller commits
+`EfInboxTransactionSource<TContext>`), the `EfInboxHandler` base saves, and the caller commits
 with completion. Don't use a context concurrently, rebind actor or tenant within an operation, or nest
 or replace the transaction around staged entries.
 

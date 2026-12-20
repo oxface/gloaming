@@ -24,9 +24,9 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
     RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
 
 // Optional, after processor/handler and native logging.
+services.AddScoped<IInboxTransactionSource<RenderDbContext>, EfInboxTransactionSource<RenderDbContext>>();
 services.AddInboxWorker<RenderDbContext>("rendering.jobs",
-    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)),
-    EfMessaging.ProcessInTransactionAsync<RenderDbContext>);
+    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
@@ -126,8 +126,8 @@ await transaction.CommitAsync(CancellationToken.None);
 The step runs in the caller's transaction and the caller commits it. Commit when a result
 returns; when the step throws, roll back or dispose the transaction. Without the commit,
 neither completion nor a recorded failure persists.
-`EfMessaging.ProcessInTransactionAsync<TContext>` is this begin/step/commit body for a scoped
-context. The step locks one currently eligible delivery of the subscription, sets a savepoint,
+`EfInboxTransactionSource<TContext>` begins this transaction through a scoped context for the
+optional worker, which runs the step and commits. The step locks one currently eligible delivery of the subscription, sets a savepoint,
 calls the handler, then records completion, or rolls back to the savepoint and records the
 failure. It holds the lock through handler work, completion and the caller's commit. Selection
 is best effort by available/received time and delivery key, not FIFO. NoWork is not a globally

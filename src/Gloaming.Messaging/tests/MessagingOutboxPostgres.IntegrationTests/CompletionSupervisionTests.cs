@@ -54,9 +54,12 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        builder.Services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         builder.Services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         using var host = builder.Build();
         var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -263,9 +266,12 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(

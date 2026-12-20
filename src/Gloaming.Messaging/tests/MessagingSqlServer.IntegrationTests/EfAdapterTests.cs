@@ -28,11 +28,16 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
             new(TimeSpan.Zero)
         );
 
-        var result = await EfMessaging.ProcessInTransactionAsync<Invoicing>(
-            scope.ServiceProvider,
-            transaction => processor.ProcessNextAsync(transaction, Subscription, handler, Token),
+        await using var transaction = await new EfInboxTransactionSource<Invoicing>(
+            scope.ServiceProvider.GetRequiredService<Invoicing>()
+        ).BeginAsync(Token);
+        var result = await processor.ProcessNextAsync(
+            transaction.Transaction,
+            Subscription,
+            handler,
             Token
         );
+        await transaction.CommitAsync();
 
         Assert.Equal(InboxProcessingResult.Processed, result);
         Assert.Equal(1, await CountAsync(reads, $"billing.invoices WHERE id = '{message}'"));

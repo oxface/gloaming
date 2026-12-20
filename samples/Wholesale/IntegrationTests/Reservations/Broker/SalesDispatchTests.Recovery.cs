@@ -114,9 +114,12 @@ public sealed partial class SalesDispatchTests
             SalesDbContext.Outbox,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        services.AddScoped<
+            IOutboxConnectionSource<SalesOutboxDbContext>,
+            EfOutboxConnectionSource<SalesOutboxDbContext>
+        >();
         services.AddOutboxWorker<SalesOutboxDbContext>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.OpenDispatchConnectionAsync<SalesOutboxDbContext>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(

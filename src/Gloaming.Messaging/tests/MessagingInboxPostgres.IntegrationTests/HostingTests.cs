@@ -28,10 +28,13 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         };
         var services = Services(connection, scenario);
         Assert.DoesNotContain(services, item => item.ServiceType == typeof(IHostedService));
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, Message());
@@ -80,10 +83,13 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         var services = Services(connection, scenario);
         logs.Install(services);
         // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, failing);
@@ -131,10 +137,13 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         Assert.Throws<InvalidOperationException>(() =>
             services.AddInboxHandler<InboxConsumer, LocalHandler>("render")
         );
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "not-registered",
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
         );
         await using var provider = services.BuildServiceProvider();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -154,10 +163,13 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
                 ? attemptServices.GetRequiredKeyedService<IInboxHandler<InboxConsumer>>("render")
                 : throw unavailable
         );
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "late",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(
@@ -180,7 +192,27 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task TheEfTransactionBodyRejectsAContextThatAlreadyHasATransaction()
+    public async Task AMissingTransactionSourceFailsStartup()
+    {
+        string connection = await DatabaseAsync(fixture);
+        var services = Services(connection);
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+        );
+        await using var provider = services.BuildServiceProvider();
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.GetRequiredService<IHostedService>().StartAsync(Token)
+        );
+        Assert.Contains(
+            nameof(IInboxTransactionSource<>),
+            missing.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task TheEfTransactionSourceRejectsAContextThatAlreadyHasATransaction()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

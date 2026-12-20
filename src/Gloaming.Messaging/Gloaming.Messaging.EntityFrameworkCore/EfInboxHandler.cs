@@ -7,7 +7,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <summary>An inbox handler whose local effects are tracked changes on the processing context.</summary>
 /// <remarks>
 /// Begin the processing step's transaction through this context, for example with
-/// <see cref="EfMessaging.ProcessInTransactionAsync{TContext}"/>; the delivery's transaction must be
+/// <see cref="EfInboxTransactionSource{TContext}"/>; the delivery's transaction must be
 /// the context's own, so no adoption with <c>UseTransaction</c> is needed and EF's interceptors keep
 /// running. After <see cref="HandleAsync(IncomingMessage, DbTransaction, CancellationToken)"/> returns, the base class
 /// saves the context in that transaction.

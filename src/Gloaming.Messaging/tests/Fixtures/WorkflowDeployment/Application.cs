@@ -288,7 +288,7 @@ internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> op
         if (cut.PauseAfterSave)
         {
             // Test cut after the handler's save, before the step marks the delivery processed and
-            // the processing delegate commits.
+            // the step's caller commits.
             Console.WriteLine("TURN_SAVED_BEFORE_COMMIT");
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }

@@ -76,9 +76,9 @@ internal sealed class StockIssueReplyHandler(
             ),
         };
         progress.Resolve(outcome);
-        // The handler base saves, the step marks the delivery processed and the processing
-        // delegate commits. A concurrency failure rolls the save back to the step's savepoint;
-        // the step records the failure, the delegate commits that record, and a later step
+        // The handler base saves, the step marks the delivery processed and the
+        // worker commits. A concurrency failure rolls the save back to the step's savepoint;
+        // the step records the failure, the worker commits that record, and a later step
         // retries from current state in a fresh processing scope.
     }
 }
