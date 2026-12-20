@@ -33,9 +33,7 @@ public sealed partial class SalesReplyTests
             token
         );
         await using var services = proof.Services(configure: services =>
-            services.AddInboxFailurePolicy<SalesDbContext, StopReplyPolicy>(
-                StockReservationReplyAdmission.Subscription
-            )
+            services.AddInboxFailurePolicy<SalesDbContext, StopReplyPolicy>()
         );
         Assert.IsType<Microsoft.EntityFrameworkCore.DbUpdateException>(
             await RecordedFailures.OfAsync(() => SalesReplyProof.ProcessAsync(services, token))

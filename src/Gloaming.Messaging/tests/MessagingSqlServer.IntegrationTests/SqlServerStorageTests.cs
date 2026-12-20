@@ -625,7 +625,7 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         var processor = new SqlServerInboxProcessor<Billing>(
             SqlServerBilling.Inbox,
             new(TimeSpan.Zero),
-            _ => new DeadLetterInboxFailure()
+            new DeadLetterInboxFailure()
         );
 
         Assert.Equal(

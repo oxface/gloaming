@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.Sqlite;
 /// delivery as the only writer through the handler, completion and the caller's commit; every other
 /// writer on the database, business writes included, waits up to its connection's busy timeout. Keep
 /// handlers short. The caller begins the transaction, passes it with the subscription's handler and
-/// commits when a result returns. The object holds the table identity, options and policy lookup and
+/// commits when a result returns. The object holds the table identity, options and failure policy and
 /// opens no connection, so it can be constructed directly or registered with
 /// <see cref="SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor{TStore}"/>.
 /// </remarks>
@@ -22,19 +22,20 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqliteMessagingSchema.CreateInboxTableSql"/>.</param>
-    /// <param name="options">The default retry delay when a subscription has no failure policy.</param>
-    /// <param name="failurePolicies">Returns a subscription's failure policy, or null for the default
-    /// retry. The lookup receives the subscription key after a handler or completion failure and
-    /// successful rollback to the savepoint. Unreadable retained envelopes bypass the lookup.</param>
+    /// <param name="options">The default retry delay when there is no failure policy.</param>
+    /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
+    /// completion failures, or null to retry after <see cref="InboxProcessingOptions.RetryDelay"/>.
+    /// It is called after successful rollback to the savepoint, with the subscription key in
+    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>
     public SqliteInboxProcessor(
         StorageTable table,
         InboxProcessingOptions options,
-        Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null,
+        IInboxFailurePolicy<TStore>? failurePolicy = null,
         ILogger? logger = null
     )
-        : base(options, failurePolicies, logger)
+        : base(options, failurePolicy, logger)
     {
         this.table = SqliteSql.Quote(table);
     }

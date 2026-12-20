@@ -542,7 +542,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         var processor = new SqliteInboxProcessor<SqliteStatementTests>(
             InboxTable,
             new(TimeSpan.Zero),
-            _ => new DeadLetterInbox()
+            new DeadLetterInbox()
         );
         Assert.Equal(
             handler is FailingHandler

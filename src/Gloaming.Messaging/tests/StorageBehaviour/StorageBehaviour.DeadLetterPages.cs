@@ -78,7 +78,7 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        var processor = harness.Processor(_ => new DeadLetterEveryInboxFailure());
+        var processor = harness.Processor(new DeadLetterEveryInboxFailure());
         var handler = new InvoiceHandler(harness) { Failing = true };
         for (int index = 0; index < 3; index++)
         {

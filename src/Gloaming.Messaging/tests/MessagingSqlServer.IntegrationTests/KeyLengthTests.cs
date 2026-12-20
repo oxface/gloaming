@@ -288,7 +288,7 @@ public sealed class KeyLengthTests(SqlServerFixture sqlServer) : IAsyncLifetime
             await new SqlServerInboxProcessor<Billing>(
                 SqlServerBilling.Inbox,
                 new(TimeSpan.Zero),
-                _ => policy
+                policy
             ).ProcessNextAsync(step, Subscription, new ForwardingHandler(TooLong), Token)
         );
         await step.CommitAsync(Token);

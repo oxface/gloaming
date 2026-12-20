@@ -67,12 +67,12 @@ public static class PostgresBilling
             );
 
         public override IInboxProcessor<TStore> Processor(
-            Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null
         ) =>
             new PostgresInboxProcessor<TStore>(
                 PostgresBilling.Inbox,
                 new(TimeSpan.Zero),
-                failurePolicies
+                failurePolicy
             );
 
         public override async Task ExpireOutboxLeaseAsync(Guid messageId)

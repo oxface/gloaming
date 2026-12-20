@@ -281,9 +281,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             services.AddInboxHandler<RenderDbContext, LegacyV1Handler>(
                 RenderExportHandler.Subscription
             );
-            services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>(
-                RenderExportHandler.Subscription
-            );
+            services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
         }
         else
             RenderServices.AddRendering(services, connection);

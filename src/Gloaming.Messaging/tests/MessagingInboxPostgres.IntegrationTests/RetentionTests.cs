@@ -30,7 +30,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
                 Decide = _ => new InboxFailureDecision.DeadLetter("review"),
             }
         );
-        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render");
+        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>();
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         await using var provider = services.BuildServiceProvider();
         var message = Message();

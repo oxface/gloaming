@@ -40,7 +40,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         var services = Services(connection, handler);
         services.AddSingleton(policy ?? new FailureScenario());
-        services.AddInboxFailurePolicy<InboxConsumer, Policy>("render");
+        services.AddInboxFailurePolicy<InboxConsumer, Policy>();
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
         if (interceptor is not null)
             services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(interceptor));
@@ -397,7 +397,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, failure.InnerExceptions.Count);
         string? rule = fault switch
         {
-            "null" => "An inbox failure policy returned no decision.",
+            "null" =>
+                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
             "code" => "An inbox failure code must be nonblank and at most 128 characters.",
             _ => null,
         };
@@ -507,9 +508,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
-        services.AddInboxFailurePolicy<InboxConsumer, Policy>("render");
+        services.AddInboxFailurePolicy<InboxConsumer, Policy>();
         Assert.Throws<InvalidOperationException>(() =>
-            services.AddInboxFailurePolicy<InboxConsumer, Policy>("render")
+            services.AddInboxFailurePolicy<InboxConsumer, Policy>()
         );
         await using var provider = RecoveryProvider(connection, new HandlerScenario());
         await using var scope = provider.CreateAsyncScope();

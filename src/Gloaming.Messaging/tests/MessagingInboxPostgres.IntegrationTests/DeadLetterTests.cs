@@ -453,9 +453,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 Decide = _ => new InboxFailureDecision.DeadLetter("review"),
             }
         );
-        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render");
+        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>();
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render.other");
-        services.AddInboxFailurePolicy<InboxConsumer, FailureRecoveryTests.Policy>("render.other");
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
 
         return services.BuildServiceProvider(

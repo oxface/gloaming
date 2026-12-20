@@ -21,8 +21,6 @@ public static class RenderServices
         services.AddInboxHandler<RenderDbContext, RenderExportHandler>(
             RenderExportHandler.Subscription
         );
-        services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>(
-            RenderExportHandler.Subscription
-        );
+        services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
     }
 }

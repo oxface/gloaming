@@ -162,7 +162,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
                 new SqliteInboxProcessor<SingleWriterTests>(
                     SqliteBilling.Inbox,
                     new(TimeSpan.Zero),
-                    _ => new CodePolicy("billing.failed\uD800")
+                    new CodePolicy("billing.failed\uD800")
                 ).ProcessNextAsync(transaction, Subscription, new GatedHandler(fails: true), Token)
             );
             Assert.IsType<ArgumentException>(failure.AccountingFailure);

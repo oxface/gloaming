@@ -62,7 +62,7 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     );
 
     public abstract IInboxProcessor<TStore> Processor(
-        Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null
+        IInboxFailurePolicy<TStore>? failurePolicy = null
     );
 
     // The consumer's business code: an invoice written with its message on the caller's

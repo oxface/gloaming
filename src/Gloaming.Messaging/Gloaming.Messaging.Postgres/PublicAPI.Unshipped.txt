@@ -8,7 +8,7 @@ Gloaming.Messaging.Postgres.PostgresInboxDeadLetters<TStore>.ListAsync(System.Da
 Gloaming.Messaging.Postgres.PostgresInboxDeadLetters<TStore>.PostgresInboxDeadLetters(Gloaming.Messaging.StorageTable! table) -> void
 Gloaming.Messaging.Postgres.PostgresInboxDeadLetters<TStore>.RetryAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, string! producerKey, System.Guid messageId, System.Guid expectedReceiptId, long expectedRevision, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxRetryResult>!
 Gloaming.Messaging.Postgres.PostgresInboxProcessor<TStore>
-Gloaming.Messaging.Postgres.PostgresInboxProcessor<TStore>.PostgresInboxProcessor(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.InboxProcessingOptions! options, System.Func<string!, Gloaming.Messaging.IInboxFailurePolicy<TStore>?>? failurePolicies = null, Microsoft.Extensions.Logging.ILogger? logger = null) -> void
+Gloaming.Messaging.Postgres.PostgresInboxProcessor<TStore>.PostgresInboxProcessor(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.InboxProcessingOptions! options, Gloaming.Messaging.IInboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null) -> void
 Gloaming.Messaging.Postgres.PostgresInboxRetention
 Gloaming.Messaging.Postgres.PostgresInboxServiceCollectionExtensions
 Gloaming.Messaging.Postgres.PostgresMessagingSchema
