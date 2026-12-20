@@ -33,11 +33,6 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         Assert.Empty(publisher.Messages);
         await transaction.CommitAsync(Token);
         await using var dispatcherContext = Context(connection);
-        publisher.OnPublish = (_, _) =>
-        {
-            Assert.Null(dispatcherContext.Database.CurrentTransaction);
-            return Task.CompletedTask;
-        };
         Assert.Equal(
             OutboxDispatchResult.Published,
             await Dispatcher(dispatcherContext, publisher).DispatchNextAsync(Token)

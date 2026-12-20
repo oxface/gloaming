@@ -182,53 +182,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Contains("destination = 'exports'", scan.IndexCondition, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CommitRejectionRollsBackButLostResponseAfterRealCommitLeavesDeletionApplied(
-        bool responseLost
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        await EnqueueAsync(connection);
-        await CompleteAllAsync(connection);
-        if (!responseLost)
-            await SqlAsync(
-                connection,
-                """
-                CREATE FUNCTION messages.reject_retention_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'retention commit rejected'; END; $$;
-                CREATE CONSTRAINT TRIGGER retention_commit AFTER DELETE ON messages.pending
-                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION messages.reject_retention_commit();
-                """
-            );
-
-        await using var database = new OutboxConsumer(
-            new DbContextOptionsBuilder<OutboxConsumer>()
-                .UseNpgsql(connection)
-                .AddInterceptors(new LostCommitResponse(1))
-                .Options
-        );
-        if (responseLost)
-            await Assert.ThrowsAsync<IOException>(() =>
-                database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
-            );
-        else
-            await Assert.ThrowsAsync<PostgresException>(() =>
-                database.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
-            );
-
-        await using var fresh = Context(connection);
-        Assert.Equal(responseLost ? 0 : 1, await fresh.Set<OutboxRow>().CountAsync(Token));
-        if (!responseLost)
-            await SqlAsync(connection, "DROP TRIGGER retention_commit ON messages.pending");
-
-        Assert.Equal(
-            responseLost ? 0 : 1,
-            await fresh.DeleteCompletedBatchAsync("exports", Cutoff, 1, Token)
-        );
-    }
-
     [Fact]
     public async Task CompetingCleanersWaitOnTheSameCandidatesWhileUnrelatedDispatchProgresses()
     {

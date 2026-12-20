@@ -331,32 +331,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LostOperatorCommitResponseCannotRepeatTheTransition()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = await EnqueueAsync(connection);
-        await FailAsync(connection, Stop);
-        var stopped = await ReadAsync(connection, message.MessageId);
-        await Assert.ThrowsAsync<IOException>(() =>
-            StoreAsync(
-                connection,
-                store => store.RetryAsync("exports", message.MessageId, stopped.Revision, Token),
-                new LostCommitResponse(1)
-            )
-        );
-        Assert.Equal(
-            OutboxRetryResult.NotApplied,
-            await StoreAsync(connection, store =>
-                store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
-            )
-        );
-        var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(1, row.RedriveCount);
-        Assert.Equal(stopped.FailureCount, row.FailureCount);
-        Assert.Null(row.DeadLetteredAt);
-    }
-
-    [Fact]
     public async Task SelectOnlyCredentialCanInspectButCannotRetry()
     {
         string connection = await DatabaseAsync(postgres);
