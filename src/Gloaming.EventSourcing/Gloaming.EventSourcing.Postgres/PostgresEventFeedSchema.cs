@@ -1,16 +1,25 @@
 using System.Globalization;
 using System.Text;
 
-namespace Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+namespace Gloaming.EventSourcing.Postgres;
 
-/// <summary>Produces reviewed, one-time SQL for a consumer-owned native migration, never startup DDL.</summary>
-public static class EventFeedInstallation
+/// <summary>Produces reviewed, one-time SQL for a consumer-owned migration, never startup DDL.</summary>
+public static class PostgresEventFeedSchema
 {
+    /// <summary>The most sources one feed captures.</summary>
+    public const int MaxSources = 32;
+
     /// <summary>
-    /// Locks all source tables, copies a synthetic historical baseline and installs atomic capture.
-    /// Execute the complete script in one migration transaction with source writers paused.
-    /// The migration role owns the security-definer functions; runtime roles must not own these objects.
+    /// Locks all source tables, checks their shape, copies a synthetic historical baseline and
+    /// installs atomic capture. Execute the complete script in one migration transaction with
+    /// source writers paused. The migration role owns the security-definer functions; runtime
+    /// roles must not own these objects.
     /// </summary>
+    /// <param name="location">The feed's schema, which the consumer created, and identity.</param>
+    /// <param name="sources">One to 32 sources with distinct names and tables.</param>
+    /// <returns>The installation script.</returns>
+    /// <exception cref="ArgumentException">The selection is empty, too large or repeats a name or
+    /// table.</exception>
     public static string Create(EventFeedLocation location, IEnumerable<EventFeedSource> sources)
     {
         ArgumentNullException.ThrowIfNull(location);
@@ -20,17 +29,17 @@ public static class EventFeedInstallation
             .ThenBy(x => x.Table, StringComparer.Ordinal)
             .ToArray();
         if (
-            selected.Length is < 1 or > 32
+            selected.Length is < 1 or > MaxSources
             || selected.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count()
                 != selected.Length
             || selected.Select(x => (x.Schema, x.Table)).Distinct().Count() != selected.Length
         )
             throw new ArgumentException("Select one to 32 distinct source names and tables.");
 
-        string head = location.Table("feed_head");
-        string entries = location.Table("feed_entries");
-        string immutable = location.Table("reject_event_mutation");
-        string checkpoints = location.Table("projection_checkpoints");
+        string head = Table(location, "feed_head");
+        string entries = Table(location, "feed_entries");
+        string immutable = Table(location, "reject_event_mutation");
+        string checkpoints = Table(location, "projection_checkpoints");
         var sql = new StringBuilder();
         sql.AppendLine(
             "LOCK TABLE "
@@ -53,6 +62,7 @@ public static class EventFeedInstallation
                 stream_sort text COLLATE "C" GENERATED ALWAYS AS (stream_key::text) STORED,
                 event_sort text COLLATE "C" GENERATED ALWAYS AS (event_key::text) STORED,
                 envelope jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(envelope) = 'object'),
+                envelope_bytes bigint NOT NULL CHECK(envelope_bytes > 0),
                 PRIMARY KEY(position, source, stream_sort, version, event_sort),
                 UNIQUE(source, event_sort), UNIQUE(source, stream_sort, version)
             );
@@ -61,7 +71,7 @@ public static class EventFeedInstallation
                 definition text COLLATE "C" NOT NULL, cursor text NOT NULL,
                 PRIMARY KEY(name, generation)
             );
-            CREATE TABLE {location.Table("projection_active")} (
+            CREATE TABLE {Table(location, "projection_active")} (
                 name text COLLATE "C" PRIMARY KEY, generation text COLLATE "C" NOT NULL,
                 FOREIGN KEY(name, generation) REFERENCES {checkpoints}(name, generation) ON DELETE RESTRICT
             );
@@ -76,19 +86,10 @@ public static class EventFeedInstallation
         foreach (var source in selected)
         {
             string table = SourceTable(source);
-            string stream = Key(source.StreamKeyColumns, "r");
-            string eventKey = Key(source.EventKeyColumns, "r");
-            string version = "r." + FeedStorage.Quote(source.VersionColumn);
+            string stream = Key(source, source.StreamKeyColumns, "r");
+            string version = "r." + PostgresFeedSql.Quote(source.VersionColumn);
             string nativeName = Literal(source.Name);
             string tableLiteral = Literal(table);
-            string columns = string.Join(
-                ", ",
-                source
-                    .StreamKeyColumns.Concat(source.EventKeyColumns)
-                    .Append(source.VersionColumn)
-                    .Distinct(StringComparer.Ordinal)
-                    .Select(Literal)
-            );
             string pk = string.Join(", ", source.EventKeyColumns.Select(Literal));
             sql.AppendLine(
                 CultureInfo.InvariantCulture,
@@ -102,12 +103,16 @@ public static class EventFeedInstallation
                             AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_rewrite r WHERE r.ev_class = c.oid)
                     ) THEN RAISE EXCEPTION 'Feed source requires an ordinary table without inheritance, RLS or rewrite rules'; END IF;
                     IF EXISTS (
-                        SELECT 1 FROM pg_catalog.unnest(ARRAY[{columns}]::text[]) c
-                        LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = {tableLiteral}::pg_catalog.regclass AND a.attname = c
-                        WHERE a.attnum IS NULL OR a.attnum <= 0 OR a.attisdropped OR NOT a.attnotnull
-                            OR a.atttypid NOT IN ('text'::pg_catalog.regtype, 'uuid'::pg_catalog.regtype,
-                                'integer'::pg_catalog.regtype, 'bigint'::pg_catalog.regtype, 'smallint'::pg_catalog.regtype)
-                    ) THEN RAISE EXCEPTION 'Feed keys require explicit nonnullable scalar native columns'; END IF;
+                        SELECT 1 FROM (VALUES {Columns(source)}) c(name, type, key)
+                        LEFT JOIN pg_catalog.pg_attribute a ON a.attrelid = {tableLiteral}::pg_catalog.regclass
+                            AND a.attname = c.name AND a.attnum > 0 AND NOT a.attisdropped
+                        WHERE a.attnum IS NULL OR (c.key AND NOT a.attnotnull) OR NOT CASE c.type
+                            WHEN 'text' THEN a.atttypid IN ('text'::pg_catalog.regtype, 'varchar'::pg_catalog.regtype)
+                            WHEN 'integer' THEN a.atttypid IN ('smallint'::pg_catalog.regtype, 'integer'::pg_catalog.regtype, 'bigint'::pg_catalog.regtype)
+                            WHEN 'uuid' THEN a.atttypid = 'uuid'::pg_catalog.regtype
+                            WHEN 'timestamp' THEN a.atttypid = 'timestamptz'::pg_catalog.regtype
+                            WHEN 'json' THEN a.atttypid IN ('json'::pg_catalog.regtype, 'jsonb'::pg_catalog.regtype) ELSE false END
+                    ) THEN RAISE EXCEPTION 'Feed source columns require their declared native types and nonnullable keys and version'; END IF;
                     IF NOT EXISTS (
                         SELECT 1 FROM pg_catalog.pg_constraint p
                         WHERE p.conrelid = {tableLiteral}::pg_catalog.regclass AND p.contype = 'p'
@@ -121,31 +126,32 @@ public static class EventFeedInstallation
                 """
             );
             baseline.Add(
-                $"SELECT {nativeName}::text source, {stream} stream_key, {version} version, {eventKey} event_key, pg_catalog.to_jsonb(r) envelope FROM {table} r"
+                $"SELECT {nativeName}::text source, {stream} stream_key, {version} version, {Key(source, source.EventKeyColumns, "r")} event_key, {Envelope(source, "r")} envelope FROM {table} r"
             );
 
             // A distinct function per explicit binding avoids dynamically interpreted column expressions.
-            string function = location.Table(
+            string function = Table(
+                location,
                 "capture_" + Array.IndexOf(selected, source).ToString(CultureInfo.InvariantCulture)
             );
-            string newStream = Key(source.StreamKeyColumns, "NEW");
-            string newEvent = Key(source.EventKeyColumns, "NEW");
             sql.AppendLine(
                 CultureInfo.InvariantCulture,
                 $"""
                 CREATE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
                 SET search_path = pg_catalog, pg_temp AS $g$
-                DECLARE batch bigint;
+                DECLARE batch bigint; captured jsonb := {Envelope(source, "NEW")};
                 BEGIN
                     UPDATE {head} SET position = CASE WHEN last_transaction = pg_catalog.pg_current_xact_id()
                             THEN position ELSE position + 1 END,
                         last_transaction = pg_catalog.pg_current_xact_id()
                     WHERE singleton RETURNING position INTO STRICT batch;
-                    INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope)
-                    VALUES(batch, {nativeName}, {newStream},
-                        NEW.{FeedStorage.Quote(
-                    source.VersionColumn
-                )}, {newEvent}, pg_catalog.to_jsonb(NEW));
+                    INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope, envelope_bytes)
+                    VALUES(batch, {nativeName}, {Key(source, source.StreamKeyColumns, "NEW")},
+                        NEW.{PostgresFeedSql.Quote(source.VersionColumn)}, {Key(
+                    source,
+                    source.EventKeyColumns,
+                    "NEW"
+                )}, captured, {Bytes("captured")});
                     RETURN NEW;
                 END $g$;
                 REVOKE ALL ON FUNCTION {function}() FROM PUBLIC;
@@ -164,10 +170,10 @@ public static class EventFeedInstallation
         sql.AppendLine(
             CultureInfo.InvariantCulture,
             $"""
-            INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope)
+            INSERT INTO {entries}(position, source, stream_key, version, event_key, envelope, envelope_bytes)
             SELECT pg_catalog.row_number() OVER (ORDER BY b.source COLLATE "C", b.stream_key::text COLLATE "C",
                     b.version, b.event_key::text COLLATE "C"),
-                b.source, b.stream_key, b.version, b.event_key, b.envelope
+                b.source, b.stream_key, b.version, b.event_key, b.envelope, {Bytes("b.envelope")}
             FROM ({string.Join(" UNION ALL ", baseline)}) b;
             INSERT INTO {head} SELECT true, 1, '{location.FeedId:D}', GREATEST(pg_catalog.count(*), 1),
                 pg_catalog.pg_current_xact_id() FROM {entries};
@@ -176,13 +182,66 @@ public static class EventFeedInstallation
         return sql.ToString();
     }
 
-    private static string SourceTable(EventFeedSource source) =>
-        FeedStorage.Table(source.Table, source.Schema);
+    private static string Table(EventFeedLocation location, string table) =>
+        PostgresFeedSql.Table(location.Schema, table);
 
-    private static string Key(IEnumerable<string> columns, string row) =>
+    private static string SourceTable(EventFeedSource source) =>
+        PostgresFeedSql.Table(source.Schema, source.Table);
+
+    // Envelope bytes are the UTF-8 length of the stored JSON text, whatever the server encoding.
+    private static string Bytes(string envelope) =>
+        $"pg_catalog.octet_length(pg_catalog.convert_to({envelope}::text, 'UTF8'))";
+
+    // One row per declared column for the shape check: name, type and whether it is a key or the
+    // version, which must be nonnullable.
+    private static string Columns(EventFeedSource source) =>
+        string.Join(
+            ", ",
+            source.Columns.Select(column =>
+                $"({Literal(column.Name)}, {Literal(TypeName(column.Type))}, {(IsKey(source, column.Name) ? "true" : "false")})"
+            )
+        );
+
+    private static string TypeName(EventFeedColumnType type) =>
+        type switch
+        {
+            EventFeedColumnType.Text => "text",
+            EventFeedColumnType.WholeNumber => "integer",
+            EventFeedColumnType.Uuid => "uuid",
+            EventFeedColumnType.Timestamp => "timestamp",
+            _ => "json",
+        };
+
+    private static bool IsKey(EventFeedSource source, string column) =>
+        source.StreamKeyColumns.Contains(column)
+        || source.EventKeyColumns.Contains(column)
+        || source.VersionColumn == column;
+
+    private static string Key(EventFeedSource source, IEnumerable<string> columns, string row) =>
         "pg_catalog.jsonb_build_array("
-        + string.Join(", ", columns.Select(c => row + "." + FeedStorage.Quote(c)))
+        + string.Join(
+            ", ",
+            columns.Select(name => Value(source.Columns.First(c => c.Name == name), row))
+        )
         + ")";
+
+    private static string Envelope(EventFeedSource source, string row) =>
+        "pg_catalog.jsonb_build_object("
+        + string.Join(
+            ", ",
+            source.Columns.Select(column => Literal(column.Name) + ", " + Value(column, row))
+        )
+        + ")";
+
+    // The canonical rendering of one value: text, integers, UUIDs and JSON are jsonb's own;
+    // timestamps become UTC text with six fractional digits.
+    private static string Value(EventFeedColumn column, string row)
+    {
+        string value = row + "." + PostgresFeedSql.Quote(column.Name);
+        return column.Type == EventFeedColumnType.Timestamp
+            ? $"""pg_catalog.to_char({value} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"""
+            : value;
+    }
 
     private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 }

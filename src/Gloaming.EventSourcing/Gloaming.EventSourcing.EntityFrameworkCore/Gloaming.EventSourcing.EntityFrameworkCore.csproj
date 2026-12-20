@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>EF Core event store with ordered appends, bounded history reads, aggregate rebuild and regeneration, and required inline aggregate state.</Description>
-    <PackageTags>event-sourcing;event-store;efcore</PackageTags>
+    <Description>EF Core event store with ordered appends, bounded history reads, aggregate rebuild and regeneration, and required inline aggregate state, plus a projection runner that owns a committed feed turn's context, save and commit.</Description>
+    <PackageTags>event-sourcing;event-store;projections;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
+    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

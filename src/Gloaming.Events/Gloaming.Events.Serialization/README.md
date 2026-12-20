@@ -162,7 +162,7 @@ remain untouched. Compatible readers must be deployed before newer-schema writer
 cannot read those writes. A shape-only upgrade need not rebuild already correct inline state.
 Projection-meaning changes need consumer-controlled rollout and maintenance. EventSourcing's
 explicit regeneration and its separately selected
-[PostgreSQL feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+[committed feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
 own persisted maintenance and secondary projections, independently of this codec.
 
 ## Not supported

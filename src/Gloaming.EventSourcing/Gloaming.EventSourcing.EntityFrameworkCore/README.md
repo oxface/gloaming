@@ -1,8 +1,9 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.Json payload admission, EF Core Relational and DI abstractions. It does not reference
-the save coordinator, a database provider, tenancy, business Contracts or an event codec.
+Gloaming.Json payload admission, EF Core Relational and DI abstractions, and Gloaming.EntityFrameworkCore
+for the [projection runner](#committed-feed-projection-runner)'s transaction check. It uses no save
+coordinator and references no database provider, tenancy, business Contracts or event codec.
 PostgreSQL, SQL Server and SQLite are the verified runtimes; the
 [database support table](../../../docs/compatibility.md#database-support) states each database's
 limits, among them that the single-argument `EventStreamConflicts.IsStreamConflict` recognizes a
@@ -188,8 +189,9 @@ limits are fixed constants, not options. `ConfigureEventSourcingStorage` throws
 `ArgumentOutOfRangeException` for a budget that is not positive.
 
 The depth bound keeps every admitted payload readable by the
-[committed feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns),
-whose page byte limit must still cover the payload as PostgreSQL renders it.
+[committed feed](../Gloaming.EventSourcing/README.md#committed-event-feed-contract), whose page
+byte limit must still cover the payload as the database renders it
+([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)).
 It covers the payload only. Other envelope columns, stored rows read by history, rebuild or
 regeneration, and rows that bypass `AppendAsync` are not checked: an event row staged directly
 through EF, a payload replaced on a tracked row after the append, other sessions and native SQL.
@@ -445,11 +447,82 @@ again. Direct store/rebuilder calls have no automatic retry or completion; the o
 above supplies bounded maintenance execution only. Complete key/tenant admission remains
 consumer-owned. PostgreSQL tests exercise actual native SQL, rollback and fresh recovery.
 
+## Committed feed projection runner
+
+`ProjectionRunner<TContext>` runs one
+[committed feed](../Gloaming.EventSourcing/README.md#committed-event-feed-contract) turn or
+activation for a reducer that writes through EF, over any database package's `EventFeed`:
+
+```csharp
+// The factory establishes required operation context before resolving ReportingDatabase.
+var runner = new ProjectionRunner<ReportingDatabase>(scopeFactory, new PostgresEventFeed(location));
+var generation = new ProjectionGeneration("balances", "2026-v2", "balances-reader-v2");
+var turn = await runner.ProjectNextAsync(generation, new BalancesProjection(decoder), limits, token);
+
+sealed class BalancesProjection(BalanceDecoder decoder) : IProjection<ReportingDatabase>
+{
+    public async Task ApplyAsync(ReportingDatabase db, string selectedGeneration,
+        FeedPage facts, CancellationToken cancellation)
+    {
+        // Decode consumer-owned aliases/schema/body, select complete ownership keys,
+        // and write only rows qualified by selectedGeneration; the turn saves staged rows.
+        await decoder.ApplyBalancesAsync(db, selectedGeneration, facts.Events, cancellation);
+    }
+}
+```
+
+Every operation owns a fresh scope and context and begins a ReadCommitted transaction through it.
+Ambient transactions, already open connections and pretracked, enlisted or current-transaction
+contexts return `Failed`, with
+`Feed operations own native transactions; ambient transactions are unsupported.` or
+`Feed operations require a fresh native context.`; factories must return a
+context whose connection is closed. The reducer writes
+generation-qualified output in the turn's transaction: it can stage EF changes, save them itself
+or run SQL on the context's connection. The runner then saves what is still staged, the feed
+advances the checkpoint, and the runner commits both together, only for `Applied` or `Activated`.
+It may run the reducer again after a rollback.
+
+A reducer that replaces the transaction, commits, rolls back or disposes it through EF or
+natively, or closes the connection fails the turn with
+`The callback replaced or completed the owning transaction.`; the runner checks this after the
+reducer and again after its save, before the checkpoint statement. The check is
+[`ParticipationTransactions.Current`](../../Gloaming.EntityFrameworkCore/README.md) at `Pinned`,
+plus the connection identity, and shares that check's limit: a driver that reuses a native
+transaction object for the next transaction begun natively on the connection, as Npgsql does, lets
+a reducer that ends the transaction and natively begins another pass. The runner cannot undo
+effects of unsupported reducer behaviour.
+
+The runner trusts the context's save, as the event store does, and reads no output back. After its
+save it checks only the change tracker: a staged insert or update left pending, as when an
+interceptor suppresses the save, or detached, and a staged deletion left pending, fail the turn
+with `The projection save left staged writes unsaved or detached.` before the checkpoint
+advances. The runner runs no change detection of its own and saves under the context's own
+setting: with automatic detection off, the reducer calls `ChangeTracker.DetectChanges()` itself,
+as native EF requires; an edit it leaves undetected is not written, and the checkpoint still
+advances. A save interceptor that accepts changes without writing them, detaches a deletion or
+rolls a savepoint back, and a trigger that rewrites an output row, are the consumer's own code and
+schema; the runner does not detect them, and it does not check output the reducer writes with SQL.
+Any entity type EF can save can be an output. A page can hold events of several owners, so the
+projection's credentials must be able to write every row a page produces. Reducers bound their
+own fan-out; page limits do not bound how many output rows a reducer stages.
+
+Poison input, native constraint, checkpoint or save failures and other exceptions return `Failed`
+with `Error`; cancellation before commit returns `Cancelled`; once commit starts, a missing
+acknowledgment returns `Indeterminate`. Inspect retained state before deciding whether to resume
+([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
+[SQLite](../Gloaming.EventSourcing.Sqlite/README.md#inspect-state-after-an-indeterminate-commit)).
+Never automatically repeat external work. The scope is disposed after every outcome; an
+acknowledged result stays known if cleanup fails, with `Error` holding the cleanup diagnostics, so
+check both status and error. The feed's own SQL runs on the context's connection under that
+connection string's timeout, not EF's; the runner's save takes EF's command timeout. Hosts own
+polling, supervision and retry presentation.
+
 ## Not supported
 
-- A global feed, secondary projector or projection engine. The separately selected
-  [PostgreSQL feed](../Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md) supplies
-  committed multi-stream reads and secondary projections.
+- A global feed, projection engine or projection worker. The separately selected
+  [committed feed](../Gloaming.EventSourcing/README.md#committed-event-feed-contract) packages
+  supply committed multi-stream reads; the [runner](#committed-feed-projection-runner) runs one
+  turn when called.
 - Additional inline views beyond the one required aggregate; consumers compose their own.
 - Snapshot or delta catch-up. Required inline state matches the exact head; full replay is the
   explicit maintenance above.

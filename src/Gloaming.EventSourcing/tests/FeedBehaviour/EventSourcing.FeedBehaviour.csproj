@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The committed feed's shared behaviour suite, which each database's suite derives once, and
+       both databases' parts of its harness. -->
+  <ItemGroup>
+    <ProjectReference Include="../Fixtures/EventFeed/EventFeed.Proof.csproj" />
+    <ProjectReference Include="../../Gloaming.EventSourcing.Postgres/Gloaming.EventSourcing.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.EventSourcing.Sqlite/Gloaming.EventSourcing.Sqlite.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="xunit.v3.assert" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

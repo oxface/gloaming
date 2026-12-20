@@ -91,7 +91,7 @@ is the capability's only save integration.
 | Recurrence | `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context-keyed, default comparison | `NativeReadCommitted` |
 | Workflows | `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context-keyed, default comparison | `Native` |
 | Audit | `Gloaming.Auditing.EntityFrameworkCore` | Row-keyed, `DateTimeOffset` override | `Pinned`, through `ParticipationTransactions.Current` |
-| Committed feed callback guard | `Gloaming.EventSourcing.EntityFrameworkCore.Postgres` | `ParticipationTransactions.Current` only; stages no evidence | `Pinned` |
+| Committed feed projection runner guard | `Gloaming.EventSourcing.EntityFrameworkCore` | `ParticipationTransactions.Current` only; stages no evidence | `Pinned` |
 
 Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
 `NativeReadCommitted` rejects every SQLite transaction; the capabilities that require it run on

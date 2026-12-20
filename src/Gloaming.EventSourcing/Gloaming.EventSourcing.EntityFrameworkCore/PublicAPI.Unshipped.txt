@@ -164,3 +164,9 @@ Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions.UniqueVi
 Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier
 Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier.IsUniqueViolation(System.Data.Common.DbException! exception) -> bool
 static Gloaming.EventSourcing.EntityFrameworkCore.EventStreamConflicts.IsStreamConflict(Microsoft.EntityFrameworkCore.DbUpdateException! failure, Gloaming.EventSourcing.EntityFrameworkCore.IUniqueViolationClassifier! uniqueViolations) -> bool
+Gloaming.EventSourcing.EntityFrameworkCore.IProjection<TContext>
+Gloaming.EventSourcing.EntityFrameworkCore.IProjection<TContext>.ApplyAsync(TContext! database, string! generation, Gloaming.EventSourcing.FeedPage! page, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.EventSourcing.EntityFrameworkCore.ProjectionRunner<TContext>
+Gloaming.EventSourcing.EntityFrameworkCore.ProjectionRunner<TContext>.ActivateAsync(string! name, string! generation, string? expectedActiveGeneration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.ActivationResult!>!
+Gloaming.EventSourcing.EntityFrameworkCore.ProjectionRunner<TContext>.ProjectionRunner(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopes, Gloaming.EventSourcing.EventFeed! feed) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.ProjectionRunner<TContext>.ProjectNextAsync(Gloaming.EventSourcing.ProjectionGeneration! generation, Gloaming.EventSourcing.EntityFrameworkCore.IProjection<TContext!>! projection, Gloaming.EventSourcing.FeedLimits! limits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.ProjectionTurnResult!>!

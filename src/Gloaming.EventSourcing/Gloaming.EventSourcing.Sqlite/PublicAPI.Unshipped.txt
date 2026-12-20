@@ -1,0 +1,6 @@
+#nullable enable
+Gloaming.EventSourcing.Sqlite.SqliteEventFeed
+Gloaming.EventSourcing.Sqlite.SqliteEventFeed.SqliteEventFeed(Gloaming.EventSourcing.EventFeedLocation! location) -> void
+const Gloaming.EventSourcing.Sqlite.SqliteEventFeedSchema.MaxSources = 32 -> int
+Gloaming.EventSourcing.Sqlite.SqliteEventFeedSchema
+static Gloaming.EventSourcing.Sqlite.SqliteEventFeedSchema.Create(Gloaming.EventSourcing.EventFeedLocation! location, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedSource!>! sources) -> string!

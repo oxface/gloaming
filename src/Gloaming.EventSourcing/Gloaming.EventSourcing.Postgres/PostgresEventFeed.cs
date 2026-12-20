@@ -1,0 +1,288 @@
+using System.Buffers.Binary;
+using System.Data;
+using System.Data.Common;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Npgsql;
+
+namespace Gloaming.EventSourcing.Postgres;
+
+/// <summary>The committed feed installed by <see cref="PostgresEventFeedSchema"/>, on the caller's
+/// Npgsql connection and transaction.</summary>
+/// <remarks>
+/// <see cref="EventFeed"/> holds the read, turn and activation sequences; this class issues their
+/// PostgreSQL statements. Turns and activation require a ReadCommitted transaction. A transaction
+/// advisory lock per feed, projection and generation excludes competing turns and activation and
+/// returns <see cref="ProjectionTurnStatus.Busy"/> at once; a hash collision can cause extra
+/// busy results. Activation fences source writers by locking the feed head row. Every command
+/// inherits the connection string's <c>Command Timeout</c>.
+/// </remarks>
+public sealed class PostgresEventFeed : EventFeed
+{
+    private readonly string head;
+    private readonly string entries;
+    private readonly string checkpoints;
+    private readonly string active;
+
+    /// <summary>Binds the feed installed at a location, without opening a connection.</summary>
+    /// <param name="location">The installed feed's schema and identity.</param>
+    public PostgresEventFeed(EventFeedLocation location)
+        : base(location)
+    {
+        head = PostgresFeedSql.Table(location.Schema, "feed_head");
+        entries = PostgresFeedSql.Table(location.Schema, "feed_entries");
+        checkpoints = PostgresFeedSql.Table(location.Schema, "projection_checkpoints");
+        active = PostgresFeedSql.Table(location.Schema, "projection_active");
+    }
+
+    /// <inheritdoc />
+    protected override void RequireTransaction(DbTransaction transaction)
+    {
+        if (
+            transaction is not NpgsqlTransaction
+            || transaction.IsolationLevel != IsolationLevel.ReadCommitted
+        )
+            throw new InvalidOperationException(
+                "Feed turns and activation require the caller's open ReadCommitted Npgsql transaction."
+            );
+    }
+
+    /// <inheritdoc />
+    protected override async Task<RetainedFeedPage> ReadRetainedAsync(
+        DbConnection connection,
+        DbTransaction? transaction,
+        FeedCursor after,
+        FeedLimits limits,
+        CancellationToken cancellationToken
+    )
+    {
+        // `e.position >= @position` bounds the primary-key scan; the rest filters only the rows
+        // that share the cursor's position: one transaction's rows, or one baseline row.
+        await using var command = PostgresFeedSql.Command(
+            connection,
+            transaction,
+            $"""
+            WITH head AS MATERIALIZED (SELECT position, protocol, feed_id,
+                    COALESCE(last_transaction = pg_catalog.pg_current_xact_id_if_assigned(), false) captured
+                FROM {head} WHERE singleton),
+            candidates AS MATERIALIZED (
+                SELECT e.* FROM {entries} e CROSS JOIN head h
+                WHERE e.position >= @position AND e.position <= h.position
+                    AND (e.position > @position OR (@source IS NOT NULL AND
+                        (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C")))
+                ORDER BY e.position, e.source, e.stream_sort, e.version, e.event_sort LIMIT @count
+            ), bounded AS (
+                SELECT *, sum(envelope_bytes) OVER (ORDER BY position, source, stream_sort, version, event_sort) total,
+                    row_number() OVER (ORDER BY position, source, stream_sort, version, event_sort) ordinal FROM candidates
+            )
+            SELECT h.position, h.protocol, h.feed_id, h.captured, b.position, b.source, b.stream_key::text, b.version,
+                b.event_key::text, CASE WHEN b.total <= @bytes AND b.ordinal <= @max THEN b.envelope::text END, b.envelope_bytes
+            FROM head h LEFT JOIN bounded b ON true
+            ORDER BY b.position, b.source, b.stream_sort, b.version, b.event_sort
+            """
+        );
+        PostgresFeedSql.Parameter(command, "position", after.Position);
+        PostgresFeedSql.Parameter(command, "source", after.Source);
+        PostgresFeedSql.Parameter(command, "stream", after.StreamKey);
+        PostgresFeedSql.Parameter(command, "version", after.Version);
+        PostgresFeedSql.Parameter(command, "event", after.EventKey);
+        PostgresFeedSql.Parameter(command, "count", limits.MaxEvents + 1);
+        PostgresFeedSql.Parameter(command, "max", limits.MaxEvents);
+        PostgresFeedSql.Parameter(command, "bytes", limits.MaxPayloadBytes);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        RetainedFeedHead? retained = null;
+        var rows = new List<RetainedFeedEntry>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            // A transaction that captured rows would read its own uncommitted publication.
+            if (reader.GetBoolean(3))
+                throw new InvalidOperationException(
+                    "The read's transaction captured feed rows it has not committed."
+                );
+
+            retained = new(reader.GetInt32(1), reader.GetGuid(2), reader.GetInt64(0));
+            if (reader.IsDBNull(4))
+                continue;
+
+            rows.Add(
+                new(
+                    reader.GetInt64(4),
+                    reader.GetString(5),
+                    reader.GetString(6),
+                    reader.GetInt64(7),
+                    reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.GetInt64(10)
+                )
+            );
+        }
+
+        return new(retained, rows.AsReadOnly());
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> TryLockAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    )
+    {
+        byte[] key = SHA256.HashData(
+            JsonSerializer.SerializeToUtf8Bytes(
+                new[] { "gloaming.projection.v1", Location.FeedId.ToString("D"), name, generation }
+            )
+        );
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            "SELECT pg_catalog.pg_try_advisory_xact_lock(@key)"
+        );
+        PostgresFeedSql.Parameter(command, "key", BinaryPrimitives.ReadInt64BigEndian(key));
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> StartCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        string definitionId,
+        string cursor,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"""
+            INSERT INTO {checkpoints}(name, generation, definition, cursor)
+            VALUES(@name, @generation, @definition, @cursor) ON CONFLICT(name, generation) DO NOTHING
+            """
+        );
+        PostgresFeedSql.Parameter(command, "name", name);
+        PostgresFeedSql.Parameter(command, "generation", generation);
+        PostgresFeedSql.Parameter(command, "definition", definitionId);
+        PostgresFeedSql.Parameter(command, "cursor", cursor);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<RetainedCheckpoint?> ReadCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"SELECT definition, cursor FROM {checkpoints} WHERE name = @name AND generation = @generation FOR UPDATE"
+        );
+        PostgresFeedSql.Parameter(command, "name", name);
+        PostgresFeedSql.Parameter(command, "generation", generation);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetString(0), reader.GetString(1))
+            : null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> AdvanceCheckpointAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        string definitionId,
+        string afterCursor,
+        string nextCursor,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"""
+            UPDATE {checkpoints} SET cursor = @next
+            WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
+            """
+        );
+        PostgresFeedSql.Parameter(command, "next", nextCursor);
+        PostgresFeedSql.Parameter(command, "name", name);
+        PostgresFeedSql.Parameter(command, "generation", generation);
+        PostgresFeedSql.Parameter(command, "definition", definitionId);
+        PostgresFeedSql.Parameter(command, "after", afterCursor);
+        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<RetainedFeedHead?> FenceAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"SELECT protocol, feed_id, position FROM {head} WHERE singleton FOR UPDATE"
+        );
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? new(reader.GetInt32(0), reader.GetGuid(1), reader.GetInt64(2))
+            : null;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<string?> ReadActiveAsync(
+        DbTransaction transaction,
+        string name,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"SELECT generation FROM {active} WHERE name = @name FOR UPDATE"
+        );
+        PostgresFeedSql.Parameter(command, "name", name);
+        return await command.ExecuteScalarAsync(cancellationToken) as string;
+    }
+
+    /// <inheritdoc />
+    protected override async Task<bool> HasEntriesAfterAsync(
+        DbTransaction transaction,
+        FeedCursor cursor,
+        CancellationToken cancellationToken
+    )
+    {
+        // A bounded metadata query avoids transferring an oversized poison envelope at activation.
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"""
+            SELECT EXISTS(SELECT 1 FROM {entries} e
+                WHERE e.position >= @position AND (e.position > @position OR (@source IS NOT NULL AND
+                    (e.source, e.stream_sort, e.version, e.event_sort) > (@source COLLATE "C", @stream COLLATE "C", @version, @event COLLATE "C"))))
+            """
+        );
+        PostgresFeedSql.Parameter(command, "position", cursor.Position);
+        PostgresFeedSql.Parameter(command, "source", cursor.Source);
+        PostgresFeedSql.Parameter(command, "stream", cursor.StreamKey);
+        PostgresFeedSql.Parameter(command, "version", cursor.Version);
+        PostgresFeedSql.Parameter(command, "event", cursor.EventKey);
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
+    }
+
+    /// <inheritdoc />
+    protected override async Task WriteActiveAsync(
+        DbTransaction transaction,
+        string name,
+        string generation,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = PostgresFeedSql.Command(
+            transaction,
+            $"""
+            INSERT INTO {active}(name, generation) VALUES(@name, @generation)
+            ON CONFLICT(name) DO UPDATE SET generation = EXCLUDED.generation
+            """
+        );
+        PostgresFeedSql.Parameter(command, "name", name);
+        PostgresFeedSql.Parameter(command, "generation", generation);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}

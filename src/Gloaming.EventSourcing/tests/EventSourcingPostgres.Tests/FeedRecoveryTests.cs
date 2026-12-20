@@ -1,24 +1,25 @@
-using System.Data.Common;
 using System.Transactions;
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
+// PostgreSQL recovery: native writer death and cancellation, installation beside native writers,
+// activation fencing an actual writer, overlapping operators and reader snapshots across cutover.
 public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
+    private readonly PostgresFeedHarness harness = new(postgres);
 
     // The unchanged statement of a native writer that has no Gloaming reference or feed awareness.
     private const string NativeLedgerInsert = """
         INSERT INTO app.ledger VALUES(@id, '00000000-0000-0000-0000-000000000082', @version,
-            'ledger.adjusted', 1, '{"amount":10}')
+            'ledger.adjusted', 1, now(), '{"amount":10}')
         """;
 
     [Theory]
@@ -28,20 +29,18 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         bool committed
     )
     {
-        string connection = await SetupAsync();
+        string connection = await harness.CreateAsync();
         var (session, transaction) = await NativeInsertAsync(connection, 1);
         if (committed)
             await transaction.CommitAsync(Token);
 
-        await using var services = Services(connection);
-        var feed = Feed(services);
-        var before = await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
+        var before = await harness.ReadAsync(connection, harness.Start, Limits);
         Assert.Equal(committed ? 1 : 0, before.Events.Count);
         // Terminate the writer's backend as process death would, without a client rollback.
         await TerminateAsync(connection, session.ProcessID);
         await session.DisposeAsync();
-        await LedgerAsync(connection, committed ? 2 : 1, 5, Token);
-        var after = await feed.ReadAsync(before.Next, Limits, Token);
+        await harness.LedgerAsync(connection, committed ? 2 : 1, 5);
+        var after = await harness.ReadAsync(connection, before.Next, Limits);
         Assert.Equal(committed ? 2 : 1, Assert.Single(after.Events).Version);
         Assert.Equal(committed ? 3 : 2, after.ObservedHead);
     }
@@ -49,7 +48,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task PopulatedInstallationWaitsForANativeWriterAndThenCapturesItsFutureWrites()
     {
-        string connection = await SetupAsync(install: false);
+        string connection = await harness.CreateAsync(install: false);
         var (old, oldTransaction) = await NativeInsertAsync(connection, 1);
         await using (old)
         {
@@ -57,7 +56,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             await migration.OpenAsync(Token);
             await using var transaction = await migration.BeginTransactionAsync(Token);
             await using var installer = new NpgsqlCommand(
-                EventFeedInstallation.Create(Location, Sources),
+                harness.InstallSql(harness.Sources),
                 migration,
                 transaction
             );
@@ -73,8 +72,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await using (after)
             await afterTransaction.CommitAsync(Token);
 
-        await using var services = Services(connection);
-        var page = await Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Position));
         Assert.Equal([1L, 2L], page.Events.Select(x => x.Version));
     }
@@ -82,11 +80,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task CancelActuallyBlockedNativeWriterThenFreshAppendHasNoPhantomBatch()
     {
-        string connection = await SetupAsync();
-        await using var holder = new NpgsqlConnection(connection);
-        await holder.OpenAsync(Token);
+        string connection = await harness.CreateAsync();
+        await using var holder = await harness.OpenAsync(connection);
         await using var transaction = await holder.BeginTransactionAsync(Token);
-        await LedgerAsync(holder, transaction, 1, 10, Token);
+        await harness.LedgerAsync(transaction, 1, 10);
         await using var writer = new NpgsqlConnection(connection);
         await writer.OpenAsync(Token);
         await using var writerTransaction = await writer.BeginTransactionAsync(Token);
@@ -99,204 +96,30 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
         await transaction.CommitAsync(Token);
-        await LedgerAsync(connection, 2, 5, Token);
-        await using var services = Services(connection);
-        var page = await Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
+        await harness.LedgerAsync(connection, 2, 5);
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
-    }
-
-    private static async Task<(
-        NpgsqlConnection Session,
-        NpgsqlTransaction Transaction
-    )> NativeInsertAsync(string connection, long version)
-    {
-        var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(Token);
-        var transaction = await session.BeginTransactionAsync(Token);
-        await using var insert = new NpgsqlCommand(NativeLedgerInsert, session, transaction);
-        insert.Parameters.AddWithValue("id", Guid.NewGuid());
-        insert.Parameters.AddWithValue("version", version);
-        await insert.ExecuteNonQueryAsync(Token);
-        return (session, transaction);
-    }
-
-    private static async Task TerminateAsync(string connection, int pid)
-    {
-        await using var admin = new NpgsqlConnection(connection);
-        await admin.OpenAsync(Token);
-        await using var terminate = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin);
-        terminate.Parameters.AddWithValue("pid", pid);
-        Assert.True((bool)(await terminate.ExecuteScalarAsync(Token))!);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ProjectionCommitUncertaintyCanBeInspectedBeforeResuming(bool committed)
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        string observer = await CreateProjectionObserverAsync(connection);
-        await using var fresh = Services(connection);
-        var feed = Feed(fresh);
-        var first = await feed.ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token);
-        Assert.Single(first.Events);
-
-        int reducerCalls = 0;
-        var candidate = ProjectionFixture.Create<Views>(
-            "ledger",
-            "v2",
-            "ledger-inspection-v2",
-            (database, generation, page, _) =>
-            {
-                reducerCalls++;
-                database.Add(
-                    new LedgerView
-                    {
-                        Generation = generation,
-                        Id = StreamId,
-                        Amount = page
-                            .Events.Single()
-                            .Envelope.GetProperty("payload")
-                            .GetProperty("amount")
-                            .GetInt32(),
-                    }
-                );
-                return Task.CompletedTask;
-            }
-        );
-        Assert.Equal(
-            (null, null, null),
-            await ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
-        );
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await feed.ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        Assert.Equal(
-            ProjectionStatus.Activated,
-            (await feed.ActivateAsync("ledger", "v1", null, Token)).Status
-        );
-        Assert.Equal((null, null, null), await ObserveAsync(observer, "Ledger", "v1", Token));
-        Assert.Equal(
-            ("v1", null, null),
-            await ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
-        );
-
-        await using (var services = Services(connection, new CommitFault(committed)))
-        {
-            var result = await Feed(services).ProjectNextAsync(candidate, Limits, Token);
-            Assert.Equal(ProjectionStatus.Indeterminate, result.Status);
-            Assert.IsType<IOException>(result.Error);
-            Assert.Null(result.Page);
-        }
-
-        Assert.Equal(1, reducerCalls);
-        var observed = await ObserveAsync(observer, candidate.Name, candidate.Generation, Token);
-        Assert.Equal(
-            ("v1", committed ? candidate.DefinitionId : null, committed ? first.Next.Value : null),
-            observed
-        );
-        var output = await CandidateOutputAsync();
-        if (committed)
-            Assert.Equal(10, Assert.Single(output));
-        else
-            Assert.Empty(output);
-
-        Assert.Equal(
-            observed,
-            await ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
-        );
-        Assert.Equal(1, reducerCalls);
-
-        // Resuming is a separate mutating decision, not part of observation.
-        Assert.Equal(
-            committed ? ProjectionStatus.NoWork : ProjectionStatus.Applied,
-            (await feed.ProjectNextAsync(candidate, Limits, Token)).Status
-        );
-        Assert.Equal(committed ? 1 : 2, reducerCalls);
-        Assert.Equal(10, Assert.Single(await CandidateOutputAsync()));
-
-        async Task<int[]> CandidateOutputAsync()
-        {
-            await using var scope = fresh.CreateAsyncScope();
-            return await scope
-                .ServiceProvider.GetRequiredService<Views>()
-                .Set<LedgerView>()
-                .Where(x => x.Generation == candidate.Generation)
-                .Select(x => x.Amount)
-                .ToArrayAsync(Token);
-        }
-    }
-
-    [Fact]
-    public async Task NativeCheckpointFailureAfterProjectionSaveRollsBackBothAndFreshRecoveryWorks()
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await SqlAsync(
-            connection,
-            """
-            CREATE FUNCTION feed.fail_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN RAISE EXCEPTION 'injected native checkpoint failure'; END $$;
-            CREATE TRIGGER fail_checkpoint BEFORE UPDATE ON feed.projection_checkpoints FOR EACH ROW EXECUTE FUNCTION feed.fail_checkpoint();
-            """,
-            Token
-        );
-        await using var services = Services(connection);
-        var result = await Feed(services).ProjectNextAsync(Ledger(), Limits, Token);
-        Assert.Equal(ProjectionStatus.Failed, result.Status);
-        Assert.IsType<PostgresException>(result.Error);
-        await using (var scope = services.CreateAsyncScope())
-            Assert.Empty(
-                await scope
-                    .ServiceProvider.GetRequiredService<Views>()
-                    .Set<LedgerView>()
-                    .ToArrayAsync(Token)
-            );
-
-        await SqlAsync(
-            connection,
-            "DROP TRIGGER fail_checkpoint ON feed.projection_checkpoints",
-            Token
-        );
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
     }
 
     [Theory]
     [InlineData("ALTER TABLE app.ledger ENABLE ROW LEVEL SECURITY")]
     [InlineData("ALTER TABLE app.ledger ALTER COLUMN stream_id DROP NOT NULL")]
+    [InlineData("ALTER TABLE app.ledger ALTER COLUMN version TYPE text")]
     [InlineData(
         "ALTER TABLE app.reviews DROP CONSTRAINT reviews_pkey; ALTER TABLE app.reviews ADD PRIMARY KEY(id, tenant)"
     )]
     [InlineData(
-        "INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-000000000082', 2, 'ledger.adjusted', 1, '{}')"
+        "INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-000000000082', 2, 'ledger.adjusted', 1, now(), '{}')"
     )]
     public async Task UnsupportedNativeSourceShapeRollsBackInstallation(string change)
     {
-        string connection = await SetupAsync(install: false);
-        await SqlAsync(connection, change, Token);
-        await Assert.ThrowsAsync<PostgresException>(() => InstallAsync(connection, Token));
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(Token);
-        await using var query = new NpgsqlCommand(
-            "SELECT to_regclass('feed.feed_head') IS NULL",
-            session
+        string connection = await harness.CreateAsync(install: false);
+        await harness.SqlAsync(connection, change);
+        await Assert.ThrowsAsync<PostgresException>(() => harness.InstallAsync(connection));
+        Assert.Equal(
+            true,
+            await harness.ScalarAsync(connection, "SELECT to_regclass('feed.feed_head') IS NULL")
         );
-        Assert.Equal(true, await query.ExecuteScalarAsync(Token));
-    }
-
-    private async Task<string> SetupAsync(bool install = true)
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await SchemaAsync(connection, Token);
-        if (install)
-            await InstallAsync(connection, Token);
-
-        return connection;
     }
 
     [Theory]
@@ -306,51 +129,47 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         bool cancel
     )
     {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
         var settings = new NpgsqlConnectionStringBuilder(connection)
         {
             ApplicationName = "feed_activation_proof",
         };
-        await using var services = Services(settings.ConnectionString);
-        var feed = Feed(services);
-        await feed.ProjectNextAsync(Ledger(), Limits, Token);
-        await feed.ProjectNextAsync(Ledger("v2"), Limits, Token);
+        await using var services = harness.Services(settings.ConnectionString);
+        var runner = harness.Runner(services);
+        await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+        await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
         Assert.Equal(
-            ProjectionStatus.Activated,
-            (await feed.ActivateAsync("ledger", "v1", null, Token)).Status
+            ActivationStatus.Activated,
+            (await runner.ActivateAsync("ledger", "v1", null, Token)).Status
         );
-        await using var writer = new NpgsqlConnection(connection);
-        await writer.OpenAsync(Token);
+        await using var writer = await harness.OpenAsync(connection);
         await using var transaction = await writer.BeginTransactionAsync(Token);
-        await LedgerAsync(writer, transaction, 2, 5, Token);
+        await harness.LedgerAsync(transaction, 2, 5);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var activating = feed.ActivateAsync("ledger", "v2", "v1", cancellation.Token);
+        var activating = runner.ActivateAsync("ledger", "v2", "v1", cancellation.Token);
         await WaitNamedLockAsync(connection, Token);
         if (cancel)
         {
             await cancellation.CancelAsync();
-            Assert.Equal(ProjectionStatus.Cancelled, (await activating).Status);
+            Assert.Equal(ActivationStatus.Cancelled, (await activating).Status);
         }
 
         await transaction.CommitAsync(Token);
         if (!cancel)
-            Assert.Equal(ProjectionStatus.NotCaughtUp, (await activating).Status);
+            Assert.Equal(ActivationStatus.NotCaughtUp, (await activating).Status);
 
-        await using (var observer = new NpgsqlConnection(connection))
-        {
-            await observer.OpenAsync(Token);
-            await using var pointer = new NpgsqlCommand(
-                "SELECT generation FROM feed.projection_active WHERE name = 'ledger'",
-                observer
-            );
-            Assert.Equal("v1", await pointer.ExecuteScalarAsync(Token));
-        }
-
-        await feed.ProjectNextAsync(Ledger("v2"), Limits, Token);
         Assert.Equal(
-            ProjectionStatus.Activated,
-            (await feed.ActivateAsync("ledger", "v2", "v1", Token)).Status
+            "v1",
+            await harness.ScalarAsync(
+                connection,
+                "SELECT generation FROM feed.projection_active WHERE name = 'ledger'"
+            )
+        );
+        await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
+        Assert.Equal(
+            ActivationStatus.Activated,
+            (await runner.ActivateAsync("ledger", "v2", "v1", Token)).Status
         );
     }
 
@@ -361,17 +180,17 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task TwoOverlappingOperatorsWithTheSameExpectedPointerActivateOnce()
     {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using var services = Services(connection);
-        var feed = Feed(services);
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
         foreach (string generation in new[] { "v1", "v2", "v3" })
-            await feed.ProjectNextAsync(Ledger(generation), Limits, Token);
+            await runner.ProjectNextAsync(Ledger(generation), LedgerProjection, Limits, Token);
 
-        await feed.ActivateAsync("ledger", "v1", null, Token);
+        await runner.ActivateAsync("ledger", "v1", null, Token);
         await using var holder = new NpgsqlConnection(connection);
         await holder.OpenAsync(Token);
-        Task<ProjectionResult[]> results;
+        Task<ActivationResult[]> results;
         await using (var hold = await holder.BeginTransactionAsync(Token))
         {
             await using (
@@ -384,8 +203,8 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
                 await lockEntries.ExecuteNonQueryAsync(Token);
 
             results = Task.WhenAll(
-                feed.ActivateAsync("ledger", "v2", "v1", Token),
-                feed.ActivateAsync("ledger", "v3", "v1", Token)
+                runner.ActivateAsync("ledger", "v2", "v1", Token),
+                runner.ActivateAsync("ledger", "v3", "v1", Token)
             );
             await using var observer = new NpgsqlConnection(connection);
             await observer.OpenAsync(Token);
@@ -402,28 +221,28 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         }
 
         var outcomes = await results;
-        var winner = Assert.Single(outcomes, x => x.Status == ProjectionStatus.Activated);
-        Assert.Single(outcomes, x => x.Status == ProjectionStatus.Conflict);
-        await using var read = new NpgsqlConnection(connection);
-        await read.OpenAsync(Token);
-        await using var active = new NpgsqlCommand(
-            "SELECT generation FROM feed.projection_active WHERE name = 'ledger'",
-            read
-        );
+        var winner = Assert.Single(outcomes, x => x.Status == ActivationStatus.Activated);
+        Assert.Single(outcomes, x => x.Status == ActivationStatus.Conflict);
         string expected = ReferenceEquals(winner, outcomes[0]) ? "v2" : "v3";
-        Assert.Equal(expected, await active.ExecuteScalarAsync(Token));
+        Assert.Equal(
+            expected,
+            await harness.ScalarAsync(
+                connection,
+                "SELECT generation FROM feed.projection_active WHERE name = 'ledger'"
+            )
+        );
     }
 
     [Fact]
     public async Task ReaderStatementAcrossCutoverKeepsItsOriginalGenerationSnapshot()
     {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using var services = Services(connection);
-        var feed = Feed(services);
-        await feed.ProjectNextAsync(Ledger(), Limits, Token);
-        await feed.ProjectNextAsync(Ledger("v2"), Limits, Token);
-        await feed.ActivateAsync("ledger", "v1", null, Token);
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+        await runner.ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
+        await runner.ActivateAsync("ledger", "v1", null, Token);
         await using var gate = new NpgsqlConnection(connection);
         await gate.OpenAsync(Token);
         await using var transaction = await gate.BeginTransactionAsync(Token);
@@ -446,8 +265,8 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             // PostgreSQL has established this statement's snapshot before reaching the held lock.
             await FeedTests.WaitBlockedAsync(connection, observer.ProcessID, Token);
             Assert.Equal(
-                ProjectionStatus.Activated,
-                (await feed.ActivateAsync("ledger", "v2", "v1", Token)).Status
+                ActivationStatus.Activated,
+                (await runner.ActivateAsync("ledger", "v2", "v1", Token)).Status
             );
             await transaction.CommitAsync(Token);
             Assert.Equal(("v1", "v1", 10), await reading);
@@ -485,6 +304,70 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         }
     }
 
+    // The runner owns a fresh native context: one already enlisted in a distributed transaction is
+    // refused before the feed is touched.
+    [Fact]
+    public async Task TheRunnerRefusesAContextEnlistedInAnotherTransaction()
+    {
+        string connection = await harness.CreateAsync();
+        await using var native = new NpgsqlConnection(connection);
+        await native.OpenAsync(Token);
+        using var enlisted = new CommittableTransaction();
+        native.EnlistTransaction(enlisted);
+        await using (var insert = new NpgsqlCommand(NativeLedgerInsert, native))
+        {
+            insert.Parameters.AddWithValue("id", Guid.NewGuid());
+            insert.Parameters.AddWithValue("version", 1L);
+            await insert.ExecuteNonQueryAsync(Token);
+        }
+
+        await using var services = new ServiceCollection()
+            .AddScoped(_ =>
+            {
+                var context = new Views(
+                    new DbContextOptionsBuilder<Views>().UseNpgsql(native).Options
+                );
+                context.Database.EnlistTransaction(enlisted);
+                return context;
+            })
+            .BuildServiceProvider();
+        Assert.Null(Transaction.Current);
+        var refused = await harness
+            .Runner(services)
+            .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+        Assert.Equal(ProjectionTurnStatus.Failed, refused.Status);
+        Assert.Equal(
+            "Feed operations require a fresh native context.",
+            Assert.IsType<InvalidOperationException>(refused.Error).Message
+        );
+        enlisted.Rollback();
+        Assert.Empty((await harness.ReadAsync(connection, harness.Start, Limits)).Events);
+    }
+
+    private static async Task<(
+        NpgsqlConnection Session,
+        NpgsqlTransaction Transaction
+    )> NativeInsertAsync(string connection, long version)
+    {
+        var session = new NpgsqlConnection(connection);
+        await session.OpenAsync(Token);
+        var transaction = await session.BeginTransactionAsync(Token);
+        await using var insert = new NpgsqlCommand(NativeLedgerInsert, session, transaction);
+        insert.Parameters.AddWithValue("id", Guid.NewGuid());
+        insert.Parameters.AddWithValue("version", version);
+        await insert.ExecuteNonQueryAsync(Token);
+        return (session, transaction);
+    }
+
+    private static async Task TerminateAsync(string connection, int pid)
+    {
+        await using var admin = new NpgsqlConnection(connection);
+        await admin.OpenAsync(Token);
+        await using var terminate = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin);
+        terminate.Parameters.AddWithValue("pid", pid);
+        Assert.True((bool)(await terminate.ExecuteScalarAsync(Token))!);
+    }
+
     private static async Task WaitNamedLockAsync(string connection, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -502,462 +385,5 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 
             await Task.Delay(20, deadline.Token);
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CleanupFailurePreservesAcknowledgedCommitOrOriginalFailureAndDiscardsContext(
-        bool apply
-    )
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using var services = Services(connection);
-        var feed = new PostgresEventFeed<Views>(
-            new CleanupScopes(services.GetRequiredService<IServiceScopeFactory>()),
-            Location
-        );
-        Views? captured = null;
-        var reducer = ProjectionFixture.Create<Views>(
-            "ledger",
-            "v1",
-            "ledger-v1",
-            (database, generation, _, _) =>
-            {
-                captured = database;
-                if (!apply)
-                    throw new InvalidOperationException("owned poison reader");
-
-                database.Add(
-                    new LedgerView
-                    {
-                        Generation = generation,
-                        Id = StreamId,
-                        Amount = 10,
-                    }
-                );
-                return Task.CompletedTask;
-            }
-        );
-        var result = await feed.ProjectNextAsync(reducer, Limits, Token);
-        Assert.Equal(apply ? ProjectionStatus.Applied : ProjectionStatus.Failed, result.Status);
-        if (apply)
-            Assert.IsType<IOException>(result.Error);
-        else
-            Assert.Equal(2, Assert.IsType<AggregateException>(result.Error).InnerExceptions.Count);
-
-        Assert.NotNull(captured);
-        Assert.Throws<ObjectDisposedException>(() => captured.ChangeTracker.Entries().ToArray());
-        Assert.Equal(
-            apply ? ProjectionStatus.NoWork : ProjectionStatus.Applied,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ActivationCommitUncertaintyCanBeInspectedWhileAnAppendHoldsTheHead(
-        bool committed
-    )
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        string observer = await CreateProjectionObserverAsync(connection);
-        await using var services = Services(connection);
-        var feed = Feed(services);
-        var candidate = Ledger("v2", "ledger-inspection-v2");
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await feed.ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        var projected = await feed.ProjectNextAsync(candidate, Limits, Token);
-        Assert.Equal(ProjectionStatus.Applied, projected.Status);
-        string cursor = Assert.IsType<FeedPage>(projected.Page).Next.Value;
-        Assert.Equal(
-            ProjectionStatus.Activated,
-            (await feed.ActivateAsync(candidate.Name, "v1", null, Token)).Status
-        );
-
-        await using (var failing = Services(connection, new CommitFault(committed)))
-        {
-            var result = await Feed(failing)
-                .ActivateAsync(candidate.Name, candidate.Generation, "v1", Token);
-            Assert.Equal(ProjectionStatus.Indeterminate, result.Status);
-            Assert.IsType<IOException>(result.Error);
-        }
-
-        await using var writer = new NpgsqlConnection(connection);
-        await writer.OpenAsync(Token);
-        await using var transaction = await writer.BeginTransactionAsync(Token);
-        await LedgerAsync(writer, transaction, 2, 5, Token);
-        // The insert has acquired the feed-head lock; inspect before ending this transaction.
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
-        var observed = await ObserveAsync(
-            observer,
-            candidate.Name,
-            candidate.Generation,
-            deadline.Token
-        );
-        deadline.Token.ThrowIfCancellationRequested();
-        Assert.Equal((committed ? "v2" : "v1", candidate.DefinitionId, cursor), observed);
-        if (committed)
-            await transaction.CommitAsync(Token);
-        else
-            await transaction.RollbackAsync(Token);
-
-        Assert.Equal(
-            observed,
-            await ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
-        );
-
-        // A cutover retry is separate from inspection, even when it reports AlreadyActive.
-        Assert.Equal(
-            committed ? ProjectionStatus.AlreadyActive : ProjectionStatus.Activated,
-            (await feed.ActivateAsync(candidate.Name, candidate.Generation, "v1", Token)).Status
-        );
-        if (committed)
-        {
-            Assert.Equal(
-                ProjectionStatus.Applied,
-                (await feed.ProjectNextAsync(Ledger("v3"), Limits, Token)).Status
-            );
-            Assert.Equal(
-                ProjectionStatus.Activated,
-                (await feed.ActivateAsync(candidate.Name, "v3", "v2", Token)).Status
-            );
-            // v3 supersedes the observed v2 cutover; it does not tell us that v2 failed.
-            Assert.Equal(
-                ("v3", candidate.DefinitionId, cursor),
-                await ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
-            );
-        }
-    }
-
-    private static async Task<string> CreateProjectionObserverAsync(string connection)
-    {
-        // Both interpolated values are test-local; the variable parts are hexadecimal digits.
-        string role = $"projection_observer_{Guid.NewGuid():N}";
-        string password = Guid.NewGuid().ToString("N");
-        await SqlAsync(
-            connection,
-            $"""
-            CREATE ROLE {role} LOGIN PASSWORD '{password}';
-            GRANT USAGE ON SCHEMA "feed" TO {role};
-            GRANT SELECT (name, generation) ON "feed".projection_active TO {role};
-            GRANT SELECT (name, generation, definition, cursor) ON "feed".projection_checkpoints TO {role};
-            """,
-            Token
-        );
-        return new NpgsqlConnectionStringBuilder(connection)
-        {
-            Username = role,
-            Password = password,
-        }.ConnectionString;
-    }
-
-    private static async Task<(string? Active, string? Definition, string? Cursor)> ObserveAsync(
-        string connection,
-        string name,
-        string generation,
-        CancellationToken token
-    )
-    {
-        await using var session = new NpgsqlConnection(connection);
-        await session.OpenAsync(token);
-        await using var query = new NpgsqlCommand(
-            """
-            SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor
-            FROM (VALUES ($1::text, $2::text)) AS requested(name, generation)
-            LEFT JOIN "feed".projection_active AS a ON a.name = requested.name
-            LEFT JOIN "feed".projection_checkpoints AS c
-                ON c.name = requested.name AND c.generation = requested.generation;
-            """,
-            session
-        );
-        query.Parameters.Add(new NpgsqlParameter { Value = name });
-        query.Parameters.Add(new NpgsqlParameter { Value = generation });
-        await using var reader = await query.ExecuteReaderAsync(token);
-        Assert.True(await reader.ReadAsync(token));
-        var state = (ReadOptional(0), ReadOptional(1), ReadOptional(2));
-        Assert.False(await reader.ReadAsync(token));
-        return state;
-
-        string? ReadOptional(int column) =>
-            reader.IsDBNull(column) ? null : reader.GetString(column);
-    }
-
-    private sealed class CleanupScopes(IServiceScopeFactory inner) : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new CleanupScope(inner.CreateScope());
-
-        private sealed class CleanupScope(IServiceScope scope) : IServiceScope, IAsyncDisposable
-        {
-            public IServiceProvider ServiceProvider => scope.ServiceProvider;
-
-            public void Dispose()
-            {
-                scope.Dispose();
-                throw new IOException("owned scope cleanup failure");
-            }
-
-            public async ValueTask DisposeAsync()
-            {
-                if (scope is IAsyncDisposable asynchronous)
-                    await asynchronous.DisposeAsync();
-                else
-                    scope.Dispose();
-
-                throw new IOException("owned scope cleanup failure");
-            }
-        }
-    }
-
-    private sealed class CommitFault(bool accepted) : DbTransactionInterceptor
-    {
-        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
-            DbTransaction transaction,
-            TransactionEventData eventData,
-            InterceptionResult result,
-            CancellationToken cancellationToken = default
-        ) =>
-            accepted
-                ? ValueTask.FromResult(result)
-                : ValueTask.FromException<InterceptionResult>(
-                    new IOException("Commit acknowledgment unavailable before provider call.")
-                );
-
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        ) =>
-            Task.FromException(
-                new IOException("Commit acknowledgment lost after provider completion.")
-            );
-    }
-
-    // An idle turn has nothing to retain: it neither rewrites the checkpoint row nor commits.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task IdleTurnsLeaveTheCheckpointRowUnwrittenAndCommitNothing(bool facts)
-    {
-        string connection = await SetupAsync();
-        if (facts)
-            await LedgerAsync(connection, 1, 10, Token);
-
-        await using var services = Services(connection);
-        Assert.Equal(
-            facts ? ProjectionStatus.Applied : ProjectionStatus.NoWork,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        string? written = await CheckpointVersionAsync();
-        Assert.NotNull(written);
-
-        Assert.Equal(
-            ProjectionStatus.NoWork,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        Assert.Equal(written, await CheckpointVersionAsync());
-
-        await using (var faulted = Services(connection, new CommitFault(false)))
-        {
-            var idle = await Feed(faulted).ProjectNextAsync(Ledger(), Limits, Token);
-            Assert.Null(idle.Error);
-            Assert.Equal(ProjectionStatus.NoWork, idle.Status);
-        }
-
-        Assert.Equal(written, await CheckpointVersionAsync());
-
-        await LedgerAsync(connection, facts ? 2 : 1, 5, Token);
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        Assert.NotEqual(written, await CheckpointVersionAsync());
-
-        async Task<string?> CheckpointVersionAsync()
-        {
-            await using var session = new NpgsqlConnection(connection);
-            await session.OpenAsync(Token);
-            await using var query = new NpgsqlCommand(
-                "SELECT xmin::text FROM feed.projection_checkpoints WHERE name = 'ledger' AND generation = 'v1'",
-                session
-            );
-            return await query.ExecuteScalarAsync(Token) as string;
-        }
-    }
-
-    [Theory]
-    [InlineData("suppress")]
-    [InlineData("detach")]
-    public async Task SuppressedProjectionSaveCannotAdvanceCheckpoint(string omission)
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using (var suppressed = Services(connection, new SuppressProjectionSave(omission)))
-            Assert.Equal(
-                ProjectionStatus.Failed,
-                (await Feed(suppressed).ProjectNextAsync(Ledger(), Limits, Token)).Status
-            );
-
-        await using var fresh = Services(connection);
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await Feed(fresh).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        await using var scope = fresh.CreateAsyncScope();
-        Assert.Equal(
-            10,
-            (
-                await scope
-                    .ServiceProvider.GetRequiredService<Views>()
-                    .Set<LedgerView>()
-                    .SingleAsync(Token)
-            ).Amount
-        );
-    }
-
-    // The turn trusts the context's save. It refuses only one that returns with the staged writes
-    // still pending or detached; an interceptor that accepts changes or rolls a savepoint back is
-    // the consumer's own code and is not detected.
-    private sealed class SuppressProjectionSave(string omission) : SaveChangesInterceptor
-    {
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData,
-            InterceptionResult<int> result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (omission == "suppress")
-                return ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
-
-            foreach (var entry in eventData.Context!.ChangeTracker.Entries().ToArray())
-                entry.State = EntityState.Detached;
-            return ValueTask.FromResult(result);
-        }
-    }
-
-    [Fact]
-    public async Task ExplicitlyEnlistedAndAlreadyOpenReadContextsCannotExposeTheirUncommittedCapture()
-    {
-        string connection = await SetupAsync();
-        await using var native = new NpgsqlConnection(connection);
-        await native.OpenAsync(Token);
-        using var enlisted = new System.Transactions.CommittableTransaction();
-        native.EnlistTransaction(enlisted);
-        await using (
-            var insert = new NpgsqlCommand(
-                """
-                INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091',
-                    '00000000-0000-0000-0000-000000000082', 1, 'ledger.adjusted', 1, '{"amount":10}')
-                """,
-                native
-            )
-        )
-            await insert.ExecuteNonQueryAsync(Token);
-
-        await using var services = new ServiceCollection()
-            .AddScoped(_ =>
-            {
-                var context = new Views(
-                    new DbContextOptionsBuilder<Views>().UseNpgsql(native).Options
-                );
-                context.Database.EnlistTransaction(enlisted);
-                return context;
-            })
-            .BuildServiceProvider();
-        Assert.Null(System.Transactions.Transaction.Current);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Feed(services).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token)
-        );
-        Assert.Equal(
-            ProjectionStatus.Failed,
-            (await Feed(services).ProjectNextAsync(Ledger(), Limits, Token)).Status
-        );
-        enlisted.Rollback();
-        await using var fresh = Services(connection);
-        Assert.Empty(
-            (await Feed(fresh).ReadAsync(FeedCursor.Start(Location.FeedId), Limits, Token)).Events
-        );
-    }
-
-    [Fact]
-    public async Task NativeProjectionDeletionCommitsWithItsCheckpoint()
-    {
-        string connection = await SetupAsync();
-        await LedgerAsync(connection, 1, 10, Token);
-        await using var services = Services(connection);
-        await Feed(services).ProjectNextAsync(Ledger(), Limits, Token);
-        await LedgerAsync(connection, 2, 5, Token);
-        var remove = ProjectionFixture.Create<Views>(
-            "ledger",
-            "v1",
-            "ledger-v1",
-            async (db, _, _, ct) => db.Remove(await db.Set<LedgerView>().SingleAsync(ct))
-        );
-        // A suppressed save leaves the deletion pending, so it cannot advance the checkpoint.
-        await using (var suppressed = Services(connection, new SuppressProjectionSave("suppress")))
-            Assert.Equal(
-                ProjectionStatus.Failed,
-                (await Feed(suppressed).ProjectNextAsync(remove, Limits, Token)).Status
-            );
-
-        Assert.Equal(
-            ProjectionStatus.Applied,
-            (await Feed(services).ProjectNextAsync(remove, Limits, Token)).Status
-        );
-        Assert.Equal(
-            ProjectionStatus.NoWork,
-            (await Feed(services).ProjectNextAsync(remove, Limits, Token)).Status
-        );
-    }
-
-    [Fact]
-    public async Task LargestSupportedEscapedKeysReturnARestorableIntraBatchCursor()
-    {
-        string connection = await SetupAsync(install: false);
-        await SqlAsync(
-            connection,
-            "CREATE TABLE app.large(id text PRIMARY KEY, stream text NOT NULL, version bigint NOT NULL)",
-            Token
-        );
-        await using (var native = new NpgsqlConnection(connection))
-        {
-            await native.OpenAsync(Token);
-            await using var transaction = await native.BeginTransactionAsync(Token);
-            await using var install = new NpgsqlCommand(
-                EventFeedInstallation.Create(
-                    Location,
-                    [new EventFeedSource("large", "app", "large", ["stream"], "version", ["id"])]
-                ),
-                native,
-                transaction
-            );
-            await install.ExecuteNonQueryAsync(Token);
-            await using var insert = new NpgsqlCommand(
-                "INSERT INTO app.large VALUES(repeat('<', 500), repeat('<', 500), 1), (repeat('>', 500), repeat('<', 500), 2)",
-                native,
-                transaction
-            );
-            await insert.ExecuteNonQueryAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var services = Services(connection);
-        var feed = Feed(services);
-        var first = await feed.ReadAsync(
-            FeedCursor.Start(Location.FeedId),
-            new(1, 1024 * 1024),
-            Token
-        );
-        Assert.True(first.HasMore);
-        Assert.True(first.Next.Value.Length > 8192);
-        var second = await feed.ReadAsync(FeedCursor.Parse(first.Next.Value), Limits, Token);
-        Assert.Equal(2, Assert.Single(second.Events).Version);
-        Assert.False(second.HasMore);
     }
 }

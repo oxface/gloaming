@@ -64,7 +64,7 @@ due-intent generation, relevance and receiver policy.
   optional RabbitMQ session lifecycle; a generic local-handoff runtime.
 - A safe replay cursor or snapshot boundary from dispatch order or retained delivery rows; the
   separately selected
-  [EventSourcing PostgreSQL feed](../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+  [EventSourcing committed feed](../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
   supplies a committed feed.
 - Encryption or secrets handling, baggage or initiator propagation, tenancy admission, generic
   workflow or timeout orchestration, cross-module transactions, rollout orchestration and an

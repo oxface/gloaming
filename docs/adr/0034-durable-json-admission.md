@@ -223,7 +223,7 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   `StoredEventRecord`, plus any consumer columns, so a budget above about 10 MiB can admit
   events that no page holds. With exponent notation, which renders up to about 7.6 times as
   long, that threshold falls to about 2 MiB
-  ([feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md#explicit-reads-and-turns)).
+  ([PostgreSQL feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)).
 - On PostgreSQL the budget bounds the text written, and the expansion bound limits what every
   read renders from it: at most about 7.6 times the text. A store budget above about 134 MiB can
   therefore admit a row whose rendering passes PostgreSQL's 1 GB text limit and fails every read.

@@ -1,4 +1,4 @@
-using Gloaming.EventSourcing.EntityFrameworkCore.Postgres;
+using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,10 +19,9 @@ public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
     [InlineData("saved")]
     public async Task ProcessDeathRecoversProjectionRowsAndRetainedProgressTogether(string phase)
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await SchemaAsync(connection, Token);
-        await InstallAsync(connection, Token);
-        await LedgerAsync(connection, 1, 10, Token);
+        var harness = new PostgresFeedHarness(postgres);
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
         await using var child = new ChildHost(
             typeof(FeedProof.Application).Assembly,
             new Dictionary<string, string> { ["FEED_CONNECTION"] = connection },
@@ -30,9 +29,11 @@ public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
         );
         await child.WaitForOutputAsync(phase.ToUpperInvariant(), Token);
         await child.KillAsync(Token);
-        await using var services = Services(connection);
-        var result = await Feed(services).ProjectNextAsync(Ledger(), new(32, 1024 * 1024), Token);
-        Assert.Equal(ProjectionStatus.Applied, result.Status);
+        await using var services = harness.Services(connection);
+        var result = await harness
+            .Runner(services)
+            .ProjectNextAsync(Ledger(), LedgerProjection, new(32, 1024 * 1024), Token);
+        Assert.Equal(ProjectionTurnStatus.Applied, result.Status);
         await using var scope = services.CreateAsyncScope();
         Assert.Equal(
             10,

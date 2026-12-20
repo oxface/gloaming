@@ -86,5 +86,5 @@ regeneration are supplied by the EventSourcing adapter as explicit maintenance.
 - Appending, saving, transactions, retry and publication.
 - A committed feed or secondary projector: range success establishes neither excluded history
   nor global progress. The separately selected
-  [PostgreSQL feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+  [committed feed](../../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
   supplies both.

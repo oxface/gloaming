@@ -1,7 +1,9 @@
 # Event-sourced aggregate bookkeeping
 
-This package-free core supports one bounded event-append capability. It has no EF, JSON,
-codec, tenancy, hosting or module dependency. The write contract is
+This package-free core supports one bounded event-append capability and holds the
+[committed feed contract](#committed-event-feed-contract). It has no EF, codec, tenancy, hosting
+or module dependency; only the feed contract uses the shared framework's System.Text.Json and
+ADO.NET base types. The write contract is
 `IEventSourcedAggregate<TEvent>`: Id, captured ExpectedVersion, proposed Version and ordered
 PendingEvents. Implementing it is required for the EF appender; inheriting the supplied
 `EventSourcedAggregate<TState, TEvent>` is optional. `TEvent` is any reference type, typically
@@ -69,6 +71,95 @@ Exceptions from consumer `Evolve` and `ValidateCandidate` propagate unchanged.
 See the [EF store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md),
 [consumer aggregate](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
 and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
+
+## Committed event feed contract
+
+The package also holds the committed feed's database-neutral contract: a feed over a fixed set of
+consumer source tables that serves committed multi-stream reads, runs bounded transactional
+projection turns and conditionally activates a projection generation. Each database package
+implements it: [PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md) and
+[SQLite](../Gloaming.EventSourcing.Sqlite/README.md). `EventFeed` is an abstract base: it holds
+the read, turn and activation sequences once, and each database package supplies their statements
+as protected steps. Those steps are public surface but not an extension point: only Gloaming's
+database packages derive `EventFeed`.
+
+**Sources and the canonical envelope.** An `EventFeedSource` names an append-only table, its
+declared `EventFeedColumn`s (one to 32), its complete stream key, its positive integer version
+column and its complete primary key in declared order (one to eight columns each). Keys and the
+version must be declared columns; key columns are text, UUID or integer, the version integer.
+`EventFeedLocation(schema, feedId)` places the feed's own tables and names its permanent
+identity. Schema, table, source and column names are nonblank identifiers of at most 63 ASCII
+letters, digits or underscores, starting with a letter or underscore; the constructors throw
+`ArgumentException` for the affected parameter otherwise.
+
+Capture is a trigger on every database: each committed insert into a source is copied with no
+application registration, so a writer cannot bypass the feed short of removing or disabling the
+installed trigger. Each captured row
+becomes one envelope, a JSON object holding exactly the declared columns, each rendered by its
+`EventFeedColumnType` in the same form on every database:
+
+| Type | Envelope value |
+| --- | --- |
+| `Text` | JSON string |
+| `WholeNumber` | JSON number, a 64-bit signed integer |
+| `Uuid` | JSON string, lower-case hyphenated |
+| `Timestamp` | JSON string in UTC with six fractional digits, `2026-12-20T01:02:03.123456Z`; PostgreSQL stores microseconds, rounding finer text input, and SQLite truncates finer stored digits |
+| `Json` | the document as a JSON value; a database may normalize its whitespace, member order and number spelling, and PostgreSQL keeps only the last of repeated member names, so producers must not repeat them |
+
+A reducer that reads only the envelope therefore runs unchanged on every database. `FeedEvent`
+also carries its source name, stream key and event key as JSON arrays, its version and its feed
+position. Undeclared columns are not captured.
+
+**Reads.** `ReadAsync(connection, transaction, cursor, limits)` runs on the caller's open
+connection, optionally inside one of its transactions, and reads head and entries in one
+snapshot. The transaction must not have captured rows it has not committed: PostgreSQL throws
+`InvalidOperationException`, and SQLite returns them. `FeedLimits` bounds a page to 1 to 4,096 events and 1 byte to 16 MiB of envelope text,
+counted in UTF-8, and throws `ArgumentOutOfRangeException` outside those ranges. An oversized
+first event throws `FeedEventTooLargeException` with its identity and size, and no progress.
+Envelopes nest at most 65 containers, a 64-level payload inside the envelope object; a deeper
+retained envelope throws `JsonException`. `FeedCursor.Start(feedId)` starts at the beginning, a
+page's `Next` resumes after it, and `FeedCursor.Parse` restores a persisted `Value`; it throws
+`ArgumentException` for a null or blank value and `FormatException` for any other value that is
+not a v1 cursor. A cursor is opaque progress, not
+authority: accepting a caller-chosen cursor can skip facts. A cursor of another feed identity is
+refused with `ArgumentException`.
+
+**Turns.** `ProjectNextAsync(transaction, generation, projection, limits)` runs one projection
+turn on the caller's open transaction. It locks the generation against competing turns, creates
+its checkpoint at Start on the first turn, refuses a retained different `DefinitionId`, reads one
+page after the checkpoint, calls the consumer's `IProjection.ApplyAsync` with the same
+transaction when the page holds events, and advances the checkpoint exactly. It returns `Applied`
+with the page, also an empty one when the turn created the checkpoint or moved it past empty
+positions; `NoWork` when the checkpoint already sat at the head; or, on PostgreSQL, `Busy` when
+another turn or an activation holds the generation. The caller commits only an `Applied` result
+and rolls back every other status or exception; `NoWork` and `Busy` wrote nothing. A reducer writes output qualified
+by the generation in the turn's transaction; it must not end the transaction, append source facts
+or perform external effects, and it may run again after a rollback. `ProjectionGeneration`
+names, generations and definition identities are nonblank, at most 256 characters and contain no
+NUL.
+
+**Activation.** `ActivateAsync(transaction, name, generation, expectedActiveGeneration)` fences
+source writers, checks that no retained fact lies after the candidate's checkpoint and changes
+the active pointer only when it names the expected generation. It returns `Activated`,
+`AlreadyActive` (even after later appends), `NotCaughtUp`, `Conflict` or, on PostgreSQL while a
+turn or another activation of the candidate holds its lock, `Busy`; commit only `Activated`. Readers join the pointer and
+generation-qualified output in one statement, or one stable snapshot.
+
+The [EF projection runner](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
+owns the scope, context, transaction, save and commit of a turn or activation for EF reducers,
+and reports `Failed`, `Cancelled` and `Indeterminate`; without EF, the caller owns them.
+
+| Guarantee | PostgreSQL | SQLite |
+| --- | --- | --- |
+| Feed position | One per committed source transaction | One per captured row |
+| Publication order | Commit order behind a head-row lock held until commit | Insert order under the single database writer |
+| Stream order | Left to the source's constraints | Capture refuses any version but the stream's next |
+| Competing turn of a generation | `Busy` at once | Waits for the write lock, then the driver's busy error |
+| A running turn or activation | Excludes only its generation; activation fences capturing writers until its transaction ends | Holds the database writer: every writer waits |
+| Row-level security | Sources must not use it | Not applicable |
+
+Both feeds are proven by one [shared behaviour suite](../tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj),
+derived once by each database's test project.
 
 ## Not supported
 

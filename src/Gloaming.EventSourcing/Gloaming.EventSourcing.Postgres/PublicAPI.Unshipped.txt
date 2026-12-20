@@ -1,0 +1,6 @@
+#nullable enable
+Gloaming.EventSourcing.Postgres.PostgresEventFeed
+Gloaming.EventSourcing.Postgres.PostgresEventFeed.PostgresEventFeed(Gloaming.EventSourcing.EventFeedLocation! location) -> void
+Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema
+const Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema.MaxSources = 32 -> int
+static Gloaming.EventSourcing.Postgres.PostgresEventFeedSchema.Create(Gloaming.EventSourcing.EventFeedLocation! location, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedSource!>! sources) -> string!

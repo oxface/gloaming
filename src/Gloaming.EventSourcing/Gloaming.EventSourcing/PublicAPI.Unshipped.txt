@@ -51,3 +51,231 @@ Gloaming.EventSourcing.StreamVersionMismatchException
 Gloaming.EventSourcing.StreamVersionMismatchException.Actual.get -> long?
 Gloaming.EventSourcing.StreamVersionMismatchException.Expected.get -> long
 Gloaming.EventSourcing.StreamVersionMismatchException.StreamVersionMismatchException(long expected, long? actual) -> void
+abstract Gloaming.EventSourcing.EventFeed.AdvanceCheckpointAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, string! definitionId, string! afterCursor, string! nextCursor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.EventSourcing.EventFeed.FenceAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.RetainedFeedHead?>!
+abstract Gloaming.EventSourcing.EventFeed.HasEntriesAfterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.EventSourcing.FeedCursor! cursor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.EventSourcing.EventFeed.ReadActiveAsync(System.Data.Common.DbTransaction! transaction, string! name, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<string?>!
+abstract Gloaming.EventSourcing.EventFeed.ReadCheckpointAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.RetainedCheckpoint?>!
+abstract Gloaming.EventSourcing.EventFeed.ReadRetainedAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction? transaction, Gloaming.EventSourcing.FeedCursor! after, Gloaming.EventSourcing.FeedLimits! limits, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.RetainedFeedPage!>!
+abstract Gloaming.EventSourcing.EventFeed.RequireTransaction(System.Data.Common.DbTransaction! transaction) -> void
+abstract Gloaming.EventSourcing.EventFeed.StartCheckpointAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, string! definitionId, string! cursor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.EventSourcing.EventFeed.TryLockAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.EventSourcing.EventFeed.WriteActiveAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.EventSourcing.EventFeed
+Gloaming.EventSourcing.EventFeed.ActivateAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, string? expectedActiveGeneration, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.ActivationResult!>!
+Gloaming.EventSourcing.EventFeed.EventFeed(Gloaming.EventSourcing.EventFeedLocation! location) -> void
+Gloaming.EventSourcing.EventFeed.Location.get -> Gloaming.EventSourcing.EventFeedLocation!
+Gloaming.EventSourcing.EventFeed.ProjectNextAsync(System.Data.Common.DbTransaction! transaction, Gloaming.EventSourcing.ProjectionGeneration! generation, Gloaming.EventSourcing.IProjection! projection, Gloaming.EventSourcing.FeedLimits! limits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.ProjectionTurnResult!>!
+Gloaming.EventSourcing.EventFeed.ReadAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction? transaction, Gloaming.EventSourcing.FeedCursor! after, Gloaming.EventSourcing.FeedLimits! limits, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.FeedPage!>!
+Gloaming.EventSourcing.RetainedCheckpoint
+Gloaming.EventSourcing.RetainedCheckpoint.<Clone>$() -> Gloaming.EventSourcing.RetainedCheckpoint!
+Gloaming.EventSourcing.RetainedCheckpoint.Cursor.get -> string!
+Gloaming.EventSourcing.RetainedCheckpoint.Cursor.init -> void
+Gloaming.EventSourcing.RetainedCheckpoint.Deconstruct(out string! DefinitionId, out string! Cursor) -> void
+Gloaming.EventSourcing.RetainedCheckpoint.DefinitionId.get -> string!
+Gloaming.EventSourcing.RetainedCheckpoint.DefinitionId.init -> void
+Gloaming.EventSourcing.RetainedCheckpoint.Equals(Gloaming.EventSourcing.RetainedCheckpoint? other) -> bool
+Gloaming.EventSourcing.RetainedCheckpoint.RetainedCheckpoint(string! DefinitionId, string! Cursor) -> void
+Gloaming.EventSourcing.RetainedFeedEntry
+Gloaming.EventSourcing.RetainedFeedEntry.<Clone>$() -> Gloaming.EventSourcing.RetainedFeedEntry!
+Gloaming.EventSourcing.RetainedFeedEntry.Deconstruct(out long Position, out string! Source, out string! StreamKey, out long Version, out string! EventKey, out string? Envelope, out long EnvelopeBytes) -> void
+Gloaming.EventSourcing.RetainedFeedEntry.EnvelopeBytes.get -> long
+Gloaming.EventSourcing.RetainedFeedEntry.EnvelopeBytes.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.Envelope.get -> string?
+Gloaming.EventSourcing.RetainedFeedEntry.Envelope.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.Equals(Gloaming.EventSourcing.RetainedFeedEntry? other) -> bool
+Gloaming.EventSourcing.RetainedFeedEntry.EventKey.get -> string!
+Gloaming.EventSourcing.RetainedFeedEntry.EventKey.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.Position.get -> long
+Gloaming.EventSourcing.RetainedFeedEntry.Position.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.RetainedFeedEntry(long Position, string! Source, string! StreamKey, long Version, string! EventKey, string? Envelope, long EnvelopeBytes) -> void
+Gloaming.EventSourcing.RetainedFeedEntry.Source.get -> string!
+Gloaming.EventSourcing.RetainedFeedEntry.Source.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.StreamKey.get -> string!
+Gloaming.EventSourcing.RetainedFeedEntry.StreamKey.init -> void
+Gloaming.EventSourcing.RetainedFeedEntry.Version.get -> long
+Gloaming.EventSourcing.RetainedFeedEntry.Version.init -> void
+Gloaming.EventSourcing.RetainedFeedHead
+Gloaming.EventSourcing.RetainedFeedHead.<Clone>$() -> Gloaming.EventSourcing.RetainedFeedHead!
+Gloaming.EventSourcing.RetainedFeedHead.Deconstruct(out int Protocol, out System.Guid FeedId, out long Position) -> void
+Gloaming.EventSourcing.RetainedFeedHead.Equals(Gloaming.EventSourcing.RetainedFeedHead? other) -> bool
+Gloaming.EventSourcing.RetainedFeedHead.FeedId.get -> System.Guid
+Gloaming.EventSourcing.RetainedFeedHead.FeedId.init -> void
+Gloaming.EventSourcing.RetainedFeedHead.Position.get -> long
+Gloaming.EventSourcing.RetainedFeedHead.Position.init -> void
+Gloaming.EventSourcing.RetainedFeedHead.Protocol.get -> int
+Gloaming.EventSourcing.RetainedFeedHead.Protocol.init -> void
+Gloaming.EventSourcing.RetainedFeedHead.RetainedFeedHead(int Protocol, System.Guid FeedId, long Position) -> void
+Gloaming.EventSourcing.RetainedFeedPage
+Gloaming.EventSourcing.RetainedFeedPage.<Clone>$() -> Gloaming.EventSourcing.RetainedFeedPage!
+Gloaming.EventSourcing.RetainedFeedPage.Deconstruct(out Gloaming.EventSourcing.RetainedFeedHead? Head, out System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.RetainedFeedEntry!>! Entries) -> void
+Gloaming.EventSourcing.RetainedFeedPage.Entries.get -> System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.RetainedFeedEntry!>!
+Gloaming.EventSourcing.RetainedFeedPage.Entries.init -> void
+Gloaming.EventSourcing.RetainedFeedPage.Equals(Gloaming.EventSourcing.RetainedFeedPage? other) -> bool
+Gloaming.EventSourcing.RetainedFeedPage.Head.get -> Gloaming.EventSourcing.RetainedFeedHead?
+Gloaming.EventSourcing.RetainedFeedPage.Head.init -> void
+Gloaming.EventSourcing.RetainedFeedPage.RetainedFeedPage(Gloaming.EventSourcing.RetainedFeedHead? Head, System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.RetainedFeedEntry!>! Entries) -> void
+override Gloaming.EventSourcing.RetainedCheckpoint.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.RetainedCheckpoint.GetHashCode() -> int
+override Gloaming.EventSourcing.RetainedCheckpoint.ToString() -> string!
+override Gloaming.EventSourcing.RetainedFeedEntry.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.RetainedFeedEntry.GetHashCode() -> int
+override Gloaming.EventSourcing.RetainedFeedEntry.ToString() -> string!
+override Gloaming.EventSourcing.RetainedFeedHead.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.RetainedFeedHead.GetHashCode() -> int
+override Gloaming.EventSourcing.RetainedFeedHead.ToString() -> string!
+override Gloaming.EventSourcing.RetainedFeedPage.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.RetainedFeedPage.GetHashCode() -> int
+override Gloaming.EventSourcing.RetainedFeedPage.ToString() -> string!
+static Gloaming.EventSourcing.RetainedCheckpoint.operator ==(Gloaming.EventSourcing.RetainedCheckpoint? left, Gloaming.EventSourcing.RetainedCheckpoint? right) -> bool
+static Gloaming.EventSourcing.RetainedCheckpoint.operator !=(Gloaming.EventSourcing.RetainedCheckpoint? left, Gloaming.EventSourcing.RetainedCheckpoint? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedEntry.operator ==(Gloaming.EventSourcing.RetainedFeedEntry? left, Gloaming.EventSourcing.RetainedFeedEntry? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedEntry.operator !=(Gloaming.EventSourcing.RetainedFeedEntry? left, Gloaming.EventSourcing.RetainedFeedEntry? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedHead.operator ==(Gloaming.EventSourcing.RetainedFeedHead? left, Gloaming.EventSourcing.RetainedFeedHead? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedHead.operator !=(Gloaming.EventSourcing.RetainedFeedHead? left, Gloaming.EventSourcing.RetainedFeedHead? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedPage.operator ==(Gloaming.EventSourcing.RetainedFeedPage? left, Gloaming.EventSourcing.RetainedFeedPage? right) -> bool
+static Gloaming.EventSourcing.RetainedFeedPage.operator !=(Gloaming.EventSourcing.RetainedFeedPage? left, Gloaming.EventSourcing.RetainedFeedPage? right) -> bool
+const Gloaming.EventSourcing.EventFeedSource.MaxColumns = 32 -> int
+const Gloaming.EventSourcing.EventFeedSource.MaxKeyColumns = 8 -> int
+Gloaming.EventSourcing.EventFeedColumn
+Gloaming.EventSourcing.EventFeedColumn.EventFeedColumn(string! name, Gloaming.EventSourcing.EventFeedColumnType type) -> void
+Gloaming.EventSourcing.EventFeedColumn.Name.get -> string!
+Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumn.Type.get -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumnType.WholeNumber = 2 -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumnType.Json = 5 -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumnType.Text = 1 -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumnType.Timestamp = 4 -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedColumnType.Uuid = 3 -> Gloaming.EventSourcing.EventFeedColumnType
+Gloaming.EventSourcing.EventFeedLocation
+Gloaming.EventSourcing.EventFeedLocation.EventFeedLocation(string! schema, System.Guid feedId) -> void
+Gloaming.EventSourcing.EventFeedLocation.FeedId.get -> System.Guid
+Gloaming.EventSourcing.EventFeedLocation.Schema.get -> string!
+Gloaming.EventSourcing.EventFeedSource
+Gloaming.EventSourcing.EventFeedSource.Columns.get -> System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EventFeedColumn!>!
+Gloaming.EventSourcing.EventFeedSource.EventFeedSource(string! name, string! schema, string! table, System.Collections.Generic.IEnumerable<Gloaming.EventSourcing.EventFeedColumn!>! columns, System.Collections.Generic.IEnumerable<string!>! streamKeyColumns, string! versionColumn, System.Collections.Generic.IEnumerable<string!>! eventKeyColumns) -> void
+Gloaming.EventSourcing.EventFeedSource.EventKeyColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.EventSourcing.EventFeedSource.Name.get -> string!
+Gloaming.EventSourcing.EventFeedSource.Schema.get -> string!
+Gloaming.EventSourcing.EventFeedSource.StreamKeyColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.EventSourcing.EventFeedSource.Table.get -> string!
+Gloaming.EventSourcing.EventFeedSource.VersionColumn.get -> string!
+const Gloaming.EventSourcing.FeedLimits.MaxPageEvents = 4096 -> int
+const Gloaming.EventSourcing.FeedLimits.MaxPagePayloadBytes = 16777216 -> long
+Gloaming.EventSourcing.FeedCursor
+Gloaming.EventSourcing.FeedCursor.Equals(Gloaming.EventSourcing.FeedCursor? other) -> bool
+Gloaming.EventSourcing.FeedCursor.EventKey.get -> string?
+Gloaming.EventSourcing.FeedCursor.FeedId.get -> System.Guid
+Gloaming.EventSourcing.FeedCursor.Position.get -> long
+Gloaming.EventSourcing.FeedCursor.Source.get -> string?
+Gloaming.EventSourcing.FeedCursor.StreamKey.get -> string?
+Gloaming.EventSourcing.FeedCursor.Value.get -> string!
+Gloaming.EventSourcing.FeedCursor.Version.get -> long
+Gloaming.EventSourcing.FeedEvent
+Gloaming.EventSourcing.FeedEvent.<Clone>$() -> Gloaming.EventSourcing.FeedEvent!
+Gloaming.EventSourcing.FeedEvent.Deconstruct(out long Position, out string! Source, out System.Text.Json.JsonElement StreamKey, out long Version, out System.Text.Json.JsonElement EventKey, out System.Text.Json.JsonElement Envelope) -> void
+Gloaming.EventSourcing.FeedEvent.Envelope.get -> System.Text.Json.JsonElement
+Gloaming.EventSourcing.FeedEvent.Envelope.init -> void
+Gloaming.EventSourcing.FeedEvent.Equals(Gloaming.EventSourcing.FeedEvent? other) -> bool
+Gloaming.EventSourcing.FeedEvent.EventKey.get -> System.Text.Json.JsonElement
+Gloaming.EventSourcing.FeedEvent.EventKey.init -> void
+Gloaming.EventSourcing.FeedEvent.FeedEvent(long Position, string! Source, System.Text.Json.JsonElement StreamKey, long Version, System.Text.Json.JsonElement EventKey, System.Text.Json.JsonElement Envelope) -> void
+Gloaming.EventSourcing.FeedEvent.Position.get -> long
+Gloaming.EventSourcing.FeedEvent.Position.init -> void
+Gloaming.EventSourcing.FeedEvent.Source.get -> string!
+Gloaming.EventSourcing.FeedEvent.Source.init -> void
+Gloaming.EventSourcing.FeedEvent.StreamKey.get -> System.Text.Json.JsonElement
+Gloaming.EventSourcing.FeedEvent.StreamKey.init -> void
+Gloaming.EventSourcing.FeedEventTooLargeException
+Gloaming.EventSourcing.FeedEventTooLargeException.Bytes.get -> long
+Gloaming.EventSourcing.FeedEventTooLargeException.EventKey.get -> string!
+Gloaming.EventSourcing.FeedEventTooLargeException.FeedEventTooLargeException(long position, string! source, string! eventKey, long bytes) -> void
+Gloaming.EventSourcing.FeedEventTooLargeException.Position.get -> long
+Gloaming.EventSourcing.FeedEventTooLargeException.SourceName.get -> string!
+Gloaming.EventSourcing.FeedEvent.Version.get -> long
+Gloaming.EventSourcing.FeedEvent.Version.init -> void
+Gloaming.EventSourcing.FeedLimits
+Gloaming.EventSourcing.FeedLimits.FeedLimits(int maxEvents, long maxPayloadBytes) -> void
+Gloaming.EventSourcing.FeedLimits.MaxEvents.get -> int
+Gloaming.EventSourcing.FeedLimits.MaxPayloadBytes.get -> long
+Gloaming.EventSourcing.FeedPage
+Gloaming.EventSourcing.FeedPage.<Clone>$() -> Gloaming.EventSourcing.FeedPage!
+Gloaming.EventSourcing.FeedPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.FeedEvent!>! Events, out Gloaming.EventSourcing.FeedCursor! Next, out long ObservedHead, out bool HasMore) -> void
+Gloaming.EventSourcing.FeedPage.Equals(Gloaming.EventSourcing.FeedPage? other) -> bool
+Gloaming.EventSourcing.FeedPage.Events.get -> System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.FeedEvent!>!
+Gloaming.EventSourcing.FeedPage.Events.init -> void
+Gloaming.EventSourcing.FeedPage.FeedPage(System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.FeedEvent!>! Events, Gloaming.EventSourcing.FeedCursor! Next, long ObservedHead, bool HasMore) -> void
+Gloaming.EventSourcing.FeedPage.HasMore.get -> bool
+Gloaming.EventSourcing.FeedPage.HasMore.init -> void
+Gloaming.EventSourcing.FeedPage.Next.get -> Gloaming.EventSourcing.FeedCursor!
+Gloaming.EventSourcing.FeedPage.Next.init -> void
+Gloaming.EventSourcing.FeedPage.ObservedHead.get -> long
+Gloaming.EventSourcing.FeedPage.ObservedHead.init -> void
+override Gloaming.EventSourcing.FeedCursor.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.FeedCursor.GetHashCode() -> int
+override Gloaming.EventSourcing.FeedEvent.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.FeedEvent.GetHashCode() -> int
+override Gloaming.EventSourcing.FeedEvent.ToString() -> string!
+override Gloaming.EventSourcing.FeedPage.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.FeedPage.GetHashCode() -> int
+override Gloaming.EventSourcing.FeedPage.ToString() -> string!
+static Gloaming.EventSourcing.FeedCursor.Parse(string! value) -> Gloaming.EventSourcing.FeedCursor!
+static Gloaming.EventSourcing.FeedCursor.Start(System.Guid feedId) -> Gloaming.EventSourcing.FeedCursor!
+static Gloaming.EventSourcing.FeedEvent.operator ==(Gloaming.EventSourcing.FeedEvent? left, Gloaming.EventSourcing.FeedEvent? right) -> bool
+static Gloaming.EventSourcing.FeedEvent.operator !=(Gloaming.EventSourcing.FeedEvent? left, Gloaming.EventSourcing.FeedEvent? right) -> bool
+static Gloaming.EventSourcing.FeedPage.operator ==(Gloaming.EventSourcing.FeedPage? left, Gloaming.EventSourcing.FeedPage? right) -> bool
+static Gloaming.EventSourcing.FeedPage.operator !=(Gloaming.EventSourcing.FeedPage? left, Gloaming.EventSourcing.FeedPage? right) -> bool
+const Gloaming.EventSourcing.ProjectionGeneration.MaxIdentityLength = 256 -> int
+Gloaming.EventSourcing.ActivationResult
+Gloaming.EventSourcing.ActivationResult.<Clone>$() -> Gloaming.EventSourcing.ActivationResult!
+Gloaming.EventSourcing.ActivationResult.ActivationResult(Gloaming.EventSourcing.ActivationStatus Status, System.Exception? Error = null) -> void
+Gloaming.EventSourcing.ActivationResult.Deconstruct(out Gloaming.EventSourcing.ActivationStatus Status, out System.Exception? Error) -> void
+Gloaming.EventSourcing.ActivationResult.Equals(Gloaming.EventSourcing.ActivationResult? other) -> bool
+Gloaming.EventSourcing.ActivationResult.Error.get -> System.Exception?
+Gloaming.EventSourcing.ActivationResult.Error.init -> void
+Gloaming.EventSourcing.ActivationResult.Status.get -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationResult.Status.init -> void
+Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Activated = 1 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.AlreadyActive = 2 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Busy = 5 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Cancelled = 7 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Conflict = 4 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Failed = 6 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.Indeterminate = 8 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.ActivationStatus.NotCaughtUp = 3 -> Gloaming.EventSourcing.ActivationStatus
+Gloaming.EventSourcing.IProjection
+Gloaming.EventSourcing.IProjection.ApplyAsync(System.Data.Common.DbTransaction! transaction, string! generation, Gloaming.EventSourcing.FeedPage! page, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Gloaming.EventSourcing.ProjectionGeneration
+Gloaming.EventSourcing.ProjectionGeneration.DefinitionId.get -> string!
+Gloaming.EventSourcing.ProjectionGeneration.Generation.get -> string!
+Gloaming.EventSourcing.ProjectionGeneration.Name.get -> string!
+Gloaming.EventSourcing.ProjectionGeneration.ProjectionGeneration(string! name, string! generation, string! definitionId) -> void
+Gloaming.EventSourcing.ProjectionTurnResult
+Gloaming.EventSourcing.ProjectionTurnResult.<Clone>$() -> Gloaming.EventSourcing.ProjectionTurnResult!
+Gloaming.EventSourcing.ProjectionTurnResult.Deconstruct(out Gloaming.EventSourcing.ProjectionTurnStatus Status, out Gloaming.EventSourcing.FeedPage? Page, out System.Exception? Error) -> void
+Gloaming.EventSourcing.ProjectionTurnResult.Equals(Gloaming.EventSourcing.ProjectionTurnResult? other) -> bool
+Gloaming.EventSourcing.ProjectionTurnResult.Error.get -> System.Exception?
+Gloaming.EventSourcing.ProjectionTurnResult.Error.init -> void
+Gloaming.EventSourcing.ProjectionTurnResult.Page.get -> Gloaming.EventSourcing.FeedPage?
+Gloaming.EventSourcing.ProjectionTurnResult.Page.init -> void
+Gloaming.EventSourcing.ProjectionTurnResult.ProjectionTurnResult(Gloaming.EventSourcing.ProjectionTurnStatus Status, Gloaming.EventSourcing.FeedPage? Page = null, System.Exception? Error = null) -> void
+Gloaming.EventSourcing.ProjectionTurnResult.Status.get -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnResult.Status.init -> void
+Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.Applied = 1 -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.Busy = 3 -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.Cancelled = 5 -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.Failed = 4 -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.Indeterminate = 6 -> Gloaming.EventSourcing.ProjectionTurnStatus
+Gloaming.EventSourcing.ProjectionTurnStatus.NoWork = 2 -> Gloaming.EventSourcing.ProjectionTurnStatus
+override Gloaming.EventSourcing.ActivationResult.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.ActivationResult.GetHashCode() -> int
+override Gloaming.EventSourcing.ActivationResult.ToString() -> string!
+override Gloaming.EventSourcing.ProjectionTurnResult.Equals(object? obj) -> bool
+override Gloaming.EventSourcing.ProjectionTurnResult.GetHashCode() -> int
+override Gloaming.EventSourcing.ProjectionTurnResult.ToString() -> string!
+static Gloaming.EventSourcing.ActivationResult.operator ==(Gloaming.EventSourcing.ActivationResult? left, Gloaming.EventSourcing.ActivationResult? right) -> bool
+static Gloaming.EventSourcing.ActivationResult.operator !=(Gloaming.EventSourcing.ActivationResult? left, Gloaming.EventSourcing.ActivationResult? right) -> bool
+static Gloaming.EventSourcing.ProjectionTurnResult.operator ==(Gloaming.EventSourcing.ProjectionTurnResult? left, Gloaming.EventSourcing.ProjectionTurnResult? right) -> bool
+static Gloaming.EventSourcing.ProjectionTurnResult.operator !=(Gloaming.EventSourcing.ProjectionTurnResult? left, Gloaming.EventSourcing.ProjectionTurnResult? right) -> bool

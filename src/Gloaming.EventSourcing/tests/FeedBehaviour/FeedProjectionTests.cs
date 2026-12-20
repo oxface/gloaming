@@ -1,0 +1,825 @@
+using System.Data.Common;
+using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.FeedProof;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
+
+namespace Gloaming.EventSourcing.FeedBehaviour;
+
+// Projection turns, activation and their recovery, through the EF runner and on the caller's
+// transaction, as every database package promises them. Each database derives this class once.
+public abstract class FeedProjectionTests(FeedHarness harness)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+    private static readonly FeedLimits Limits = new(32, 1024 * 1024);
+
+    [Fact]
+    public async Task TwoIndependentReducersCommitRowsAndProgressAndResumeWithoutDuplicates()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await harness.LedgerAsync(connection, 2, 5);
+        await harness.ReviewAsync(connection, "Tenant", "same", 1);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await runner.ProjectNextAsync(Reviews(), ReviewsProjection, Limits, Token)).Status
+        );
+        Assert.Equal(ProjectionTurnStatus.NoWork, (await LedgerTurnAsync(runner)).Status);
+        Assert.Equal(
+            ProjectionTurnStatus.NoWork,
+            (await runner.ProjectNextAsync(Reviews(), ReviewsProjection, Limits, Token)).Status
+        );
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<Views>();
+        Assert.Equal(15, (await database.Set<LedgerView>().SingleAsync(Token)).Amount);
+        Assert.Equal(1, (await database.Set<ReviewView>().SingleAsync(Token)).Amount);
+        var changed = await runner.ProjectNextAsync(
+            Ledger(definition: "changed"),
+            LedgerProjection,
+            Limits,
+            Token
+        );
+        Assert.Equal(ProjectionTurnStatus.Failed, changed.Status);
+        Assert.Equal(
+            "This generation retains another reducer definition. Use a new generation.",
+            Assert.IsType<InvalidOperationException>(changed.Error).Message
+        );
+    }
+
+    [Theory]
+    [InlineData("poison")]
+    [InlineData("save")]
+    [InlineData("constraint")]
+    public async Task CallbackFailuresRollBackTheTurnAndPermitFreshRecovery(string failure)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        var bad = new Inline(
+            async (database, generation, _, token) =>
+            {
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = 999,
+                    }
+                );
+                if (failure == "poison")
+                    throw new InvalidOperationException("unknown payload");
+
+                if (failure == "save")
+                {
+                    // A callback may save in the turn's transaction; a later failure rolls it back.
+                    await database.SaveChangesAsync(token);
+                    throw new InvalidOperationException("after the callback's save");
+                }
+
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = Guid.Empty,
+                        Amount = -1,
+                    }
+                );
+            }
+        );
+        if (failure == "constraint")
+            await harness.SqlAsync(
+                connection,
+                harness.Database.AddCheckSql("app", "ledger_view", "positive", row =>
+                    row + "amount >= 0"
+                )
+            );
+
+        var result = await runner.ProjectNextAsync(Ledger(), bad, Limits, Token);
+        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+        if (failure == "constraint")
+            Assert.True(
+                harness.Database.IsCheckViolation(
+                    Assert.IsAssignableFrom<DbException>(
+                        Assert.IsType<DbUpdateException>(result.Error).InnerException
+                    )
+                )
+            );
+
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        Assert.Equal(
+            0,
+            await harness.CountAsync(connection, harness.FeedTable("projection_checkpoints"))
+        );
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+    }
+
+    // Ending the transaction is an unsupported callback escape, detected but never undone: a
+    // commit persists what the turn wrote before it. Committing through EF clears the context's
+    // current transaction. Ending the native transaction leaves EF's wrapper current; closing the
+    // connection fails the connection identity check.
+    [Theory]
+    [InlineData("ef-commit")]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("dispose")]
+    [InlineData("close")]
+    public async Task CallbackThatEndsTheNativeTransactionFailsTheTurnWithTheGuardMessage(
+        string ending
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        var bad = new Inline(
+            async (database, generation, _, token) =>
+            {
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = 999,
+                    }
+                );
+                var native = database.Database.CurrentTransaction!.GetDbTransaction();
+                if (ending == "ef-commit")
+                    await database.Database.CurrentTransaction!.CommitAsync(token);
+                else if (ending == "commit")
+                    await native.CommitAsync(token);
+                else if (ending == "rollback")
+                    await native.RollbackAsync(token);
+                else if (ending == "dispose")
+                    await native.DisposeAsync();
+                else
+                    await database.Database.GetDbConnection().CloseAsync();
+            }
+        );
+
+        var result = await runner.ProjectNextAsync(Ledger(), bad, Limits, Token);
+
+        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+        Assert.Equal(
+            "The callback replaced or completed the owning transaction.",
+            Assert.IsType<InvalidOperationException>(result.Error).Message
+        );
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        // A commit persists the starting checkpoint row the turn inserted before the callback.
+        Assert.Equal(
+            ending.EndsWith("commit", StringComparison.Ordinal) ? 1 : 0,
+            await harness.CountAsync(connection, harness.FeedTable("projection_checkpoints"))
+        );
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+    }
+
+    [Fact]
+    public async Task CancellationRollsBackItsOwnTurn()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var holding = new Inline(
+            async (database, generation, _, token) =>
+            {
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = 999,
+                    }
+                );
+                entered.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+        );
+        var first = runner.ProjectNextAsync(Ledger(), holding, Limits, cancellation.Token);
+        await entered.Task.WaitAsync(Token);
+        await cancellation.CancelAsync();
+        Assert.Equal(ProjectionTurnStatus.Cancelled, (await first).Status);
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+        await using var scope = services.CreateAsyncScope();
+        Assert.Equal(
+            10,
+            (
+                await scope
+                    .ServiceProvider.GetRequiredService<Views>()
+                    .Set<LedgerView>()
+                    .SingleAsync(Token)
+            ).Amount
+        );
+    }
+
+    [Fact]
+    public async Task NewGenerationCatchesLiveAppendsAndCutoverUsesExpectedPointerAndCaughtUpFence()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        await LedgerTurnAsync(runner);
+        Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "v1", null));
+        await harness.LedgerAsync(connection, 2, 5);
+        Assert.Equal(ActivationStatus.AlreadyActive, await ActivateAsync(runner, "v1", null));
+        await LedgerTurnAsync(runner, "v2", new(1, 1024 * 1024));
+        Assert.Equal(ActivationStatus.NotCaughtUp, await ActivateAsync(runner, "v2", "v1"));
+        await LedgerTurnAsync(runner, "v2");
+        await harness.LedgerAsync(connection, 3, 7);
+        Assert.Equal(ActivationStatus.NotCaughtUp, await ActivateAsync(runner, "v2", "v1"));
+        await LedgerTurnAsync(runner, "v2");
+        Assert.Equal(ActivationStatus.Conflict, await ActivateAsync(runner, "v2", null));
+        Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "v2", "v1"));
+        Assert.Equal(ActivationStatus.AlreadyActive, await ActivateAsync(runner, "v2", "v1"));
+        // The retired generation still projects; the pointer, not the amount, names the winner.
+        await LedgerTurnAsync(runner);
+        Assert.Equal("v2:22", await ActiveLedgerAsync(connection));
+    }
+
+    // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
+    // generation backfills from Start, and a reader that joins the active pointer sees only it.
+    [Fact]
+    public async Task AnAbandonedPartialBackfillLeavesNoRowsInAFreshActiveGeneration()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await harness.LedgerAsync(connection, 2, 5);
+        await harness.LedgerAsync(connection, 3, 7);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(runner, "abandoned", new(1, 1024 * 1024))).Status
+        );
+        ProjectionTurnStatus status;
+        do status = (await LedgerTurnAsync(runner, "next", new(1, 1024 * 1024))).Status;
+        while (status == ProjectionTurnStatus.Applied);
+
+        Assert.Equal(ProjectionTurnStatus.NoWork, status);
+        Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "next", null));
+        Assert.Equal("next:22", await ActiveLedgerAsync(connection));
+        Assert.Equal(
+            10L,
+            Convert.ToInt64(
+                await harness.ScalarAsync(
+                    connection,
+                    $"SELECT amount FROM {harness.Table("ledger_view")} WHERE generation = 'abandoned'"
+                ),
+                System.Globalization.CultureInfo.InvariantCulture
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProjectionCommitUncertaintyCanBeInspectedBeforeResuming(bool committed)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        string observer = await harness.ObserverAsync(connection);
+        await using var fresh = harness.Services(connection);
+        var runner = harness.Runner(fresh);
+        var first = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Single(first.Events);
+
+        int reducerCalls = 0;
+        var candidate = Ledger("v2", "ledger-inspection-v2");
+        var counting = new Inline(
+            (database, generation, page, _) =>
+            {
+                reducerCalls++;
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = page
+                            .Events.Single()
+                            .Envelope.GetProperty("payload")
+                            .GetProperty("amount")
+                            .GetInt32(),
+                    }
+                );
+                return Task.CompletedTask;
+            }
+        );
+        Assert.Equal(
+            (null, null, null),
+            await harness.ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
+        );
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+        Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "v1", null));
+        Assert.Equal(
+            (null, null, null),
+            await harness.ObserveAsync(observer, "Ledger", "v1", Token)
+        );
+        Assert.Equal(
+            ("v1", null, null),
+            await harness.ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
+        );
+
+        await using (var services = harness.Services(connection, new CommitFault(committed)))
+        {
+            var result = await harness
+                .Runner(services)
+                .ProjectNextAsync(candidate, counting, Limits, Token);
+            Assert.Equal(ProjectionTurnStatus.Indeterminate, result.Status);
+            Assert.IsType<IOException>(result.Error);
+            Assert.Null(result.Page);
+        }
+
+        Assert.Equal(1, reducerCalls);
+        var observed = await harness.ObserveAsync(
+            observer,
+            candidate.Name,
+            candidate.Generation,
+            Token
+        );
+        Assert.Equal(
+            ("v1", committed ? candidate.DefinitionId : null, committed ? first.Next.Value : null),
+            observed
+        );
+        var output = await CandidateOutputAsync();
+        if (committed)
+            Assert.Equal(10, Assert.Single(output));
+        else
+            Assert.Empty(output);
+
+        Assert.Equal(
+            observed,
+            await harness.ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
+        );
+        Assert.Equal(1, reducerCalls);
+
+        // Resuming is a separate mutating decision, not part of observation.
+        Assert.Equal(
+            committed ? ProjectionTurnStatus.NoWork : ProjectionTurnStatus.Applied,
+            (await runner.ProjectNextAsync(candidate, counting, Limits, Token)).Status
+        );
+        Assert.Equal(committed ? 1 : 2, reducerCalls);
+        Assert.Equal(10, Assert.Single(await CandidateOutputAsync()));
+
+        async Task<int[]> CandidateOutputAsync()
+        {
+            await using var scope = fresh.CreateAsyncScope();
+            return await scope
+                .ServiceProvider.GetRequiredService<Views>()
+                .Set<LedgerView>()
+                .Where(x => x.Generation == candidate.Generation)
+                .Select(x => x.Amount)
+                .ToArrayAsync(Token);
+        }
+    }
+
+    [Fact]
+    public async Task NativeCheckpointFailureAfterProjectionSaveRollsBackBothAndFreshRecoveryWorks()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        string start = harness.Start.Value;
+        // The first turn's checkpoint insert passes; its advance fails.
+        await harness.SqlAsync(
+            connection,
+            harness.Database.AddCheckSql(
+                harness.Location.Schema,
+                "projection_checkpoints",
+                "start_only",
+                row => $"{row}cursor = '{start}'"
+            )
+        );
+        await using var services = harness.Services(connection);
+        var result = await LedgerTurnAsync(harness.Runner(services));
+        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+        Assert.True(
+            harness.Database.IsCheckViolation(Assert.IsAssignableFrom<DbException>(result.Error))
+        );
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+
+        await harness.SqlAsync(
+            connection,
+            harness.Database.DropCheckSql(
+                harness.Location.Schema,
+                "projection_checkpoints",
+                "start_only"
+            )
+        );
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(harness.Runner(services))).Status
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CleanupFailurePreservesAcknowledgedCommitOrOriginalFailureAndDiscardsContext(
+        bool apply
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        var runner = new ProjectionRunner<Views>(
+            new CleanupScopes(services.GetRequiredService<IServiceScopeFactory>()),
+            harness.Feed
+        );
+        Views? captured = null;
+        var reducer = new Inline(
+            (database, generation, _, _) =>
+            {
+                captured = database;
+                if (!apply)
+                    throw new InvalidOperationException("owned poison reader");
+
+                database.Add(
+                    new LedgerView
+                    {
+                        Generation = generation,
+                        Id = StreamId,
+                        Amount = 10,
+                    }
+                );
+                return Task.CompletedTask;
+            }
+        );
+        var result = await runner.ProjectNextAsync(Ledger(), reducer, Limits, Token);
+        Assert.Equal(
+            apply ? ProjectionTurnStatus.Applied : ProjectionTurnStatus.Failed,
+            result.Status
+        );
+        if (apply)
+            Assert.IsType<IOException>(result.Error);
+        else
+            Assert.Equal(2, Assert.IsType<AggregateException>(result.Error).InnerExceptions.Count);
+
+        Assert.NotNull(captured);
+        Assert.Throws<ObjectDisposedException>(() => captured.ChangeTracker.Entries().ToArray());
+        Assert.Equal(
+            apply ? ProjectionTurnStatus.NoWork : ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(harness.Runner(services))).Status
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ActivationCommitUncertaintyCanBeInspectedWhileAnAppendHoldsTheHead(
+        bool committed
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        string observer = await harness.ObserverAsync(connection);
+        await using var services = harness.Services(connection);
+        var runner = harness.Runner(services);
+        var candidate = Ledger("v2", "ledger-inspection-v2");
+        Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
+        var projected = await runner.ProjectNextAsync(candidate, LedgerProjection, Limits, Token);
+        Assert.Equal(ProjectionTurnStatus.Applied, projected.Status);
+        string cursor = Assert.IsType<FeedPage>(projected.Page).Next.Value;
+        Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "v1", null));
+
+        await using (var failing = harness.Services(connection, new CommitFault(committed)))
+        {
+            var result = await harness
+                .Runner(failing)
+                .ActivateAsync(candidate.Name, candidate.Generation, "v1", Token);
+            Assert.Equal(ActivationStatus.Indeterminate, result.Status);
+            Assert.IsType<IOException>(result.Error);
+        }
+
+        await using var writer = await harness.OpenAsync(connection);
+        await using var transaction = await writer.BeginTransactionAsync(Token);
+        await harness.LedgerAsync(transaction, 2, 5);
+        // The insert holds the feed head; inspect before ending this transaction.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        var observed = await harness.ObserveAsync(
+            observer,
+            candidate.Name,
+            candidate.Generation,
+            deadline.Token
+        );
+        deadline.Token.ThrowIfCancellationRequested();
+        Assert.Equal((committed ? "v2" : "v1", candidate.DefinitionId, cursor), observed);
+        if (committed)
+            await transaction.CommitAsync(Token);
+        else
+            await transaction.RollbackAsync(Token);
+
+        Assert.Equal(
+            observed,
+            await harness.ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
+        );
+
+        // A cutover retry is separate from inspection, even when it reports AlreadyActive.
+        Assert.Equal(
+            committed ? ActivationStatus.AlreadyActive : ActivationStatus.Activated,
+            await ActivateAsync(runner, candidate.Generation, "v1")
+        );
+        if (committed)
+        {
+            Assert.Equal(
+                ProjectionTurnStatus.Applied,
+                (await LedgerTurnAsync(runner, "v3")).Status
+            );
+            Assert.Equal(ActivationStatus.Activated, await ActivateAsync(runner, "v3", "v2"));
+            // v3 supersedes the observed v2 cutover; it does not tell us that v2 failed.
+            Assert.Equal(
+                ("v3", candidate.DefinitionId, cursor),
+                await harness.ObserveAsync(observer, candidate.Name, candidate.Generation, Token)
+            );
+        }
+    }
+
+    // An idle turn has nothing to retain: it writes nothing and attempts no commit. The first
+    // turn creates the checkpoint even when the feed holds no events.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IdleTurnsWriteAndCommitNothing(bool facts)
+    {
+        string connection = await harness.CreateAsync();
+        if (facts)
+            await harness.LedgerAsync(connection, 1, 10);
+
+        await using var services = harness.Services(connection);
+        var first = await LedgerTurnAsync(harness.Runner(services));
+        Assert.Equal(ProjectionTurnStatus.Applied, first.Status);
+        Assert.Equal(facts ? 1 : 0, first.Page!.Events.Count);
+        Assert.Equal(
+            ProjectionTurnStatus.NoWork,
+            (await LedgerTurnAsync(harness.Runner(services))).Status
+        );
+
+        await using (var faulted = harness.Services(connection, new CommitFault(false)))
+        {
+            var idle = await LedgerTurnAsync(harness.Runner(faulted));
+            Assert.Null(idle.Error);
+            Assert.Equal(ProjectionTurnStatus.NoWork, idle.Status);
+        }
+
+        await harness.LedgerAsync(connection, facts ? 2 : 1, 5);
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(harness.Runner(services))).Status
+        );
+    }
+
+    [Theory]
+    [InlineData("suppress")]
+    [InlineData("detach")]
+    public async Task SuppressedProjectionSaveCannotAdvanceCheckpoint(string omission)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using (
+            var suppressed = harness.Services(connection, new SuppressProjectionSave(omission))
+        )
+        {
+            var result = await LedgerTurnAsync(harness.Runner(suppressed));
+            Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+            Assert.Equal(
+                "The projection save left staged writes unsaved or detached.",
+                Assert.IsType<InvalidOperationException>(result.Error).Message
+            );
+        }
+
+        await using var fresh = harness.Services(connection);
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(harness.Runner(fresh))).Status
+        );
+        await using var scope = fresh.CreateAsyncScope();
+        Assert.Equal(
+            10,
+            (
+                await scope
+                    .ServiceProvider.GetRequiredService<Views>()
+                    .Set<LedgerView>()
+                    .SingleAsync(Token)
+            ).Amount
+        );
+    }
+
+    [Fact]
+    public async Task NativeProjectionDeletionCommitsWithItsCheckpoint()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        await LedgerTurnAsync(harness.Runner(services));
+        await harness.LedgerAsync(connection, 2, 5);
+        var remove = new Inline(
+            async (db, _, _, ct) => db.Remove(await db.Set<LedgerView>().SingleAsync(ct))
+        );
+        // A suppressed save leaves the deletion pending, so it cannot advance the checkpoint.
+        await using (
+            var suppressed = harness.Services(connection, new SuppressProjectionSave("suppress"))
+        )
+            Assert.Equal(
+                ProjectionTurnStatus.Failed,
+                (
+                    await harness
+                        .Runner(suppressed)
+                        .ProjectNextAsync(Ledger(), remove, Limits, Token)
+                ).Status
+            );
+
+        var runner = harness.Runner(services);
+        Assert.Equal(
+            ProjectionTurnStatus.Applied,
+            (await runner.ProjectNextAsync(Ledger(), remove, Limits, Token)).Status
+        );
+        Assert.Equal(
+            ProjectionTurnStatus.NoWork,
+            (await runner.ProjectNextAsync(Ledger(), remove, Limits, Token)).Status
+        );
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+    }
+
+    // Without EF, a turn and an activation run on the caller's transaction: the reducer writes on
+    // it, and only the caller's commit keeps the output, the checkpoint and the pointer.
+    [Fact]
+    public async Task TurnsAndActivationRunOnTheCallersTransaction()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        var counting = new SqlLedger(harness);
+
+        Assert.Equal(ProjectionTurnStatus.Applied, await TurnAsync(commit: false));
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        Assert.Equal(
+            0,
+            await harness.CountAsync(connection, harness.FeedTable("projection_checkpoints"))
+        );
+        Assert.Equal(ProjectionTurnStatus.Applied, await TurnAsync(commit: true));
+        Assert.Equal(ProjectionTurnStatus.NoWork, await TurnAsync(commit: true));
+        Assert.Equal(1, await harness.CountAsync(connection, harness.Table("ledger_view")));
+
+        await using (var session = await harness.OpenAsync(connection))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            var result = await harness.Feed.ActivateAsync(transaction, "ledger", "v1", null, Token);
+            Assert.Equal(ActivationStatus.Activated, result.Status);
+            Assert.Null(result.Error);
+            await transaction.RollbackAsync(Token);
+        }
+
+        Assert.Equal(
+            0,
+            await harness.CountAsync(connection, harness.FeedTable("projection_active"))
+        );
+
+        async Task<ProjectionTurnStatus> TurnAsync(bool commit)
+        {
+            await using var session = await harness.OpenAsync(connection);
+            await using var transaction = await session.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            );
+            var result = await harness.Feed.ProjectNextAsync(
+                transaction,
+                Ledger(),
+                counting,
+                Limits,
+                Token
+            );
+            Assert.Null(result.Error);
+            if (commit)
+                await transaction.CommitAsync(Token);
+            else
+                await transaction.RollbackAsync(Token);
+
+            return result.Status;
+        }
+    }
+
+    // A Dapper-style reducer: one row per page's ledger event count, written with SQL on the
+    // turn's transaction.
+    private sealed class SqlLedger(FeedHarness harness) : IProjection
+    {
+        public async Task ApplyAsync(
+            DbTransaction transaction,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        )
+        {
+            await using var command = transaction.Connection!.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText =
+                $"INSERT INTO {harness.Table("ledger_view")}(generation, id, amount) VALUES(@generation, @id, @amount)";
+            FeedHarness.Parameter(command, "generation", generation);
+            FeedHarness.Parameter(command, "id", harness.Uuid(StreamId));
+            FeedHarness.Parameter(command, "amount", page.Events.Count);
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+
+    private static Task<ProjectionTurnResult> LedgerTurnAsync(
+        ProjectionRunner<Views> runner,
+        string generation = "v1",
+        FeedLimits? limits = null
+    ) => runner.ProjectNextAsync(Ledger(generation), LedgerProjection, limits ?? Limits, Token);
+
+    private static async Task<ActivationStatus> ActivateAsync(
+        ProjectionRunner<Views> runner,
+        string generation,
+        string? expected
+    ) => (await runner.ActivateAsync("ledger", generation, expected, Token)).Status;
+
+    // Reads the active ledger generation and its amount in one statement.
+    private async Task<string> ActiveLedgerAsync(string connection)
+    {
+        await using var session = await harness.OpenAsync(connection);
+        await using var query = session.CreateCommand();
+        query.CommandText =
+            $"SELECT v.generation, v.amount FROM {harness.Table("ledger_view")} v JOIN {harness.FeedTable("projection_active")} a ON a.name = 'ledger' AND a.generation = v.generation";
+        await using var reader = await query.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        string active = reader.GetString(0) + ":" + reader.GetInt32(1);
+        Assert.False(await reader.ReadAsync(Token));
+        return active;
+    }
+
+    private sealed class CleanupScopes(IServiceScopeFactory inner) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new CleanupScope(inner.CreateScope());
+
+        private sealed class CleanupScope(IServiceScope scope) : IServiceScope, IAsyncDisposable
+        {
+            public IServiceProvider ServiceProvider => scope.ServiceProvider;
+
+            public void Dispose()
+            {
+                scope.Dispose();
+                throw new IOException("owned scope cleanup failure");
+            }
+
+            public async ValueTask DisposeAsync()
+            {
+                if (scope is IAsyncDisposable asynchronous)
+                    await asynchronous.DisposeAsync();
+                else
+                    scope.Dispose();
+
+                throw new IOException("owned scope cleanup failure");
+            }
+        }
+    }
+
+    public sealed class CommitFault(bool accepted) : DbTransactionInterceptor
+    {
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default
+        ) =>
+            accepted
+                ? ValueTask.FromResult(result)
+                : ValueTask.FromException<InterceptionResult>(
+                    new IOException("Commit acknowledgment unavailable before provider call.")
+                );
+
+        public override Task TransactionCommittedAsync(
+            DbTransaction transaction,
+            TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        ) =>
+            Task.FromException(
+                new IOException("Commit acknowledgment lost after provider completion.")
+            );
+    }
+
+    // The turn trusts the context's save. It refuses only one that returns with the staged writes
+    // still pending or detached; an interceptor that accepts changes or rolls a savepoint back is
+    // the consumer's own code and is not detected.
+    private sealed class SuppressProjectionSave(string omission) : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (omission == "suppress")
+                return ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(0));
+
+            foreach (var entry in eventData.Context!.ChangeTracker.Entries().ToArray())
+                entry.State = EntityState.Detached;
+            return ValueTask.FromResult(result);
+        }
+    }
+}

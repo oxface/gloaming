@@ -402,7 +402,7 @@ columns and exempt roles must exist. It touches no table
 the model doesn't select, no other policy on a selected table and no grant. A context that
 selects no tables changes nothing. The `gloaming_tenant` and `gloaming_tenant_exempt` policy
 names are reserved for the library. Keep event-feed source tables unselected: a
-[feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore.Postgres/README.md)
+[feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#installation-and-write-cost)
 must be a table without RLS.
 
 `WithRls` and `WithRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
