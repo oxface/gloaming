@@ -97,7 +97,7 @@ public sealed partial class DueTimeIntentTests
     }
 
     [Fact]
-    public async Task ExtensionRacingLockedReleaseInvalidatesTheDeliveredOldOccurrence()
+    public async Task ExtensionRacingLockedReleaseReportsAlreadyReleasedAndReleasesOnlyTheNewOccurrence()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
