@@ -16,6 +16,7 @@ Gloaming.ActorIdentity.ActorContextAccessor.Current.get -> Gloaming.ActorIdentit
 Gloaming.ActorIdentity.ActorContextAccessor.Dispose() -> void
 Gloaming.ActorIdentity.ActorContextAccessor.Initialize(Gloaming.ActorIdentity.ActorContext! context) -> void
 Gloaming.ActorIdentity.ActorContextRequirements
+Gloaming.ActorIdentity.ActorContextServiceCollectionExtensions
 Gloaming.ActorIdentity.ActorId
 Gloaming.ActorIdentity.ActorId.<Clone>$() -> Gloaming.ActorIdentity.ActorId!
 Gloaming.ActorIdentity.ActorId.ActorId(string! value) -> void
@@ -48,5 +49,6 @@ static Gloaming.ActorIdentity.Actor.System(Gloaming.ActorIdentity.ActorId! id) -
 static Gloaming.ActorIdentity.ActorContext.operator !=(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
 static Gloaming.ActorIdentity.ActorContext.operator ==(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
 static Gloaming.ActorIdentity.ActorContextRequirements.RequireIdentifiedActor(this Gloaming.ActorIdentity.ActorContext! context) -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.ActorContextServiceCollectionExtensions.AddActorContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.ActorIdentity.ActorId.operator !=(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool
 static Gloaming.ActorIdentity.ActorId.operator ==(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool

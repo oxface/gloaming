@@ -3,17 +3,13 @@
 Actor identity and tenancy are independent cores. Select either one, or compose both in
 consumer code. Neither needs EF, HTTP, a host, a business module or a template.
 
-Register each holder once per native DI scope, then alias its reader and initializer to
-that same instance. This example selects both:
+Call `AddActorContext()` and `AddTenantContext()` once per service collection; each resolves its
+family's reader and initializer to the scope's one holder. This example selects both:
 
 ```csharp
 var services = new ServiceCollection();
-services.AddScoped<ActorContextAccessor>();
-services.AddScoped<IActorContextAccessor>(sp => sp.GetRequiredService<ActorContextAccessor>());
-services.AddScoped<IActorContextInitializer>(sp => sp.GetRequiredService<ActorContextAccessor>());
-services.AddScoped<TenantContextAccessor>();
-services.AddScoped<ITenantContextAccessor>(sp => sp.GetRequiredService<TenantContextAccessor>());
-services.AddScoped<ITenantContextInitializer>(sp => sp.GetRequiredService<TenantContextAccessor>());
+services.AddActorContext();
+services.AddTenantContext();
 
 using var provider = services.BuildServiceProvider(
     new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });

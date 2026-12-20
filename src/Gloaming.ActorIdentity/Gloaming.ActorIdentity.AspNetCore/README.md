@@ -15,8 +15,9 @@ sample Access, transport or Aspire dependency. The foundation core remains packa
 - `ActorContextMiddleware`: after native authorization, completes establishment for requests
   where no policy invoked the evaluator. Both integration points share successful request
   establishment, so the resolver runs once rather than publishing twice.
-- `AddHttpActorContext<TResolver>()`: registers the scoped holder and both aliases, a scoped
-  consumer resolver and a transient wrapper around the native `PolicyEvaluator`.
+- `AddHttpActorContext<TResolver>()`: registers the scoped holder and both aliases through the
+  core's `AddActorContext()`, a scoped consumer resolver and a transient wrapper around the
+  native `PolicyEvaluator`.
 - `UseHttpActorContext()`: adds completion middleware at the consumer-selected pipeline position.
 
 Consumers register native authentication/authorization, then opt into actor establishment:
