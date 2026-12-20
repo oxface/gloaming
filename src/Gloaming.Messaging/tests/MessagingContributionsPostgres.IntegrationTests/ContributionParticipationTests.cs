@@ -44,9 +44,7 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
     protected override async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var database = Open(connection);
-        await database.Database.EnsureCreatedAsync(Token);
-        await database.CreateOutboxAsync(OutboxTable, Token);
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
         return connection;
     }
 
@@ -85,16 +83,8 @@ public sealed class ContributionParticipationTests(PostgreSqlFixture postgres)
         return await read.Set<ContributionSetRecord>().CountAsync(Token);
     }
 
-    // The registered guards resolve no scoped service, so one provider serves every context.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresContributions<ParticipationDatabase>()
-        .BuildServiceProvider();
-
     protected override DbContextOptions<ParticipationDatabase> Options(string connection) =>
-        new DbContextOptionsBuilder<ParticipationDatabase>()
-            .UseNpgsql(connection)
-            .ConfigureGloamingCapabilities<ParticipationDatabase>(Capabilities)
-            .Options;
+        ContributionProof.Options<ParticipationDatabase>(connection);
 
     protected override ParticipationDatabase Open(string connection) => new(Options(connection));
 
