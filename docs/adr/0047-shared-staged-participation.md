@@ -50,7 +50,7 @@ transaction check alone. The API guarantees:
   operation.
 - **Value comparison.** `ParticipantValues` compares JSON structurally (an undefined element
   never matches), `DateTimeOffset` by instant and offset, and other values with the property's
-  value comparer. A `PropertyComparison` override decides individual properties, and
+  value comparer. An `IPropertyComparison` override decides individual properties, and
   `MatchesExceptGenerated` skips values the database generates.
 - **Stored verification.** Every `Unchanged` participant must match its native stored row in
   the original transaction: synchronous reads for synchronous saves, cancellable asynchronous
@@ -70,9 +70,10 @@ public ADO.NET members and issues no command; it has no provider-specific code o
 The API has two shapes:
 
 - **Context-keyed:** `StagedParticipation` and `ParticipationScope` hold a lease's proposals,
-  pin and latch, so the pin and latch above belong to this shape. The capability's guard passes
-  its tracked rules to `Verify` or `VerifyAsync`; the rules return the `Unchanged` participants
-  to read, and the verification reads and compares them.
+  pin and latch, so the pin and latch above belong to this shape. The capability gives its
+  tracked rules, an `IParticipationRules<TProposal>`, to its `StagedParticipation` once, and its
+  guard calls `Verify` or `VerifyAsync`, which run them on the saving context; the rules return
+  the `Unchanged` participants to read, and the verification reads and compares them.
 - **Row-keyed:** a capability that keeps its evidence with each staged row keeps that
   association, its own transaction rule and its messages. It checks the transaction with
   `ParticipationTransactions.Current(database, requirement)`, which pins and latches nothing, and

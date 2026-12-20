@@ -118,11 +118,10 @@ internal sealed class Operation : IAsyncDisposable
             );
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
-            services.TryAddGloamingCapability<ConsumerDatabase>(
-                "tenant-ownership",
-                CapabilityPhase.Validate,
-                (_, _) => { }
-            );
+            services.TryAddGloamingCapability<
+                ConsumerDatabase,
+                OmittedOwnershipGuard<ConsumerDatabase>
+            >();
 
         services.AddDbContext<ConsumerDatabase>(
             (provider, options) =>

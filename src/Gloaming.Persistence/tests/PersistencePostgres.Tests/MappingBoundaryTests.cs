@@ -23,11 +23,7 @@ public sealed class MappingBoundaryTests
     {
         var services = new ServiceCollection();
         // Deliberately omit the base guard: the RLS adapter must enforce its own model boundary.
-        services.TryAddGloamingCapability<GraphContext>(
-            "tenant-ownership",
-            CapabilityPhase.Validate,
-            (_, _) => { }
-        );
+        services.TryAddGloamingCapability<GraphContext, OmittedOwnershipGuard<GraphContext>>();
         services.AddPostgresTenantRowSecurity<GraphContext>();
         using var provider = services.BuildServiceProvider();
         using var connection = new NpgsqlConnection("Host=127.0.0.1;Port=1;Database=unused");

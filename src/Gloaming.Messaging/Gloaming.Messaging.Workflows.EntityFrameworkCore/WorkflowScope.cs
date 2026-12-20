@@ -10,7 +10,8 @@ internal sealed class WorkflowScope
 {
     private static readonly StagedParticipation<Proposal> Participation = new(
         "workflow",
-        ParticipationTransaction.Native
+        ParticipationTransaction.Native,
+        new Rules()
     );
 
     private readonly ParticipationScope<Proposal> scope;
@@ -34,11 +35,10 @@ internal sealed class WorkflowScope
         scope.Add(new(row, process.CurrentValues.Clone(), process.OriginalValues.Clone()));
     }
 
-    internal void Validate(DbContext database) =>
-        scope.Verify(proposals => Tracked(database, proposals));
+    internal void Validate() => scope.Verify();
 
-    internal Task ValidateAsync(DbContext database, CancellationToken cancellationToken) =>
-        scope.VerifyAsync(proposals => Tracked(database, proposals), cancellationToken);
+    internal Task ValidateAsync(CancellationToken cancellationToken) =>
+        scope.VerifyAsync(cancellationToken);
 
     private static List<StoredParticipant> Tracked(
         DbContext database,
@@ -98,6 +98,14 @@ internal sealed class WorkflowScope
         }
 
         return unchanged;
+    }
+
+    private sealed class Rules : IParticipationRules<Proposal>
+    {
+        public IEnumerable<StoredParticipant> Inspect(
+            DbContext database,
+            IReadOnlyList<Proposal> proposals
+        ) => Tracked(database, proposals);
     }
 
     private sealed record Proposal(

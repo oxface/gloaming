@@ -27,36 +27,6 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
         ] = Selector,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.Matches(actual, expected, comparison) parameter comparison: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipantValues.MatchesExceptGenerated(actual, expected, comparison) parameter comparison: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.Verify(inspect) parameter inspect: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.ParticipationScope<TProposal>.VerifyAsync(inspect, cancellationToken) parameter inspect: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.ValidateTracked(database, partitionKey) parameter partitionKey: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PropertyComparison: custom delegate type"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant..ctor(Entry, Comparison, Read) parameter Comparison: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityAuthoring.StoredParticipant.Comparison: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityConfiguration.TryAddGloamingCapability<TContext>(services, key, phase, execute, executeAsync) parameter execute: delegate"
-        ] = CapabilityCard,
-        [
-            "R1 Gloaming.EntityFrameworkCore.CapabilityConfiguration.TryAddGloamingCapability<TContext>(services, key, phase, execute, executeAsync) parameter executeAsync: delegate"
-        ] = CapabilityCard,
         // Gloaming.Evaluations
         [
             "R1 Gloaming.Evaluations.EvaluationCase<TInput,TOutput>..ctor(Id, CreateInput, Expected, Tags) parameter CreateInput: delegate"

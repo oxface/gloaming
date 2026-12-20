@@ -10,7 +10,8 @@ internal sealed class ContributionScope
 {
     private static readonly StagedParticipation<Proposal> Participation = new(
         "contribution",
-        ParticipationTransaction.NativeReadCommitted
+        ParticipationTransaction.NativeReadCommitted,
+        new Rules()
     );
 
     private readonly ParticipationScope<Proposal> scope;
@@ -40,13 +41,13 @@ internal sealed class ContributionScope
     internal void Validate(DbContext database)
     {
         Prepare(database);
-        scope.Verify(proposals => Tracked(database, proposals));
+        scope.Verify();
     }
 
     internal async Task ValidateAsync(DbContext database, CancellationToken token)
     {
         Prepare(database);
-        await scope.VerifyAsync(proposals => Tracked(database, proposals), token);
+        await scope.VerifyAsync(token);
     }
 
     // The model check runs before the participation checks, and its failure latches too.
@@ -88,7 +89,7 @@ internal sealed class ContributionScope
             bool matches = ParticipantValues.Matches(
                 entry.CurrentValues,
                 proposal.Values,
-                JsonText
+                JsonText.Instance
             );
             if (
                 !matches
@@ -105,7 +106,11 @@ internal sealed class ContributionScope
                 !proposal.Inserted
                 && entry.State == EntityState.Modified
                 && (
-                    !ParticipantValues.Matches(entry.OriginalValues, proposal.Original!, JsonText)
+                    !ParticipantValues.Matches(
+                        entry.OriginalValues,
+                        proposal.Original!,
+                        JsonText.Instance
+                    )
                     || (long)entry.Property(nameof(ContributionSetRecord.Revision)).OriginalValue!
                         != ((ContributionSetRecord)proposal.Entity).Revision - 1
                     || entry.Properties.Any(property =>
@@ -123,17 +128,30 @@ internal sealed class ContributionScope
                 );
 
             if (entry.State == EntityState.Unchanged)
-                unchanged.Add(new(entry, JsonText));
+                unchanged.Add(new(entry, JsonText.Instance));
         }
 
         return unchanged;
     }
 
+    private sealed class Rules : IParticipationRules<Proposal>
+    {
+        public IEnumerable<StoredParticipant> Inspect(
+            DbContext database,
+            IReadOnlyList<Proposal> proposals
+        ) => Tracked(database, proposals);
+    }
+
     // Retained definitions and content are jsonb text, which PostgreSQL normalizes on storage.
-    private static bool? JsonText(IProperty property, object? actual, object? expected) =>
-        (actual, expected) is (string left, string right) && property.GetColumnType() == "jsonb"
-            ? JsonTextEquals(left, right)
-            : null;
+    private sealed class JsonText : IPropertyComparison
+    {
+        internal static readonly JsonText Instance = new();
+
+        public bool? Matches(IProperty metadata, object? actual, object? expected) =>
+            (actual, expected) is (string left, string right) && metadata.GetColumnType() == "jsonb"
+                ? JsonTextEquals(left, right)
+                : null;
+    }
 
     private static bool JsonTextEquals(string left, string right)
     {

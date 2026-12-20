@@ -19,6 +19,7 @@ public sealed class ParticipationScope<TProposal>
     private readonly List<TProposal> proposals = [];
     private readonly string name;
     private readonly ParticipationTransaction requirement;
+    private readonly IParticipationRules<TProposal> rules;
     private readonly DbContext database;
     private IDbContextTransaction? transaction;
     private bool failed;
@@ -26,11 +27,13 @@ public sealed class ParticipationScope<TProposal>
     internal ParticipationScope(
         string name,
         ParticipationTransaction requirement,
+        IParticipationRules<TProposal> rules,
         DbContext database
     )
     {
         this.name = name;
         this.requirement = requirement;
+        this.rules = rules;
         this.database = database;
         Lease = database.ContextId;
         Proposals = new ReadOnlyCollection<TProposal>(proposals);
@@ -91,29 +94,21 @@ public sealed class ParticipationScope<TProposal>
     /// <summary>
     /// Verifies a save with native synchronous reads.
     /// </summary>
-    /// <param name="inspect">
-    /// The capability's tracked rules. It receives the proposals, throws
-    /// <see cref="InvalidOperationException"/> for a write no proposal explains or a proposal whose
-    /// tracked values changed, and returns the <see cref="EntityState.Unchanged"/> participants whose
-    /// stored values must match.
-    /// </param>
     /// <remarks>
     /// Checks the latch, then the lease, the pinned transaction and the requirement when proposals
-    /// exist; runs <paramref name="inspect"/>; then reads each returned participant by key and
-    /// compares every selected value with its current value. It detects no changes: the rules read
-    /// the entry states that the save coordinator, the staging operations or the consumer detected,
-    /// and the entities' current values. Returned participants without
-    /// proposals also need a transaction that meets the requirement. A missing row fails. Any failure
-    /// latches the state.
+    /// exist; runs the capability's <see cref="IParticipationRules{TProposal}"/>; then reads each
+    /// participant they return by key and compares every selected value with its current value.
+    /// It detects no changes: the rules read the entry states that the save coordinator, the
+    /// staging operations or the consumer detected, and the entities' current values. Returned
+    /// participants without proposals also need a transaction that meets the requirement. A
+    /// missing row fails. Any failure latches the state.
     /// </remarks>
     /// <exception cref="InvalidOperationException">The save is rejected.</exception>
-    public void Verify(Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect)
+    public void Verify()
     {
-        ArgumentNullException.ThrowIfNull(inspect);
-
         try
         {
-            StoredParticipants.Read(name, Inspect(inspect));
+            StoredParticipants.Read(name, Inspect());
         }
         catch
         {
@@ -125,7 +120,6 @@ public sealed class ParticipationScope<TProposal>
     /// <summary>
     /// Verifies a save as <see cref="Verify"/> does, with cancellable native asynchronous reads.
     /// </summary>
-    /// <param name="inspect">The capability's tracked rules, as for <see cref="Verify"/>.</param>
     /// <param name="cancellationToken">Cancels the stored reads; cancellation also latches the state.</param>
     /// <returns>A task that completes when the save is accepted.</returns>
     /// <exception cref="InvalidOperationException">The save is rejected.</exception>
@@ -133,18 +127,13 @@ public sealed class ParticipationScope<TProposal>
     /// The token was cancelled before or between reads; a provider may instead report a read it
     /// cancels while the command runs with its own exception.
     /// </exception>
-    public async Task VerifyAsync(
-        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect,
-        CancellationToken cancellationToken = default
-    )
+    public async Task VerifyAsync(CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(inspect);
-
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            await StoredParticipants.ReadAsync(name, Inspect(inspect), cancellationToken);
+            await StoredParticipants.ReadAsync(name, Inspect(), cancellationToken);
         }
         catch
         {
@@ -153,9 +142,7 @@ public sealed class ParticipationScope<TProposal>
         }
     }
 
-    private List<StoredParticipant> Inspect(
-        Func<IReadOnlyList<TProposal>, IEnumerable<StoredParticipant>> inspect
-    )
+    private List<StoredParticipant> Inspect()
     {
         if (failed)
             throw new InvalidOperationException(
@@ -167,7 +154,7 @@ public sealed class ParticipationScope<TProposal>
 
         List<StoredParticipant> unchanged =
         [
-            .. inspect(Proposals)
+            .. rules.Inspect(database, Proposals)
                 ?? throw new InvalidOperationException(
                     "Return the Unchanged participants, or none, from the capability's rules."
                 ),

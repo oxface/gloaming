@@ -127,11 +127,19 @@ public static class PostgresContributionConfiguration
 
         services.AddPostgresDueIntents<TContext>();
         services.TryAddScoped<PostgresContributionSets<TContext>>();
-        return services.TryAddGloamingCapability<TContext>(
-            Capability,
-            CapabilityPhase.Validate,
-            (_, database) => ContributionScope.For(database).Validate(database),
-            (_, database, token) => ContributionScope.For(database).ValidateAsync(database, token)
-        );
+        return services.TryAddGloamingCapability<TContext, ContributionGuard<TContext>>();
+    }
+
+    private sealed class ContributionGuard<TContext> : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => Capability;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) => ContributionScope.For(context).Validate(context);
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+            ContributionScope.For(context).ValidateAsync(context, cancellationToken);
     }
 }

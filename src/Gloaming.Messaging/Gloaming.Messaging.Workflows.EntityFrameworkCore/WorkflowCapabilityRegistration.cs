@@ -12,14 +12,18 @@ public static class WorkflowCapabilityRegistration
         this IServiceCollection services
     )
         where TContext : DbContext =>
-        services.TryAddGloamingCapability<TContext>(
-            "workflows",
-            CapabilityPhase.Validate,
-            (_, context) => context.ValidateWorkflowChanges(),
-            (_, context, cancellationToken) =>
-                WorkflowSaveChangesExtensions.ValidateWorkflowChangesAsync(
-                    context,
-                    cancellationToken
-                )
-        );
+        services.TryAddGloamingCapability<TContext, WorkflowGuard<TContext>>();
+
+    private sealed class WorkflowGuard<TContext> : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => "workflows";
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) => context.ValidateWorkflowChanges();
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+            WorkflowSaveChangesExtensions.ValidateWorkflowChangesAsync(context, cancellationToken);
+    }
 }

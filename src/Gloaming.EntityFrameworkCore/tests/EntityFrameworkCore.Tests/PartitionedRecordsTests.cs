@@ -1,5 +1,6 @@
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EntityFrameworkCore.Tests;
 
@@ -61,18 +62,33 @@ public sealed class PartitionedRecordsTests
         using var database = Context();
         database.Attach(new Retained { Id = 1, PartitionKey = "beta" });
         int resolutions = 0;
-        PartitionedRecords.ValidateTracked(database, () =>
-            throw new InvalidOperationException("No insert needs the partition.")
-        );
-
-        database.Add(new Retained { Id = 2, PartitionKey = "alpha" });
-        database.Add(new Retained { Id = 3, PartitionKey = "alpha" });
-        PartitionedRecords.ValidateTracked(database, () =>
+        var guard = Guard(_ =>
         {
             resolutions++;
             return "alpha";
         });
+        Guard(_ => throw new InvalidOperationException("No insert needs the partition."))
+            .Run(database);
+
+        database.Add(new Retained { Id = 2, PartitionKey = "alpha" });
+        database.Add(new Retained { Id = 3, PartitionKey = "alpha" });
+        guard.Run(database);
         Assert.Equal(1, resolutions);
+    }
+
+    [Fact]
+    public void TheFirstRegistrationForAContextWins()
+    {
+        using var database = Context();
+        database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
+        var services = new ServiceCollection()
+            .AddPartitionedRecordsValidation<RecordsContext>(_ => "alpha")
+            .AddPartitionedRecordsValidation<RecordsContext>(_ => "beta");
+
+        var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
+            Assert.Single(services).ImplementationInstance
+        );
+        guard.Run(database);
     }
 
     [Fact]
@@ -99,7 +115,19 @@ public sealed class PartitionedRecordsTests
     }
 
     private static void Validate(DbContext database, string partition) =>
-        PartitionedRecords.ValidateTracked(database, () => partition);
+        Guard(_ => partition).Run((RecordsContext)database);
+
+    // The guard AddPartitionedRecordsValidation registers, run as the save coordinator would.
+    private static ISaveCapability<RecordsContext> Guard(Func<RecordsContext, string> partition)
+    {
+        var services = new ServiceCollection().AddPartitionedRecordsValidation(partition);
+        var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
+            Assert.Single(services).ImplementationInstance
+        );
+        Assert.Equal("partitioned-records", guard.Key);
+        Assert.Equal(CapabilityPhase.Validate, guard.Phase);
+        return guard;
+    }
 
     private static RecordsContext Context() =>
         new(

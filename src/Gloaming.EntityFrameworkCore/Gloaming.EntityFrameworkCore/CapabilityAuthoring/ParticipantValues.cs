@@ -4,24 +4,12 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 
-/// <summary>
-/// Overrides the comparison of one property's values.
-/// </summary>
-/// <param name="property">The compared property.</param>
-/// <param name="actual">The tracked or stored value being checked.</param>
-/// <param name="expected">The value it must match.</param>
-/// <returns>
-/// Whether the values match, or <see langword="null"/> to use the default comparison for this
-/// property.
-/// </returns>
-public delegate bool? PropertyComparison(IProperty property, object? actual, object? expected);
-
 /// <summary>Compares a participant's property values with a snapshot or with stored values.</summary>
 /// <remarks>
 /// The default comparison treats two <see cref="JsonElement"/> values as equal only when both are
 /// defined and structurally equal, two <see cref="DateTimeOffset"/> values only when their instant and
-/// offset are equal, and other values through the property's value comparer. A
-/// <see cref="PropertyComparison"/> override is asked first for every property.
+/// offset are equal, and other values through the property's value comparer. An
+/// <see cref="IPropertyComparison"/> override is asked first for every property.
 /// </remarks>
 public static class ParticipantValues
 {
@@ -34,7 +22,7 @@ public static class ParticipantValues
     public static bool Matches(
         PropertyValues actual,
         PropertyValues expected,
-        PropertyComparison? comparison = null
+        IPropertyComparison? comparison = null
     ) => Compare(actual, expected, comparison, includeGenerated: true);
 
     /// <summary>
@@ -49,13 +37,13 @@ public static class ParticipantValues
     public static bool MatchesExceptGenerated(
         PropertyValues actual,
         PropertyValues expected,
-        PropertyComparison? comparison = null
+        IPropertyComparison? comparison = null
     ) => Compare(actual, expected, comparison, includeGenerated: false);
 
     private static bool Compare(
         PropertyValues actual,
         PropertyValues expected,
-        PropertyComparison? comparison,
+        IPropertyComparison? comparison,
         bool includeGenerated
     )
     {
@@ -83,8 +71,8 @@ public static class ParticipantValues
         IProperty property,
         object? actual,
         object? expected,
-        PropertyComparison? comparison
-    ) => comparison?.Invoke(property, actual, expected) ?? Default(property, actual, expected);
+        IPropertyComparison? comparison
+    ) => comparison?.Matches(property, actual, expected) ?? Default(property, actual, expected);
 
     private static bool Default(IProperty property, object? actual, object? expected) =>
         (actual, expected) switch

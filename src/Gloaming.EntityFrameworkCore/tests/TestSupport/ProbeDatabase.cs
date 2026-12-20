@@ -72,7 +72,7 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
 }
 
 // Counts the coordinator's calls and can refuse a save, as a capability's guard would.
-public sealed class ProbeGuard
+public sealed class ProbeGuard : ISaveCapability<ProbeDatabase>
 {
     public int Calls { get; set; }
 
@@ -80,24 +80,26 @@ public sealed class ProbeGuard
 
     public bool Refuse { get; set; }
 
+    public string Key => ProbeDatabase.Capability;
+
+    public CapabilityPhase Phase => CapabilityPhase.Validate;
+
     public static ServiceProvider Register(ProbeGuard guard) =>
         new ServiceCollection()
-            .TryAddGloamingCapability<ProbeDatabase>(
-                ProbeDatabase.Capability,
-                CapabilityPhase.Validate,
-                (_, database) =>
-                {
-                    guard.Calls++;
-                    guard.Tracked =
-                    [
-                        .. database
-                            .ChangeTracker.Entries<ProbeRow>()
-                            .Where(entry => entry.State == EntityState.Added)
-                            .Select(entry => entry.Entity.Name),
-                    ];
-                    if (guard.Refuse)
-                        throw new InvalidOperationException("The probe guard refused the save.");
-                }
-            )
+            .AddSingleton<ISaveCapability<ProbeDatabase>>(guard)
             .BuildServiceProvider();
+
+    public void Run(ProbeDatabase context)
+    {
+        Calls++;
+        Tracked =
+        [
+            .. context
+                .ChangeTracker.Entries<ProbeRow>()
+                .Where(entry => entry.State == EntityState.Added)
+                .Select(entry => entry.Entity.Name),
+        ];
+        if (Refuse)
+            throw new InvalidOperationException("The probe guard refused the save.");
+    }
 }

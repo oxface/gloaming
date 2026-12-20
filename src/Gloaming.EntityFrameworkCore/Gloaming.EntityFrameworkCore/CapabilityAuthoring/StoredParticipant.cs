@@ -16,6 +16,6 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// <param name="Read">The columns the read selects and compares; by default every mapped column.</param>
 public sealed record StoredParticipant(
     EntityEntry Entry,
-    PropertyComparison? Comparison = null,
+    IPropertyComparison? Comparison = null,
     StoredRead Read = StoredRead.AllColumns
 );

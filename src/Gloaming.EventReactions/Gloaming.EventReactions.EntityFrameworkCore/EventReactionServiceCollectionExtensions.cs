@@ -1,6 +1,7 @@
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
@@ -46,21 +47,37 @@ public static class EventReactionServiceCollectionExtensions
         services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TContext, TModule>(
             provider
         ));
-        return services.TryAddGloamingCapability<TContext>(
-            CapabilityKey,
-            CapabilityPhase.Prepare,
-            (provider, context) =>
-                provider
-                    .GetRequiredService<EventReactionDispatcher<TModule>>()
-                    .Dispatch(new SaveSources<TContext, TModule>(context, provider, registration)),
-            (provider, context, token) =>
-                provider
-                    .GetRequiredService<EventReactionDispatcher<TModule>>()
-                    .DispatchAsync(
-                        new SaveSources<TContext, TModule>(context, provider, registration),
-                        token
-                    )
+        services.TryAddEnumerable(
+            ServiceDescriptor.Scoped<ISaveCapability<TContext>, Reactions<TContext, TModule>>(
+                provider => new(provider, registration)
+            )
         );
+        return services;
+    }
+
+    // Dispatches the events the save's sources raise, in the operation's scope.
+    private sealed class Reactions<TContext, TModule>(
+        IServiceProvider provider,
+        EventReactionRegistration<TContext, TModule> registration
+    ) : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => CapabilityKey;
+
+        public CapabilityPhase Phase => CapabilityPhase.Prepare;
+
+        public void Run(TContext context) =>
+            provider
+                .GetRequiredService<EventReactionDispatcher<TModule>>()
+                .Dispatch(new SaveSources<TContext, TModule>(context, provider, registration));
+
+        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
+            provider
+                .GetRequiredService<EventReactionDispatcher<TModule>>()
+                .DispatchAsync(
+                    new SaveSources<TContext, TModule>(context, provider, registration),
+                    cancellationToken
+                );
     }
 
     // A save's buffers on each wave: the registration's selected sources. Handling any pending

@@ -49,7 +49,7 @@ public sealed class StagedParticipationTests
         Assert.NotSame(earlier, current);
         Assert.Empty(current.Proposals);
         current.RequireTransaction();
-        current.Verify(_ => []);
+        current.Verify();
         Assert.Same(current, participation.For(second));
     }
 
@@ -66,7 +66,7 @@ public sealed class StagedParticipationTests
         var scope = participation.For(second);
         scope.RequireTransaction();
         scope.Add("next");
-        scope.Verify(_ => []);
+        scope.Verify();
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class StagedParticipationTests
 
         var other = Participation().For(database);
         other.RequireTransaction();
-        other.Verify(_ => []);
+        other.Verify();
     }
 
     [Fact]
@@ -100,7 +100,9 @@ public sealed class StagedParticipationTests
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
-        var participation = Participation();
+        var participation = Participation(_ =>
+            throw new InvalidOperationException("A capability rule rejected the save.")
+        );
         var scope = participation.For(database);
         scope.RequireTransaction();
         scope.Add("staged");
@@ -108,15 +110,7 @@ public sealed class StagedParticipationTests
         Assert.Equal(
             "A capability rule rejected the save.",
             (
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    scope.VerifyAsync(
-                        _ =>
-                            throw new InvalidOperationException(
-                                "A capability rule rejected the save."
-                            ),
-                        Token
-                    )
-                )
+                await Assert.ThrowsAsync<InvalidOperationException>(() => scope.VerifyAsync(Token))
             ).Message
         );
 
@@ -132,7 +126,7 @@ public sealed class StagedParticipationTests
         cancelled.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            participation.For(database).VerifyAsync(_ => [], cancelled.Token)
+            participation.For(database).VerifyAsync(cancelled.Token)
         );
 
         AssertLatched(participation, database);
@@ -167,12 +161,12 @@ public sealed class StagedParticipationTests
         Assert.Same(pinned, scope.RequireTransaction());
         scope.Add("staged");
         Assert.Same(pinned, scope.RequireTransaction());
-        scope.Verify(_ => []);
+        scope.Verify();
 
         Transactions(database).CurrentTransaction = Transaction();
         Assert.Equal(
             "Save probe proposals in their original native transaction.",
-            Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])).Message
+            Assert.Throws<InvalidOperationException>(() => scope.Verify()).Message
         );
 
         Transactions(database).CurrentTransaction = pinned;
@@ -184,14 +178,14 @@ public sealed class StagedParticipationTests
     {
         using var database = Context();
         int inspected = 0;
-        Participation()
-            .For(database)
-            .Verify(proposals =>
+        Participation(proposals =>
             {
                 Assert.Empty(proposals);
                 inspected++;
                 return [];
-            });
+            })
+            .For(database)
+            .Verify();
         Assert.Equal(1, inspected);
     }
 
@@ -200,18 +194,15 @@ public sealed class StagedParticipationTests
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
-        var scope = Participation().For(database);
+        var scope = Participation(_ => throw new InvalidOperationException("Rules ran first."))
+            .For(database);
         scope.RequireTransaction();
         scope.Add("staged");
         Transactions(database).CurrentTransaction = null;
 
         Assert.Equal(
             ReadCommittedRequired,
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    scope.Verify(_ => throw new InvalidOperationException("Rules ran first."))
-                )
-                .Message
+            Assert.Throws<InvalidOperationException>(() => scope.Verify()).Message
         );
     }
 
@@ -225,7 +216,7 @@ public sealed class StagedParticipationTests
             ReadCommittedRequired,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(_ => [new(entry)])
+                    Participation(_ => [new(entry)]).For(database).Verify()
                 )
                 .Message
         );
@@ -239,7 +230,7 @@ public sealed class StagedParticipationTests
             "Return the Unchanged participants, or none, from the capability's rules.",
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(_ => null!)
+                    Participation(_ => null!).For(database).Verify()
                 )
                 .Message
         );
@@ -247,28 +238,34 @@ public sealed class StagedParticipationTests
             InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(_ => [null!])
+                    Participation(_ => [null!]).For(database).Verify()
                 )
                 .Message
         );
     }
 
     [Fact]
-    public void TheCapabilityRulesReceiveTheProposalsInStagingOrder()
+    public void TheCapabilityRulesReceiveTheSavingContextAndTheProposalsInStagingOrder()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
-        var scope = Participation().For(database);
-        scope.RequireTransaction();
-        scope.Add("first");
-        scope.Add("second");
-
         IReadOnlyList<string>? seen = null;
-        scope.Verify(proposals =>
+        var rules = new Rules(proposals =>
         {
             seen = proposals;
             return [];
         });
+        var scope = new StagedParticipation<string>(
+            "probe",
+            ParticipationTransaction.NativeReadCommitted,
+            rules
+        ).For(database);
+        scope.RequireTransaction();
+        scope.Add("first");
+        scope.Add("second");
+
+        scope.Verify();
+        Assert.Same(database, rules.Database);
         Assert.Equal(["first", "second"], seen);
         Assert.False(seen is IList<string> { IsReadOnly: false });
     }
@@ -292,7 +289,7 @@ public sealed class StagedParticipationTests
             InvalidParticipant,
             Assert
                 .Throws<InvalidOperationException>(() =>
-                    Participation().For(database).Verify(_ => [participant])
+                    Participation(_ => [participant]).For(database).Verify()
                 )
                 .Message
         );
@@ -404,7 +401,9 @@ public sealed class StagedParticipationTests
                 ParticipationTransactions.Current(database, requirement)
             );
 
-            var scope = new StagedParticipation<string>("probe", requirement).For(database);
+            var scope = new StagedParticipation<string>("probe", requirement, NoRules).For(
+                database
+            );
             if (expected)
                 Assert.Same(transactions.CurrentTransaction, scope.RequireTransaction());
             else
@@ -425,7 +424,7 @@ public sealed class StagedParticipationTests
         using var database = Context();
         var transaction = Transaction();
         Transactions(database).CurrentTransaction = transaction;
-        var participation = new StagedParticipation<string>("probe", requirement);
+        var participation = new StagedParticipation<string>("probe", requirement, NoRules);
         var scope = participation.For(database);
         if (step != "stage")
         {
@@ -452,9 +451,9 @@ public sealed class StagedParticipationTests
         var error = step switch
         {
             "stage" => Assert.Throws<InvalidOperationException>(() => scope.RequireTransaction()),
-            "save" => Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])),
+            "save" => Assert.Throws<InvalidOperationException>(() => scope.Verify()),
             _ => await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                scope.VerifyAsync(_ => [], Token)
+                scope.VerifyAsync(Token)
             ),
         };
 
@@ -474,10 +473,10 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void UndefinedRequirementsAndBlankNamesAreRejected()
+    public void UndefinedRequirementsBlankNamesAndMissingRulesAreRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new StagedParticipation<string>("probe", 0)
+            new StagedParticipation<string>("probe", 0, NoRules)
         );
         using var database = Context();
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -487,7 +486,15 @@ public sealed class StagedParticipationTests
             ParticipationTransactions.Current(null!, ParticipationTransaction.Pinned)
         );
         Assert.Throws<ArgumentException>(() =>
-            new StagedParticipation<string>(" ", ParticipationTransaction.Pinned)
+            new StagedParticipation<string>(" ", ParticipationTransaction.Pinned, NoRules)
+        );
+        Assert.Equal(
+            "rules",
+            Assert
+                .Throws<ArgumentNullException>(() =>
+                    new StagedParticipation<string>("probe", ParticipationTransaction.Pinned, null!)
+                )
+                .ParamName
         );
     }
 
@@ -538,8 +545,12 @@ public sealed class StagedParticipationTests
         Assert.Equal(JsonValueKind.Undefined, entry.Entity.Document.ValueKind);
         Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
         Assert.True(
-            ParticipantValues.Matches(entry.CurrentValues, snapshot, (property, _, _) =>
-                property.Name == nameof(Probe.Document) ? true : null
+            ParticipantValues.Matches(
+                entry.CurrentValues,
+                snapshot,
+                new Comparison(
+                    (property, _, _) => property.Name == nameof(Probe.Document) ? true : null
+                )
             )
         );
     }
@@ -560,28 +571,36 @@ public sealed class StagedParticipationTests
         entry.Entity.Name = "NAME";
         database.ChangeTracker.DetectChanges();
 
-        bool? IgnoreCase(
-            Microsoft.EntityFrameworkCore.Metadata.IProperty property,
-            object? actual,
-            object? expected
-        ) =>
-            property.Name == nameof(Probe.Name)
-                ? string.Equals(
-                    (string?)actual,
-                    (string?)expected,
-                    StringComparison.OrdinalIgnoreCase
-                )
-                : null;
+        var ignoreCase = new Comparison(
+            (property, actual, expected) =>
+                property.Name == nameof(Probe.Name)
+                    ? string.Equals(
+                        (string?)actual,
+                        (string?)expected,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    : null
+        );
 
         Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot));
-        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot, IgnoreCase));
+        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot, ignoreCase));
 
         entry.Entity.Bytes = [9];
         database.ChangeTracker.DetectChanges();
-        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot, IgnoreCase));
-        Assert.True(ParticipantValues.Matches(entry.CurrentValues, snapshot, (_, _, _) => true));
+        Assert.False(ParticipantValues.Matches(entry.CurrentValues, snapshot, ignoreCase));
+        Assert.True(
+            ParticipantValues.Matches(
+                entry.CurrentValues,
+                snapshot,
+                new Comparison((_, _, _) => true)
+            )
+        );
         Assert.False(
-            ParticipantValues.Matches(entry.CurrentValues, entry.CurrentValues, (_, _, _) => false)
+            ParticipantValues.Matches(
+                entry.CurrentValues,
+                entry.CurrentValues,
+                new Comparison((_, _, _) => false)
+            )
         );
     }
 
@@ -622,7 +641,7 @@ public sealed class StagedParticipationTests
         );
         Assert.Equal(
             "Dispose failed probe operation state before recovery.",
-            Assert.Throws<InvalidOperationException>(() => scope.Verify(_ => [])).Message
+            Assert.Throws<InvalidOperationException>(() => scope.Verify()).Message
         );
     }
 
@@ -668,8 +687,39 @@ public sealed class StagedParticipationTests
             _ => ReadCommittedRequired,
         };
 
-    private static StagedParticipation<string> Participation() =>
-        new("probe", ParticipationTransaction.NativeReadCommitted);
+    private static StagedParticipation<string> Participation(
+        Func<IReadOnlyList<string>, IEnumerable<StoredParticipant>>? inspect = null
+    ) =>
+        new("probe", ParticipationTransaction.NativeReadCommitted, new Rules(inspect ?? (_ => [])));
+
+    private static readonly Rules NoRules = new(_ => []);
+
+    // Test-only rules and comparisons built from callbacks.
+    private sealed class Rules(Func<IReadOnlyList<string>, IEnumerable<StoredParticipant>> inspect)
+        : IParticipationRules<string>
+    {
+        public DbContext? Database { get; private set; }
+
+        public IEnumerable<StoredParticipant> Inspect(
+            DbContext database,
+            IReadOnlyList<string> proposals
+        )
+        {
+            Database = database;
+            return inspect(proposals);
+        }
+    }
+
+    private sealed class Comparison(
+        Func<Microsoft.EntityFrameworkCore.Metadata.IProperty, object?, object?, bool?> matches
+    ) : IPropertyComparison
+    {
+        public bool? Matches(
+            Microsoft.EntityFrameworkCore.Metadata.IProperty metadata,
+            object? actual,
+            object? expected
+        ) => matches(metadata, actual, expected);
+    }
 
     private static JsonElement Json(string text) => JsonElement.Parse(text);
 

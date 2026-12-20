@@ -123,11 +123,10 @@ internal sealed class LedgerOperation : IAsyncDisposable
             );
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
-            services.TryAddGloamingCapability<LedgerDatabase>(
-                "tenant-ownership",
-                CapabilityPhase.Validate,
-                (_, _) => { }
-            );
+            services.TryAddGloamingCapability<
+                LedgerDatabase,
+                OmittedOwnershipGuard<LedgerDatabase>
+            >();
 
         services.AddDbContext<LedgerDatabase>(
             (provider, options) =>

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EntityFrameworkCore;
 
@@ -26,7 +27,7 @@ public enum CapabilityPhase
 
 /// <summary>
 /// The save coordinator: declares the save capabilities a model requires, registers their
-/// callbacks per context type, and installs the native EF interceptor that runs them.
+/// implementations per context type, and installs the native EF interceptor that runs them.
 /// </summary>
 /// <remarks>
 /// The save coordinator is Gloaming's installed integration with the consumer's
@@ -92,44 +93,37 @@ public static class CapabilityConfiguration
         return model.FindAnnotation(Prefix + key)?.Value is string;
     }
 
-    /// <summary>Registers one context-typed preparation or validation callback.</summary>
-    /// <remarks>The first registration of a key for a context wins; later calls with the same key are ignored, even when their phase or callbacks differ.</remarks>
-    public static IServiceCollection TryAddGloamingCapability<TContext>(
+    /// <summary>Registers a save capability for one context type.</summary>
+    /// <typeparam name="TContext">The saving context type.</typeparam>
+    /// <typeparam name="TCapability">The capability, constructed by the service provider.</typeparam>
+    /// <param name="services">The application's service collection.</param>
+    /// <param name="lifetime">
+    /// The capability's lifetime: singleton for a stateless capability, scoped for one that takes
+    /// scoped services.
+    /// </param>
+    /// <returns><paramref name="services"/>.</returns>
+    /// <remarks>
+    /// Registers <typeparamref name="TCapability"/> as <see cref="ISaveCapability{TContext}"/> with
+    /// <c>TryAddEnumerable</c>: registering the same capability type again for the context is
+    /// ignored, even with another lifetime. Two capability types of one context with the same key
+    /// fail every save of a model that declares a capability.
+    /// </remarks>
+    public static IServiceCollection TryAddGloamingCapability<TContext, TCapability>(
         this IServiceCollection services,
-        string key,
-        CapabilityPhase phase,
-        Action<IServiceProvider, TContext> execute,
-        Func<IServiceProvider, TContext, CancellationToken, Task>? executeAsync = null
+        ServiceLifetime lifetime = ServiceLifetime.Singleton
     )
         where TContext : DbContext
+        where TCapability : class, ISaveCapability<TContext>
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentNullException.ThrowIfNull(execute);
-        if (phase is not CapabilityPhase.Prepare and not CapabilityPhase.Validate)
-            throw new ArgumentOutOfRangeException(nameof(phase));
+        if (!Enum.IsDefined(lifetime))
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
 
-        if (
-            services.Any(service =>
-                service.ImplementationInstance is Capability<TContext> existing
-                && existing.Key == key
-            )
-        )
-            return services;
-
-        services.AddSingleton(
-            new Capability<TContext>(
-                key,
-                phase,
-                execute,
-                executeAsync
-                    ?? (
-                        (provider, context, _) =>
-                        {
-                            execute(provider, context);
-                            return Task.CompletedTask;
-                        }
-                    )
+        services.TryAddEnumerable(
+            ServiceDescriptor.Describe(
+                typeof(ISaveCapability<TContext>),
+                typeof(TCapability),
+                lifetime
             )
         );
         return services;
@@ -139,9 +133,10 @@ public static class CapabilityConfiguration
     /// <remarks>
     /// Adds one native <c>SaveChanges</c> interceptor that runs the capabilities the context's
     /// model declares. Repeated installation is idempotent. It keeps each context lease's operation
-    /// apart, so a factory or pool may share it. Capabilities run with <paramref name="provider"/>:
-    /// call it from scoped <c>AddDbContext</c> configuration with that operation's provider when a
-    /// capability resolves scoped services.
+    /// apart, so a factory or pool may share it. It resolves the registered
+    /// <see cref="ISaveCapability{TContext}"/> services from <paramref name="provider"/>: call it
+    /// from scoped <c>AddDbContext</c> configuration with that operation's provider when a
+    /// capability is scoped.
     /// </remarks>
     public static DbContextOptionsBuilder ConfigureGloamingCapabilities<TContext>(
         this DbContextOptionsBuilder options,
@@ -199,14 +194,6 @@ public static class CapabilityConfiguration
             model
         );
 
-    private sealed record Capability<TContext>(
-        string Key,
-        CapabilityPhase Phase,
-        Action<IServiceProvider, TContext> Execute,
-        Func<IServiceProvider, TContext, CancellationToken, Task> ExecuteAsync
-    )
-        where TContext : DbContext;
-
     // One interceptor serves every context built from its options, so it keeps each context
     // lease's operation apart: a factory or pool shares the options of all its contexts.
     private sealed class CapabilityInterceptor<TContext>(IServiceProvider provider)
@@ -236,7 +223,7 @@ public static class CapabilityConfiguration
                 int prepared = validate < 0 ? plan.Length : validate;
                 for (int index = 0; index < prepared; index++)
                 {
-                    plan[index].Execute(provider, context);
+                    plan[index].Run(context);
                     operation.CheckHealthy();
                 }
 
@@ -248,7 +235,7 @@ public static class CapabilityConfiguration
                 {
                     for (int index = prepared; index < plan.Length; index++)
                     {
-                        plan[index].Execute(provider, context);
+                        plan[index].Run(context);
                         operation.CheckHealthy();
                     }
                 }
@@ -287,7 +274,7 @@ public static class CapabilityConfiguration
                 for (int index = 0; index < prepared; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await plan[index].ExecuteAsync(provider, context, cancellationToken);
+                    await plan[index].RunAsync(context, cancellationToken);
                     operation.CheckHealthy();
                 }
 
@@ -300,7 +287,7 @@ public static class CapabilityConfiguration
                     for (int index = prepared; index < plan.Length; index++)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        await plan[index].ExecuteAsync(provider, context, cancellationToken);
+                        await plan[index].RunAsync(context, cancellationToken);
                         operation.CheckHealthy();
                     }
                 }
@@ -332,7 +319,7 @@ public static class CapabilityConfiguration
             return true;
         }
 
-        private Capability<TContext>[] Select(TContext context, InterceptionResult<int> result)
+        private ISaveCapability<TContext>[] Select(TContext context, InterceptionResult<int> result)
         {
             var model = context.Model;
             var required = Required(model);
@@ -349,7 +336,27 @@ public static class CapabilityConfiguration
             if (plan is not null && ReferenceEquals(plan.Model, model))
                 return plan.Items;
 
-            var available = provider.GetServices<Capability<TContext>>().ToArray();
+            var available = provider.GetServices<ISaveCapability<TContext>>().ToArray();
+            foreach (var capability in available)
+            {
+                if (
+                    string.IsNullOrWhiteSpace(capability.Key)
+                    || capability.Phase is not (CapabilityPhase.Prepare or CapabilityPhase.Validate)
+                )
+                    throw new InvalidOperationException(
+                        $"Give the {capability.GetType().Name} capability for {typeof(TContext).Name} a nonblank key and a defined phase."
+                    );
+
+                if (
+                    available.Count(other =>
+                        string.Equals(other.Key, capability.Key, StringComparison.Ordinal)
+                    ) > 1
+                )
+                    throw new InvalidOperationException(
+                        $"Register one capability with the '{capability.Key}' key for {typeof(TContext).Name}."
+                    );
+            }
+
             foreach (var (key, registration) in required)
             {
                 if (!available.Any(capability => capability.Key == key))
@@ -395,7 +402,7 @@ public static class CapabilityConfiguration
             return operation;
         }
 
-        private sealed record Plan(IModel Model, Capability<TContext>[] Items);
+        private sealed record Plan(IModel Model, ISaveCapability<TContext>[] Items);
 
         private sealed class Operation(int lease)
         {

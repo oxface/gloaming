@@ -8,7 +8,8 @@ internal sealed class RecurrenceScope
 {
     private static readonly StagedParticipation<Proposal> Participation = new(
         "recurrence",
-        ParticipationTransaction.NativeReadCommitted
+        ParticipationTransaction.NativeReadCommitted,
+        new Rules()
     );
 
     private readonly ParticipationScope<Proposal> scope;
@@ -38,13 +39,13 @@ internal sealed class RecurrenceScope
     internal void Validate(DbContext database)
     {
         Prepare(database);
-        scope.Verify(proposals => Tracked(database, proposals));
+        scope.Verify();
     }
 
     internal async Task ValidateAsync(DbContext database, CancellationToken token)
     {
         Prepare(database);
-        await scope.VerifyAsync(proposals => Tracked(database, proposals), token);
+        await scope.VerifyAsync(token);
     }
 
     // The model check runs before the participation checks, and its failure latches too.
@@ -117,6 +118,14 @@ internal sealed class RecurrenceScope
         }
 
         return unchanged;
+    }
+
+    private sealed class Rules : IParticipationRules<Proposal>
+    {
+        public IEnumerable<StoredParticipant> Inspect(
+            DbContext database,
+            IReadOnlyList<Proposal> proposals
+        ) => Tracked(database, proposals);
     }
 
     private sealed record Proposal(

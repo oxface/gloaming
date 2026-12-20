@@ -26,14 +26,20 @@ public static class PostgresTenantRegistration
 
         services.TryAddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
-        return services.TryAddGloamingCapability<TContext>(
-            TenantRowSecurityExtensions.Capability,
-            CapabilityPhase.Validate,
-            (provider, context) =>
-                provider
-                    .GetRequiredService<PostgresTenantInterceptor<TContext>>()
-                    .ValidateSave(context)
+        return services.TryAddGloamingCapability<TContext, RlsGuard<TContext>>(
+            ServiceLifetime.Scoped
         );
+    }
+
+    private sealed class RlsGuard<TContext>(PostgresTenantInterceptor<TContext> interceptor)
+        : ISaveCapability<TContext>
+        where TContext : DbContext
+    {
+        public string Key => TenantRowSecurityExtensions.Capability;
+
+        public CapabilityPhase Phase => CapabilityPhase.Validate;
+
+        public void Run(TContext context) => interceptor.ValidateSave(context);
     }
 
     /// <summary>Installs the native transaction/connection/command interceptor and existing save
