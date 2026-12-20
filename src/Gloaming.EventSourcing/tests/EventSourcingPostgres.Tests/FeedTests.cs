@@ -402,6 +402,148 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         );
     }
 
+    // A read or turn on a transaction that inserted a source row would return that row's
+    // uncommitted capture, so both refuse it (ES-02). A transaction with a transaction ID but no
+    // capture, here from an output write, reads and turns normally.
+    [Fact]
+    public async Task AReadOrTurnOnATransactionThatCapturedRowsIsRefused()
+    {
+        const string refused = "The read's transaction captured feed rows it has not committed.";
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = await harness.OpenAsync(connection);
+        await using (
+            var transaction = await session.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            await harness.LedgerAsync(transaction, 2, 5);
+            var read = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                harness.Feed.ReadAsync(session, transaction, harness.Start, Limits, Token)
+            );
+            Assert.Equal(refused, read.Message);
+            var turn = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
+            );
+            Assert.Equal(refused, turn.Message);
+            await transaction.RollbackAsync(Token);
+        }
+
+        await using (
+            var transaction = await session.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            await using (var output = session.CreateCommand())
+            {
+                output.Transaction = transaction;
+                output.CommandText = """
+                    INSERT INTO app.ledger_view(generation, id, amount) VALUES('other', gen_random_uuid(), 0);
+                    SELECT pg_catalog.pg_current_xact_id_if_assigned() IS NOT NULL
+                    """;
+                Assert.Equal(true, await output.ExecuteScalarAsync(Token));
+            }
+
+            var page = await harness.Feed.ReadAsync(
+                session,
+                transaction,
+                harness.Start,
+                Limits,
+                Token
+            );
+            Assert.Equal([1L], page.Events.Select(x => x.Version));
+            var turn = await harness.Feed.ProjectNextAsync(
+                transaction,
+                Ledger(),
+                new NoOutput(),
+                Limits,
+                Token
+            );
+            Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
+            Assert.Equal([1L], turn.Page!.Events.Select(x => x.Version));
+            await transaction.RollbackAsync(Token);
+        }
+    }
+
+    private sealed class NoOutput : IProjection
+    {
+        public Task ApplyAsync(
+            DbTransaction transaction,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+    }
+
+    // The documented limit of a direct turn's ended-transaction check on Npgsql, which keeps an
+    // ended transaction's connection and returns the same object for the connection's next
+    // transaction: a commit or rollback fails the checkpoint statement in the driver, and a commit
+    // followed by a new transaction goes undetected.
+    [Theory]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("commit and begin")]
+    public async Task ANpgsqlTurnSeesAReducerThatEndsItsTransactionOnlyThroughTheDriver(
+        string ending
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = await harness.OpenAsync(connection);
+        await using var transaction = await session.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            Token
+        );
+        var reducer = new EndsTransaction(session, ending);
+        if (ending != "commit and begin")
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                harness.Feed.ProjectNextAsync(transaction, Ledger(), reducer, Limits, Token)
+            );
+            Assert.Equal("Transaction is already completed", error.Message);
+            return;
+        }
+
+        var turn = await harness.Feed.ProjectNextAsync(
+            transaction,
+            Ledger(),
+            reducer,
+            Limits,
+            Token
+        );
+        Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
+        Assert.Same(transaction, reducer.Began);
+        await transaction.CommitAsync(Token);
+    }
+
+    private sealed class EndsTransaction(DbConnection session, string ending) : IProjection
+    {
+        public DbTransaction? Began { get; private set; }
+
+        public async Task ApplyAsync(
+            DbTransaction transaction,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        )
+        {
+            if (ending == "rollback")
+                await transaction.RollbackAsync(cancellationToken);
+            else
+                await transaction.CommitAsync(cancellationToken);
+
+            if (ending == "commit and begin")
+                Began = await session.BeginTransactionAsync(
+                    System.Data.IsolationLevel.ReadCommitted,
+                    cancellationToken
+                );
+        }
+    }
+
     // Waits until a session of this test's database waits for a lock.
     private static async Task WaitLockedAsync(string connection, CancellationToken token)
     {

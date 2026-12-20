@@ -374,8 +374,14 @@ public abstract class FeedReadTests(FeedHarness harness)
                 Token
             );
             Assert.Equal([1L], page.Events.Select(x => x.Version));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            // The feed's own refusal, not the driver's, which Microsoft.Data.Sqlite also raises
+            // as InvalidOperationException.
+            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 harness.Feed.ReadAsync(other, transaction, harness.Start, Limits, Token)
+            );
+            Assert.Equal(
+                "The caller's transaction belongs to another connection.",
+                refused.Message
             );
         }
     }
