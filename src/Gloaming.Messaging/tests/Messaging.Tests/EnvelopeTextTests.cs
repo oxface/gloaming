@@ -11,265 +11,74 @@ public sealed class EnvelopeTextTests
 
     private static readonly JsonElement Payload = JsonSerializer.SerializeToElement(new { a = 1 });
 
-    [Theory]
-    [InlineData("producerKey")]
-    [InlineData("messageName")]
-    [InlineData("tenantKey")]
-    [InlineData("correlationId")]
-    [InlineData("causationId")]
-    public void IncomingIdentityTextContainingNulIsRejectedAtConstruction(string field)
-    {
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            new IncomingMessage(
-                Guid.NewGuid(),
-                field == "producerKey" ? "exp\0orts" : "exports",
-                field == "messageName" ? "render\0" : "render",
-                1,
-                Payload,
-                field == "tenantKey" ? "\0alpha" : "alpha",
-                field == "correlationId" ? "conver\0sation" : "conversation",
-                field == "causationId" ? "cause\0" : "cause"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-    }
+    // Gloaming.Json's TextAdmissionTests prove the rule itself: every NUL position, each unpaired
+    // surrogate shape, surrogate-pair counting and the 256-code-unit bound. These rows prove that
+    // each envelope field is admitted by that rule and names itself in the rejection.
+    public static TheoryData<string, string> IdentityFields =>
+        new()
+        {
+            { "incoming", "producerKey" },
+            { "incoming", "messageName" },
+            { "incoming", "tenantKey" },
+            { "incoming", "correlationId" },
+            { "incoming", "causationId" },
+            { "outgoing", "routeKey" },
+            { "outgoing", "messageName" },
+            { "outgoing", "tenantKey" },
+            { "outgoing", "correlationId" },
+            { "outgoing", "causationId" },
+        };
 
     [Theory]
-    [InlineData("routeKey")]
-    [InlineData("messageName")]
-    [InlineData("tenantKey")]
-    [InlineData("correlationId")]
-    [InlineData("causationId")]
-    public void OutgoingIdentityTextContainingNulIsRejectedAtConstruction(string field)
-    {
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            OutgoingMessage.FromPayload(
-                Guid.NewGuid(),
-                field == "routeKey" ? "exp\0orts" : "exports",
-                field == "messageName" ? "render\0" : "render",
-                1,
-                new { a = 1 },
-                new JsonSerializerOptions(),
-                field == "tenantKey" ? "\0alpha" : "alpha",
-                field == "correlationId" ? "conver\0sation" : "conversation",
-                field == "causationId" ? "cause\0" : "cause"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-    }
-
-    // Npgsql encodes text parameters as strict UTF-8, which has no encoding for a surrogate that
-    // is not part of a high-low pair. Cases are named so theory data stays well-formed itself.
-    private static readonly Dictionary<string, string> UnpairedSurrogates = new()
-    {
-        ["lone high"] = "ab\ud800cd",
-        ["trailing high"] = "abc\udbff",
-        ["lone low"] = "ab\udc00cd",
-        ["leading low"] = "\udfffabc",
-        ["reversed pair"] = "ab\udc00\ud800cd",
-        ["low before low"] = "a\udc00\udc00b",
-        ["high before high"] = "a\ud83d\ud83d\ude00b",
-    };
-
-    public static TheoryData<string, string> IncomingUnpairedSurrogateText =>
-        FieldCases("producerKey", "messageName", "tenantKey", "correlationId", "causationId");
-
-    public static TheoryData<string, string> OutgoingUnpairedSurrogateText =>
-        FieldCases("routeKey", "messageName", "tenantKey", "correlationId", "causationId");
-
-    [Theory]
-    [MemberData(nameof(IncomingUnpairedSurrogateText))]
-    public void IncomingIdentityTextWithAnUnpairedSurrogateIsRejectedAtConstruction(
-        string field,
-        string surrogate
+    [MemberData(nameof(IdentityFields))]
+    public void EachIdentityFieldIsAdmittedByTheTextRuleAtConstruction(
+        string envelope,
+        string field
     )
     {
-        string bad = UnpairedSurrogates[surrogate];
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            new IncomingMessage(
-                Guid.NewGuid(),
-                field == "producerKey" ? bad : "exports",
-                field == "messageName" ? bad : "render",
-                1,
-                Payload,
-                field == "tenantKey" ? bad : "alpha",
-                field == "correlationId" ? bad : "conversation",
-                field == "causationId" ? bad : "cause"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Text cannot contain an unpaired surrogate", rejection.Message);
-    }
+        string longest = new('k', 256);
+        Assert.Equal(longest, Read(envelope, field, longest));
 
-    [Theory]
-    [MemberData(nameof(OutgoingUnpairedSurrogateText))]
-    public void OutgoingIdentityTextWithAnUnpairedSurrogateIsRejectedAtConstruction(
-        string field,
-        string surrogate
-    )
-    {
-        string bad = UnpairedSurrogates[surrogate];
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            OutgoingMessage.FromPayload(
-                Guid.NewGuid(),
-                field == "routeKey" ? bad : "exports",
-                field == "messageName" ? bad : "render",
-                1,
-                new { a = 1 },
-                new JsonSerializerOptions(),
-                field == "tenantKey" ? bad : "alpha",
-                field == "correlationId" ? bad : "conversation",
-                field == "causationId" ? bad : "cause"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Text cannot contain an unpaired surrogate", rejection.Message);
-    }
-
-    [Fact]
-    public void IdentityTextWithSurrogatePairsIsRetainedUnchanged()
-    {
-        // U+1F600 and U+10FFFF, including a pair at each end of the value.
-        const string paired = "\ud83d\ude00a\udbff\udfffb\ud83d\ude00";
-        var incoming = new IncomingMessage(
-            Guid.NewGuid(),
-            paired,
-            paired,
-            1,
-            Payload,
-            paired,
-            paired,
-            paired
-        );
-        var outgoing = new OutgoingMessage(
-            Guid.NewGuid(),
-            paired,
-            paired,
-            1,
-            Payload,
-            paired,
-            paired,
-            paired
-        );
-
-        Assert.All(
-            new[]
+        foreach (
+            (string bad, string reason) in new[]
             {
-                incoming.ProducerKey,
-                incoming.MessageName,
-                incoming.TenantKey,
-                incoming.CorrelationId,
-                incoming.CausationId,
-                outgoing.RouteKey,
-                outgoing.MessageName,
-                outgoing.TenantKey,
-                outgoing.CorrelationId,
-                outgoing.CausationId,
-            },
-            value => Assert.Equal(paired, value)
-        );
+                ("ab\0cd", "Text cannot contain NUL characters"),
+                ("ab\ud800cd", "Text cannot contain an unpaired surrogate"),
+                (longest + "k", "Text cannot exceed 256 UTF-16 code units."),
+            }
+        )
+        {
+            var rejection = Assert.Throws<ArgumentException>(() => Read(envelope, field, bad));
+            Assert.Equal(field, rejection.ParamName);
+            Assert.StartsWith(reason, rejection.Message, StringComparison.Ordinal);
+        }
     }
 
-    // Each field is bounded at 256 UTF-16 code units, so a retained row and every span that
-    // copies its identity text stay within a fixed size whatever a peer sends.
-    public static TheoryData<string> IncomingFields =>
-        ["producerKey", "messageName", "tenantKey", "correlationId", "causationId"];
-
-    public static TheoryData<string> OutgoingFields =>
-        ["routeKey", "messageName", "tenantKey", "correlationId", "causationId"];
-
-    [Theory]
-    [MemberData(nameof(IncomingFields))]
-    public void IncomingIdentityTextLongerThan256CodeUnitsIsRejectedAtConstruction(string field)
+    private static string? Read(string envelope, string field, string value)
     {
-        var rejection = Assert.Throws<ArgumentException>(() => Incoming(field, Text(257)));
-        Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Text cannot exceed 256 UTF-16 code units.", rejection.Message);
-    }
-
-    [Theory]
-    [MemberData(nameof(OutgoingFields))]
-    public void OutgoingIdentityTextLongerThan256CodeUnitsIsRejectedAtConstruction(string field)
-    {
-        var rejection = Assert.Throws<ArgumentException>(() => Outgoing(field, Text(257)));
-        Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith("Text cannot exceed 256 UTF-16 code units.", rejection.Message);
-    }
-
-    [Theory]
-    [MemberData(nameof(IncomingFields))]
-    public void IncomingIdentityTextOf256CodeUnitsIsRetainedUnchanged(string field)
-    {
-        string longest = Text(256);
-        var message = Incoming(field, longest);
-
-        Assert.Equal(
-            longest,
-            field switch
+        if (envelope == "incoming")
+        {
+            var message = new IncomingMessage(
+                Guid.NewGuid(),
+                field == "producerKey" ? value : "exports",
+                field == "messageName" ? value : "render",
+                1,
+                Payload,
+                field == "tenantKey" ? value : "alpha",
+                field == "correlationId" ? value : "conversation",
+                field == "causationId" ? value : "cause"
+            );
+            return field switch
             {
                 "producerKey" => message.ProducerKey,
                 "messageName" => message.MessageName,
                 "tenantKey" => message.TenantKey,
                 "correlationId" => message.CorrelationId,
                 _ => message.CausationId,
-            }
-        );
-    }
+            };
+        }
 
-    [Theory]
-    [MemberData(nameof(OutgoingFields))]
-    public void OutgoingIdentityTextOf256CodeUnitsIsRetainedUnchanged(string field)
-    {
-        string longest = Text(256);
-        var message = Outgoing(field, longest);
-
-        Assert.Equal(
-            longest,
-            field switch
-            {
-                "routeKey" => message.RouteKey,
-                "messageName" => message.MessageName,
-                "tenantKey" => message.TenantKey,
-                "correlationId" => message.CorrelationId,
-                _ => message.CausationId,
-            }
-        );
-    }
-
-    // The bound counts UTF-16 code units, so a surrogate pair counts as two.
-    [Fact]
-    public void SurrogatePairsCountAsTwoCodeUnits()
-    {
-        string pairs = string.Concat(Enumerable.Repeat("\ud83d\ude00", 128));
-
-        Assert.Equal(pairs, Incoming("tenantKey", pairs).TenantKey);
-        Assert.Equal(pairs, Outgoing("tenantKey", pairs).TenantKey);
-        Assert.Equal(
-            "tenantKey",
-            Assert.Throws<ArgumentException>(() => Incoming("tenantKey", "a" + pairs)).ParamName
-        );
-        Assert.Equal(
-            "tenantKey",
-            Assert.Throws<ArgumentException>(() => Outgoing("tenantKey", "a" + pairs)).ParamName
-        );
-    }
-
-    private static string Text(int length) => new('k', length);
-
-    private static IncomingMessage Incoming(string field, string value) =>
-        new(
-            Guid.NewGuid(),
-            field == "producerKey" ? value : "exports",
-            field == "messageName" ? value : "render",
-            1,
-            Payload,
-            field == "tenantKey" ? value : "alpha",
-            field == "correlationId" ? value : "conversation",
-            field == "causationId" ? value : "cause"
-        );
-
-    private static OutgoingMessage Outgoing(string field, string value) =>
-        OutgoingMessage.FromPayload(
+        var outgoing = OutgoingMessage.FromPayload(
             Guid.NewGuid(),
             field == "routeKey" ? value : "exports",
             field == "messageName" ? value : "render",
@@ -280,14 +89,14 @@ public sealed class EnvelopeTextTests
             field == "correlationId" ? value : "conversation",
             field == "causationId" ? value : "cause"
         );
-
-    private static TheoryData<string, string> FieldCases(params string[] fields)
-    {
-        var cases = new TheoryData<string, string>();
-        foreach (string field in fields)
-        foreach (string surrogate in UnpairedSurrogates.Keys)
-            cases.Add(field, surrogate);
-        return cases;
+        return field switch
+        {
+            "routeKey" => outgoing.RouteKey,
+            "messageName" => outgoing.MessageName,
+            "tenantKey" => outgoing.TenantKey,
+            "correlationId" => outgoing.CorrelationId,
+            _ => outgoing.CausationId,
+        };
     }
 
     public static TheoryData<string, string?, bool> UnusableTraceContext =>

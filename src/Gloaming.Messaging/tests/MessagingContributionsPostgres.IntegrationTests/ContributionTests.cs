@@ -644,35 +644,34 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.Equal(CompleteId, (await read.Set<OutboxRow>().SingleAsync(Token)).MessageId);
     }
 
-    [Theory]
-    [InlineData("{\"x\":1,\"x\":2}")]
-    [InlineData("{\"outer\":[{\"x\":1,\"x\":2}]}")]
-    [InlineData("{\"x\":1,\"\\u0078\":2}")]
-    public async Task AmbiguousJsonIsRejectedBeforeContentOrTerminalTemplatesCanBeStaged(
-        string text
-    )
+    // A value and a definition apply the shared rules at construction, so a shape no store can
+    // hold never reaches AddAsync or Register. Gloaming.Json's suites prove each JSON and text
+    // rule, and Messaging.Tests the envelope templates; this needs no database.
+    [Fact]
+    public void ContentAndExpectedIdentitiesPostgresCannotStoreAreRefusedAtConstruction()
     {
-        using var ambiguous = JsonDocument.Parse(text);
-        string connection = await SetupAsync();
-        var rejected = await Assert.ThrowsAsync<JsonException>(() =>
-            WriteAsync(connection, database =>
-                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
-                    Key,
-                    "a",
-                    new("consumer.content", 7, ambiguous.RootElement),
-                    Token
-                )
+        foreach (string text in new[] { "{\"x\":1,\"x\":2}", "[1e-16384]", """["\u0000"]""" })
+        {
+            using var document = JsonDocument.Parse(text);
+            var refused = Assert.Throws<JsonException>(() =>
+                new ContributionValue("consumer.content", 7, document.RootElement)
+            );
+            Assert.Contains("contribution payload", refused.Message, StringComparison.Ordinal);
+        }
+
+        var identity = Assert.Throws<ArgumentException>(() =>
+            new ContributionSetDefinition(
+                ["valid", "invalid\0identity"],
+                2,
+                Message(Guid.NewGuid(), "notice"),
+                null
             )
         );
-        Assert.Equal(
-            "The contribution payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
-            rejected.Message
+        Assert.StartsWith(
+            "A PostgreSQL contributor identity cannot contain NUL.",
+            identity.Message,
+            StringComparison.Ordinal
         );
-        // Terminal templates are envelopes, so no definition or timeout can hold this shape.
-        Assert.Throws<JsonException>(() =>
-            new OutgoingMessage(Guid.NewGuid(), "route", "notice", 1, ambiguous.RootElement)
-        );
-        await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, true);
     }
 
     // Each value, and each retained notice, is bounded by the UTF-8 bytes of its JSON text as
@@ -820,29 +819,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         Assert.Equal("a, b: \"c d\" \\ e", outgoing.Payload.GetProperty("note").GetString());
     }
 
-    // Both are valid JSON within the budget that PostgreSQL JSONB refuses to store: 16,384
-    // fraction digits exceed numeric's 16,383, and jsonb text cannot hold NUL.
-    [Theory]
-    [InlineData("[1e-16384]")]
-    [InlineData("""["\u0000"]""")]
-    public async Task UnstorableContributionValueIsRefusedBeforeStaging(string text)
-    {
-        using var unstorable = JsonDocument.Parse(text);
-        string connection = await SetupAsync();
-
-        await Assert.ThrowsAsync<JsonException>(() =>
-            WriteAsync(connection, database =>
-                new PostgresContributionSets<ContributionDatabase>(database, Outbox).AddAsync(
-                    Key,
-                    "a",
-                    new("consumer.content", 7, unstorable.RootElement),
-                    Token
-                )
-            )
-        );
-        await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, true);
-    }
-
     [Fact]
     public async Task AcceptedJsonValueRetriesIgnoreObjectOrderAndNumericFormatting()
     {
@@ -858,43 +834,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             await AddAsync(connection, "a", new("values", 1, again.RootElement))
         );
         await ExpectedAsync(connection, ContributionSetState.Open, 1, 0, true);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TemplatesPostgresCannotStoreAreRejectedBeforeRegistration(bool scalarNul)
-    {
-        string connection = await SetupAsync(false);
-        using var number = JsonDocument.Parse("1e1000000");
-        // Envelope construction rejects a completion PostgreSQL cannot store, so no such
-        // template reaches registration or SaveChanges.
-        if (scalarNul)
-            Assert.Throws<ArgumentException>(() =>
-                new OutgoingMessage(
-                    Guid.NewGuid(),
-                    "bad\0route",
-                    "complete",
-                    1,
-                    JsonSerializer.SerializeToElement(new { valid = true })
-                )
-            );
-        else
-            Assert.ThrowsAny<JsonException>(() =>
-                new OutgoingMessage(Guid.NewGuid(), "route", "complete", 1, number.RootElement)
-            );
-
-        await ExpectedAsync(connection, ContributionSetState.Open, 0, 0, false);
-        await using var read = Open(connection);
-        Assert.Equal(1, await read.Set<ContributionSetRecord>().CountAsync(Token));
-        Assert.Throws<ArgumentException>(() =>
-            new ContributionSetDefinition(
-                ["valid", "invalid\0identity"],
-                2,
-                Message(Guid.NewGuid(), "notice"),
-                null
-            )
-        );
     }
 
     [Fact]
