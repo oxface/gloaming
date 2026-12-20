@@ -13,15 +13,6 @@ internal sealed class GrowthDatabase(DbContextOptions<GrowthDatabase> options)
         cycles.HasKey(row => new { row.ScopeKey, row.PersonId });
         cycles.Property(row => row.ScopeKey).HasColumnName("scope_key").UseCollation("C");
         cycles.Property(row => row.PersonId).HasColumnName("person_id");
-        var indications = model.Entity<PreparationIndication>();
-        indications.ToTable("preparation_indications", "growth_proof");
-        indications.HasKey(row => new
-        {
-            row.ScopeKey,
-            row.PersonId,
-            row.OccurrenceId,
-        });
-        indications.Property(row => row.ScopeKey).UseCollation("C");
     }
 }
 
@@ -34,13 +25,7 @@ internal sealed class ReviewCycle
     public Guid OccurrenceId { get; set; }
 }
 
-internal sealed class PreparationIndication
-{
-    public string ScopeKey { get; set; } = null!;
-    public Guid PersonId { get; set; }
-    public Guid OccurrenceId { get; set; }
-}
-
+// A second module in its own schema, staging caller-computed preparation dates.
 internal static class Growth
 {
     internal const string Route = "growth.prepare-review";
@@ -55,9 +40,6 @@ internal static class Growth
         CancellationToken token
     )
     {
-        NativeDueIntents.RequireInstant(closure);
-        NativeDueIntents.RequireInstant(preparation);
-
         var row = await LockAsync(database, scope, person, token);
         if (row is null)
         {
@@ -81,48 +63,6 @@ internal static class Growth
         return row.OccurrenceId;
     }
 
-    internal static async Task<Acceptance> AcceptAsync(
-        GrowthDatabase database,
-        string scope,
-        OutgoingMessage message,
-        DateTimeOffset now,
-        CancellationToken token
-    )
-    {
-        NativeDueIntents.RequireInstant(now);
-        var payload = Payloads.Read(message, scope, Route);
-        var row = await LockAsync(database, scope, payload.SourceId, token);
-        if (row is null || row.OccurrenceId != payload.OccurrenceId)
-            return Acceptance.Stale;
-
-        if (row.PreparationAt > now)
-            return Acceptance.NotDue;
-
-        if (
-            await database
-                .Set<PreparationIndication>()
-                .AnyAsync(
-                    value =>
-                        value.ScopeKey == scope
-                        && value.PersonId == row.PersonId
-                        && value.OccurrenceId == row.OccurrenceId,
-                    token
-                )
-        )
-            return Acceptance.Duplicate;
-
-        // An indication supplies context for HR; no review is initiated automatically.
-        database.Add(
-            new PreparationIndication
-            {
-                ScopeKey = scope,
-                PersonId = row.PersonId,
-                OccurrenceId = row.OccurrenceId,
-            }
-        );
-        return Acceptance.Accepted;
-    }
-
     private static async Task<ReviewCycle?> LockAsync(
         GrowthDatabase database,
         string scope,
@@ -130,8 +70,6 @@ internal static class Growth
         CancellationToken token
     )
     {
-        NativeDueIntents.RequireTransaction(database);
-
         var rows = await database
             .Set<ReviewCycle>()
             .FromSql(

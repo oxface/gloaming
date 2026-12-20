@@ -162,6 +162,23 @@ pooled context starts each lease with fresh state.
 The receiver still checks current source state, generation, due time and recipient/relevance
 under its own concurrency protocol. Not-yet-due is distinct from stale work and may require
 retrying the same delivery. Suppression cannot recall an accepted external effect or notification.
+A receiver of a staged reminder might decide like this, in the delivery's transaction:
+
+```csharp
+var due = message.Payload.Deserialize<ReminderDue>(json)!; // the staged source and generation
+var row = await LockCaseAsync(database, message.TenantKey!, due.CaseId, cancellationToken);
+if (row is null || !row.IsActive || row.OccurrenceId != due.OccurrenceId)
+    return Acceptance.Stale; // suppressed, replaced or finished since staging
+if (row.DueAt > now)
+    return Acceptance.NotDue; // retry the same delivery later
+if (await NoticeExistsAsync(database, row.Id, row.OccurrenceId, cancellationToken))
+    return Acceptance.Duplicate;
+database.Add(new ReminderNotice(row.Id, row.OccurrenceId, row.Assignee));
+return Acceptance.Accepted;
+```
+
+`LockCaseAsync` takes the consumer's own row lock, so a cancellation of the same case waits for
+the receiver or the receiver sees the new generation. None of these types is a Gloaming API.
 
 ## Failure, deployment and lifetime
 
@@ -192,9 +209,10 @@ rename; pause/drain them for the consumer's forward migration.
 
 ## Executable consumers and limits
 
-The test-owned [Personnel/Growth consumers](../tests/Fixtures/DueTimeIntent/README.md) adopt
-these operations with different business generations and schemas. Provider tests retain actual
-lock races, cancelled waits, failed-save rollback and opaque payload release.
+The test-owned [Personnel/Growth consumers](../tests/Fixtures/DueTimeIntent/README.md) stage,
+suppress and release with different business generations and schemas; the receiver above is not
+part of them. Provider tests retain actual lock races, cancelled waits, failed-save rollback and
+opaque payload release.
 The [contract tests](../tests/MessagingDueIntentsPostgres.IntegrationTests/DueIntentContractTests.cs) cover immutable
 participation, repeated saves, savepoint rollback, native async reads, unsupported mappings
 including query filters, and release under row security.

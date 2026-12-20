@@ -1,29 +1,18 @@
 global using DueIntent = Gloaming.Messaging.EntityFrameworkCore.Postgres.DueIntentRecord;
 global using IntentState = Gloaming.Messaging.EntityFrameworkCore.Postgres.DueIntentState;
 global using Suppression = Gloaming.Messaging.EntityFrameworkCore.Postgres.DueIntentSuppression;
-using System.Data;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.Postgres;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 
 [assembly: InternalsVisibleTo("MessagingDueIntentsPostgres.IntegrationTests")]
 
 namespace Gloaming.Messaging.DueTimeProof;
 
-internal enum Acceptance
-{
-    Accepted = 1,
-    Duplicate = 2,
-    Stale = 3,
-    NotDue = 4,
-}
-
-// Test composition helpers delegate all occurrence mechanics to the public library.
+// Test composition helpers delegate all occurrence mechanics to the public library, which also
+// checks the transaction and the instant on every call.
 internal static class NativeDueIntents
 {
     // Each module's outbox table, in the schema of its due-intent table.
@@ -70,38 +59,14 @@ internal static class NativeDueIntents
     )
         where T : DbContext =>
         (await Intents(database).ReleaseAsync(scope, cutoff, maximum, token)).ToArray();
-
-    internal static void RequireTransaction(DbContext database)
-    {
-        if (
-            !database.Database.IsNpgsql()
-            || database.Database.CurrentTransaction is not { } transaction
-            || transaction.GetDbTransaction().Connection is null
-            || transaction.GetDbTransaction().IsolationLevel != IsolationLevel.ReadCommitted
-            || System.Transactions.Transaction.Current is not null
-        )
-            throw new InvalidOperationException("Use a fresh native ReadCommitted transaction.");
-    }
-
-    internal static void RequireInstant(DateTimeOffset instant)
-    {
-        // PostgreSQL stores microseconds. Reject finer precision rather than silently advancing eligibility.
-        if (instant.Offset != TimeSpan.Zero || instant.Ticks % 10 != 0)
-            throw new ArgumentException(
-                "Use an explicit UTC instant at PostgreSQL microsecond precision."
-            );
-    }
 }
 
+// The generation a module staged; a receiver compares it with its current state.
 internal sealed record DuePayload(Guid SourceId, Guid OccurrenceId);
 
 internal static class Payloads
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        RespectRequiredConstructorParameters = true,
-        RespectNullableAnnotations = true,
-    };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     internal static OutgoingMessage Create(
         string scope,
@@ -118,27 +83,4 @@ internal static class Payloads
             Json,
             scope
         );
-
-    internal static DuePayload Read(OutgoingMessage message, string scope, string route)
-    {
-        if (
-            !string.Equals(message.TenantKey, scope, StringComparison.Ordinal)
-            || message.MessageName != route
-            || message.RouteKey != route
-        )
-            throw new InvalidDataException("Admit the expected scope and wire contract first.");
-
-        DuePayload result;
-        result = message.SchemaVersion switch
-        {
-            1 => message.Payload.Deserialize<DuePayload>(Json)!,
-            _ => throw new InvalidDataException("Deploy a compatible payload reader."),
-        };
-        if (result is null || result.SourceId == Guid.Empty || result.OccurrenceId == Guid.Empty)
-            throw new InvalidDataException(
-                "A due occurrence requires its original source/generation."
-            );
-
-        return result;
-    }
 }

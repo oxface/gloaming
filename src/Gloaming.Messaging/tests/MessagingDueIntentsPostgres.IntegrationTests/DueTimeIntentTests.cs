@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.DueTimeProof;
 using Gloaming.Messaging.EntityFrameworkCore;
@@ -8,12 +7,14 @@ using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
+// Every assertion names a PostgresDueIntents result or a stored occurrence or outbox row. How a
+// receiver judges a delivered occurrence (generation, due time, relevance) is consumer policy;
+// docs/due-intents.md shows the shape.
 public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -60,64 +61,6 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(message.Payload, published.Payload));
     }
 
-    [Fact]
-    public async Task ARescheduleCommandReceiptRecoversItsOriginalGenerationAfterLostCommitResponse()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        Guid action = Guid.NewGuid();
-        await OpenAsync(connection, id);
-        Replacement original;
-        await using (var database = PersonnelContext(connection, new LoseResponse()))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            original = await Personnel.ReplaceOnceAsync(
-                database,
-                Scope,
-                action,
-                id,
-                "new-hr",
-                Due.AddDays(7),
-                Token
-            );
-            await database.SaveChangesAsync(Token);
-            await Assert.ThrowsAsync<IOException>(() => transaction.CommitAsync(Token));
-        }
-
-        var replay = await WriteAsync(connection, database =>
-            Personnel.ReplaceOnceAsync(database, Scope, action, id, "new-hr", Due.AddDays(7), Token)
-        );
-        Assert.Equal(original, replay);
-        await Assert.ThrowsAsync<Gloaming.CommandReceipts.CommandReceiptConflictException>(() =>
-            WriteAsync(connection, database =>
-                Personnel.ReplaceOnceAsync(
-                    database,
-                    Scope,
-                    action,
-                    id,
-                    "new-hr",
-                    Due.AddDays(8),
-                    Token
-                )
-            )
-        );
-        await using (var read = PersonnelContext(connection))
-        {
-            Assert.Equal(2, await read.Set<DueIntent>().CountAsync(Token));
-            Assert.Equal(
-                original.Occurrence,
-                (await read.Set<ProbationCase>().SingleAsync(Token)).OccurrenceId
-            );
-        }
-
-        Assert.Empty(await ReleaseAsync(connection, Due));
-        Assert.Single(await ReleaseAsync(connection, Due.AddDays(7)));
-        Assert.Equal(
-            Acceptance.Accepted,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due.AddDays(7))
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -141,23 +84,16 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReleaseAndAcceptanceUseTheSelectedInstantWithoutEarlyBusinessEffects()
+    public async Task ReleaseSelectsAnOccurrenceOnlyFromItsDueInstantAndOnce()
     {
         string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        await OpenAsync(connection, id);
+        await OpenAsync(connection, Guid.NewGuid());
         Assert.Empty(await ReleaseAsync(connection, Due.AddTicks(-10)));
         Assert.Single(await ReleaseAsync(connection, Due));
-        var message = await DispatchAsync(connection);
-        Assert.Equal(Acceptance.NotDue, await AcceptAsync(connection, message, Due.AddTicks(-10)));
-        Assert.Equal(Acceptance.Accepted, await AcceptAsync(connection, message, Due));
         Assert.Empty(await ReleaseAsync(connection, Due.AddYears(1)));
         await using var read = PersonnelContext(connection);
-        Assert.Equal(
-            "assigned-hr",
-            (await read.Set<ReminderNotice>().SingleAsync(Token)).Recipient
-        );
         Assert.Equal(IntentState.Released, (await read.Set<DueIntent>().SingleAsync(Token)).State);
+        Assert.Equal(1, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
@@ -173,7 +109,6 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         await using var read = PersonnelContext(connection);
         Assert.Equal(3, await read.Set<DueIntent>().CountAsync(Token));
         Assert.Equal(3, await read.Set<OutboxRow>().CountAsync(Token));
-        Assert.Equal(0, await read.Set<ReminderNotice>().CountAsync(Token));
     }
 
     [Fact]
@@ -196,32 +131,27 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ExtensionAndReassignmentSuppressOldIntentAndRejectItsObsoleteGeneration()
+    public async Task ExtensionAndReassignmentSuppressTheOldOccurrenceAndReleaseOnlyTheNewOne()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
-        Guid old = await OpenAsync(connection, id);
+        await OpenAsync(connection, id);
         var replacement = await WriteAsync(connection, database =>
             Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(7), Token)
         );
         Assert.Equal(Suppression.Suppressed, replacement.Previous);
-        var stale = Payloads.Create(Scope, Personnel.Route, id, old);
-        Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, stale, Due.AddDays(7)));
         Assert.Empty(await ReleaseAsync(connection, Due));
         Assert.Single(await ReleaseAsync(connection, Due.AddDays(7)));
-        Assert.Equal(
-            Acceptance.Accepted,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due.AddDays(7))
-        );
+        Assert.Equal(replacement.Occurrence, OccurrenceOf(await DispatchAsync(connection)));
         await using var read = PersonnelContext(connection);
-        Assert.Equal("new-hr", (await read.Set<ReminderNotice>().SingleAsync(Token)).Recipient);
-        Assert.Equal(2, await read.Set<DueIntent>().CountAsync(Token));
+        var intents = await read.Set<DueIntent>().ToArrayAsync(Token);
+        Assert.Equal(2, intents.Length);
+        Assert.Single(intents, row => row.State == IntentState.Cancelled);
+        Assert.Single(intents, row => row.State == IntentState.Released);
     }
 
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public async Task CompletionOrCancellationRejectsAnAlreadyReleasedOccurrence(int status)
+    [Fact]
+    public async Task CompletionAfterReleaseReportsAnAlreadyReleasedOccurrence()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
@@ -230,77 +160,16 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         Assert.Equal(
             Suppression.AlreadyReleased,
             await WriteAsync(connection, database =>
-                Personnel.FinishAsync(database, Scope, id, (CaseStatus)status, Token)
+                Personnel.FinishAsync(database, Scope, id, CaseStatus.Completed, Token)
             )
         );
-        var delivered = await DispatchAsync(connection);
-        Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, delivered, Due));
         await using var read = PersonnelContext(connection);
-        Assert.Equal(0, await read.Set<ReminderNotice>().CountAsync(Token));
+        Assert.Equal(IntentState.Released, (await read.Set<DueIntent>().SingleAsync(Token)).State);
+        Assert.Equal(1, await read.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]
-    public async Task CancellationCannotRecallAnAlreadyAcceptedNotificationIntent()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        await OpenAsync(connection, id);
-        await ReleaseAsync(connection, Due);
-        var message = await DispatchAsync(connection);
-        Assert.Equal(Acceptance.Accepted, await AcceptAsync(connection, message, Due));
-        await WriteAsync(connection, database =>
-            Personnel.FinishAsync(database, Scope, id, CaseStatus.Cancelled, Token)
-        );
-        Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, message, Due));
-        await using var read = PersonnelContext(connection);
-        Assert.Equal(1, await read.Set<ReminderNotice>().CountAsync(Token));
-    }
-
-    [Fact]
-    public async Task ReassignmentAfterReleaseUsesTheNewRecipientOnlyForTheNewGeneration()
-    {
-        string connection = await SetupAsync();
-        Guid id = Guid.NewGuid();
-        await OpenAsync(connection, id);
-        await ReleaseAsync(connection, Due);
-        var old = await DispatchAsync(connection);
-        Assert.Equal(
-            Suppression.AlreadyReleased,
-            (
-                await WriteAsync(connection, database =>
-                    Personnel.ReplaceAsync(database, Scope, id, "new-hr", Due.AddDays(1), Token)
-                )
-            ).Previous
-        );
-        Assert.Equal(Acceptance.Stale, await AcceptAsync(connection, old, Due.AddDays(1)));
-        await ReleaseAsync(connection, Due.AddDays(1));
-        Assert.Equal(
-            Acceptance.Accepted,
-            await AcceptAsync(connection, await DispatchAsync(connection), Due.AddDays(1))
-        );
-        await using var read = PersonnelContext(connection);
-        Assert.Equal("new-hr", (await read.Set<ReminderNotice>().SingleAsync(Token)).Recipient);
-    }
-
-    [Fact]
-    public async Task ConcurrentDuplicateDeliveriesCreateOneNotificationIntent()
-    {
-        string connection = await SetupAsync();
-        await OpenAsync(connection, Guid.NewGuid());
-        await ReleaseAsync(connection, Due);
-        var message = await DispatchAsync(connection);
-        var results = await Task.WhenAll(
-            AcceptAsync(connection, message, Due),
-            AcceptAsync(connection, message, Due)
-        );
-        Assert.Contains(Acceptance.Accepted, results);
-        Assert.Contains(Acceptance.Duplicate, results);
-        await using var read = PersonnelContext(connection);
-        Assert.Equal(1, await read.Set<ReminderNotice>().CountAsync(Token));
-    }
-
-    [Fact]
-    public async Task ScopeAndModuleIdentityDoNotShareSelectionOrBusinessEffects()
+    public async Task ScopeAndModuleIdentityDoNotShareSelection()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();
@@ -315,28 +184,15 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         }
 
         Assert.Single(await ReleaseAsync(connection, Due, scope: "Tenant"));
-        var message = await DispatchAsync(connection);
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            AcceptAsync(connection, message, Due, scope: "tenant")
-        );
-        Assert.Equal(
-            Acceptance.Accepted,
-            await AcceptAsync(connection, message, Due, scope: "Tenant")
-        );
+        Assert.Equal("Tenant", (await DispatchAsync(connection)).TenantKey);
         await using var personnel = PersonnelContext(connection);
-        Assert.Equal(
-            1,
-            await personnel
-                .Set<DueIntent>()
-                .CountAsync(row => row.State == IntentState.Pending, Token)
-        );
+        var pending = await personnel
+            .Set<DueIntent>()
+            .SingleAsync(row => row.State == IntentState.Pending, Token);
+        Assert.Equal("tenant", pending.ScopeKey);
         await using var growth = GrowthContext(connection);
         Assert.Equal(IntentState.Pending, (await growth.Set<DueIntent>().SingleAsync(Token)).State);
-        Assert.Equal(0, await growth.Set<PreparationIndication>().CountAsync(Token));
-        await using var growthTransaction = await growth.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            Growth.AcceptAsync(growth, "Tenant", message, Due, Token)
-        );
+        Assert.Equal(0, await growth.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Theory]
@@ -345,9 +201,10 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     public async Task UnboundedOrEmptyBatchRequestsAreRejected(int maximum)
     {
         string connection = await SetupAsync();
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+        var rejection = await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             ReleaseAsync(connection, Due, maximum)
         );
+        Assert.Equal("maximum", rejection.ParamName);
     }
 
     [Fact]
@@ -355,15 +212,22 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
     {
         string connection = await SetupAsync();
         await using var database = PersonnelContext(connection);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var untransacted = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             NativeDueIntents.ReleaseAsync(database, Scope, Due, 1, Token)
         );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            ReleaseAsync(connection, Due.AddTicks(1))
+        Assert.Equal(
+            "Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for due-intent operations.",
+            untransacted.Message
         );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            ReleaseAsync(connection, Due.ToOffset(TimeSpan.FromHours(2)))
-        );
+        foreach (var imprecise in new[] { Due.AddTicks(1), Due.ToOffset(TimeSpan.FromHours(2)) })
+            Assert.Equal(
+                "Use an explicit UTC instant at PostgreSQL microsecond precision.",
+                (
+                    await Assert.ThrowsAsync<ArgumentException>(() =>
+                        ReleaseAsync(connection, imprecise)
+                    )
+                ).Message
+            );
     }
 
     private async Task<string> SetupAsync()
@@ -372,17 +236,14 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         await using var personnel = PersonnelContext(connection);
         await personnel.Database.EnsureCreatedAsync(Token);
         await personnel.CreateOutboxAsync(NativeDueIntents.OutboxTable("personnel_proof"), Token);
-        await personnel.Database.ExecuteSqlRawAsync(Personnel.Receipts.CreateTableSql(), Token);
         await using var growth = GrowthContext(connection);
         await growth.Database.ExecuteSqlRawAsync(growth.Database.GenerateCreateScript(), Token);
         await growth.CreateOutboxAsync(NativeDueIntents.OutboxTable("growth_proof"), Token);
         return connection;
     }
 
-    private static PersonnelDatabase PersonnelContext(
-        string connection,
-        params IInterceptor[] interceptors
-    ) => new(NativeDatabase.Options<PersonnelDatabase>(connection, interceptors));
+    private static PersonnelDatabase PersonnelContext(string connection) =>
+        new(NativeDatabase.Options<PersonnelDatabase>(connection));
 
     private static GrowthDatabase GrowthContext(string connection) =>
         new(NativeDatabase.Options<GrowthDatabase>(connection));
@@ -420,15 +281,9 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
             NativeDueIntents.ReleaseAsync(database, scope, now, maximum, Token)
         );
 
-    private static Task<Acceptance> AcceptAsync(
-        string connection,
-        OutgoingMessage message,
-        DateTimeOffset now,
-        string scope = Scope
-    ) =>
-        WriteAsync(connection, database =>
-            Personnel.AcceptAsync(database, scope, message, now, Token)
-        );
+    // The occurrence generation the fixture staged in the released envelope's payload.
+    private static Guid OccurrenceOf(OutgoingMessage message) =>
+        message.Payload.GetProperty("occurrenceId").GetGuid();
 
     private static async Task<OutgoingMessage> DispatchAsync(string connection)
     {
@@ -470,14 +325,5 @@ public sealed partial class DueTimeIntentTests(PostgreSqlFixture postgres)
         );
         while ((long)(await command.ExecuteScalarAsync(deadline.Token))! == 0)
             await Task.Delay(25, deadline.Token);
-    }
-
-    private sealed class LoseResponse : DbTransactionInterceptor
-    {
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        ) => throw new IOException("The native commit succeeded; its response was lost.");
     }
 }

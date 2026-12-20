@@ -50,8 +50,8 @@ tests. Wholesale provides the larger
 | [Contribution sets](docs/contributions.md) | Named contributions and one completion or timeout notice. |
 | [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | The optional runner, its errors and limits, and retained-instance rollout. |
 
-The [Personnel/Growth consumers](tests/Fixtures/DueTimeIntent/README.md) preserve their own
-due-intent generation, relevance and receiver policy.
+The [Personnel/Growth consumers](tests/Fixtures/DueTimeIntent/README.md) stage and suppress
+their own due-intent generations; [due intents](docs/due-intents.md) shows a receiver's check.
 
 ## Not supported
 
