@@ -10,6 +10,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
@@ -295,20 +296,18 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesReplyProof.CreateAsync(postgres, rabbit, token);
         var services = new ServiceCollection();
-        services.AddScoped(_ =>
-        {
-            var tenant = new TenantContextAccessor();
-            if (tenantless)
-                tenant.Initialize(TenantContext.Tenantless());
+        services.AddTenantContext();
+        services.Replace(
+            ServiceDescriptor.Scoped(_ =>
+            {
+                var tenant = new TenantContextAccessor();
+                if (tenantless)
+                    tenant.Initialize(TenantContext.Tenantless());
 
-            return tenant;
-        });
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
+                return tenant;
+            })
         );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddActorContext();
         services.AddSalesReservationReplyDatabase(proof.Runtime);
         services.AddSingleton(DemoOrganizations.Admitted());
         services.AddAdmittedStockReservationReplies();

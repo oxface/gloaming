@@ -13,20 +13,8 @@ public static class DddComposition
 
         var services = new ServiceCollection();
         services.AddSingleton(TimeProvider.System);
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ActorContextAccessor>();
-        services.AddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.AddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddSalesDatabase(connectionString);
         services.AddCustomerProfiles();
         return services;

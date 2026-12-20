@@ -1,4 +1,3 @@
-using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
@@ -24,13 +23,6 @@ public static class InventoryRegistration
     /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationInbox(this IServiceCollection services)
     {
-        services.TryAddScoped<ActorContextAccessor>();
-        services.TryAddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.TryAddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
         services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
         RegisterInboxProcessor(services);
         return services.AddInboxHandler<InventoryDbContext, Reservations.StockReservationHandler>(
@@ -81,13 +73,6 @@ public static class InventoryRegistration
     /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockIssueInbox(this IServiceCollection services)
     {
-        services.TryAddScoped<ActorContextAccessor>();
-        services.TryAddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.TryAddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
         services.AddScoped<IAudit<InventoryDbContext>, EfAudit<InventoryDbContext>>();
         services.AddScoped<InventoryAudit>();
         services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
