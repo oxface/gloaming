@@ -21,8 +21,9 @@ app.MapGroup("/tenantless-tools").AllowTenantless();
 ```
 
 Choose one registration path and add the middleware once. The presets register a scoped tenant
-holder and its read/initialization aliases, validated options, the routing guard and a scoped
-consumer resolver. They register no authentication, authorization policy or evaluator.
+holder and its read/initialization aliases (the core's `AddTenantContext()`), validated options,
+the routing guard and a scoped consumer resolver. They register no authentication,
+authorization policy or evaluator.
 
 To register the resolver yourself (for example, with a scoped factory), use the non-generic
 `AddHttpTenantContext()` instead of a preset. It registers the same holder, options and guard.
