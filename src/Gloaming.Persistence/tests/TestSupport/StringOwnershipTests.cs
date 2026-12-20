@@ -86,9 +86,7 @@ public abstract class StringOwnershipTests(TestDatabase provider)
         }
 
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<CustomerContext, string>(context =>
-                context.RequiredOrganization
-            )
+            .AddTenantOwnershipValidation<CustomerContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>

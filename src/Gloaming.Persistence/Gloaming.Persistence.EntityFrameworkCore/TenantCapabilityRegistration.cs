@@ -1,7 +1,6 @@
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.Persistence.EntityFrameworkCore;
 
@@ -9,34 +8,28 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 public static class TenantCapabilityRegistration
 {
     /// <summary>Registers validation for one context; configuration and worker activation remain explicit.</summary>
-    public static IServiceCollection AddTenantOwnershipValidation<TContext, TKey>(
-        this IServiceCollection services,
-        Func<TContext, TKey> requireTenant
+    /// <remarks>
+    /// Each tenant-owned write is checked against the operation tenant that the entity's ownership
+    /// filter reads: the context member the <c>HasTenantOwnership</c> key expression named, read
+    /// on the saving context, whatever its accessibility. The key type is each ownership
+    /// property's CLR type. Repeated registration for a context is ignored.
+    /// </remarks>
+    /// <typeparam name="TContext">The saving context.</typeparam>
+    /// <param name="services">The application's service collection.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddTenantOwnershipValidation<TContext>(
+        this IServiceCollection services
     )
-        where TContext : DbContext
-        where TKey : notnull
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(requireTenant);
+        where TContext : DbContext =>
+        services.TryAddGloamingCapability<TContext, OwnershipGuard<TContext>>();
 
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<ISaveCapability<TContext>>(
-                new OwnershipGuard<TContext, TKey>(requireTenant)
-            )
-        );
-        return services;
-    }
-
-    private sealed class OwnershipGuard<TContext, TKey>(Func<TContext, TKey> requireTenant)
-        : ISaveCapability<TContext>
+    private sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
         where TContext : DbContext
-        where TKey : notnull
     {
         public string Key => TenantOwnershipMetadata.Capability;
 
         public CapabilityPhase Phase => CapabilityPhase.Validate;
 
-        public void Run(TContext context) =>
-            context.ValidateTenantChanges(() => requireTenant(context));
+        public void Run(TContext context) => context.ValidateTenantChanges();
     }
 }

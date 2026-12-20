@@ -14,9 +14,7 @@ public static class InventoryDatabase
         string connection
     )
     {
-        services.AddTenantOwnershipValidation<InventoryDbContext, string>(context =>
-            context.RequiredOrganizationKey
-        );
+        services.AddTenantOwnershipValidation<InventoryDbContext>();
         services.AddAuditValidation<InventoryDbContext>();
         return services.AddDbContext<InventoryDbContext>(
             (provider, options) =>

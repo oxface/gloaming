@@ -62,7 +62,7 @@ public abstract class TextOwnerCollationTests(TestDatabase provider)
         : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<NoteContext, string>(context => context.Organization)
+            .AddTenantOwnershipValidation<NoteContext>()
             .BuildServiceProvider();
 
         internal string Organization { get; } = organization;

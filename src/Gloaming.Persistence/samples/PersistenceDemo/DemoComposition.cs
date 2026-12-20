@@ -24,12 +24,8 @@ public static class DemoComposition
             provider.GetRequiredService<TenantContextAccessor>()
         );
         // The save coordinator runs each context's tenant guard on every save.
-        services.AddTenantOwnershipValidation<InventoryDbContext, string>(context =>
-            context.RequiredOrganizationKey
-        );
-        services.AddTenantOwnershipValidation<SalesDbContext, string>(context =>
-            context.RequiredOrganizationKey
-        );
+        services.AddTenantOwnershipValidation<InventoryDbContext>();
+        services.AddTenantOwnershipValidation<SalesDbContext>();
         services.AddDbContext<InventoryDbContext>(
             (provider, options) =>
             {

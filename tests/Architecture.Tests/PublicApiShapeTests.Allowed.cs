@@ -14,10 +14,6 @@ public sealed partial class PublicApiShapeTests
     private const string EndpointMetadata =
         "kept (R3): ASP.NET Core endpoint metadata is attribute-shaped, as AuthorizeAttribute is";
 
-    private const string CapabilityCard =
-        "removed by t_e0ea5ad5 (EF capabilities: ISaveCapability<TContext> and the tenant from "
-        + "the model's filter)";
-
     private static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<
         string,
         string
@@ -50,10 +46,7 @@ public sealed partial class PublicApiShapeTests
         [
             "R1 Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
         ] = WorkflowHandler,
-        // Gloaming.Persistence.EntityFrameworkCore, Gloaming.Tenancy.AspNetCore
-        [
-            "R1 Gloaming.Persistence.EntityFrameworkCore.TenantCapabilityRegistration.AddTenantOwnershipValidation<TContext,TKey>(services, requireTenant) parameter requireTenant: delegate"
-        ] = CapabilityCard,
+        // Gloaming.Tenancy.AspNetCore
         ["R3 Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =
             EndpointMetadata,
     };

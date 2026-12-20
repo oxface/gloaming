@@ -10,12 +10,12 @@ native storage keys, entities, schema, mappings, registration and saves.
 
 This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
 HasTenantOwnership declares the tenant-ownership model requirement. Register
-AddTenantOwnershipValidation<TContext,TKey>(context => context.RequiredTenant) and install
+`AddTenantOwnershipValidation<TContext>()` and install
 ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the
-guard after all preparation. The required-key property must be accessible to the module's
-registration code. The save coordinator is the guard's only save integration; it doesn't change
-filtering or transaction ownership. What it doesn't cover is listed under
-[Not supported](#not-supported).
+guard after all preparation. The guard reads the operation tenant from the context member the
+ownership filter reads, on the saving context, so that member may be private. The save
+coordinator is the guard's only save integration; it doesn't change filtering or transaction
+ownership. What it doesn't cover is listed under [Not supported](#not-supported).
 
 ## Explicit model configuration
 
@@ -64,7 +64,7 @@ needs its registration and the save coordinator from
 [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md):
 
 ```csharp
-services.AddTenantOwnershipValidation<InventoryDbContext, string>(db => db.RequiredOrganizationKey);
+services.AddTenantOwnershipValidation<InventoryDbContext>();
 services.AddDbContext<InventoryDbContext>((provider, options) =>
     options.UseNpgsql(connection).ConfigureGloamingCapabilities<InventoryDbContext>(provider));
 ```
@@ -73,9 +73,9 @@ The save coordinator runs the tenant guard on all four public save overloads. A 
 registration fails with `Register the 'tenant-ownership' capability for InventoryDbContext with
 services.AddTenantOwnershipValidation.`
 
-Keep the operation key fixed for the DbContext lifetime. Use the same key source for model
-filtering and validation; the library cannot prove that two arbitrary consumer getters
-describe the same operation.
+Keep the operation key fixed for the DbContext lifetime. Filtering and validation read the same
+member: for each tenant-owned write, the guard reads the member that entity's ownership filter
+compares, on the saving context, through an accessor compiled once per member.
 
 With automatic detection on, the save coordinator detects changes once before the guard runs.
 With it off, the guard reads the states the tracker holds, as EF's save does: an undetected edit
@@ -84,9 +84,10 @@ before saving. An entry marked `Added`, `Modified` or `Deleted` without detectio
 checked, because the guard reads the owner's current value from the entity. For protected
 Added rows the supplied owner must match; for Modified/Deleted rows current and original
 owner must match and ownership cannot change. Comparison uses EF property equality semantics.
-An unchanged owner marked modified by native detached `Update` is permitted. Resolve the
-operation tenant once and only when protected writes exist; unregistered/global entries
-receive no implicit ownership policy.
+An unchanged owner marked modified by native detached `Update` is permitted. The guard reads each
+tenant member once per save and only when protected writes exist; a null tenant fails with
+`TenantOwnershipFailure.InvalidConfiguration`. Unregistered/global entries receive no implicit
+ownership policy.
 
 `TenantOwnershipException` exposes `Reason`, `EntityTypeName` and `PropertyName`, without
 owner-key values. Reasons are MissingOwner=1, ForeignOwner=2, OwnershipChanged=3 and
@@ -114,15 +115,11 @@ detection, ownership validation and native concurrency predicates.
 Ownership conversion, inheritance, owned entity mappings, multiple entity types sharing a table,
 entity splitting and view mappings are excluded. Registration and protected-write validation
 reject the exercised unsupported configurations. Named-filter replacement, disabled tokens,
-wrong key types, generated ownership and ignored insert ownership are rejected before
-accepting protected writes.
+generated ownership and ignored insert ownership are rejected before accepting protected writes.
 
-Each context validates ownership with one key type.
-`AddTenantOwnershipValidation<TContext, TKey>` resolves one operation key, so every `HasTenantOwnership` property in the context must have that CLR type; a
-context can't mix `string` and `Guid` ownership. A save with an added, modified or deleted
-entry whose ownership property has another type fails with
-`TenantOwnershipFailure.InvalidConfiguration`. A second registration for the same context
-doesn't add a key type: the first binding for the capability wins.
+Each ownership property is validated with its own CLR type against its own filter's member, so
+one context may mix `string` and `Guid` ownership. A second registration for the same context is
+ignored.
 
 Both adapters use the same table/graph classification. Completed models are checked once
 before save-time entry-state filtering, without resolving the operation tenant. Unsupported

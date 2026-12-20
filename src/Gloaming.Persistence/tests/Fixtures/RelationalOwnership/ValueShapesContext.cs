@@ -49,7 +49,7 @@ public class ValueShapesContext(DbContextOptions options, string tenant) : DbCon
     // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
     // service, so one provider serves every context; each context installs its own coordinator.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddTenantOwnershipValidation<ValueShapesContext, string>(context => context.RequiredTenant)
+        .AddTenantOwnershipValidation<ValueShapesContext>()
         .BuildServiceProvider();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

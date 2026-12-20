@@ -72,9 +72,10 @@ For the first path, register the save guards for the owning context:
   Supply owner values and complete tenant-bearing keys/relationships in the module.
 - Map history through `ConfigureAudit`, select PostgreSQL `jsonb` for `Details`, and configure
   tenant visibility for audit reads explicitly. Audit mapping supplies no tenant query filter.
-- Register `AddTenantOwnershipValidation<ModuleDbContext, TKey>` with the established tenant
-  getter and `AddAuditValidation<ModuleDbContext>`, and install the save coordinator in
-  `AddDbContext` with `ConfigureGloamingCapabilities<ModuleDbContext>(provider)`. It runs both
+- Register `AddTenantOwnershipValidation<ModuleDbContext>()`, which checks writes against the
+  tenant getter the ownership filter reads, and `AddAuditValidation<ModuleDbContext>`, and install
+  the save coordinator in `AddDbContext` with
+  `ConfigureGloamingCapabilities<ModuleDbContext>(provider)`. It runs both
   guards on every save and rejects a save whose model declares a capability left unregistered.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
   substituting the owning context type. Ownership mapping and its guard are described in the

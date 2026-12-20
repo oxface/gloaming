@@ -138,15 +138,52 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Equal(1, context.KeyReads);
     }
 
+    // The guard reads the member the filter compares, not a second source: a context whose
+    // filter reads its workspace accepts rows of that workspace and rejects rows of another
+    // member's value, even a member a registration could once have named instead.
     [Fact]
-    public void WrongStorageKeyTypeIsInvalidConfiguration()
+    public void TheGuardReadsTheMemberTheFilterReads()
     {
-        using var context = new StringKeyedContext(Options(), Alpha);
+        using var context = new SecondSourceContext(Options(), Alpha, Beta);
         context.Accounts.Add(Row(Alpha));
+        context.ValidateDetectedTenantChanges();
+
+        context.Accounts.Add(Row(Beta));
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            context.ValidateDetectedTenantChanges()
+        );
+        Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
+        Assert.Equal(0, context.OtherReads);
+    }
+
+    // Each ownership property is checked against its own filter's member, with its own key type.
+    [Fact]
+    public void EntitiesOfOneContextMayUseDifferentKeyTypes()
+    {
+        using var context = new MixedKeyContext(Options(), Alpha);
+        context.Accounts.Add(Row(Alpha));
+        context.Notes.Add(new Note { Id = 1, Organization = "alpha" });
+        context.ValidateDetectedTenantChanges();
+
+        context.Notes.Add(new Note { Id = 2, Organization = "beta" });
+        Assert.Equal(
+            TenantOwnershipFailure.ForeignOwner,
+            Assert
+                .Throws<TenantOwnershipException>(() => context.ValidateDetectedTenantChanges())
+                .Reason
+        );
+    }
+
+    [Fact]
+    public void ANullOperationTenantIsInvalidConfiguration()
+    {
+        using var context = new MixedKeyContext(Options(), Alpha, organization: null);
+        context.Notes.Add(new Note { Id = 1, Organization = "alpha" });
         var failure = Assert.Throws<TenantOwnershipException>(() =>
             context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
+        Assert.Contains("The required operation tenant is null.", failure.Message);
     }
 
     [Fact]
@@ -365,7 +402,7 @@ public abstract class OwnershipTests(TestDatabase provider)
 
     // The save coordinator runs the guard for the customized context, resolving its workspace.
     private static readonly ServiceProvider CustomizedCapabilities = new ServiceCollection()
-        .AddTenantOwnershipValidation<CustomizedContext, Guid>(context => context.Workspace)
+        .AddTenantOwnershipValidation<CustomizedContext>()
         .BuildServiceProvider();
 
     private sealed class CustomizedContext(DbContextOptions options, Guid workspace)
@@ -420,23 +457,92 @@ public abstract class OwnershipTests(TestDatabase provider)
         : ModuleContext<Dictionary<string, List<Marker>[,]>>(options, partition)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<NestedModuleContext, Guid>(context => context.Partition)
+            .AddTenantOwnershipValidation<NestedModuleContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
             optionsBuilder.ConfigureGloamingCapabilities<NestedModuleContext>(Capabilities);
     }
 
-    // Registers the guard with a string operation tenant for the Guid ownership property.
-    private sealed class StringKeyedContext(DbContextOptions options, Guid workspace)
-        : GuidConsumerContext(options, workspace)
+    // The filter reads the workspace; a registration taking the tenant as a delegate could have
+    // named Other instead, which the guard must never read.
+    private sealed class SecondSourceContext(DbContextOptions options, Guid workspace, Guid other)
+        : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<StringKeyedContext, string>(_ => "alpha")
+            .AddTenantOwnershipValidation<SecondSourceContext>()
             .BuildServiceProvider();
 
+        public DbSet<AccountReference> Accounts => Set<AccountReference>();
+
+        public int OtherReads { get; private set; }
+
+        public Guid Other
+        {
+            get
+            {
+                OtherReads++;
+                return other;
+            }
+        }
+
+        private Guid Workspace => workspace;
+
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<StringKeyedContext>(Capabilities);
+            optionsBuilder.ConfigureGloamingCapabilities<SecondSourceContext>(Capabilities);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var account = modelBuilder.Entity<AccountReference>();
+            account.ToTable("accounts", "custom_workspace");
+            account.HasKey(row => row.Id);
+            account.Property(row => row.Id).ValueGeneratedNever();
+            account.HasTenantOwnership(row => row.WorkspaceKey, () => Workspace, "Workspace");
+        }
+    }
+
+    // A Guid-owned and a string-owned entity in one context, each with its own private member.
+    private sealed class MixedKeyContext(
+        DbContextOptions options,
+        Guid workspace,
+        string? organization = "alpha"
+    ) : DbContext(options)
+    {
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<MixedKeyContext>()
+            .BuildServiceProvider();
+
+        private readonly string? _organization = organization;
+
+        public DbSet<AccountReference> Accounts => Set<AccountReference>();
+
+        public DbSet<Note> Notes => Set<Note>();
+
+        private Guid Workspace => workspace;
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<MixedKeyContext>(Capabilities);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var account = modelBuilder.Entity<AccountReference>();
+            account.ToTable("accounts", "custom_workspace");
+            account.HasKey(row => row.Id);
+            account.Property(row => row.Id).ValueGeneratedNever();
+            account.HasTenantOwnership(row => row.WorkspaceKey, () => Workspace, "Workspace");
+            var note = modelBuilder.Entity<Note>();
+            note.ToTable("notes", "custom_workspace");
+            note.HasKey(row => row.Id);
+            note.Property(row => row.Id).ValueGeneratedNever();
+            note.HasTenantOwnership(row => row.Organization, () => _organization!, "Organization");
+        }
+    }
+
+    private sealed class Note
+    {
+        public int Id { get; set; }
+
+        public required string Organization { get; set; }
     }
 
     private sealed class DisabledTokenContext(DbContextOptions options, Guid workspace)
