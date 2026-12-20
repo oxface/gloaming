@@ -14,7 +14,6 @@
     <ProjectReference Include="../../Inventory/Inventory.Contracts/Inventory.Contracts.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
-    <ProjectReference Include="../../../../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Events/Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />

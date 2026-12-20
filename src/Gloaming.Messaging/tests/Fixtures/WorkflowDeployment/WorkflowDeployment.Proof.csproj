@@ -6,7 +6,6 @@
     <ProjectReference Include="../../../Gloaming.Messaging.Workflows.EntityFrameworkCore/Gloaming.Messaging.Workflows.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
-    <ProjectReference Include="../../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <!-- Literal v1 command inputs. Referencing test projects copy them to their own output. -->

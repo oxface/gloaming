@@ -250,21 +250,22 @@ callback, sequences begin, step, commit and dispose, and runs neither the step n
 twice. The commit goes through the source's object, so a context-backed source commits through
 EF and its transaction interceptors still run. The sources use BCL types only and live in
 `Gloaming.Messaging`, so the EF adapter implements them without referencing Hosting. The step
-takes its handler as an argument, so Hosting, the one part that resolves keyed handlers from DI,
-holds the registration helpers
-`AddOutboxFailurePolicy`, `AddInboxFailurePolicy` and `AddInboxHandler`; `Gloaming.Messaging`
-stays free of DI.
+takes its handler as an argument; the worker resolves the subscription's keyed handler from DI.
+The registration helpers `AddOutboxFailurePolicy`, `AddInboxFailurePolicy` and `AddInboxHandler`
+live in `Gloaming.Messaging` beside the roles they key on, so a module that owns a handler or
+policy references no worker package. They cost no package dependency: the dependency injection
+abstractions are part of the .NET 11 shared framework.
 
 ### Packages: one storage package per database, one thin EF adapter
 
 | Package | References | Contents |
 | --- | --- | --- |
-| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, and the contracts, rules and sequence bases above. |
+| `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, the contracts, rules and sequence bases above, and the three registration helpers. |
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, Microsoft.Data.Sqlite | The same for SQLite. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
-| [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers and the three registration helpers. |
+| [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
 
 The storage packages reference no EF package, `Gloaming.Messaging` and Hosting name no EF package
 or driver, and no package depends on Dapper: a Dapper caller uses its own extension methods on

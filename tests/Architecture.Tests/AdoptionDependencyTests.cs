@@ -24,7 +24,6 @@ public sealed class AdoptionDependencyTests
             [
                 "Gloaming.Events.Serialization",
                 "Gloaming.Messaging.EntityFrameworkCore",
-                "Gloaming.Messaging.Hosting",
                 "Gloaming.Messaging.Postgres",
             ],
             packages:
@@ -33,6 +32,20 @@ public sealed class AdoptionDependencyTests
                 "Npgsql.EntityFrameworkCore.PostgreSQL",
             ]
         );
+
+        // Modules register their handlers and failure policies through Gloaming.Messaging; only
+        // the hosts that run a worker reference the worker package.
+        foreach (
+            string module in new[]
+            {
+                "samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj",
+                "samples/Wholesale/modules/Sales/Sales/Sales.csproj",
+            }
+        )
+            Assert.DoesNotContain(
+                "Gloaming.Messaging.Hosting",
+                RepositoryProjects.Load(module).Projects
+            );
 
         // Only the receiving sample opts into historical payload decoding; Messaging stays codec-free.
         Assert.Contains(

@@ -31,8 +31,10 @@ services.AddInboxWorker<RenderDbContext>("rendering.jobs",
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global
 handler registry. All services are keyed by the owning store type, here the context; handler
-bindings additionally use native keyed DI by subscription. `AddInboxHandler` and the worker come
-from the [hosting package](../Gloaming.Messaging.Hosting/README.md). Each store binds one inbox
+bindings additionally use native keyed DI by subscription. `AddInboxHandler` is in
+`Gloaming.Messaging`, so the module that owns the handler registers it; the worker comes from the
+[hosting package](../Gloaming.Messaging.Hosting/README.md), which only the worker host
+references. Each store binds one inbox
 table, created from its package's DDL. Intake, processing and recovery read and write the table
 with SQL on the caller's transaction; no EF model, query filter or save guard is involved.
 Privileged SQL and bulk writes are outside this contract.
