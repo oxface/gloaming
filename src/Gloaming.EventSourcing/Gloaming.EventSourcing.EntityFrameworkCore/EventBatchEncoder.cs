@@ -107,6 +107,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         Guid[] ids = new Guid[events.Length];
         for (int index = 0; index < ids.Length; index++)
             ids[index] = Guid.CreateVersion7(recordedAt);
+
         Array.Sort(ids);
 
         var rows = new List<TStoredEventRecord>();

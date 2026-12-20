@@ -145,9 +145,9 @@ public sealed class ProjectionRunner<TContext>
 
     private enum Failure
     {
-        Failed,
-        Cancelled,
-        Indeterminate,
+        Failed = 1,
+        Cancelled = 2,
+        Indeterminate = 3,
     }
 
     // A completed result with any cleanup failure, or a failure combined with any cleanup
