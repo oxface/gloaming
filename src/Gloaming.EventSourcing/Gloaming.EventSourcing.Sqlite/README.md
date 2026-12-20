@@ -29,8 +29,14 @@ without an offset, naming a calendar date that exists and an hour below 24, and 
 text. Text without an offset is read as UTC, so store a
 `DateTime` in UTC; Microsoft.Data.Sqlite and EF store a `DateTimeOffset` with its offset.
 Baseline history must begin at 1 without per-stream gaps or duplicates. A failed check aborts the
-script with its message, such as `Feed source rows require valid declared column values`. The
-capture trigger applies the same value check to each new row and aborts the writer's statement.
+script with its message, such as `Feed source rows require valid declared column values`.
+Each stream-key and event-key JSON array, as stored text, takes at most 512 UTF-8 bytes
+(`Feed stream and event keys require at most 512 bytes`), and no two rows of a source may render
+the same event key (`Feed event keys must be unique per source`): a UUID stored in two letter
+cases is one event key, though a text primary key compares the two spellings as distinct.
+The capture trigger applies the same value and key checks to each new row and aborts the writer's
+statement under the `ABORT`, `FAIL`, `IGNORE` and `ROLLBACK` conflict policies alike: an
+`INSERT OR IGNORE` or `INSERT OR FAIL` keeps neither the refused row nor a feed position.
 Source UPDATE and DELETE are refused by installed triggers. Do not write sources with
 `INSERT OR REPLACE` or `REPLACE`: SQLite fires no delete trigger for the row a replace removes
 unless `PRAGMA recursive_triggers` is on.

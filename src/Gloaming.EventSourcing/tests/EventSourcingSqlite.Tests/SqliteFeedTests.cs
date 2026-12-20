@@ -42,6 +42,101 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal([2L, 3L], page.Events.Select(x => x.Position));
     }
 
+    // A writer's conflict policy also governs the constraints of the trigger's own insert, so
+    // capture raises each refusal itself: under every policy the refused statement keeps neither
+    // its source row nor a head advance, and the next valid write takes the next position.
+    public static TheoryData<string> Policies =>
+        ["INSERT", "INSERT OR ABORT", "INSERT OR FAIL", "INSERT OR IGNORE", "INSERT OR ROLLBACK"];
+
+    public static TheoryData<string, string> OversizedKeys
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (string policy in Policies)
+            foreach (string key in new[] { "stream", "event", "multibyte stream" })
+                data.Add(policy, key);
+
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(OversizedKeys))]
+    public async Task CaptureRefusesAKeyOver512BytesUnderEveryConflictPolicy(
+        string policy,
+        string key
+    )
+    {
+        string connection = await harness.CreateAsync();
+        // The stream key ["a","<review>"] adds 8 bytes to the review's, the event key
+        // ["<tenant>","<uuid>"] 43 to the tenant's; 'é' is two UTF-8 bytes.
+        (string Tenant, string Review) Row(int extra) =>
+            key switch
+            {
+                "stream" => ("a", new string('b', 504 + extra)),
+                "event" => (new string('a', 469 + extra), "b"),
+                _ => ("a", new string('é', 252 + extra)),
+            };
+
+        var (tenant, review) = Row(1);
+        var refused = await Assert.ThrowsAsync<SqliteException>(() =>
+            harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review))
+        );
+        Assert.Equal(19, refused.SqliteErrorCode);
+        Assert.Contains("Feed stream and event keys require at most 512 bytes", refused.Message);
+        await AssertCapturedAsync(connection, 0);
+
+        (tenant, review) = Row(0);
+        await harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review));
+        await AssertCapturedAsync(connection, 1);
+    }
+
+    // The source's text primary key compares UUIDs in binary, but the event key renders them in
+    // lower case, so two ids that differ only in case would share an event key.
+    [Theory]
+    [MemberData(nameof(Policies))]
+    public async Task CaptureRefusesAnEventKeyAnotherRowRendersUnderEveryConflictPolicy(
+        string policy
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.SqlAsync(connection, Review("INSERT", "a", LedgerId, "one"));
+        var refused = await Assert.ThrowsAsync<SqliteException>(() =>
+            harness.SqlAsync(connection, Review(policy, "a", LedgerId.ToLowerInvariant(), "two"))
+        );
+        Assert.Equal(19, refused.SqliteErrorCode);
+        Assert.Contains("Feed event keys must be unique per source", refused.Message);
+        await AssertCapturedAsync(connection, 1);
+
+        await harness.SqlAsync(connection, Review(policy, "a", OtherId, "two"));
+        await AssertCapturedAsync(connection, 2);
+    }
+
+    private const string LedgerId = "0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4";
+    private const string OtherId = "F0E1D2C3-B4A5-4968-8776-655443322110";
+
+    private static string Review(string policy, string tenant, string id, string review) =>
+        $"{policy} INTO reviews VALUES('{tenant}', '{id}', '{review}', 1, 'review.contributed', 1, '{{}}')";
+
+    // Every committed source row has its entry and nothing else advanced the head.
+    private async Task AssertCapturedAsync(string connection, long rows)
+    {
+        Assert.Equal(rows, await harness.CountAsync(connection, harness.Table("reviews")));
+        Assert.Equal(rows, await harness.CountAsync(connection, harness.FeedTable("feed_entries")));
+        Assert.Equal(
+            rows + 1,
+            Convert.ToInt64(
+                await harness.ScalarAsync(connection, "SELECT position FROM feed_head"),
+                System.Globalization.CultureInfo.InvariantCulture
+            )
+        );
+        var page = await harness.ReadAsync(connection, harness.Start, Limits);
+        Assert.Equal(rows, page.Events.Count);
+        Assert.Equal(rows + 1, page.ObservedHead);
+        Assert.Equal(rows + 1, page.Next.Position);
+    }
+
     // EF orders one save's inserts into a table by primary key. The event store assigns its
     // version 7 ids in version order, so an append of many events in one millisecond reaches the
     // capture trigger in version order.
@@ -196,6 +291,15 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [InlineData(
         "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 2, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')",
         "Feed baseline requires contiguous positive per-stream history"
+    )]
+    // A retained row's keys obey capture's limits: 512 bytes and one row per rendered event key.
+    [InlineData(
+        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', replace(hex(zeroblob(505)), '00', 'b'), 1, 'review.contributed', 1, '{}')",
+        "Feed stream and event keys require at most 512 bytes"
+    )]
+    [InlineData(
+        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')",
+        "Feed event keys must be unique per source"
     )]
     public async Task UnsupportedSourceShapeOrRowsRollBackInstallation(
         string change,
