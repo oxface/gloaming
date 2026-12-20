@@ -14,7 +14,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
 {
     private const string Operation = "Outbox dead-letter operations";
     private const string Columns = """
-        message_id, destination, message_name, schema_version, revision, attempts, failure_count,
+        message_id, route_key, message_name, schema_version, revision, attempts, failure_count,
         failures_since_redrive, queued_at, dead_lettered_at, last_failure_code, last_failed_at,
         redrive_count, last_redriven_at
         """;
@@ -34,7 +34,6 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxDeadLetterPage> ListAsync(
         DbTransaction transaction,
         string routeKey,
@@ -43,7 +42,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqlServerSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -64,7 +63,6 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxDeadLetter?> GetAsync(
         DbTransaction transaction,
         string routeKey,
@@ -73,7 +71,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqlServerSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
@@ -87,7 +85,6 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public async Task<OutboxRetryResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,
@@ -97,7 +94,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqlServerSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
         cancellationToken.ThrowIfCancellationRequested();
@@ -109,7 +106,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
             UPDATE {table}
             SET dead_lettered_at = NULL, available_at = {SqlServerSql.Now}, failures_since_redrive = 0,
                 revision = revision + 1, redrive_count = redrive_count + 1, last_redriven_at = {SqlServerSql.Now}
-            WHERE destination = @route AND message_id = @id AND revision = @revision
+            WHERE route_key = @route AND message_id = @id AND revision = @revision
                 AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
                 AND lease_token IS NULL AND lease_until IS NULL
             """
@@ -122,7 +119,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     private const string LaneFilter =
-        "destination = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL";
+        "route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL";
 
     // A command bound to the lane; the caller sets its text.
     private static DbCommand Lane(DbTransaction transaction, string routeKey)

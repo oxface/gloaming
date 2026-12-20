@@ -6,7 +6,9 @@ namespace Gloaming.Messaging.SqlServer;
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
 /// create the table with its database-clock defaults and check constraints and the filtered indexes
 /// the operations rely on: pending claims in claim order, dead-letter reads and retention. Key
-/// columns hold at most 200 characters and compare under a binary collation. Constraints take SQL
+/// columns hold the 256 characters that <see cref="MessagingStorageRules.AdmitKey"/> admits and
+/// compare under a binary collation. The inbox primary key is nonclustered, so its index entry
+/// holds two such keys, and the inbox is clustered on its arrival time. Constraints take SQL
 /// Server's generated names and the indexes names that are unique per table, so several tables can
 /// share a schema. Grants stay the consumer's.
 /// </remarks>
@@ -22,7 +24,7 @@ public static class SqlServerMessagingSchema
         return $"""
             CREATE TABLE {quoted} (
                 message_id uniqueidentifier NOT NULL PRIMARY KEY,
-                destination nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                route_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
                 message_name nvarchar(max) NOT NULL,
                 schema_version int NOT NULL CHECK (schema_version > 0),
                 payload nvarchar(max) NOT NULL CHECK (ISJSON(payload, VALUE) = 1),
@@ -51,23 +53,24 @@ public static class SqlServerMessagingSchema
                 CHECK ((dispatched_at IS NULL OR dead_lettered_at IS NULL) AND ((dispatched_at IS NULL AND dead_lettered_at IS NULL) OR lease_token IS NULL)),
                 CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
-            CREATE INDEX [ix_pending] ON {quoted} (available_at, queued_at, message_id) INCLUDE (lease_until, destination) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
-            CREATE INDEX [ix_dead_letters] ON {quoted} (destination, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
-            CREATE INDEX [ix_dispatched] ON {quoted} (destination, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
+            CREATE INDEX [ix_pending] ON {quoted} (available_at, queued_at, message_id) INCLUDE (lease_until, route_key, dispatched_at, dead_lettered_at) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX [ix_dead_letters] ON {quoted} (route_key, dead_lettered_at, message_id) INCLUDE (dispatched_at) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
+            CREATE INDEX [ix_dispatched] ON {quoted} (route_key, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
             """;
     }
 
     /// <summary>The DDL of one inbox table.</summary>
     /// <param name="table">The inbox table.</param>
-    /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
+    /// <returns>A CREATE TABLE statement with a nonclustered primary key, a clustered index on the
+    /// arrival time and three CREATE INDEX statements.</returns>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public static string CreateInboxTableSql(StorageTable table)
     {
         string quoted = SqlServerSql.Quote(table);
         return $"""
             CREATE TABLE {quoted} (
-                subscription_key nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
-                producer_key nvarchar(200) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                subscription_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+                producer_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
                 message_id uniqueidentifier NOT NULL,
                 receipt_id uniqueidentifier NOT NULL DEFAULT NEWID() CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
                 message_name nvarchar(max) NOT NULL,
@@ -89,12 +92,13 @@ public static class SqlServerMessagingSchema
                 dead_lettered_at datetimeoffset(7) NULL,
                 redrive_count bigint NOT NULL DEFAULT 0,
                 last_redriven_at datetimeoffset(7) NULL,
-                PRIMARY KEY (subscription_key, producer_key, message_id),
+                PRIMARY KEY NONCLUSTERED (subscription_key, producer_key, message_id),
                 CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND LEN(last_failure_code) > 0)),
                 CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND redrive_count >= 0),
                 CHECK (processed_at IS NULL OR dead_lettered_at IS NULL),
                 CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
+            CREATE CLUSTERED INDEX [ix_received] ON {quoted} (received_at);
             CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX [ix_dead_letters] ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;

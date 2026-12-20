@@ -22,6 +22,8 @@ public static class SqliteOutboxRetention
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
     /// the database's future.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
     public static async Task<int> DeleteCompletedBatchAsync(
         DbTransaction transaction,
@@ -34,7 +36,7 @@ public static class SqliteOutboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqliteSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);
@@ -53,7 +55,7 @@ public static class SqliteOutboxRetention
             DELETE FROM {quoted}
             WHERE rowid IN (
                 SELECT rowid FROM {quoted}
-                WHERE destination = @route AND dispatched_at < @cutoff
+                WHERE route_key = @route AND dispatched_at < @cutoff
                     AND dead_lettered_at IS NULL AND lease_token IS NULL AND lease_until IS NULL
                 ORDER BY dispatched_at, message_id LIMIT @batch
             )

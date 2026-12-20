@@ -82,14 +82,10 @@ in a new transaction. Begin `IMMEDIATE`, or call the store before reading.
 Commands set no `CommandTimeout`, so each inherits the connection string's `Default Timeout`
 (30 seconds by default), which also bounds every wait for the write lock.
 
-Text the package binds must survive SQLite unchanged. Microsoft.Data.Sqlite stores an unpaired
-UTF-16 surrogate as U+FFFD, which would make two different keys equal. Keys, route selections and
-dead-letter filters containing one are rejected with `ArgumentException` before any SQL. A failure
-policy's code containing one is refused while the accounting statement is bound, before it runs;
-the step then throws the `OutboxFailureAccountingException` or
-[`InboxFailureAccountingException`](../docs/inbox-recovery.md#what-commits-after-a-failure) for
-unconfirmed accounting, with the `ArgumentException` as its accounting failure. Npgsql's strict
-UTF-8 refuses the same text on PostgreSQL.
+Microsoft.Data.Sqlite stores an unpaired UTF-16 surrogate as U+FFFD, which would make two
+different keys equal. Such text never reaches it: keys, route selections and failure codes follow
+the [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules), which refuses it
+before any SQL, and the envelopes refuse it in their text.
 
 ## Without EF
 
@@ -192,6 +188,4 @@ The outbox and inbox guarantees of the shared guides hold on SQLite, within thes
 
 [`SingleWriterTests`](../tests/MessagingSqlite.Tests/SingleWriterTests.cs) proves that a
 processing step in a deferred transaction blocks a competing writer until it ends, that a
-deferred caller that read before another commit cannot enqueue, and that intake, processing and
-route selection refuse a key with an unpaired surrogate before any write, and inbox failure
-accounting refuses such a code.
+deferred caller that read before another commit cannot enqueue.

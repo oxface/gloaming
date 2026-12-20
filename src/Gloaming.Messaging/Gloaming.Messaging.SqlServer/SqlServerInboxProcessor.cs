@@ -7,8 +7,7 @@ namespace Gloaming.Messaging.SqlServer;
 /// <remarks>
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its SQL Server
 /// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's
-/// handler and commits when a result returns; a subscription key longer than 200 characters is
-/// refused with <see cref="ArgumentException"/>. A handler error that SQL Server ends the whole
+/// handler and commits when a result returns. A handler error that SQL Server ends the whole
 /// transaction for (a deadlock, or any error under <c>XACT_ABORT ON</c>) leaves no savepoint to
 /// roll back to, so it is never charged and the step throws
 /// <see cref="InboxFailureAccountingException"/>. The object holds the table identity, options and
@@ -43,11 +42,8 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction, string subscriptionKey)
-    {
-        SqlServerSql.RequireKey(subscriptionKey);
+    protected override void RequireStep(DbTransaction transaction) =>
         SqlServerSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
-    }
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
@@ -64,8 +60,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             connection,
             transaction,
             $"""
-            SELECT TOP (1) producer_key, message_id, failure_count, failures_since_redrive,
-                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            SELECT TOP (1) {InboxRows.RetainedColumns}
             FROM {table} WITH (UPDLOCK, READPAST, ROWLOCK)
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
             ORDER BY available_at, received_at, producer_key, message_id
@@ -73,23 +68,7 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         );
         SqlServerSql.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return new(
-            reader.GetString(0),
-            reader.GetGuid(1),
-            reader.GetInt64(2),
-            reader.GetInt64(3),
-            reader.GetString(4),
-            reader.GetInt32(5),
-            reader.GetString(6),
-            SqlServerSql.Text(reader, 7),
-            SqlServerSql.Text(reader, 8),
-            SqlServerSql.Text(reader, 9),
-            SqlServerSql.Text(reader, 10),
-            SqlServerSql.Text(reader, 11)
-        );
+        return await reader.ReadAsync(cancellationToken) ? InboxRows.Retained(reader) : null;
     }
 
     /// <inheritdoc />

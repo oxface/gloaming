@@ -10,7 +10,9 @@ public sealed class IncomingMessage
     /// <remarks>
     /// Business text is admitted by <see cref="TextAdmission"/>: text longer than 256 UTF-16 code
     /// units, or containing NUL or an unpaired surrogate, is rejected with
-    /// <see cref="ArgumentException"/>. Unusable trace context is omitted instead of rejected.
+    /// <see cref="ArgumentException"/>. The producer key also follows
+    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space. Unusable trace
+    /// context is omitted instead of rejected.
     /// </remarks>
     /// <param name="messageId">Stable delivery identity retained across retries.</param>
     /// <param name="producerKey">Stable producer namespace assigned by the trusted receiving adapter.</param>
@@ -36,7 +38,7 @@ public sealed class IncomingMessage
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
         if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
@@ -50,7 +52,6 @@ public sealed class IncomingMessage
             ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         if (causationId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
-        TextAdmission.Admit(producerKey, nameof(producerKey));
         TextAdmission.Admit(messageName, nameof(messageName));
         TextAdmission.Admit(tenantKey, nameof(tenantKey));
         TextAdmission.Admit(correlationId, nameof(correlationId));

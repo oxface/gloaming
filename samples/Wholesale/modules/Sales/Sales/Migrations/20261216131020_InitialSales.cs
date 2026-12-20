@@ -60,7 +60,7 @@ public partial class InitialSales : Migration
             """
             CREATE TABLE "sales"."outbox_messages" (
                 message_id uuid NOT NULL,
-                destination text NOT NULL,
+                route_key text NOT NULL,
                 message_name text NOT NULL,
                 schema_version integer NOT NULL,
                 payload jsonb NOT NULL,
@@ -92,9 +92,9 @@ public partial class InitialSales : Migration
                 CONSTRAINT ck_outbox_redrive_metadata CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL)),
                 CONSTRAINT ck_outbox_schema CHECK (schema_version > 0)
             );
-            CREATE INDEX ON "sales"."outbox_messages" (available_at, lease_until, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
-            CREATE INDEX ON "sales"."outbox_messages" (destination, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
-            CREATE INDEX ON "sales"."outbox_messages" (destination, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
+            CREATE INDEX ON "sales"."outbox_messages" (available_at, queued_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX ON "sales"."outbox_messages" (route_key, dead_lettered_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NOT NULL;
+            CREATE INDEX ON "sales"."outbox_messages" (route_key, dispatched_at, message_id) WHERE dispatched_at IS NOT NULL;
             """
         );
 

@@ -35,4 +35,26 @@ internal sealed class SqliteInboxRows(StorageTable table)
         SqliteSql.Parameter(command, "producer", producerKey);
         SqliteSql.Parameter(command, "id", messageId);
     }
+
+    // The columns of a retained delivery, in the order Retained reads them.
+    internal const string RetainedColumns = """
+        producer_key, message_id, failure_count, failures_since_redrive, message_name,
+        schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+        """;
+
+    internal static RetainedIncoming Retained(DbDataReader reader) =>
+        new(
+            reader.GetString(0),
+            SqliteSql.Id(reader, 1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetString(6),
+            SqliteSql.Text(reader, 7),
+            SqliteSql.Text(reader, 8),
+            SqliteSql.Text(reader, 9),
+            SqliteSql.Text(reader, 10),
+            SqliteSql.Text(reader, 11)
+        );
 }

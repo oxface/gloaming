@@ -42,9 +42,6 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">The subscription key or the message's producer key is
-    /// longer than 200 characters; the parameter name is <c>subscriptionKey</c> or
-    /// <c>message</c>.</exception>
     /// <exception cref="DBConcurrencyException">The insert found a retained row that the following
     /// read could not see.</exception>
     public async Task<InboxReceiveResult> ReceiveAsync(
@@ -55,9 +52,8 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqlServerSql.RequireKey(subscriptionKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        SqlServerSql.RequireKey(message.ProducerKey, nameof(message));
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
@@ -89,13 +85,12 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
                 return InboxReceiveResult.Queued;
         }
 
-        // Compare business content only: a retry may carry a different transport span. The
-        // first committed intake retains its diagnostic context. Text compares ordinally and the
-        // payload as JSON values, as the PostgreSQL package compares JSONB.
+        // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
+        // different transport span, and the first committed intake retains its diagnostic context.
         await using var compare = SqlServerSql.Command(
             transaction,
             $"""
-            SELECT message_name, schema_version, payload, tenant_key, correlation_id, causation_id
+            SELECT {InboxRows.RetainedColumns}
             FROM {storage.Table}
             WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
             """
@@ -106,7 +101,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
             message.ProducerKey,
             message.MessageId
         );
-        bool sameEnvelope;
+        RetainedIncoming retained;
         await using (var reader = await compare.ExecuteReaderAsync(cancellationToken))
         {
             if (!await reader.ReadAsync(cancellationToken))
@@ -114,36 +109,15 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt that it could not read. Review SELECT visibility for the caller's login."
                 );
 
-            sameEnvelope =
-                reader.GetString(0) == message.MessageName
-                && reader.GetInt32(1) == message.SchemaVersion
-                && SamePayload(reader.GetString(2), message.Payload)
-                && SqlServerSql.Text(reader, 3) == message.TenantKey
-                && SqlServerSql.Text(reader, 4) == message.CorrelationId
-                && SqlServerSql.Text(reader, 5) == message.CausationId;
+            retained = InboxRows.Retained(reader);
         }
 
-        return sameEnvelope
+        return retained.HasSameContent(message)
             ? InboxReceiveResult.AlreadyReceived
             : throw new InboxMessageConflictException(
                 subscriptionKey,
                 message.ProducerKey,
                 message.MessageId
             );
-    }
-
-    // JSON value equality: member order, insignificant whitespace, string escapes and number
-    // spelling don't matter. A retained payload that no longer parses differs.
-    private static bool SamePayload(string retained, JsonElement payload)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(retained);
-            return JsonElement.DeepEquals(document.RootElement, payload);
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
     }
 }

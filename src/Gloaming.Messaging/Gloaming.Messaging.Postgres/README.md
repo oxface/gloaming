@@ -248,9 +248,9 @@ The registrations resolve their dependencies as the
 
 ## Failure codes
 
-Policy codes and dead-letter code filters must be storable as PostgreSQL text: no NUL characters
-or unpaired UTF-16 surrogates, which Npgsql's strict UTF-8 refuses. The
-[shared code rules](../Gloaming.Messaging/README.md#failure-codes) apply as well.
+Policy codes and dead-letter code filters follow the
+[shared code rules](../Gloaming.Messaging/README.md#failure-codes), which refuse the NUL characters
+and unpaired UTF-16 surrogates that Npgsql's strict UTF-8 cannot send.
 
 ## Outbox dispatch
 

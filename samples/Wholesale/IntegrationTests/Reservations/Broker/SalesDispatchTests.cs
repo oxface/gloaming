@@ -153,7 +153,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
                 string column in new[]
                 {
                     "message_id",
-                    "destination",
+                    "route_key",
                     "message_name",
                     "schema_version",
                     "payload",

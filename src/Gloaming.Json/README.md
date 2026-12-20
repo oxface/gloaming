@@ -134,9 +134,8 @@ that PostgreSQL text can store: no NUL character and no surrogate outside a high
 PostgreSQL text cannot hold NUL, and Npgsql sends text as strict UTF-8, which has no encoding for
 an unpaired surrogate. It rejects any violation with `ArgumentException` naming `paramName`; the
 message never includes the value. Admitted text therefore has at most 768 bytes of UTF-8, which
-fits a PostgreSQL primary key or B-tree index entry made of up to three such columns. SQL Server
-Messaging keys hold fewer code units
-([ADR 0034](../../docs/adr/0034-durable-json-admission.md#consequences)). The limit is fixed,
+fits a PostgreSQL primary key or B-tree index entry made of up to three such columns. The
+limit is fixed,
 not an option, and the rule never trims or rewrites text. `null` is admitted and blank text is
 not checked: callers that require a nonblank value check for it themselves.
 
@@ -149,9 +148,8 @@ to producer keys, route keys, message names, tenant keys and correlation and cau
 [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) to their
 source, action, subject, outcome, reason and tenant text. A value from a peer, such as a broker
 header, is rejected as invalid input before any SQL runs, so no later read or span carries an
-unbounded value. In the PostgreSQL tables Gloaming supplies, an admitted value also never fails
-the insert as a storage error; on SQL Server a longer Messaging key can
-([SQL Server keys](../Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)).
+unbounded value. In the Messaging tables Gloaming supplies for PostgreSQL, SQL Server and SQLite, an admitted key
+also never fails the insert as a storage error.
 Like the JSON rule, it assumes a UTF-8 database encoding and checks no other column. See
 [ADR 0034](../../docs/adr/0034-durable-json-admission.md).
 

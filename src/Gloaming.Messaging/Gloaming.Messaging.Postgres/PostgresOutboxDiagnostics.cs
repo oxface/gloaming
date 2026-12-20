@@ -18,6 +18,8 @@ public static class PostgresOutboxDiagnostics
     /// <param name="routeKey">The exact route.</param>
     /// <param name="cancellationToken">Cancels the statement.</param>
     /// <returns>The route's backlog at the statement's database time.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
@@ -29,30 +31,38 @@ public static class PostgresOutboxDiagnostics
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = PostgresSql.Quote(table);
         cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Outbox diagnostics", readCommitted: true);
+        // Each subquery repeats one partial index's predicate, so the read uses the pending and
+        // dead-letter indexes and never reads the dispatched rows that retention keeps.
         await using var command = PostgresSql.Command(
             transaction,
             $"""
             WITH observed AS MATERIALIZED (SELECT statement_timestamp() AS at)
-            SELECT observed.at, totals.*
-            FROM observed CROSS JOIN LATERAL (
+            SELECT observed.at, pending.pending, pending.eligible, pending.delayed, pending.leased,
+                stopped.dead_letters, pending.oldest_eligible
+            FROM observed
+            CROSS JOIN LATERAL (
                 SELECT
-                    count(*) FILTER (WHERE dead_lettered_at IS NULL) AS pending,
-                    count(*) FILTER (WHERE dead_lettered_at IS NULL AND available_at <= observed.at
+                    count(*) AS pending,
+                    count(*) FILTER (WHERE available_at <= observed.at
                         AND (lease_until IS NULL OR lease_until <= observed.at)) AS eligible,
-                    count(*) FILTER (WHERE dead_lettered_at IS NULL AND available_at > observed.at
+                    count(*) FILTER (WHERE available_at > observed.at
                         AND (lease_until IS NULL OR lease_until <= observed.at)) AS delayed,
-                    count(*) FILTER (WHERE dead_lettered_at IS NULL AND lease_until > observed.at) AS leased,
-                    count(*) FILTER (WHERE dead_lettered_at IS NOT NULL) AS dead_letters,
-                    min(queued_at) FILTER (WHERE dead_lettered_at IS NULL AND available_at <= observed.at
+                    count(*) FILTER (WHERE lease_until > observed.at) AS leased,
+                    min(queued_at) FILTER (WHERE available_at <= observed.at
                         AND (lease_until IS NULL OR lease_until <= observed.at)) AS oldest_eligible
                 FROM {quoted}
-                WHERE destination = @route AND dispatched_at IS NULL
-            ) totals
+                WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NULL
+            ) pending
+            CROSS JOIN LATERAL (
+                SELECT count(*) AS dead_letters
+                FROM {quoted}
+                WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
+            ) stopped
             """
         );
         PostgresSql.Parameter(command, "route", routeKey);

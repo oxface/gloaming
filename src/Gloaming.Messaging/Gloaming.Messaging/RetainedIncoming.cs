@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging;
 
-/// <summary>The stored values of one locked inbox delivery, as an
-/// <see cref="InboxProcessor{TStore}"/> step reads them. The envelope columns are text, so a
+/// <summary>The stored values of one inbox delivery, as intake compares them with a redelivery and
+/// an <see cref="InboxProcessor{TStore}"/> step reads them. The envelope columns are text, so a
 /// retained row that current envelope admission rejects is still locked and can be dead-lettered
 /// under that lock instead of being selected first again after every rollback.</summary>
 /// <param name="ProducerKey">The retained producer namespace.</param>
@@ -34,6 +34,44 @@ public sealed record RetainedIncoming(
     string? TraceState
 )
 {
+    /// <summary>Whether a redelivery of this delivery's identity carries the same business content,
+    /// which makes it <see cref="InboxReceiveResult.AlreadyReceived"/> rather than a conflict.</summary>
+    /// <param name="message">The redelivery, which the store matched to this row by subscription,
+    /// producer and message identity.</param>
+    /// <returns>True when the message name, schema version, tenant, correlation and causation are
+    /// equal ordinally and the payloads are equal JSON values.</returns>
+    /// <remarks>
+    /// JSON values compare with <see cref="JsonElement.DeepEquals"/>: property order, insignificant
+    /// whitespace, string escapes and number spelling (<c>1.0</c> and <c>1</c>) don't make a
+    /// different payload; array order does. A retry may carry a different transport span, so trace
+    /// context is not compared. A retained payload that no longer parses differs. PostgreSQL's
+    /// <c>jsonb</c> equality is the same rule, which its store evaluates in SQL.
+    /// </remarks>
+    public bool HasSameContent(IncomingMessage message)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+
+        return MessageName == message.MessageName
+            && SchemaVersion == message.SchemaVersion
+            && TenantKey == message.TenantKey
+            && CorrelationId == message.CorrelationId
+            && CausationId == message.CausationId
+            && SamePayload(message.Payload);
+    }
+
+    private bool SamePayload(JsonElement payload)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(Payload);
+            return JsonElement.DeepEquals(document.RootElement, payload);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     // Parses the stored JSON text and runs the envelope's constructor. A JsonException or
     // ArgumentException means current admission rejects the retained values; both repeat on every
     // attempt.

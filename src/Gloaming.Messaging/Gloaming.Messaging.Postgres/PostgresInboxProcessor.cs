@@ -40,7 +40,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction, string subscriptionKey) =>
+    protected override void RequireStep(DbTransaction transaction) =>
         PostgresSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
 
     /// <inheritdoc />

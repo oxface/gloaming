@@ -23,9 +23,10 @@ public static class SqlServerInboxRetention
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
     /// the database's future.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -38,8 +39,8 @@ public static class SqlServerInboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqlServerSql.RequireKey(subscriptionKey);
-        SqlServerSql.RequireKey(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqlServerSql.Quote(table);

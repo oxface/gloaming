@@ -29,7 +29,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 128 characters, or the route
-    /// selection is empty or holds a blank key or a key longer than 200 characters.</exception>
+    /// selection is empty or holds a key that <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     public SqlServerOutboxDispatcher(
@@ -41,21 +41,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger)
     {
-        routeKeys = RouteKeys(Options);
+        routeKeys = Options.RouteKeys?.ToArray();
         this.table = SqlServerSql.Quote(table);
-    }
-
-    // The admitted route selection, or null for every route. Registration calls it too, so a key
-    // the table cannot hold fails there rather than at the first resolution.
-    internal static string[]? RouteKeys(OutboxDispatchOptions options)
-    {
-        if (options.RouteKeys is not { } routes)
-            return null;
-
-        foreach (string route in routes)
-            SqlServerSql.RequireKey(route, nameof(options));
-
-        return [.. routes];
     }
 
     /// <inheritdoc />
@@ -91,7 +78,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             for (int index = 0; index < routeKeys.Length; index++)
                 SqlServerSql.Parameter(command, "route" + index, routeKeys[index]);
             routes =
-                "AND destination IN ("
+                "AND route_key IN ("
                 + string.Join(", ", routeKeys.Select((_, index) => "@route" + index))
                 + ")";
         }
@@ -107,7 +94,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             UPDATE candidate
             SET lease_token = @token, lease_until = {leaseUntil},
                 attempts = attempts + 1, revision = revision + 1
-            OUTPUT inserted.message_id, inserted.destination, inserted.message_name, inserted.schema_version,
+            OUTPUT inserted.message_id, inserted.route_key, inserted.message_name, inserted.schema_version,
                    inserted.payload, inserted.tenant_key, inserted.correlation_id, inserted.causation_id,
                    inserted.trace_parent, inserted.trace_state;
             """;

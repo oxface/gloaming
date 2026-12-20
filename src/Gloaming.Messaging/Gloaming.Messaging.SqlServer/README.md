@@ -37,19 +37,26 @@ Console.WriteLine(SqlServerMessagingSchema.CreateInboxTableSql(new StorageTable(
 ```
 
 Check and default constraints and the primary key take SQL Server's generated names, and the
-indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`
-or `ix_processed`), so several outbox and inbox tables can share a schema. The pending index's
-keys are in the claim's `ORDER BY` order; keep that order if you change the index. With the
-keys reordered, competing workers can stop sharing the backlog, one claiming while the others
-find no work. The likely cause is a sort in the claim's plan, under which `UPDLOCK` holds every
-row the claim reads and `READPAST` hides them from the other workers.
+indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`,
+or `ix_received` and `ix_processed`), so several outbox and inbox tables can share a schema.
+The pending index's keys are in the claim's `ORDER BY` order; keep that order if you change the
+index. With the keys reordered, competing workers can stop sharing the backlog, one claiming
+while the others find no work. The likely cause is a sort in the claim's plan, under which
+`UPDLOCK` holds every row the claim reads and `READPAST` hides them from the other workers.
+The outbox's pending and dead-letter indexes include the columns of their filters, so the backlog
+read counts from them; without those columns SQL Server scans the clustered index, dispatched rows
+included. The suite proves the read uses both indexes.
 Grants stay the consumer's.
 
 The columns are those of the PostgreSQL tables with SQL Server types: `uniqueidentifier` ids,
 `nvarchar(max)` text with an `ISJSON` check on the payload, `datetimeoffset(7)` times stored in
 UTC from `SYSDATETIMEOFFSET()`, and `bigint` counts. The route, subscription and producer keys
-are `nvarchar(200)` and failure codes `nvarchar(128)`, all under the binary collation
-`Latin1_General_100_BIN2`.
+are `nvarchar(256)`, the length the [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules)
+admits, and failure codes `nvarchar(128)`, all under the binary collation
+`Latin1_General_100_BIN2`. The inbox primary key is `NONCLUSTERED`: two 256-character keys and
+the message id make a 1,040-byte entry, over the 900 bytes SQL Server allows a clustered index
+key and within the 1,700 of a nonclustered one. The inbox is clustered on `received_at` instead
+(`ix_received`), so intake appends to the table in arrival order.
 
 The payload check is `ISJSON(payload, VALUE) = 1`, so the tables store every payload the
 envelopes admit: a number, string or boolean as well as an object or array. Without the `VALUE`
@@ -126,27 +133,12 @@ parameter declarations.
 
 ## Differences from PostgreSQL
 
-- **Key length.** Route, subscription and producer keys hold at most 200 UTF-16 code units, below
-  the 256 that envelope admission accepts: two keys and the message id make the inbox's clustered
-  primary key, which SQL Server limits to 900 bytes. Every operation refuses a longer key,
-  trailing spaces included, with an `ArgumentException` before any SQL, so nothing is written and
-  the caller's transaction stays usable. The parameter name is `message` for an envelope's route
-  or producer key at enqueue and intake, `options` for a route selection (at registration too),
-  and the key's own parameter elsewhere. A refusal named `message` is the message's fault, as an
-  `ArgumentException` from envelope construction is: a receiver can reject the delivery without
-  retrying it, and a failure policy can dead-letter a handler whose enqueue was refused. Other
-  refusals name a key the consumer supplied, such as its subscription. The
-  [key length tests](../tests/MessagingSqlServer.IntegrationTests/KeyLengthTests.cs) prove each
-  entry point. PostgreSQL keys are unbounded text.
-- **Trailing spaces.** Keys compare under a binary collation, so case and every other code point
-  count, but SQL Server's `=` ignores trailing spaces under every collation: `orders` and
-  `orders ` name one producer, one route or one subscription, and a dead-letter failure-code
-  filter matches codes that differ only in trailing spaces. Reject or normalize trailing spaces
-  in your own keys and codes. PostgreSQL compares them exactly.
-- **Payload text.** The payload is stored as the envelope's JSON text, not normalized as JSONB.
-  Intake compares a retained payload with the incoming one as JSON values in .NET
-  (`JsonElement.DeepEquals`): member order, whitespace, escapes and number spelling don't make a
-  difference, as with JSONB equality. Text metadata compares ordinally.
+- **Payload text.** The payload is stored as text: the envelope's JSON text without the
+  whitespace outside its strings, which JSONB drops too. Strings, escapes and numbers are kept as
+  written, so the stored text is never longer than the text the store's budget measured. Intake
+  compares a retained payload with the incoming one with
+  [`RetainedIncoming.HasSameContent`](../docs/inbox.md#intake-before-acceptance), the rule PostgreSQL evaluates
+  as JSONB equality.
 - **One intake observation.** The key-range lock keeps the retained row until the comparison
   reads it, so intake makes one insert-and-compare attempt and throws
   `System.Data.DBConcurrencyException` at once if the comparison finds no row, unlike
@@ -183,8 +175,7 @@ parameter declarations.
   reads see what the login's permissions allow. Restrict access with grants, and authorize
   every dead-letter, retention and diagnostics call in consumer code.
 - **Failure codes.** The `last_failure_code` column is `nvarchar(128)`; codes follow the
-  [shared code rules](../Gloaming.Messaging/README.md#failure-codes), and trailing spaces compare
-  as above.
+  [shared code rules](../Gloaming.Messaging/README.md#failure-codes).
 
 ## Without EF
 

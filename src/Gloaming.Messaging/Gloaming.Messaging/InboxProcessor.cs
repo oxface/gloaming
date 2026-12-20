@@ -60,10 +60,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(handler);
         cancellationToken.ThrowIfCancellationRequested();
-        RequireStep(transaction, subscriptionKey);
+        RequireStep(transaction);
         // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
         // keeps it and refuses the transaction's commands itself.
         var connection = transaction.Connection
@@ -182,15 +182,13 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         }
     }
 
-    /// <summary>Refuses, before any statement, a transaction or subscription key this database
-    /// cannot process a step with: an ambient <c>System.Transactions</c> transaction beside it, an
-    /// isolation the locking depends on, or a key the table cannot hold. The step has already
-    /// refused a null or blank key.</summary>
+    /// <summary>Refuses, before any statement, a transaction this database cannot process a step
+    /// with: an ambient <c>System.Transactions</c> transaction beside it, or an isolation the
+    /// locking depends on. The step has already admitted the subscription key with
+    /// <see cref="MessagingStorageRules.AdmitKey"/>.</summary>
     /// <param name="transaction">The caller's transaction.</param>
-    /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
-    /// <exception cref="ArgumentException">The key is refused.</exception>
-    protected abstract void RequireStep(DbTransaction transaction, string subscriptionKey);
+    protected abstract void RequireStep(DbTransaction transaction);
 
     /// <summary>Locks the first eligible delivery of <paramref name="subscriptionKey"/> in queue
     /// order on <paramref name="transaction"/> until the caller's transaction ends: one that is

@@ -23,6 +23,8 @@ public static class PostgresInboxRetention
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
     /// the database's future.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
@@ -37,8 +39,8 @@ public static class PostgresInboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-        ArgumentException.ThrowIfNullOrWhiteSpace(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);

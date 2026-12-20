@@ -10,8 +10,10 @@ public interface IInbox<TStore>
     /// <summary>Inserts or compares retained work. Commit before acknowledging the transport.</summary>
     /// <remarks>
     /// Requires no ambient transaction; the storage package states the isolation it requires
-    /// (ReadCommitted on PostgreSQL and SQL Server). Retained incompatible content throws
-    /// InboxMessageConflictException. A receipt removed by retention can queue again. Three conflicting-key
+    /// (ReadCommitted on PostgreSQL and SQL Server). A redelivery of a retained identity is
+    /// AlreadyReceived when <see cref="RetainedIncoming.HasSameContent"/> holds, on every database;
+    /// other retained content throws InboxMessageConflictException. A receipt removed by retention
+    /// can queue again. Three conflicting-key
     /// observations that find no row throw without acceptance; native SELECT/RLS visibility remains
     /// consumer-owned. Each store bounds the payload's size with its own budget,
     /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaximumBytes"/> (1 MiB of UTF-8 JSON text) unless configured
@@ -22,6 +24,8 @@ public interface IInbox<TStore>
     /// <param name="message">The admitted incoming envelope.</param>
     /// <param name="cancellationToken">Cancels intake.</param>
     /// <returns>The provisional intake outcome.</returns>
+    /// <exception cref="ArgumentException">The subscription key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
     /// store's budget; nothing is read or written.</exception>
     Task<InboxReceiveResult> ReceiveAsync(

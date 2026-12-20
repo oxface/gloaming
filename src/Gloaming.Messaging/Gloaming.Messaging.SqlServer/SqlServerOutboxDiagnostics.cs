@@ -19,9 +19,10 @@ public static class SqlServerOutboxDiagnostics
     /// <param name="routeKey">The exact route.</param>
     /// <param name="cancellationToken">Cancels the statement.</param>
     /// <returns>The route's backlog at the statement's database time.</returns>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
     /// transaction exists.</exception>
-    /// <exception cref="ArgumentException">A key is blank or longer than 200 characters.</exception>
     public static async Task<OutboxBacklogSnapshot> ReadBacklogAsync(
         DbTransaction transaction,
         StorageTable table,
@@ -31,27 +32,37 @@ public static class SqlServerOutboxDiagnostics
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqlServerSql.RequireKey(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = SqlServerSql.Quote(table);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Outbox diagnostics", readCommitted: true);
+        // Each subquery repeats one filtered index's predicate, so the read uses the pending and
+        // dead-letter indexes and never reads the dispatched rows that retention keeps.
         await using var command = SqlServerSql.Command(
             transaction,
             $"""
             DECLARE @at datetimeoffset(7) = {SqlServerSql.Now};
-            SELECT @at,
-                COUNT_BIG(CASE WHEN dead_lettered_at IS NULL THEN 1 END),
-                COUNT_BIG(CASE WHEN dead_lettered_at IS NULL AND available_at <= @at
-                    AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END),
-                COUNT_BIG(CASE WHEN dead_lettered_at IS NULL AND available_at > @at
-                    AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END),
-                COUNT_BIG(CASE WHEN dead_lettered_at IS NULL AND lease_until > @at THEN 1 END),
-                COUNT_BIG(CASE WHEN dead_lettered_at IS NOT NULL THEN 1 END),
-                MIN(CASE WHEN dead_lettered_at IS NULL AND available_at <= @at
-                    AND (lease_until IS NULL OR lease_until <= @at) THEN queued_at END)
-            FROM {quoted}
-            WHERE destination = @route AND dispatched_at IS NULL
+            SELECT @at, pending.total, pending.eligible, pending.delayed, pending.leased,
+                stopped.total, pending.oldest_eligible
+            FROM (
+                SELECT
+                    COUNT_BIG(*) AS total,
+                    COUNT_BIG(CASE WHEN available_at <= @at
+                        AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END) AS eligible,
+                    COUNT_BIG(CASE WHEN available_at > @at
+                        AND (lease_until IS NULL OR lease_until <= @at) THEN 1 END) AS delayed,
+                    COUNT_BIG(CASE WHEN lease_until > @at THEN 1 END) AS leased,
+                    MIN(CASE WHEN available_at <= @at
+                        AND (lease_until IS NULL OR lease_until <= @at) THEN queued_at END) AS oldest_eligible
+                FROM {quoted}
+                WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NULL
+            ) AS pending
+            CROSS JOIN (
+                SELECT COUNT_BIG(*) AS total
+                FROM {quoted}
+                WHERE route_key = @route AND dispatched_at IS NULL AND dead_lettered_at IS NOT NULL
+            ) AS stopped
             """
         );
         SqlServerSql.Parameter(command, "route", routeKey);

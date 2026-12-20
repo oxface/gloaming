@@ -10,7 +10,9 @@ public sealed class OutgoingMessage
     /// <remarks>
     /// Business text is admitted by <see cref="TextAdmission"/>: text longer than 256 UTF-16 code
     /// units, or containing NUL or an unpaired surrogate, is rejected with
-    /// <see cref="ArgumentException"/>. Unusable trace context is omitted instead of rejected.
+    /// <see cref="ArgumentException"/>. The route key also follows
+    /// <see cref="MessagingStorageRules.AdmitKey"/>, which refuses a trailing space. Unusable trace
+    /// context is omitted instead of rejected.
     /// </remarks>
     /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
@@ -36,7 +38,7 @@ public sealed class OutgoingMessage
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentException.ThrowIfNullOrWhiteSpace(messageName);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
         if (payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
@@ -50,7 +52,6 @@ public sealed class OutgoingMessage
             ArgumentException.ThrowIfNullOrWhiteSpace(correlationId);
         if (causationId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(causationId);
-        TextAdmission.Admit(routeKey, nameof(routeKey));
         TextAdmission.Admit(messageName, nameof(messageName));
         TextAdmission.Admit(tenantKey, nameof(tenantKey));
         TextAdmission.Admit(correlationId, nameof(correlationId));

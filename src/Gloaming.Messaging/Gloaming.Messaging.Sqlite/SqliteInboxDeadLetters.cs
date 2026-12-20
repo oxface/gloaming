@@ -42,8 +42,8 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(subscriptionKey);
-        SqliteSql.RequireKey(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
@@ -73,8 +73,8 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(subscriptionKey);
-        SqliteSql.RequireKey(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
@@ -98,8 +98,8 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        SqliteSql.RequireKey(subscriptionKey);
-        SqliteSql.RequireKey(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);

@@ -1,7 +1,7 @@
 using System.Data;
 using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.SqlServer;
 
@@ -16,11 +16,6 @@ internal static class SqlServerSql
 
     // Code points compare exactly; = still ignores trailing spaces, as under every collation.
     internal const string KeyCollation = "Latin1_General_100_BIN2";
-
-    // Route, subscription and producer keys, in UTF-16 code units. Two keys and the message id make
-    // the inbox's clustered primary key, which SQL Server limits to 900 bytes: 816 at this length,
-    // 1,040 at the 256 that envelope admission allows.
-    internal const int MaximumKeyLength = 200;
 
     // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
     private const int MaximumIdentifierLength = 128;
@@ -42,22 +37,6 @@ internal static class SqlServerSql
         if (identifier.Length > MaximumIdentifierLength)
             throw new ArgumentException(
                 "Use SQL Server identifiers of at most 128 characters.",
-                paramName
-            );
-    }
-
-    // A nonblank key the tables hold, checked before any SQL with the caller's parameter name. A
-    // longer key would fail the statement with truncation error 2628, which a caller cannot tell
-    // from a storage failure; refused here, it reads as admission refuses an envelope.
-    internal static void RequireKey(
-        [NotNull] string? key,
-        [CallerArgumentExpression(nameof(key))] string? paramName = null
-    )
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key, paramName);
-        if (key.Length > MaximumKeyLength)
-            throw new ArgumentException(
-                $"SQL Server route, subscription and producer keys hold at most {MaximumKeyLength} UTF-16 code units; use a shorter key.",
                 paramName
             );
     }
@@ -163,6 +142,14 @@ internal static class SqlServerSql
 
     internal static string? Text(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
+
+    // The stored text of an admitted payload: its JSON text without the whitespace outside its
+    // strings, which PostgreSQL's jsonb and SQLite's json() drop too. Strings, escapes and numbers
+    // are copied as written, so the stored text is never longer than the text the store's budget
+    // measured; re-serializing with an encoder would escape characters such as emoji, which can
+    // triple their length.
+    internal static string Payload(JsonElement payload) =>
+        JsonbRendering.Compact(payload.GetRawText());
 
     internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);

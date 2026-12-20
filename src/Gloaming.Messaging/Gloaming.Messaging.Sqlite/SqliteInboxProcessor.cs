@@ -41,11 +41,8 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction, string subscriptionKey)
-    {
-        SqliteSql.RequireKey(subscriptionKey);
+    protected override void RequireStep(DbTransaction transaction) =>
         SqliteSql.RequireTransaction(transaction, "Inbox processing");
-    }
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
@@ -62,8 +59,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
             connection,
             transaction,
             $"""
-            SELECT producer_key, message_id, failure_count, failures_since_redrive,
-                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            SELECT {SqliteInboxRows.RetainedColumns}
             FROM {table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
                 AND available_at <= {SqliteSql.Now}
@@ -73,23 +69,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         );
         SqliteSql.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return new(
-            reader.GetString(0),
-            SqliteSql.Id(reader, 1),
-            reader.GetInt64(2),
-            reader.GetInt64(3),
-            reader.GetString(4),
-            reader.GetInt32(5),
-            reader.GetString(6),
-            SqliteSql.Text(reader, 7),
-            SqliteSql.Text(reader, 8),
-            SqliteSql.Text(reader, 9),
-            SqliteSql.Text(reader, 10),
-            SqliteSql.Text(reader, 11)
-        );
+        return await reader.ReadAsync(cancellationToken) ? SqliteInboxRows.Retained(reader) : null;
     }
 
     /// <inheritdoc />

@@ -388,7 +388,7 @@ public sealed class DueIntentUnreadableTests(PostgreSqlFixture postgres)
         await database.OpenAsync(Token);
         await using var command = new NpgsqlCommand(
             $"""
-            SELECT md5(concat_ws('|', due_at, message_id, destination, message_name, schema_version,
+            SELECT md5(concat_ws('|', due_at, message_id, route_key, message_name, schema_version,
                                  payload::text, tenant_key, correlation_id, causation_id))
             FROM timers.due_intents WHERE occurrence_id = '{key.OccurrenceId}'
             """,

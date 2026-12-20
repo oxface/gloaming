@@ -371,7 +371,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         await SqlAsync(
             connection,
             """
-            INSERT INTO messages.pending (message_id, destination, message_name, schema_version, payload, attempts, available_at)
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, available_at)
             SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 0,
                 clock_timestamp() + interval '1 hour' + g * interval '1 millisecond'
             FROM generate_series(1, 2000) AS g;
@@ -412,11 +412,60 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         // The UPDATE joins its candidate by primary key; the pending index chooses the candidate.
         var scan = Assert.Single(plan, node =>
             node.IndexDefinition?.EndsWith(
-                "ON messages.pending USING btree (available_at, lease_until, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                "ON messages.pending USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
                 StringComparison.Ordinal
             ) == true
         );
         Assert.Equal(0, scan.RowsRemovedByFilter);
         Assert.Contains("available_at <=", scan.IndexCondition, StringComparison.Ordinal);
+    }
+
+    // The pending index has the claim's order, so a deep eligible backlog is claimed from the
+    // index's first entry without sorting the backlog.
+    [Fact]
+    public async Task ClaimOverADeepEligibleBacklogNeedsNoSort()
+    {
+        string connection = await DatabaseAsync(postgres);
+        await SqlAsync(
+            connection,
+            """
+            INSERT INTO messages.pending (message_id, route_key, message_name, schema_version, payload, attempts, available_at, queued_at)
+            SELECT gen_random_uuid(), 'exports', 'exports.render', 2, '{}'::jsonb, 0,
+                clock_timestamp() - interval '1 hour' + (g / 10) * interval '1 millisecond',
+                clock_timestamp() - interval '2 hours' + (g % 10) * interval '1 millisecond'
+            FROM generate_series(1, 20000) AS g;
+            ANALYZE messages.pending;
+            """
+        );
+        using var statements = new PostgresStatements(connection);
+        await using (var database = Context(connection))
+            Assert.Equal(
+                OutboxDispatchResult.Published,
+                await RegisteredDispatcher
+                    .Create(
+                        database,
+                        new RecordingPublisher(),
+                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                    )
+                    .DispatchNextAsync(Token)
+            );
+
+        var plan = await PostgresStatements.PlanAsync(
+            connection,
+            statements.Sent("FOR UPDATE SKIP LOCKED"),
+            new Dictionary<string, object>
+            {
+                ["token"] = Guid.NewGuid(),
+                ["duration"] = TimeSpan.FromSeconds(30),
+            },
+            Token
+        );
+        Assert.DoesNotContain(plan, node => node.Type.Contains("Sort", StringComparison.Ordinal));
+        Assert.Contains(plan, node =>
+            node.IndexDefinition?.EndsWith(
+                "ON messages.pending USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
+                StringComparison.Ordinal
+            ) == true
+        );
     }
 }

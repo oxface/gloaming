@@ -69,7 +69,7 @@ public static class MessagingRows
         row.ToTable(table, schema, mapping => mapping.ExcludeFromMigrations());
         row.HasKey(item => item.MessageId);
         row.Property(item => item.MessageId).HasColumnName("message_id");
-        row.Property(item => item.RouteKey).HasColumnName("destination");
+        row.Property(item => item.RouteKey).HasColumnName("route_key");
         row.Property(item => item.MessageName).HasColumnName("message_name");
         row.Property(item => item.SchemaVersion).HasColumnName("schema_version");
         row.Property(item => item.Payload).HasColumnName("payload").HasColumnType("jsonb");

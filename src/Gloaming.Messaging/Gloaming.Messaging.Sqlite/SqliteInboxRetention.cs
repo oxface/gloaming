@@ -23,6 +23,8 @@ public static class SqliteInboxRetention
     /// <returns>The number of rows deleted in the transaction.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
     /// the database's future.</exception>
+    /// <exception cref="ArgumentException">A key is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
     public static async Task<int> DeleteProcessedBatchAsync(
         DbTransaction transaction,
@@ -36,8 +38,8 @@ public static class SqliteInboxRetention
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(table);
-        SqliteSql.RequireKey(subscriptionKey);
-        SqliteSql.RequireKey(producerKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
+        MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);

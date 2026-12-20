@@ -188,10 +188,10 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             [
-                "ON messages.pending USING btree (available_at, lease_until, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
-                "ON messages.pending USING btree (destination, dead_lettered_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
-                "ON messages.pending USING btree (destination, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
+                "ON messages.pending USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL))",
                 "ON messages.pending USING btree (message_id)",
+                "ON messages.pending USING btree (route_key, dead_lettered_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NOT NULL))",
+                "ON messages.pending USING btree (route_key, dispatched_at, message_id) WHERE (dispatched_at IS NOT NULL)",
             ],
             await TextsAsync(
                 connection,

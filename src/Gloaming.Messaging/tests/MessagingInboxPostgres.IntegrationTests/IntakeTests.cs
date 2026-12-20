@@ -105,32 +105,6 @@ public sealed class IntakeTests(PostgreSqlFixture fixture)
         Assert.Equal("alpha", (await fresh.Set<InboxRow>().SingleAsync(Token)).TenantKey);
     }
 
-    [Fact]
-    public async Task JsonbComparisonPreservesValuesAndDeliveryNamespacesRemainIndependent()
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        Guid id = Guid.NewGuid();
-        await ReceiveAsync(provider, Message(id, "{\"a\":1,\"b\":[2,3]}"));
-        Assert.Equal(
-            InboxReceiveResult.AlreadyReceived,
-            await ReceiveAsync(provider, Message(id, "{ \"b\": [2,3], \"a\": 1.0 }"))
-        );
-        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
-            ReceiveAsync(provider, Message(id, "{\"b\":[3,2],\"a\":1}"))
-        );
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await ReceiveAsync(provider, Message(id, producer: "other"))
-        );
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await ReceiveAsync(provider, Message(id), "another-subscription")
-        );
-        await using var fresh = Context(connection);
-        Assert.Equal(3, await fresh.Set<InboxRow>().CountAsync(Token));
-    }
-
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]

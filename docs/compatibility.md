@@ -98,9 +98,9 @@ one with the plain driver and through an EF context, which also proves the
 `READ_COMMITTED_SNAPSHOT` both on and off, and on SQLite with deferred and `IMMEDIATE` caller
 transactions. Where SQL Server behaves
 differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
-200-character keys that ignore trailing spaces, payloads compared as JSON values in .NET, intakes
-of distinct identities that can deadlock, and handler errors that end the whole transaction going
-uncharged. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
+intakes of distinct identities that can deadlock and handler errors that end the whole
+transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
+three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
 states what one database writer changes. The workflow runner has its own
 [behaviour suite](../src/Gloaming.Messaging/tests/WorkflowBehaviour) on the three storage
 packages; `ConfigureWorkflows` maps its JSON columns as text itself, so a consumer passes only

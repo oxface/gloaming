@@ -30,8 +30,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// <param name="failurePolicy">The consumer's policy for publication failures, or null to retry
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
-    /// <exception cref="ArgumentException">The route selection is empty or holds a blank key, or a key
-    /// with an unpaired UTF-16 surrogate.</exception>
+    /// <exception cref="ArgumentException">The route selection is empty or holds a key that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
     /// negative.</exception>
     public SqliteOutboxDispatcher(
@@ -43,22 +43,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
         : base(publisher, options, failurePolicy, logger)
     {
-        routeKeys = RouteKeys(Options);
+        routeKeys = Options.RouteKeys is { } routes ? JsonSerializer.Serialize(routes) : null;
         this.table = SqliteSql.Quote(table);
-    }
-
-    // The admitted route selection as the claim's json_each argument, or null for every route.
-    // Registration calls it too, so a key SQLite would change fails there rather than at the first
-    // resolution.
-    internal static string? RouteKeys(OutboxDispatchOptions options)
-    {
-        if (options.RouteKeys is not { } routes)
-            return null;
-
-        foreach (string route in routes)
-            SqliteSql.RequireText(route, nameof(options));
-
-        return JsonSerializer.Serialize(routes);
     }
 
     // Microsoft.Data.Sqlite begins every transaction IMMEDIATE unless it is asked to defer, so each
@@ -92,12 +78,12 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                   {(
                 routeKeys is null
                     ? ""
-                    : "AND destination IN (SELECT value FROM json_each(@routeKeys))"
+                    : "AND route_key IN (SELECT value FROM json_each(@routeKeys))"
             )}
                 ORDER BY available_at, queued_at, message_id
                 LIMIT 1
             )
-            RETURNING message_id, destination, message_name, schema_version, payload, tenant_key,
+            RETURNING message_id, route_key, message_name, schema_version, payload, tenant_key,
                       correlation_id, causation_id, trace_parent, trace_state
             """
         );

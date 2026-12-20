@@ -14,7 +14,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests;
 internal static class StoredMessages
 {
     private const string OutboxColumns = """
-        message_id AS "MessageId", destination AS "RouteKey", message_name AS "MessageName",
+        message_id AS "MessageId", route_key AS "RouteKey", message_name AS "MessageName",
         schema_version AS "SchemaVersion", payload AS "Payload", tenant_key AS "TenantKey",
         correlation_id AS "CorrelationId", causation_id AS "CausationId",
         trace_parent AS "TraceParent", trace_state AS "TraceState", queued_at AS "QueuedAt",

@@ -1,8 +1,5 @@
 using System.Data.Common;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.CompilerServices;
-using System.Text;
 
 namespace Gloaming.Messaging.Sqlite;
 
@@ -16,8 +13,6 @@ internal static class SqliteSql
     // recovers them exactly.
     internal const string Now =
         "CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)";
-
-    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
 
     // A schema is a database name on the connection (main, temp or an attached database).
     internal static string Quote(StorageTable table)
@@ -84,9 +79,9 @@ internal static class SqliteSql
     }
 
     // Binds every value as the package maps it: GUIDs as lowercase D text, times as Unix
-    // milliseconds, delays as whole milliseconds and text only when it round-trips. The driver
-    // stores an unpaired surrogate as U+FFFD, which would make two different keys equal, so such
-    // text fails here as PostgreSQL's strict UTF-8 rejects it.
+    // milliseconds and delays as whole milliseconds. Text arrives admitted: the envelopes,
+    // MessagingStorageRules.AdmitKey and MessagingFailureRules.AdmitCode refuse an unpaired
+    // surrogate, which the driver would store as U+FFFD.
     internal static void Parameter(DbCommand command, string name, object? value)
     {
         var parameter = command.CreateParameter();
@@ -97,7 +92,6 @@ internal static class SqliteSql
             Guid id => Id(id),
             DateTimeOffset time => time.ToUnixTimeMilliseconds(),
             TimeSpan span => Milliseconds(span),
-            string text => RequireText(text, name),
             _ => value,
         };
         command.Parameters.Add(parameter);
@@ -129,33 +123,4 @@ internal static class SqliteSql
     private static long Milliseconds(TimeSpan span) =>
         span.Ticks / TimeSpan.TicksPerMillisecond
         + (span.Ticks % TimeSpan.TicksPerMillisecond > 0 ? 1 : 0);
-
-    // A nonblank key that round-trips, checked before any SQL with the caller's parameter name.
-    internal static void RequireKey(
-        [NotNull] string? key,
-        [CallerArgumentExpression(nameof(key))] string? paramName = null
-    )
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(key, paramName);
-        RequireText(key, paramName!);
-    }
-
-    // Text the package binds or compares must round-trip.
-    internal static string RequireText(string text, string paramName)
-    {
-        try
-        {
-            _ = StrictUtf8.GetByteCount(text);
-        }
-        catch (EncoderFallbackException failure)
-        {
-            throw new ArgumentException(
-                "SQLite would store this text's unpaired surrogate as U+FFFD; use text without one.",
-                paramName,
-                failure
-            );
-        }
-
-        return text;
-    }
 }

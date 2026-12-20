@@ -407,7 +407,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
 
         await using var insert = new NpgsqlCommand(
             """
-            INSERT INTO sales.outbox_messages (message_id, destination, message_name, schema_version, payload, tenant_key, attempts)
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
             VALUES (@id, 'inventory.reserve-stock', 'inventory.reserve-stock', 1, '{}'::jsonb, @owner, 0)
             """,
             connection,

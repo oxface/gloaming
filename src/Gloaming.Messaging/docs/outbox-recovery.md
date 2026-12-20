@@ -236,7 +236,7 @@ The storage package's outbox DDL
 characters. Constraints enforce nonnegative counts, cycle <= lifetime <= Attempts, consistent
 failure/redrive metadata, completion/dead-letter exclusion, and no lease on either stopped or
 completed work. The candidate index excludes dead letters; a partial
-`(destination, dead_lettered_at, message_id)` index supports inspection. Native/bulk writes are
+`(route_key, dead_lettered_at, message_id)` index supports inspection. Native/bulk writes are
 privileged.
 
 Apply migrations and reviewed restricted grants before deploying. Every dispatcher and operator

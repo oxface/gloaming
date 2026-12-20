@@ -38,8 +38,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">The message's route key is longer than 200 characters; the
-    /// parameter name is <c>message</c>.</exception>
     public async Task EnqueueAsync(
         DbTransaction transaction,
         OutgoingMessage message,
@@ -48,7 +46,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
-        SqlServerSql.RequireKey(message.RouteKey, nameof(message));
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
         cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
@@ -57,7 +54,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
             transaction,
             $"""
             INSERT INTO {table}
-              (message_id, destination, message_name, schema_version, payload, tenant_key,
+              (message_id, route_key, message_name, schema_version, payload, tenant_key,
                correlation_id, causation_id, trace_parent, trace_state, attempts)
             VALUES (@id, @route, @name, @schema, @payload, @tenant,
                     @correlation, @causation, @traceParent, @traceState, 0)
@@ -67,7 +64,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         SqlServerSql.Parameter(insert, "route", message.RouteKey);
         SqlServerSql.Parameter(insert, "name", message.MessageName);
         SqlServerSql.Parameter(insert, "schema", message.SchemaVersion);
-        SqlServerSql.Parameter(insert, "payload", message.Payload.GetRawText());
+        SqlServerSql.Parameter(insert, "payload", SqlServerSql.Payload(message.Payload));
         SqlServerSql.Parameter(insert, "tenant", message.TenantKey);
         SqlServerSql.Parameter(insert, "correlation", message.CorrelationId);
         SqlServerSql.Parameter(insert, "causation", message.CausationId);
