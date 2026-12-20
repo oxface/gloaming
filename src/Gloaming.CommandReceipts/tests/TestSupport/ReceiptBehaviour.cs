@@ -287,6 +287,8 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         var transaction = await H.BeginAsync(connection, Token);
         await transaction.CommitAsync(Token);
 
+        // Npgsql refuses the completed transaction itself and the other providers reach the
+        // library's check, so only the type is common to every database.
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             H.Receipts.AcquireAsync(transaction, Key(), "input", Token)
         );

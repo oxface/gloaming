@@ -48,7 +48,10 @@ public abstract class StagedParticipationContract<TContext>
             }
 
             // The pinned transaction has ended, so this operation fails and latches its lease.
-            Assert.Throws<InvalidOperationException>(() => Stage(first, 2));
+            Assert.Equal(
+                $"Use the original active native ReadCommitted transaction, with no ambient or enlisted transaction, for {Capability} operations.",
+                Assert.Throws<InvalidOperationException>(() => Stage(first, 2)).Message
+            );
         }
 
         await using (var second = pool.CreateDbContext())
@@ -95,8 +98,13 @@ public abstract class StagedParticipationContract<TContext>
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Stage(database, 1);
 
-        // Repeating a tracked key fails before it stages anything else.
-        Assert.Throws<InvalidOperationException>(() => Stage(database, 1));
+        // Repeating a tracked key fails before it stages anything else. Each capability names
+        // its own key, so the common part of the rule is asserted.
+        Assert.StartsWith(
+            "Use a fresh stored observation once per complete ",
+            Assert.Throws<InvalidOperationException>(() => Stage(database, 1)).Message,
+            StringComparison.Ordinal
+        );
 
         Assert.Equal(
             $"Dispose failed {Capability} operation state before recovery.",

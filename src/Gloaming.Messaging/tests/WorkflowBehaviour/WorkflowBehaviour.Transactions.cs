@@ -20,7 +20,10 @@ public abstract partial class WorkflowBehaviour
         await Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token);
         var row = db.ChangeTracker.Entries<WorkflowInstanceRecord>().Single();
         row.Property(value => value.Version).OriginalValue = 2;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
+        Assert.Equal(
+            "The observed workflow concurrency tokens must not be changed.",
+            await RejectedSave(db, asynchronous: true)
+        );
         await tx.RollbackAsync(Token);
         await AssertStored(connection, methods, first.Key, first, 1);
     }
@@ -95,8 +98,13 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Runner(db, methods).SignalAsync(first.Key, new RetryRelease(), Token)
+            Assert.Equal(
+                "This workflow is not waiting for the supplied signal.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        Runner(db, methods).SignalAsync(first.Key, new RetryRelease(), Token)
+                    )
+                ).Message
             );
         }
 
@@ -105,9 +113,14 @@ public abstract partial class WorkflowBehaviour
         await Continue(connection, methods, release, false);
         await using var intervention = Context(connection);
         await using var interventionTx = await intervention.Database.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Runner(intervention, methods)
-                .SignalAsync(first.Key, new SetupWorkspace("wrong-signal"), Token)
+        Assert.Equal(
+            "This workflow is not waiting for the supplied signal.",
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    Runner(intervention, methods)
+                        .SignalAsync(first.Key, new SetupWorkspace("wrong-signal"), Token)
+                )
+            ).Message
         );
         Assert.DoesNotContain("retry", methods.Invocations);
     }
@@ -122,8 +135,13 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token)
+            Assert.Equal(
+                "Consumer method failed after changing its detached candidate.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token)
+                    )
+                ).Message
             );
             AssertNothingTrackedChanged(db);
             Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
@@ -249,7 +267,10 @@ public abstract partial class WorkflowBehaviour
             .Property(row => row.Version)
             .CurrentValue = 100;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Token));
+        Assert.Equal(
+            "A workflow proposal was changed outside its runner.",
+            await RejectedSave(db, asynchronous: true)
+        );
         await tx.RollbackAsync(Token);
         await using var observer = Context(connection);
         Assert.Empty(await observer.Set<WorkflowInstanceRecord>().ToArrayAsync(Token));
@@ -282,7 +303,10 @@ public abstract partial class WorkflowBehaviour
         await using var manualTx = await manual.Database.BeginTransactionAsync(Token);
         var row = await manual.Set<WorkflowInstanceRecord>().SingleAsync(Token);
         manual.Entry(row).Property(value => value.Version).CurrentValue = 9;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => manual.SaveChangesAsync(Token));
+        Assert.Equal(
+            "Workflow rows must be changed through their bound runner.",
+            await RejectedSave(manual, asynchronous: true)
+        );
     }
 
     [Fact]
@@ -295,8 +319,13 @@ public abstract partial class WorkflowBehaviour
         var runner = Runner(db, methods);
         var first = await runner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
         await db.SaveChangesAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            runner.HandleReplyAsync(first.Key, Reply(first, true), Token)
+        Assert.Equal(
+            "Discard the scope after a proposal; a changed or reused workflow cannot execute another turn.",
+            (
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    runner.HandleReplyAsync(first.Key, Reply(first, true), Token)
+                )
+            ).Message
         );
     }
 

@@ -91,8 +91,13 @@ public abstract partial class WorkflowBehaviour
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var frozenRunner = Runner(db, frozen);
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
+            Assert.Equal(
+                "A request must retain execution identity/tenant/correlation and name a reply binding.",
+                (
+                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                        frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
+                    )
+                ).Message
             );
             Assert.Empty(db.ChangeTracker.Entries());
         }
