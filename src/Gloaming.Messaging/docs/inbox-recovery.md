@@ -88,6 +88,13 @@ shutdown. Once a commit is attempted, a missing response is ambiguous. Never inf
 issue a compensating failure write; fresh storage determines completion/dead-letter
 state/eligibility.
 
+A handler that returns normally has an outcome even when its token was cancelled: the step
+completes the delivery with the handler's writes and returns `Processed`, on every database.
+The rollback guard belongs to the EF base alone: `EfInboxHandler<TContext>` throws instead of
+saving when the token is already cancelled as its derived `HandleAsync` returns, so its step
+records nothing and the caller's rollback leaves the delivery claimable. A plain
+`IInboxHandler<TStore>` that should not commit after cancellation throws itself.
+
 ## Supervision when accounting is unconfirmed
 
 The optional inbox worker logs `InboxFailureAccountingException` as critical, rolls back its

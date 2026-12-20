@@ -304,6 +304,48 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
     }
 
+    // A plain handler that writes, sees its token cancelled and still returns normally has an
+    // outcome: the step completes the delivery with the write. Only EfInboxHandler refuses to
+    // save after cancellation, so only its step rolls back.
+    [Fact]
+    public async Task APlainHandlerThatReturnsAfterCancellationIsProcessedWithItsWrite()
+    {
+        await using var harness = await HarnessAsync();
+        var incoming = Incoming();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                incoming,
+                Token
+            );
+            await transaction.CommitAsync();
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var handler = new CancelledAfterWriteHandler(harness.InvoiceHandler(), cancellation);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await harness
+                    .Processor()
+                    .ProcessNextAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        cancellation.Token
+                    )
+            );
+            await transaction.CommitAsync();
+        }
+
+        Assert.True(handler.ObservedCancellation);
+        Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
+        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
+    }
+
     [Fact]
     public async Task ConflictingIntakeLeavesTheOriginalEnvelopePending()
     {
@@ -638,6 +680,22 @@ public abstract partial class StorageBehaviour<TStore>
                 throw new InvalidOperationException("The invoice could not be issued.");
 
             Handled.Add(delivery.Message);
+        }
+    }
+
+    // Writes through the harness's handler, cancels the step's token and returns normally.
+    private sealed class CancelledAfterWriteHandler(
+        IInboxHandler<TStore> writer,
+        CancellationTokenSource cancellation
+    ) : IInboxHandler<TStore>
+    {
+        public bool ObservedCancellation { get; private set; }
+
+        public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+        {
+            await writer.HandleAsync(delivery, cancellationToken);
+            await cancellation.CancelAsync();
+            ObservedCancellation = cancellationToken.IsCancellationRequested;
         }
     }
 
