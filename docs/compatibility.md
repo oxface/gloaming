@@ -377,6 +377,14 @@ contribution sets. For each module that used the outbox or inbox:
     services.AddOutboxWorker<OrdersDbContext>(polling);
     services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
     ```
+11. A worker no longer faults on unconfirmed failure accounting or completion
+    (`InboxFailureAccountingException`, `OutboxFailureAccountingException`,
+    `OutboxCompletionException`), nor on a failed inbox commit after a recorded failure. It logs
+    the exception, critical for the three, waits `FailureDelay` and polls again, so a lost
+    connection no longer stops the host. A failed inbox commit after a recorded failure is now an
+    error entry, no longer critical. Alert on the critical entries instead of on the host's
+    exit, and drop any restart step that only served to resume such a worker
+    ([worker contract](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
 
 ### Save capabilities run through the save coordinator
 

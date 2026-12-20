@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -28,6 +29,20 @@ public sealed class RecordingLogs : ILoggerFactory
                 && entry.Category.StartsWith("Gloaming.", StringComparison.Ordinal)
             ),
         ];
+
+    // The critical entries so far, such as a worker's reports of unconfirmed outcomes.
+    public LogEntry[] Critical() => [.. Entries.Where(entry => entry.Level == LogLevel.Critical)];
+
+    // Waits up to ten seconds until at least count critical entries were logged, and returns them.
+    public async Task<LogEntry[]> CriticalAsync(int count, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Critical().Length < count)
+            await Task.Delay(10, timeout.Token);
+
+        return Critical();
+    }
 
     public ILogger CreateLogger(string categoryName) => new Recorder(this, categoryName);
 
@@ -72,6 +87,9 @@ public sealed record LogEntry(
     Exception? Exception
 )
 {
+    // When the entry was logged, for measuring the delay between two attempts.
+    public long Timestamp { get; } = Stopwatch.GetTimestamp();
+
     public bool Names(Guid messageId) =>
         Values.TryGetValue("MessageId", out var value) && Equals(value, messageId);
 }

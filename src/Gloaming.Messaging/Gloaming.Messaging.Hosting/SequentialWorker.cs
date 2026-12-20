@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -7,9 +6,10 @@ namespace Gloaming.Messaging.Hosting;
 // The polling loop shared by the inbox and outbox workers. Each attempt resolves what it calls
 // in a fresh async scope that is disposed before any delay. Found work, including a recorded
 // failure, re-polls at once; no work waits the idle delay. An exception means the operation knows
-// no durable outcome: it is logged and waits the failure delay.
-// Resolution failures and faults the attempt could not confirm escape the loop to native
-// host supervision without another poll; requested shutdown stops the loop without a fault.
+// no durable outcome, including one whose accounting or completion it could not confirm: it is
+// logged and waits the failure delay, so one store's storage or connection faults never stop the
+// host's other workers. Only failures to resolve an attempt's services or dispose its scope
+// escape the loop to native host supervision; requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker<TAttempt>(
     IServiceScopeFactory scopes,
     PollingDelays delays
@@ -45,16 +45,6 @@ internal abstract class SequentialWorker<TAttempt>(
                 {
                     return;
                 }
-                catch (Exception failure) when (Unconfirmed(failure) is { } fault)
-                {
-                    if (stoppingToken.IsCancellationRequested)
-                        return;
-
-                    LogUnconfirmed(fault);
-                    // Rethrows the fault itself with its own stack; Throw does not return.
-                    ExceptionDispatchInfo.Throw(fault);
-                    return;
-                }
                 catch (Exception failure)
                 {
                     LogFailure(failure);
@@ -76,12 +66,7 @@ internal abstract class SequentialWorker<TAttempt>(
         CancellationToken cancellationToken
     );
 
-    // Returns the fault whose durable outcome the attempt that just threw could not confirm, or
-    // null. That fault is logged and stops the worker; it is the failure itself unless an attempt
-    // carried it out in a wrapper of its own.
-    protected abstract Exception? Unconfirmed(Exception failure);
-
-    protected abstract void LogUnconfirmed(Exception failure);
-
+    // Logs an attempt's exception before the failure delay: critical when the operation could not
+    // confirm its failure accounting or completion, an error otherwise.
     protected abstract void LogFailure(Exception failure);
 }

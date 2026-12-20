@@ -66,7 +66,7 @@ Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
 
 A link to retained context is supplied at activity creation, so samplers can inspect it.
 Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;
-they never report Published. Unconfirmed accounting and completion faults each emit a distinct
+they never report Published. The three unconfirmed-outcome exceptions each emit a distinct
 critical worker diagnostic
 ([fault contract](outbox-recovery.md#accounting-and-completion-faults-supervision)).
 These faults add no telemetry instrument or sensitive payload attribute.

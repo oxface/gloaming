@@ -90,21 +90,25 @@ state/eligibility.
 
 ## Supervision when accounting is unconfirmed
 
-The optional inbox worker stops instead of attempting the handler again when accounting is
-unconfirmed; the [worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)
-states the exact conditions.
-Repeated handler execution cannot repair a persistently broken accounting path or reliably
-consume its durable failure budget. Direct processor callers own equivalent supervision.
-Alerting, readiness, deployment restart policy and process exit status remain consumer
-responsibilities.
+The optional inbox worker logs `InboxFailureAccountingException` as critical, rolls back its
+transaction, waits its failure delay and polls again in a fresh scope; the
+[worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) states
+the exact conditions. The rollback leaves the delivery uncharged and unlocked, so the next
+attempt can select it and run its handler again. A lost connection heals this way: the server
+rolls back the broken transaction, and the retry runs on a new connection. A persistently
+broken accounting path does not: each attempt selects the delivery again, runs its handler
+(unless its envelope is unreadable), fails to record the failure and logs once more, without
+consuming the delivery's failure budget, until the dependency is repaired. Deliveries queued
+behind it for the same subscription wait for that worker meanwhile; other workers in the host
+keep running. Direct processor callers own equivalent
+supervision. Alerting on the critical entry, readiness, deployment restart policy and process
+exit status remain consumer responsibilities.
 
-Repair the accounting dependency, then restart the worker/host and inspect fresh storage.
-An unrecorded failure leaves the last committed row state; a missing commit response can
-instead leave committed retry/dead-letter state. Operator retry applies only to an actually
-dead-lettered row at its observed ReceiptId and revision. It is not a command to restart a
-faulted worker. Stopping contains repeated selection but pauses all messages on that worker
-until it is restarted; it does not promise progress while accounting remains broken.
-Supervision adds no lease, durable started-at marker or global execution budget.
+Repair the accounting dependency and inspect fresh storage; the worker resumes on its own. An
+unrecorded failure leaves the last committed row state; a missing commit response can instead
+leave committed retry/dead-letter state. Operator retry applies only to an actually
+dead-lettered row at its observed ReceiptId and revision. Supervision adds no lease, durable
+started-at marker, consecutive-fault limit or global execution budget.
 
 ## Authorized retry of retained work
 

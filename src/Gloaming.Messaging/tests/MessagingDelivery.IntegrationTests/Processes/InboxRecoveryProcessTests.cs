@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
 {
     [Fact]
-    public async Task AccountingSqlFaultStopsProcessAndRepairAllowsRestartWithTheSameDelivery()
+    public async Task AccountingSqlFaultKeepsTheProcessRunningAndRepairResumesTheSameDelivery()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
@@ -32,10 +32,24 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
             token
         );
 
-        // The faulted worker stops the host, and the sample sets exit status 1 as the Hosting
-        // recipe documents. This fault may stop the host before its startup message.
-        var first = topology.Worker("process", "proof-accounting-fault");
-        Assert.Equal(1, await first.WaitForExitAsync(token));
+        // The worker logs each unconfirmed accounting as critical, waits its failure delay and
+        // selects the same delivery again; the process keeps running throughout.
+        var worker = await topology.StartWorkerAsync("process", "proof-accounting-fault", token);
+        const string Unconfirmed = "Inbox failure accounting was not confirmed for";
+        await WorkerTopology.EventuallyAsync(
+            () =>
+                Task.FromResult(
+                    worker
+                        .Output.Split(Environment.NewLine)
+                        .Count(line => line.Contains(Unconfirmed, StringComparison.Ordinal)) >= 2
+                ),
+            token
+        );
+        Assert.Contains(
+            $"{original.SubscriptionKey}/{original.ProducerKey}/{messageId}",
+            worker.Output,
+            StringComparison.Ordinal
+        );
         await topology.AssertCountsAsync(2, 0, 0, token);
         var unrecorded = await ReadAsync(topology.Rendering, messageId, token);
         Assert.Equal(original.Revision, unrecorded.Revision);
@@ -51,13 +65,9 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
             """,
             token
         );
-        var restarted = await topology.StartWorkerAsync(
-            "process",
-            "proof-accounting-repaired",
-            token
-        );
+        // The same running worker resumes; it exits with status 0 when stopped.
         await topology.WaitForJobsAsync(2, token);
-        await restarted.StopAsync(token);
+        await worker.StopAsync(token);
         var completed = await ReadAsync(topology.Rendering, messageId, token);
         Assert.NotNull(completed.ProcessedAt);
         Assert.Equal(original.Revision + 1, completed.Revision);

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -76,12 +77,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
     }
 
-    // The worker stops on any InboxFailureAccountingException. Which faults produce one is
-    // proven at step level: FailureRecoveryTests.FailedAccountingPreservesErrorsAndRollsBack-
-    // AllProposals (policy, SQL, invalid decisions) and UnreadableDeliveryAccountingPreserves-
-    // Failures (an unreadable row).
+    // The step's accounting cannot be confirmed, so the worker logs it as critical, rolls back,
+    // waits the failure delay and selects the same uncharged delivery again; it never faults.
+    // Which faults produce an InboxFailureAccountingException is proven at step level:
+    // FailureRecoveryTests.FailedAccountingPreservesErrorsAndRollsBackAllProposals (policy, SQL,
+    // invalid decisions) and UnreadableDeliveryAccountingPreservesFailures (an unreadable row).
     [Fact]
-    public async Task AccountingFaultEndsWorkerAfterOneAttemptAndRollsBackExecutedEffects()
+    public async Task AccountingFaultIsLoggedCriticalAndRetriedAfterTheFailureDelay()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -91,14 +93,17 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 
         var processingFailure = new IOException("handler failed after saving");
         var handler = new HandlerScenario { OnHandle = SaveThenFail(processingFailure) };
+        var logs = new RecordingLogs();
         var services = Services(connection, handler);
+        logs.Install(services);
         services.AddScoped<
             IInboxTransactionSource<InboxConsumer>,
             EfInboxTransactionSource<InboxConsumer>
         >();
+        var failureDelay = TimeSpan.FromMilliseconds(300);
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new(TimeSpan.FromMilliseconds(10), failureDelay)
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -107,11 +112,25 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Single(provider.GetServices<IHostedService>())
         );
         await worker.StartAsync(Token);
+        LogEntry[] critical;
         try
         {
-            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-                worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
+            critical = await logs.CriticalAsync(2, Token);
+            Assert.False(worker.ExecuteTask!.IsCompleted);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+        }
+
+        Assert.False(worker.ExecuteTask!.IsFaulted);
+        Assert.True(
+            Stopwatch.GetElapsedTime(critical[0].Timestamp, critical[1].Timestamp) >= failureDelay
+        );
+        foreach (var entry in critical)
+        {
+            var failure = Assert.IsType<InboxFailureAccountingException>(entry.Exception);
+            Assert.True(entry.Names(original.MessageId));
             Assert.Equal("render", failure.SubscriptionKey);
             Assert.Equal(original.ProducerKey, failure.ProducerKey);
             Assert.Equal(original.MessageId, failure.MessageId);
@@ -121,12 +140,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
             );
         }
-        finally
-        {
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
-        }
 
-        Assert.Single(handler.Contexts);
+        // Each attempt selected the delivery in a fresh scope; none was charged.
+        Assert.True(handler.Contexts.Count >= 2);
+        Assert.Equal(handler.Contexts.Count, handler.Contexts.Distinct().Count());
         await using var read = Context(connection);
         Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
         Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
@@ -139,14 +156,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(original.Payload, row.Payload));
     }
 
-    // The step records the failure in the worker's transaction; the worker's commit then
-    // fails. The worker must stop rather than run the handler again uncharged.
+    // The step records the failure in the worker's transaction and the worker's commit then
+    // fails. That is an ordinary attempt exception, logged as an error and retried after the
+    // failure delay: a rejected commit leaves the delivery uncharged, so its handler runs again;
+    // a lost response committed the failure, whose retry delay holds the delivery back.
     [Theory]
     [InlineData("rejected")]
     [InlineData("lost")]
-    public async Task RecordedFailureWhoseCommitFailsEndsWorkerWithoutRunningTheHandlerAgain(
-        string commit
-    )
+    public async Task RecordedFailureWhoseCommitFailsIsLoggedAndRetriedInAFreshScope(string commit)
     {
         string connection = await DatabaseAsync(postgres);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -196,29 +213,34 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Single(provider.GetServices<IHostedService>())
         );
         await worker.StartAsync(Token);
+        LogEntry failed;
         try
         {
-            var ended = await Task.WhenAny(second.Task, worker.ExecuteTask!)
-                .WaitAsync(TimeSpan.FromSeconds(10), Token);
-            Assert.Same(worker.ExecuteTask, ended);
+            if (commit == "rejected")
+                await second.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await WaitAsync(() => Task.FromResult(WorkerErrors(logs).Length > 0));
+            failed = WorkerErrors(logs)[0];
+            Assert.False(worker.ExecuteTask!.IsCompleted);
         }
         finally
         {
             await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
-        var fault = worker.ExecuteTask!.Exception!.InnerException;
+        Assert.False(worker.ExecuteTask!.IsFaulted);
         if (commit == "rejected")
             Assert.Equal(
                 PostgresErrorCodes.RaiseException,
-                Assert.IsType<PostgresException>(fault).SqlState
+                Assert.IsType<PostgresException>(failed.Exception).SqlState
             );
         else
-            Assert.Same(lostCommit.Failure, fault);
-        var critical = Assert.Single(logs.Alerts(), entry => entry.Level == LogLevel.Critical);
-        Assert.Same(fault, critical.Exception);
-        Assert.Equal("render", critical.Values["SubscriptionKey"]);
-        Assert.Single(handler.Contexts);
+            Assert.Same(lostCommit.Failure, failed.Exception);
+        Assert.Equal("render", failed.Values["SubscriptionKey"]);
+        Assert.Empty(logs.Critical());
+        if (commit == "rejected")
+            Assert.True(handler.Contexts.Count >= 2);
+        else
+            Assert.Single(handler.Contexts);
 
         // A rejected commit wrote nothing; a lost response wrote the failure and nothing else.
         await using var read = Context(connection);
@@ -353,6 +375,161 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await using var read = Context(connection);
         Assert.Equal(7, (await read.Set<HandledItem>().SingleAsync(Token)).Value);
         Assert.NotNull((await read.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
+    }
+
+    // A lost connection during one module's attempt, under the host's default StopHost: the
+    // worker logs it, retries the same delivery uncharged on a new connection, and another
+    // module's worker on another database keeps processing throughout.
+    [Fact]
+    public async Task ALostConnectionDuringAnAttemptIsRetriedWhileTheHostsOtherWorkerKeepsRunning()
+    {
+        string connection = await DatabaseAsync(postgres);
+        string reports = await DatabaseAsync(postgres);
+        int calls = 0;
+        var handler = new HandlerScenario
+        {
+            OnHandle = async (database, message, token) =>
+            {
+                database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
+                if (Interlocked.Increment(ref calls) != 1)
+                    return;
+
+                // The base class's save then runs on the terminated connection.
+                int processId = ((NpgsqlConnection)database.Database.GetDbConnection()).ProcessID;
+                await using var supervisor = new NpgsqlConnection(connection);
+                await supervisor.OpenAsync(token);
+                await using var terminate = new NpgsqlCommand(
+                    "SELECT pg_terminate_backend(@pid, 10000)",
+                    supervisor
+                );
+                terminate.Parameters.AddWithValue("pid", processId);
+                Assert.Equal(true, await terminate.ExecuteScalarAsync(token));
+            },
+        };
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.Configure<HostOptions>(options =>
+            options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost
+        );
+        foreach (var service in Services(connection, handler))
+            builder.Services.Add(service);
+        var polling = new WorkerPollingOptions(
+            TimeSpan.FromMilliseconds(10),
+            TimeSpan.FromMilliseconds(100)
+        );
+        builder.Services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
+        builder.Services.AddInboxWorker<InboxConsumer>("render", polling);
+        builder.Services.AddDbContext<ReportsConsumer>(options => options.UseNpgsql(reports));
+        builder.Services.AddPostgresInbox<ReportsConsumer>(Inbox);
+        builder.Services.AddPostgresInboxProcessor<ReportsConsumer>(
+            Inbox,
+            new(TimeSpan.FromSeconds(10))
+        );
+        builder.Services.AddInboxHandler<ReportsConsumer, ReportsHandler>("reports");
+        builder.Services.AddScoped<
+            IInboxTransactionSource<ReportsConsumer>,
+            EfInboxTransactionSource<ReportsConsumer>
+        >();
+        builder.Services.AddInboxWorker<ReportsConsumer>("reports", polling);
+        var logs = new RecordingLogs();
+        logs.Install(builder.Services);
+        using var host = builder.Build();
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = host
+            .Services.GetRequiredService<IHostApplicationLifetime>()
+            .ApplicationStopping.Register(() => stopping.TrySetResult());
+        var original = Message();
+        await ReceiveIntoAsync<InboxConsumer>(host.Services, "render", original);
+        await ReceiveIntoAsync<ReportsConsumer>(host.Services, "reports", Message());
+        BackgroundService[] workers =
+        [
+            .. host.Services.GetServices<IHostedService>().OfType<BackgroundService>(),
+        ];
+        Assert.Equal(2, workers.Length);
+        await host.StartAsync(Token);
+        LogEntry critical;
+        try
+        {
+            critical = Assert.Single(await logs.CriticalAsync(1, Token));
+            // The other module's delivery received after the fault is processed too.
+            await ReceiveIntoAsync<ReportsConsumer>(host.Services, "reports", Message());
+            await WaitAsync(async () =>
+                await ProcessedAsync(connection) == 1 && await ProcessedAsync(reports) == 2
+            );
+            Assert.False(stopping.Task.IsCompleted);
+            Assert.All(workers, worker => Assert.False(worker.ExecuteTask!.IsCompleted));
+        }
+        finally
+        {
+            await host.StopAsync(Token);
+        }
+
+        Assert.All(workers, worker => Assert.False(worker.ExecuteTask!.IsFaulted));
+        var failure = Assert.IsType<InboxFailureAccountingException>(critical.Exception);
+        Assert.Equal(original.MessageId, failure.MessageId);
+        Assert.IsAssignableFrom<NpgsqlException>(failure.ProcessingFailure);
+        Assert.Single(logs.Critical());
+        Assert.Equal(2, calls);
+        Assert.Equal(2, handler.Contexts.Distinct().Count());
+        await using var read = Context(connection);
+        Assert.Single(await read.Set<HandledItem>().ToArrayAsync(Token));
+        var row = await read.Set<InboxRow>().SingleAsync(Token);
+        Assert.NotNull(row.ProcessedAt);
+        Assert.Equal(0, row.FailureCount);
+        Assert.Equal(1, row.Revision);
+    }
+
+    private static LogEntry[] WorkerErrors(RecordingLogs logs) =>
+        [
+            .. logs.Entries.Where(entry =>
+                entry.Level == LogLevel.Error
+                && entry.Category.StartsWith(
+                    "Gloaming.Messaging.Hosting.",
+                    StringComparison.Ordinal
+                )
+            ),
+        ];
+
+    private static async Task ReceiveIntoAsync<TContext>(
+        IServiceProvider services,
+        string subscription,
+        IncomingMessage message
+    )
+        where TContext : DbContext
+    {
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<TContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await scope
+                .ServiceProvider.GetRequiredService<IInbox<TContext>>()
+                .ReceiveAsync(transaction.GetDbTransaction(), subscription, message, Token)
+        );
+        await transaction.CommitAsync(Token);
+    }
+
+    private static async Task<long> ProcessedAsync(string connection)
+    {
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM receiver.inbox WHERE processed_at IS NOT NULL",
+            database
+        );
+        return (long)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // A second module's store, with its own inbox on its own database.
+    public sealed class ReportsConsumer(DbContextOptions<ReportsConsumer> options)
+        : DbContext(options);
+
+    public sealed class ReportsHandler : IInboxHandler<ReportsConsumer>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class DisconnectAfterFirstBegin(string database) : DbTransactionInterceptor

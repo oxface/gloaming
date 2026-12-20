@@ -26,40 +26,18 @@ internal sealed partial class InboxWorker<TStore>(
         CancellationToken cancellationToken
     )
     {
-        InboxProcessingResult? result = null;
-        try
-        {
-            await using var transaction = await attempt.Transactions.BeginAsync(cancellationToken);
-            result = await attempt.Processor.ProcessNextAsync(
-                transaction.Transaction,
-                subscriptionKey,
-                attempt.Handler,
-                cancellationToken
-            );
-            await transaction.CommitAsync();
-        }
-        catch (Exception failure) when (result == InboxProcessingResult.FailureRecorded)
-        {
-            // A rejected or lost commit, or a failed disposal after it, leaves the recorded
-            // failure unconfirmed: another attempt would run the handler again without charging
-            // the delivery.
-            throw new CommitNotConfirmed(failure);
-        }
-
+        await using var transaction = await attempt.Transactions.BeginAsync(cancellationToken);
+        var result = await attempt.Processor.ProcessNextAsync(
+            transaction.Transaction,
+            subscriptionKey,
+            attempt.Handler,
+            cancellationToken
+        );
+        await transaction.CommitAsync();
         return result != InboxProcessingResult.NoWork;
     }
 
-    // Unconfirmed accounting in the step, or a failed commit after it recorded a failure, stops
-    // the worker.
-    protected override Exception? Unconfirmed(Exception failure) =>
-        failure switch
-        {
-            InboxFailureAccountingException => failure,
-            CommitNotConfirmed commit => commit.InnerException,
-            _ => null,
-        };
-
-    protected override void LogUnconfirmed(Exception failure)
+    protected override void LogFailure(Exception failure)
     {
         if (failure is InboxFailureAccountingException accounting)
             AccountingNotConfirmed(
@@ -70,15 +48,12 @@ internal sealed partial class InboxWorker<TStore>(
                 accounting.MessageId
             );
         else
-            AccountingCommitUnconfirmed(logger, failure, subscriptionKey);
+            ProcessingFailed(logger, failure, subscriptionKey);
     }
-
-    protected override void LogFailure(Exception failure) =>
-        ProcessingFailed(logger, failure, subscriptionKey);
 
     [LoggerMessage(
         Level = LogLevel.Critical,
-        Message = "Inbox failure accounting was not confirmed for {SubscriptionKey}/{ProducerKey}/{MessageId}; stopping the worker."
+        Message = "Inbox failure accounting was not confirmed for {SubscriptionKey}/{ProducerKey}/{MessageId}; retrying in a fresh scope."
     )]
     private static partial void AccountingNotConfirmed(
         ILogger logger,
@@ -86,16 +61,6 @@ internal sealed partial class InboxWorker<TStore>(
         string subscriptionKey,
         string producerKey,
         Guid messageId
-    );
-
-    [LoggerMessage(
-        Level = LogLevel.Critical,
-        Message = "Inbox failure accounting was not confirmed for {SubscriptionKey}: the commit failed after the step recorded a failure; stopping the worker."
-    )]
-    private static partial void AccountingCommitUnconfirmed(
-        ILogger logger,
-        Exception exception,
-        string subscriptionKey
     );
 
     [LoggerMessage(
@@ -114,8 +79,4 @@ internal sealed partial class InboxWorker<TStore>(
         IInboxHandler<TStore> Handler,
         IInboxTransactionSource<TStore> Transactions
     );
-
-    // Carries a commit failure out of the attempt; the loop logs and rethrows the failure itself.
-    private sealed class CommitNotConfirmed(Exception failure)
-        : Exception(failure.Message, failure);
 }

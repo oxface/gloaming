@@ -73,9 +73,8 @@ public static class InboxServiceCollectionExtensions
     /// <see cref="IInboxHandler{TStore}"/> and <see cref="IInboxTransactionSource{TStore}"/> in a
     /// fresh scope. It begins one transaction from the source, runs one processing step in it,
     /// commits when the step returns and disposes the transaction either way; it never runs the
-    /// step or the commit a second time. A failed commit after
-    /// <see cref="InboxProcessingResult.FailureRecorded"/> stops the worker without a retry, because
-    /// the accounting may have persisted. Startup fails when any of the three is not registered.
+    /// step or the commit a second time; the next attempt, after the failure delay when this one
+    /// threw, starts in a fresh scope. Startup fails when any of the three is not registered.
     /// Does not create schemas or establish trusted tenants.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>

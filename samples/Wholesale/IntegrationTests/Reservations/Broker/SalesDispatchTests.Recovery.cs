@@ -89,7 +89,7 @@ public sealed partial class SalesDispatchTests
     }
 
     [Fact]
-    public async Task MissingAccountingGrantFaultsTheWorkerWithoutPartialAccounting()
+    public async Task MissingAccountingGrantIsLoggedCriticalWithoutPartialAccountingAndTheWorkerKeepsRunning()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
@@ -103,8 +103,10 @@ public sealed partial class SalesDispatchTests
             token
         );
         int publications = 0;
+        var logs = new RecordingLogs();
         var services = new ServiceCollection();
         services.AddLogging();
+        logs.Install(services);
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(proof.Runtime));
         services.AddScoped(_ => new FailingPublisher
         {
@@ -128,19 +130,20 @@ public sealed partial class SalesDispatchTests
         await worker.StartAsync(token);
         try
         {
-            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-                worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), token)
-            );
+            var critical = Assert.Single(await logs.CriticalAsync(1, token));
+            var error = Assert.IsType<OutboxFailureAccountingException>(critical.Exception);
             Assert.Equal(
                 PostgresErrorCodes.InsufficientPrivilege,
                 Assert.IsType<PostgresException>(error.AccountingFailure).SqlState
             );
+            Assert.False(worker.ExecuteTask!.IsCompleted);
         }
         finally
         {
             await worker.StopAsync(token);
         }
 
+        Assert.False(worker.ExecuteTask!.IsFaulted);
         Assert.Equal(1, publications);
         Assert.Equal(
             1,

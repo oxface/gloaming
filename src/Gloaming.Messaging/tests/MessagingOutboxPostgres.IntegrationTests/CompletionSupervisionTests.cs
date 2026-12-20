@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
@@ -17,12 +16,14 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 [Collection("Outbox telemetry")]
 public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
 {
-    // The worker's fault is the outcome; how a host reacts to a faulted BackgroundService is
-    // .NET's BackgroundServiceExceptionBehavior and is not proven here.
+    // Unconfirmed completion under the host's default StopHost: the worker logs it as critical
+    // and keeps dispatching; how the message ends depends on whether the completion committed.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnconfirmedCompletionFaultsTheWorker(bool commitResponseLost)
+    public async Task UnconfirmedCompletionIsLoggedCriticalAndTheWorkerKeepsDispatching(
+        bool commitResponseLost
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -32,55 +33,84 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 "ALTER TABLE messages.pending ADD CONSTRAINT completion_unavailable CHECK (dispatched_at IS NULL)"
             );
 
-        var services = new ServiceCollection();
-        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        var builder = Host.CreateApplicationBuilder();
+        builder.Services.Configure<HostOptions>(options =>
+            options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.StopHost
+        );
         await using var lostResponse = LostCommitProxy.Start(connection, 2);
-        services.AddDbContext<OutboxConsumer>(options =>
+        builder.Services.AddDbContext<OutboxConsumer>(options =>
             options.UseNpgsql(commitResponseLost ? lostResponse.ConnectionString : connection)
         );
         var publisher = new RecordingPublisher();
-        services.AddSingleton(publisher);
-        services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
+        builder.Services.AddSingleton(publisher);
+        builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
             new Policy(_ =>
                 throw new InvalidOperationException("Completion must not invoke policy")
             )
         );
-        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+        builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
-        services.AddScoped<
+        builder.Services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
-        services.AddOutboxWorker<OutboxConsumer>(
+        builder.Services.AddOutboxWorker<OutboxConsumer>(
             new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
-        await using var provider = services.BuildServiceProvider();
-        var worker = Assert.IsAssignableFrom<BackgroundService>(
-            Assert.Single(provider.GetServices<IHostedService>())
-        );
-        await worker.StartAsync(Token);
+        var logs = new RecordingLogs();
+        logs.Install(builder.Services);
+        using var host = builder.Build();
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = host
+            .Services.GetRequiredService<IHostApplicationLifetime>()
+            .ApplicationStopping.Register(() => stopping.TrySetResult());
+        var worker = host
+            .Services.GetServices<IHostedService>()
+            .OfType<BackgroundService>()
+            .Single();
+        await host.StartAsync(Token);
+        LogEntry critical;
+        OutgoingMessage next;
         try
         {
-            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-            Assert.Equal(message.MessageId, error.MessageId);
-            if (commitResponseLost)
-                Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
-            else
-                Assert.Equal(
-                    PostgresErrorCodes.CheckViolation,
-                    Assert.IsType<PostgresException>(error.InnerException).SqlState
+            critical = (await logs.CriticalAsync(1, Token))[0];
+            // The next message publishes; through the proxy its completion response is lost too.
+            if (!commitResponseLost)
+                await SqlAsync(
+                    connection,
+                    "ALTER TABLE messages.pending DROP CONSTRAINT completion_unavailable"
                 );
+            next = await EnqueueAsync(connection);
+            await WaitAsync(
+                connection,
+                $"SELECT dispatched_at IS NOT NULL FROM messages.pending WHERE message_id = '{next.MessageId}'"
+            );
+            Assert.False(stopping.Task.IsCompleted);
+            Assert.False(worker.ExecuteTask!.IsCompleted);
         }
         finally
         {
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
+            await host.StopAsync(Token);
         }
 
-        Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
+        Assert.False(worker.ExecuteTask!.IsFaulted);
+        var error = Assert.IsType<OutboxCompletionException>(critical.Exception);
+        Assert.True(critical.Names(message.MessageId));
+        Assert.Equal(message.MessageId, error.MessageId);
+        if (commitResponseLost)
+            Assert.IsAssignableFrom<NpgsqlException>(error.InnerException);
+        else
+            Assert.Equal(
+                PostgresErrorCodes.CheckViolation,
+                Assert.IsType<PostgresException>(error.InnerException).SqlState
+            );
+
+        Assert.Equal(
+            [message.MessageId, next.MessageId],
+            publisher.Messages.Select(published => published.MessageId)
+        );
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(1, row.Attempts);
         Assert.Equal(commitResponseLost ? 2 : 1, row.Revision);
@@ -272,7 +302,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             else
                 await locked!.DisposeAsync();
             await stop.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            Assert.True(worker.ExecuteTask!.IsCompletedSuccessfully);
+            Assert.False(worker.ExecuteTask!.IsFaulted);
         }
         finally
         {
@@ -286,11 +316,19 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(!backendDies, row.DispatchedAt is not null);
         Assert.Equal(backendDies, row.LeaseToken is not null);
-        // A message that may publish again after expiry is named even at shutdown.
+        // A message that may publish again after expiry is named even at shutdown: by the
+        // dispatcher's attempt log and by the worker's critical entry.
         var alerts = logs.Alerts();
         if (backendDies)
-            Assert.True(Assert.Single(alerts).Names(message.MessageId));
+        {
+            Assert.All(alerts, alert => Assert.True(alert.Names(message.MessageId)));
+            Assert.IsType<OutboxCompletionException>(
+                Assert.Single(alerts, alert => alert.Level == LogLevel.Critical).Exception
+            );
+        }
         else
+        {
             Assert.Empty(alerts);
+        }
     }
 }

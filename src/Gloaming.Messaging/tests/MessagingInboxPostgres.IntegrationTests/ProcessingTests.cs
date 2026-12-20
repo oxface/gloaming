@@ -214,7 +214,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         var message = Message();
         await ReceiveAsync(provider, message);
         // The association check fails the attempt; the savepoint went with the handler's
-        // transaction, so accounting fails too and the worker stops on the typed exception.
+        // transaction, so accounting fails too and the step throws the typed exception.
         var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
             ProcessAsync(provider)
         );
