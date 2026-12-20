@@ -270,7 +270,7 @@ public sealed class KeyLengthTests(SqlServerFixture sqlServer) : IAsyncLifetime
     }
 
     // A handler that enqueues to an over-long route fails with the refusal, not a storage error, so
-    // the subscription's failure policy can dead-letter it as the message's fault at once.
+    // the store's failure policy can dead-letter it as the message's fault at once.
     [Fact]
     public async Task AFailurePolicySeesAnOverLongRouteAsTheMessagesFault()
     {

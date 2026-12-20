@@ -84,10 +84,11 @@ failure. Once the handler's outcome is known, savepoint rollback, accounting and
 the caller's token, and so does the EF adapter's commit of the step: cancelling them would only make
 a known outcome uncertain. A lost commit response is ambiguous; nothing writes a compensation.
 
-The optional sequential worker runs each step in a fresh scope through a consumer-supplied
-transaction delegate, with cooperative cancellation, and polls again at once after
-`FailureRecorded`. It faults without another poll on `InboxFailureAccountingException`, or when the
-delegate throws after `FailureRecorded`, including a rejected or unanswered commit: it logs a
+The optional sequential worker runs each step in a fresh scope, in a transaction it begins from
+the consumer's `IInboxTransactionSource<TStore>`, commits once and disposes, with cooperative
+cancellation, and polls again at once after `FailureRecorded`. It faults without another poll on
+`InboxFailureAccountingException`, or when the commit fails after `FailureRecorded`, including a
+rejected or unanswered commit: it logs a
 critical diagnostic and surfaces the original error to native host supervision. If the host has
 already requested shutdown, it returns instead, with no critical log and nothing for the host
 to supervise. The library sets no host-wide option.

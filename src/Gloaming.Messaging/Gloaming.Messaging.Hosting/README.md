@@ -2,43 +2,44 @@
 
 `Gloaming.Messaging.Hosting` provides explicitly selected sequential workers around the callable
 roles in [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts), and the DI
-registration of keyed inbox handlers and of each store's failure policies. It depends on that package and native
-DI, Hosting and Logging abstractions. It has no EF, provider, transport, workflow,
-application-module or schema-discovery dependency. Enqueue-only applications and callers
-supplying their own execution loop do not need it.
+registration of keyed inbox handlers and of each store's failure policies. It depends on that
+package and native DI, Hosting and Logging abstractions. It has no EF, provider, transport,
+workflow, application-module or schema-discovery dependency. Enqueue-only applications and
+callers supplying their own execution loop do not need it.
 
 ## Select a worker
 
-Reference this package in the host and import its namespace. Each worker takes one delegate
-with BCL types: the outbox worker's returns the open connection one dispatch attempt uses, and
-the inbox worker's runs one processing step in a transaction it begins and commits. An EF
-consumer can pass the ready-made bodies of
-[Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-delegate-bodies):
+Reference this package in the host and import its namespace. Each worker resolves one more
+scoped service for its store from `Gloaming.Messaging`: the outbox worker an
+`IOutboxConnectionSource<TStore>`, which opens the connection one dispatch attempt uses, and the
+inbox worker an `IInboxTransactionSource<TStore>`, which begins the transaction one processing
+step runs in. An EF consumer registers the sources of
+[Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-sources):
 
 ```csharp
+using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 
 // Register the owning context, dispatcher/processor, handler and native logging first.
+services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
+services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
 var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
-services.AddOutboxWorker<OrdersDbContext>(
-    polling, EfMessaging.OpenDispatchConnectionAsync<OrdersDbContext>);
-services.AddInboxWorker<OrdersDbContext>(
-    "orders.replies", polling, EfMessaging.ProcessInTransactionAsync<OrdersDbContext>);
+services.AddOutboxWorker<OrdersDbContext>(polling);
+services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 ```
 
-`AddOutboxWorker<TStore>(options, openConnection)` takes a
-`Func<IServiceProvider, CancellationToken, Task<DbConnection>>`. It is called with the attempt
-scope's services and returns an open connection with no transaction on it. Neither the worker nor
-the dispatcher closes that connection, so the scope's disposal must, for example through the
-scoped EF context or a scoped connection.
+`AddOutboxWorker<TStore>(options)` opens one connection from the source per attempt and passes it
+to the dispatcher. The source returns an open connection with no transaction on it. Neither the
+worker nor the dispatcher closes that connection, so the scope's disposal must, for example
+through the scoped EF context or a scoped connection.
 
-`AddInboxWorker<TStore>(subscriptionKey, options, inTransaction)` takes a
-`Func<IServiceProvider, Func<DbTransaction, Task<InboxProcessingResult>>, CancellationToken, Task<InboxProcessingResult>>`.
-It is called with the attempt scope's services and the processing step. It begins a ReadCommitted
-transaction, awaits the step exactly once with that transaction, and returns the step's result
-only after committing. If the step throws, roll back or dispose the transaction and let the
-exception propagate. Do not catch and retry a commit failure inside the delegate.
+`AddInboxWorker<TStore>(subscriptionKey, options)` begins one `IInboxTransaction` from the source
+per attempt, runs the processing step once with its `Transaction`, commits it through
+`CommitAsync` when the step returns and disposes it either way, which rolls back a transaction
+the step threw in. The worker never runs the step or the commit a second time. A source without
+EF begins the transaction on a connection its scope owns, ReadCommitted on PostgreSQL and SQL
+Server; see [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts).
 
 `AddInboxHandler<TStore,THandler>(subscriptionKey)`,
 `AddInboxFailurePolicy<TStore,TPolicy>()` and
@@ -79,7 +80,8 @@ tenant-aware processor must establish context before beginning RLS work.
 
 Each worker validates its bindings in a discarded startup scope, then invokes its callable
 operation sequentially in a fresh async scope per attempt. Inbox startup also validates the
-selected keyed handler. The scope is disposed before any polling delay. This adds no global
+selected keyed handler and the transaction source, and outbox startup the connection source. The
+scope is disposed before any polling delay. This adds no global
 concurrency limit, ordering guarantee or workflow scheduler; multiple selected workers and
 processes remain independent.
 
@@ -93,13 +95,13 @@ without pause, with one error log entry per attempt, until a policy dead-letters
 policy it never stops. Where a worker runs, use a positive delay or a policy that dead-letters
 after a bounded number of attempts. Dependency/model/provider failures during resolution escape the loop.
 Storage, durable retry eligibility, leases and failure classification remain with the selected
-callable operation, and the transaction with the consumer's delegate; the polling delay is not
-the durable retry schedule.
+callable operation, and the connection or transaction with the consumer's source; the polling
+delay is not the durable retry schedule.
 
 Unconfirmed outbox failure accounting or completion faults the outbox worker without another
 poll. The inbox worker likewise stops on `InboxFailureAccountingException` from the step, or
-if the transaction delegate throws after the step returns `FailureRecorded`, including a rejected
-commit and a lost commit response. It logs a critical
+if the commit fails after the step returns `FailureRecorded`, including a rejected commit and
+a lost commit response. It logs a critical
 supervision diagnostic and surfaces the original exception to the native host in either case.
 `HostOptions.BackgroundServiceExceptionBehavior` decides the host's response: `StopHost`, the
 native default, shuts down the whole host; `Ignore` leaves the host running with this worker

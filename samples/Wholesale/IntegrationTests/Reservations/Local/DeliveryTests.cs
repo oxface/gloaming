@@ -278,10 +278,13 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<Po
         builder.Services.AddSalesDatabase(proof.Sales);
         builder.Services.AddLocalReservationDemo(proof.Inventory, DemoOrganizations.Admitted());
         builder.Services.AddLocalReservationWorkers();
+        builder.Services.AddScoped<
+            IInboxTransactionSource<InventoryDbContext>,
+            EfInboxTransactionSource<InventoryDbContext>
+        >();
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100)),
-            EfMessaging.ProcessInTransactionAsync<InventoryDbContext>
+            new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100))
         );
         using var workers = builder.Build();
         await workers.StartAsync(token);

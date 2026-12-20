@@ -84,6 +84,11 @@ key to a store.
 | `IInboxHandler<TStore>` | `HandleAsync(InboxDelivery, ct)` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RetryAsync`. | The caller's; the caller commits. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-retry), [inbox](../docs/inbox-recovery.md#authorized-retry-of-retained-work) recovery |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` returns a retry or dead-letter decision. | None. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy), [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
+| `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | `OpenAsync(ct)` opens one dispatch call's connection; `BeginAsync(ct)` begins one processing step's `IInboxTransaction` (ReadCommitted on PostgreSQL and SQL Server), which `CommitAsync()` commits and disposal rolls back. | The source's connection; the caller commits and disposes the inbox transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
+
+The two sources are what the optional Hosting workers resolve for each attempt. The consumer, or
+the [EF adapter](../Gloaming.Messaging.EntityFrameworkCore/README.md#hosting-sources) for a
+context-backed store, implements them; no storage package does.
 
 Results, options, failures, failure decisions, dead-letter records, pages and queries, the
 accounting and completion exceptions, `MessagingFailureCodes` and `OutboxBacklogSnapshot` live

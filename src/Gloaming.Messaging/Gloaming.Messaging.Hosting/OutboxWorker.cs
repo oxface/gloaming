@@ -1,4 +1,3 @@
-using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -7,27 +6,29 @@ namespace Gloaming.Messaging.Hosting;
 internal sealed partial class OutboxWorker<TStore>(
     IServiceScopeFactory scopes,
     ILogger<OutboxWorker<TStore>> logger,
-    PollingDelays delays,
-    Func<IServiceProvider, CancellationToken, Task<DbConnection>> openConnection
-) : SequentialWorker<IOutboxDispatcher<TStore>>(scopes, delays)
+    PollingDelays delays
+) : SequentialWorker<OutboxWorker<TStore>.Attempt>(scopes, delays)
 {
-    protected override IOutboxDispatcher<TStore> Resolve(IServiceProvider services) =>
-        services.GetRequiredService<IOutboxDispatcher<TStore>>();
+    protected override Attempt Resolve(IServiceProvider services) =>
+        new(
+            services.GetRequiredService<IOutboxDispatcher<TStore>>(),
+            services.GetRequiredService<IOutboxConnectionSource<TStore>>()
+        );
 
     protected override async Task<bool> AttemptAsync(
-        IServiceProvider services,
-        IOutboxDispatcher<TStore> operation,
+        Attempt attempt,
         CancellationToken cancellationToken
     )
     {
-        // The connection belongs to the attempt's scope, which closes it on disposal.
-        var connection = await openConnection(services, cancellationToken);
-        return await operation.DispatchNextAsync(connection, cancellationToken)
+        // Neither the worker nor the dispatcher closes the connection; the attempt's scope does,
+        // for example by disposing the context that owns it.
+        var connection = await attempt.Connections.OpenAsync(cancellationToken);
+        return await attempt.Dispatcher.DispatchNextAsync(connection, cancellationToken)
             != OutboxDispatchResult.NoWork;
     }
 
-    protected override bool IsUnconfirmed(Exception failure) =>
-        failure is OutboxFailureAccountingException or OutboxCompletionException;
+    protected override Exception? Unconfirmed(Exception failure) =>
+        failure is OutboxFailureAccountingException or OutboxCompletionException ? failure : null;
 
     protected override void LogUnconfirmed(Exception failure)
     {
@@ -69,4 +70,10 @@ internal sealed partial class OutboxWorker<TStore>(
         Message = "Outbox dispatch failed; acceptance may already have occurred. Retrying in a fresh scope."
     )]
     private static partial void DispatchFailed(ILogger logger, Exception exception);
+
+    // What one attempt calls, resolved in its scope.
+    internal readonly record struct Attempt(
+        IOutboxDispatcher<TStore> Dispatcher,
+        IOutboxConnectionSource<TStore> Connections
+    );
 }

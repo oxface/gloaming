@@ -56,9 +56,12 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         Assert.DoesNotContain(services, descriptor =>
             descriptor.ServiceType == typeof(IHostedService)
         );
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -114,9 +117,12 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -162,9 +168,12 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
         // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -201,13 +210,40 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
         await Assert.ThrowsAsync<InvalidOperationException>(() => worker.StartAsync(Token));
+    }
+
+    [Fact]
+    public async Task AMissingConnectionSourceFailsStartup()
+    {
+        string connection = await DatabaseAsync(postgres);
+        var services = Services(connection);
+        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+            Table,
+            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+        );
+        services.AddOutboxWorker<OutboxConsumer>(
+            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+        );
+        await using var provider = services.BuildServiceProvider();
+        var worker = Assert.Single(provider.GetServices<IHostedService>());
+        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            worker.StartAsync(Token)
+        );
+        Assert.Contains(
+            nameof(IOutboxConnectionSource<>),
+            missing.Message,
+            StringComparison.Ordinal
+        );
     }
 
     // Both workers take the one options record and apply the same bounds.
@@ -232,17 +268,8 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         );
         Action<IServiceCollection>[] registrations =
         [
-            services =>
-                services.AddOutboxWorker<OutboxConsumer>(
-                    options,
-                    EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
-                ),
-            services =>
-                services.AddInboxWorker<OutboxConsumer>(
-                    "render",
-                    options,
-                    EfMessaging.ProcessInTransactionAsync<OutboxConsumer>
-                ),
+            services => services.AddOutboxWorker<OutboxConsumer>(options),
+            services => services.AddInboxWorker<OutboxConsumer>("render", options),
         ];
 
         foreach (var register in registrations)

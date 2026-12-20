@@ -146,13 +146,19 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             OtherModule.Table,
             new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2))
         );
+        services.AddScoped<
+            IOutboxConnectionSource<OutboxConsumer>,
+            EfOutboxConnectionSource<OutboxConsumer>
+        >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20)),
-            EfMessaging.OpenDispatchConnectionAsync<OutboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20))
         );
+        services.AddScoped<
+            IOutboxConnectionSource<OtherModule>,
+            EfOutboxConnectionSource<OtherModule>
+        >();
         services.AddOutboxWorker<OtherModule>(
-            new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(30)),
-            EfMessaging.OpenDispatchConnectionAsync<OtherModule>
+            new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(30))
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }

@@ -18,10 +18,6 @@ public sealed partial class PublicApiShapeTests
         "removed by t_e0ea5ad5 (EF capabilities: ISaveCapability<TContext> and the tenant from "
         + "the model's filter)";
 
-    private const string HostingCard =
-        "removed by t_69b46784 (Hosting: worker seams as interfaces, one inbox failure policy per "
-        + "store, dead-letter page records)";
-
     private static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<
         string,
         string
@@ -72,15 +68,6 @@ public sealed partial class PublicApiShapeTests
             "R1 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
         // Gloaming.Messaging.*
-        [
-            "R1 Gloaming.Messaging.EntityFrameworkCore.EfMessaging.ProcessInTransactionAsync<TContext>(services, step, cancellationToken) parameter step: delegate"
-        ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.Hosting.InboxServiceCollectionExtensions.AddInboxWorker<TStore>(services, subscriptionKey, options, inTransaction) parameter inTransaction: delegate"
-        ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions.AddOutboxWorker<TStore>(services, options, openConnection) parameter openConnection: delegate"
-        ] = HostingCard,
         [
             "R1 Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = Selector,

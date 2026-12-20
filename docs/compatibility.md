@@ -350,6 +350,23 @@ contribution sets. For each module that used the outbox or inbox:
    ([outbox recovery](../src/Gloaming.Messaging/docs/outbox-recovery.md),
    [inbox recovery](../src/Gloaming.Messaging/docs/inbox-recovery.md)). Include that code in
    dead-letter monitoring and in any rule that a message class is never dead-lettered.
+10. The workers move from `Gloaming.Messaging.EntityFrameworkCore.Hosting` to
+    [`Gloaming.Messaging.Hosting`](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md),
+    and their two options records become `WorkerPollingOptions` with the same delays. Their type
+    parameter is no longer constrained to a context: each worker resolves a connection or
+    transaction source for its store, so register the EF adapter's source for each context. The
+    failure-policy, handler and worker registrations move to the same package, and
+    `AddInboxFailurePolicy` takes no subscription key, because a store has one inbox policy that
+    switches on `InboxFailure.SubscriptionKey`:
+
+    ```csharp
+    services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
+    services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
+    services.AddInboxFailurePolicy<OrdersDbContext, OrdersInboxFailurePolicy>();
+    var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+    services.AddOutboxWorker<OrdersDbContext>(polling);
+    services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
+    ```
 
 ### Save capabilities run through the save coordinator
 

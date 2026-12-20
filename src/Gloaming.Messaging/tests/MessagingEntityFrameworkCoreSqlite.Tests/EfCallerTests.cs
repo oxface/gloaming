@@ -114,17 +114,17 @@ public sealed class EfCallerTests : IAsyncLifetime
         {
             await using var scope = services.CreateAsyncScope();
             var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
-            return await EfMessaging.ProcessInTransactionAsync<InvoiceContext>(
-                scope.ServiceProvider,
-                transaction =>
-                    processor.ProcessNextAsync(
-                        transaction,
-                        Subscription,
-                        new InvoiceHandler(database, failAfterSave),
-                        Token
-                    ),
+            await using var transaction = await new EfInboxTransactionSource<InvoiceContext>(
+                database
+            ).BeginAsync(Token);
+            var result = await processor.ProcessNextAsync(
+                transaction.Transaction,
+                Subscription,
+                new InvoiceHandler(database, failAfterSave),
                 Token
             );
+            await transaction.CommitAsync();
+            return result;
         }
     }
 

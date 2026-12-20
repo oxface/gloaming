@@ -26,10 +26,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var handler = new HandlerScenario();
         var services = Services(connection, handler);
         services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(disconnect));
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -114,10 +117,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         if (fault == "policy")
             services.AddInboxFailurePolicy<InboxConsumer, ThrowingPolicy>();
 
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -169,7 +175,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         Assert.True(JsonElement.DeepEquals(original.Payload, row.Payload));
     }
 
-    // The step records the failure in the delegate's transaction; the delegate's commit then
+    // The step records the failure in the worker's transaction; the worker's commit then
     // fails. The worker must stop rather than run the handler again uncharged.
     [Theory]
     [InlineData("rejected")]
@@ -197,10 +203,13 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var services = Services(connection, handler);
         logs.Install(services);
         services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(lostCommit));
+        services.AddScoped<
+            IInboxTransactionSource<InboxConsumer>,
+            EfInboxTransactionSource<InboxConsumer>
+        >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-            EfMessaging.ProcessInTransactionAsync<InboxConsumer>
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -275,11 +284,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var services = Services(connection, handler);
         services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(accounting));
         if (worker)
-            services.AddInboxWorker<InboxConsumer>(
-                "render",
-                new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10)),
-                EfMessaging.ProcessInTransactionAsync<InboxConsumer>
-            );
+            services.AddScoped<
+                IInboxTransactionSource<InboxConsumer>,
+                EfInboxTransactionSource<InboxConsumer>
+            >();
+        services.AddInboxWorker<InboxConsumer>(
+            "render",
+            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+        );
 
         await using var provider = services.BuildServiceProvider();
         var original = Message();

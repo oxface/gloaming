@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Optional sequential polling workers for the storage-neutral outbox and inbox roles, with fresh scopes, consumer-supplied connections and transactions, keyed handler and failure-policy registration, and native host supervision.</Description>
+    <Description>Optional sequential polling workers for the storage-neutral outbox and inbox roles, with fresh scopes, consumer-registered connection and transaction sources, keyed handler and per-store failure-policy registration, and native host supervision.</Description>
     <PackageTags>messaging;outbox;inbox;hosting</PackageTags>
   </PropertyGroup>
   <ItemGroup>

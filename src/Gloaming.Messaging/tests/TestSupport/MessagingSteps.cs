@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.TestSupport;
 /// each in its own committed context transaction, for suites that drive the roles directly.</summary>
 public static class MessagingSteps
 {
-    /// <summary>Opens the scope's context connection through EF, as the worker's delegate does, and
+    /// <summary>Opens the scope's context connection through EF, as the worker's connection source does, and
     /// dispatches one message. A connection the scope already opened is reused.</summary>
     public static async Task<OutboxDispatchResult> DispatchNextAsync<TContext>(
         this IServiceProvider services,
@@ -47,7 +47,7 @@ public static class MessagingSteps
 
     /// <summary>Runs the subscription's keyed handler in a context transaction that commits when the
     /// step returns.</summary>
-    public static Task<InboxProcessingResult> ProcessNextAsync<TContext>(
+    public static async Task<InboxProcessingResult> ProcessNextAsync<TContext>(
         this IServiceProvider services,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -55,19 +55,19 @@ public static class MessagingSteps
         where TContext : DbContext
     {
         ArgumentNullException.ThrowIfNull(services);
-        return EfMessaging.ProcessInTransactionAsync<TContext>(
-            services,
-            transaction =>
-                services
-                    .GetRequiredService<IInboxProcessor<TContext>>()
-                    .ProcessNextAsync(
-                        transaction,
-                        subscriptionKey,
-                        services.GetRequiredKeyedService<IInboxHandler<TContext>>(subscriptionKey),
-                        cancellationToken
-                    ),
-            cancellationToken
-        );
+        await using var transaction = await new EfInboxTransactionSource<TContext>(
+            services.GetRequiredService<TContext>()
+        ).BeginAsync(cancellationToken);
+        var result = await services
+            .GetRequiredService<IInboxProcessor<TContext>>()
+            .ProcessNextAsync(
+                transaction.Transaction,
+                subscriptionKey,
+                services.GetRequiredKeyedService<IInboxHandler<TContext>>(subscriptionKey),
+                cancellationToken
+            );
+        await transaction.CommitAsync();
+        return result;
     }
 
     /// <summary>Receives one message in its own committed context transaction.</summary>

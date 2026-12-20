@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -36,7 +37,7 @@ internal abstract class SequentialWorker<TAttempt>(
                 var attempt = Resolve(scope.ServiceProvider);
                 try
                 {
-                    delay = await AttemptAsync(scope.ServiceProvider, attempt, stoppingToken)
+                    delay = await AttemptAsync(attempt, stoppingToken)
                         ? TimeSpan.Zero
                         : delays.Idle;
                 }
@@ -44,13 +45,15 @@ internal abstract class SequentialWorker<TAttempt>(
                 {
                     return;
                 }
-                catch (Exception failure) when (IsUnconfirmed(failure))
+                catch (Exception failure) when (Unconfirmed(failure) is { } fault)
                 {
                     if (stoppingToken.IsCancellationRequested)
                         return;
 
-                    LogUnconfirmed(failure);
-                    throw;
+                    LogUnconfirmed(fault);
+                    // Rethrows the fault itself with its own stack; Throw does not return.
+                    ExceptionDispatchInfo.Throw(fault);
+                    return;
                 }
                 catch (Exception failure)
                 {
@@ -67,16 +70,16 @@ internal abstract class SequentialWorker<TAttempt>(
     // Resolves everything one attempt calls. Startup calls it once in the discarded scope.
     protected abstract TAttempt Resolve(IServiceProvider services);
 
-    // Runs one attempt with the attempt scope's services and reports whether it found work.
+    // Runs one attempt with what Resolve returned and reports whether it found work.
     protected abstract Task<bool> AttemptAsync(
-        IServiceProvider services,
         TAttempt attempt,
         CancellationToken cancellationToken
     );
 
-    // Identifies faults whose durable outcome the attempt that just threw could not confirm;
-    // they stop the worker.
-    protected abstract bool IsUnconfirmed(Exception failure);
+    // Returns the fault whose durable outcome the attempt that just threw could not confirm, or
+    // null. That fault is logged and stops the worker; it is the failure itself unless an attempt
+    // carried it out in a wrapper of its own.
+    protected abstract Exception? Unconfirmed(Exception failure);
 
     protected abstract void LogUnconfirmed(Exception failure);
 

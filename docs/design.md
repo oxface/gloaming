@@ -107,7 +107,7 @@ broker; it adds no Kafka runtime/package or general transport matrix.
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
 explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md)
 adds sequential polling, fresh scopes and fault supervision over a connection or transaction
-delegate the consumer supplies. Consumers may write native
+source the consumer registers. Consumers may write native
 workers around the same operations. The optional
 [RabbitMQ session package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
 owns native acquired resources and setup/cleanup phases; transport topology, acceptance,

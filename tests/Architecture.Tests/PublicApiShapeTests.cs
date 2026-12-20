@@ -209,9 +209,12 @@ public sealed partial class PublicApiShapeTests
         if (!IsGloaming(method.GetBaseDefinition().DeclaringType!.Assembly))
             return true;
 
-        return type.GetInterfaces()
-            .Where(contract => !IsGloaming(contract.Assembly))
-            .Any(contract => type.GetInterfaceMap(contract).TargetMethods.Contains(method));
+        // An interface declares its own members; one that extends a framework interface (such
+        // as IAsyncDisposable) implements none of them and has no interface map.
+        return !type.IsInterface
+            && type.GetInterfaces()
+                .Where(contract => !IsGloaming(contract.Assembly))
+                .Any(contract => type.GetInterfaceMap(contract).TargetMethods.Contains(method));
     }
 
     private static bool Visible(MethodBase method) =>
