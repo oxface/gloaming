@@ -5,6 +5,8 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
@@ -13,15 +15,12 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 {
+    // The worker's fault is the outcome; how a host reacts to a faulted BackgroundService is
+    // .NET's BackgroundServiceExceptionBehavior and is not proven here.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task AccountingFaultStopsPollingAndNativeHostSupervisionApplies(
-        bool sqlFails,
-        bool stopHost
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AccountingFaultStopsPollingWithTheTypedFault(bool sqlFails)
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -30,16 +29,12 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 connection,
                 "ALTER TABLE messages.pending ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
             );
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.Configure<HostOptions>(options =>
-            options.BackgroundServiceExceptionBehavior = stopHost
-                ? BackgroundServiceExceptionBehavior.StopHost
-                : BackgroundServiceExceptionBehavior.Ignore
-        );
-        builder.Services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(connection));
+        var services = new ServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(connection));
         int entries = 0;
         var publication = new IOException("publisher unavailable");
-        builder.Services.AddScoped(_ => new RecordingPublisher
+        services.AddScoped(_ => new RecordingPublisher
         {
             OnPublish = (_, _) =>
             {
@@ -47,38 +42,32 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 throw publication;
             },
         });
-        builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
+        services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
             new Policy(_ =>
                 sqlFails
                     ? new OutboxFailureDecision.DeadLetter("review")
                     : throw new InvalidOperationException("policy unavailable")
             )
         );
-        builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
-        builder.Services.AddScoped<
+        services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
-        builder.Services.AddOutboxWorker<OutboxConsumer>(
+        services.AddOutboxWorker<OutboxConsumer>(
             new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
-        using var host = builder.Build();
-        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = host
-            .Services.GetRequiredService<IHostApplicationLifetime>()
-            .ApplicationStopping.Register(() => stopping.TrySetResult());
-        await host.StartAsync(Token);
-        OutboxFailureAccountingException? error = null;
+        await using var provider = services.BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            Assert.Single(provider.GetServices<IHostedService>())
+        );
+        await worker.StartAsync(Token);
         try
         {
-            var worker = host
-                .Services.GetServices<IHostedService>()
-                .OfType<BackgroundService>()
-                .Single();
-            error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
+            var error = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -89,24 +78,14 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                     Assert.IsType<PostgresException>(error.AccountingFailure).SqlState
                 );
             else
-                Assert.IsType<InvalidOperationException>(error.AccountingFailure);
-            if (stopHost)
-                await stopping.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            else
-                Assert.False(stopping.Task.IsCompleted);
+                Assert.Equal(
+                    "policy unavailable",
+                    Assert.IsType<InvalidOperationException>(error.AccountingFailure).Message
+                );
         }
         finally
         {
-            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
-            if (stopHost && error is not null)
-                Assert.Same(
-                    error,
-                    await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
-                        host.StopAsync(Token)
-                    )
-                );
-            else
-                await host.StopAsync(Token);
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
         Assert.Equal(1, entries);

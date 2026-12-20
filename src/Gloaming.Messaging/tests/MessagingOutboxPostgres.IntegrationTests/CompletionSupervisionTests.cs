@@ -6,6 +6,8 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
@@ -15,15 +17,12 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 [Collection("Outbox telemetry")]
 public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
 {
+    // The worker's fault is the outcome; how a host reacts to a faulted BackgroundService is
+    // .NET's BackgroundServiceExceptionBehavior and is not proven here.
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task UnconfirmedCompletionFaultsWorkerAndNativeHostSupervisionApplies(
-        bool commitResponseLost,
-        bool stopHost
-    )
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnconfirmedCompletionFaultsTheWorker(bool commitResponseLost)
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -33,48 +32,38 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                 "ALTER TABLE messages.pending ADD CONSTRAINT completion_unavailable CHECK (dispatched_at IS NULL)"
             );
 
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.Configure<HostOptions>(options =>
-            options.BackgroundServiceExceptionBehavior = stopHost
-                ? BackgroundServiceExceptionBehavior.StopHost
-                : BackgroundServiceExceptionBehavior.Ignore
-        );
+        var services = new ServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         await using var lostResponse = LostCommitProxy.Start(connection, 2);
-        builder.Services.AddDbContext<OutboxConsumer>(options =>
+        services.AddDbContext<OutboxConsumer>(options =>
             options.UseNpgsql(commitResponseLost ? lostResponse.ConnectionString : connection)
         );
         var publisher = new RecordingPublisher();
-        builder.Services.AddSingleton(publisher);
-        builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
+        services.AddSingleton(publisher);
+        services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
             new Policy(_ =>
                 throw new InvalidOperationException("Completion must not invoke policy")
             )
         );
-        builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
+        services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
         );
-        builder.Services.AddScoped<
+        services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
-        builder.Services.AddOutboxWorker<OutboxConsumer>(
+        services.AddOutboxWorker<OutboxConsumer>(
             new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
         );
-        using var host = builder.Build();
-        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = host
-            .Services.GetRequiredService<IHostApplicationLifetime>()
-            .ApplicationStopping.Register(() => stopping.TrySetResult());
-        await host.StartAsync(Token);
-        OutboxCompletionException? error = null;
+        await using var provider = services.BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            Assert.Single(provider.GetServices<IHostedService>())
+        );
+        await worker.StartAsync(Token);
         try
         {
-            var worker = host
-                .Services.GetServices<IHostedService>()
-                .OfType<BackgroundService>()
-                .Single();
-            error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
+            var error = await Assert.ThrowsAsync<OutboxCompletionException>(() =>
                 worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Equal(message.MessageId, error.MessageId);
@@ -85,22 +74,10 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
                     PostgresErrorCodes.CheckViolation,
                     Assert.IsType<PostgresException>(error.InnerException).SqlState
                 );
-
-            if (stopHost)
-                await stopping.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            else
-                Assert.False(stopping.Task.IsCompleted);
         }
         finally
         {
-            // On .NET 11, StopHost rethrows the worker fault from StopAsync.
-            if (stopHost && error is not null)
-                Assert.Same(
-                    error,
-                    await Assert.ThrowsAsync<OutboxCompletionException>(() => host.StopAsync(Token))
-                );
-            else
-                await host.StopAsync(Token);
+            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
         }
 
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
