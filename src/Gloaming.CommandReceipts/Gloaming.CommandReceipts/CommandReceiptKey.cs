@@ -6,8 +6,8 @@ public sealed record CommandReceiptKey
     /// <summary>Constructs an immutable key. Scope is attribution, not authentication or admission.</summary>
     public CommandReceiptKey(string scopeKey, string operation, Guid operationId)
     {
-        ValidateText(scopeKey, 256);
-        ValidateText(operation, 128);
+        ValidateText(scopeKey, 256, nameof(scopeKey));
+        ValidateText(operation, 128, nameof(operation));
         ArgumentOutOfRangeException.ThrowIfEqual(operationId, Guid.Empty);
 
         ScopeKey = scopeKey;
@@ -26,14 +26,14 @@ public sealed record CommandReceiptKey
 
     // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring
     // trailing spaces; the shared text rule covers NUL and unpaired surrogates.
-    private static void ValidateText(string text, int maximum)
+    private static void ValidateText(string text, int maximum, string paramName)
     {
-        ArgumentException.ThrowIfNullOrEmpty(text);
+        ArgumentException.ThrowIfNullOrEmpty(text, paramName);
 
         if (text.Length > maximum || text[^1] == ' ' || !CommandReceiptRules.IsStorable(text))
             throw new ArgumentException(
                 "Receipt key text exceeds its limit, is not well-formed UTF-16, or contains NUL or a trailing space.",
-                nameof(text)
+                paramName
             );
     }
 }

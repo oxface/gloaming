@@ -182,23 +182,25 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     [Fact]
     public void KeysAndResultsRejectUnsupportedBoundaryValues()
     {
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey("", "publish", Guid.NewGuid())
+        Assert.Equal("scopeKey", KeyRejection("", "publish"));
+        Assert.Equal("operation", KeyRejection("scope", ""));
+        Assert.Equal("scopeKey", KeyRejection(new string('a', 257), "publish"));
+        Assert.Equal("operation", KeyRejection("scope", new string('a', 129)));
+        Assert.Equal("scopeKey", KeyRejection("scope\0", "publish"));
+        Assert.Equal(
+            "operationId",
+            Assert
+                .Throws<ArgumentOutOfRangeException>(() =>
+                    new CommandReceiptKey("scope", "publish", Guid.Empty)
+                )
+                .ParamName
         );
-        Assert.Throws<ArgumentException>(() => new CommandReceiptKey("scope", "", Guid.NewGuid()));
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey(new string('a', 257), "publish", Guid.NewGuid())
+        Assert.Equal(
+            "payload",
+            Assert
+                .Throws<ArgumentNullException>(() => new CommandReceiptContent(1, null!))
+                .ParamName
         );
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey("scope", new string('a', 129), Guid.NewGuid())
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey("scope\0", "publish", Guid.NewGuid())
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new CommandReceiptKey("scope", "publish", Guid.Empty)
-        );
-        Assert.Throws<ArgumentNullException>(() => new CommandReceiptContent(1, null!));
     }
 
     // SQL Server ignores trailing spaces when it compares nvarchar, Npgsql refuses an unpaired
@@ -218,17 +220,22 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
             _ => "tenant\uDC00\uD800",
         };
 
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey(text, "publish", Guid.NewGuid())
-        );
-        Assert.Throws<ArgumentException>(() =>
-            new CommandReceiptKey("tenant", text, Guid.NewGuid())
-        );
+        Assert.Equal("scopeKey", KeyRejection(text, "publish"));
+        Assert.Equal("operation", KeyRejection("tenant", text));
         Assert.Equal(
             " leading\uD83D\uDE00",
             new CommandReceiptKey(" leading\uD83D\uDE00", "publish ok", Guid.NewGuid()).ScopeKey
         );
     }
+
+    // The exact type and the parameter the key names, so a refusal of the other field or for
+    // another reason cannot pass.
+    private static string? KeyRejection(string scopeKey, string operation) =>
+        Assert
+            .Throws<ArgumentException>(() =>
+                new CommandReceiptKey(scopeKey, operation, Guid.NewGuid())
+            )
+            .ParamName;
 
     private static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
 
