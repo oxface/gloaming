@@ -4,9 +4,9 @@ Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher`, 
 storage-neutral [outbox and inbox role contracts](#role-contracts) with the
 [dispatch and processing sequences](#dispatch-and-processing-sequences) the database packages
 derive, and their native trace/metric instrumentation. The only package dependency is
-[Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission; logging uses the
-`ILogger` abstraction in the .NET shared framework. No EF, hosting, transport, tenancy, actor
-identity or event-sourcing dependency.
+[Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission; logging and
+registration use the `ILogger` and dependency injection abstractions in the .NET shared
+framework. No EF, hosting, transport, tenancy, actor identity or event-sourcing dependency.
 
 It also holds the storage-neutral runner contract of
 [durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`, `WorkflowKey`,
@@ -98,7 +98,8 @@ Constructing or registering a PostgreSQL, SQL Server or SQLite store validates o
 identity and options: no model is inspected, no database is queried, no connection is opened,
 no worker starts and no table is created. Enqueue checks the caller's transaction, and dispatch
 the open connection, at operation time; both discover database and schema availability through
-their actual SQL. DI is optional, and this package registers nothing.
+their actual SQL. DI is optional: nothing is registered unless the consumer calls a registration
+method.
 
 Each storage package's registration methods bind one scoped role apiece: an inbox-only module
 needs no outbox table or publisher, and dead-letter readers need no producer, worker or handler.
@@ -108,9 +109,25 @@ global `IMessagePublisher`. The processor registration resolves one optional
 `IInboxFailurePolicy<TStore>` for every subscription of the store and a logger; the processor
 calls the policy after a handler or completion failure and successful rollback to the
 savepoint. A second dispatcher or processor registration for the same store throws
-`InvalidOperationException`. Invalid table names and options throw at registration. The optional
-[hosting package](../Gloaming.Messaging.Hosting/README.md) supplies workers and the DI
-registration of handlers and failure policies.
+`InvalidOperationException`. Invalid table names and options throw at registration.
+
+This package provides the registration methods for the consumer's handlers and failure
+policies, so a module that owns one references no worker package:
+
+```csharp
+using Gloaming.Messaging;
+
+services.AddInboxHandler<RenderDbContext, RenderExportHandler>("rendering.jobs");
+services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
+services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
+```
+
+Each registers one scoped service: the handler under its subscription key with native keyed DI,
+each policy once for its store. A second policy for the same store, or a second handler for the
+same store and subscription, throws `InvalidOperationException`. The optional
+[hosting package](../Gloaming.Messaging.Hosting/README.md) supplies the workers that resolve
+the handler; a consumer's own loop resolves it from each attempt's scope with
+`GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey)`.
 
 ### Dispatch and processing sequences
 
