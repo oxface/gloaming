@@ -115,6 +115,16 @@ one of the caller's own on that connection that has not captured feed rows; othe
 string's `Command Timeout`. An EF context's command timeout does not apply to it, so a consumer
 that bounds both sets both.
 
+A reducer must not end the turn's transaction, and on PostgreSQL the turn cannot always tell:
+Npgsql keeps an ended transaction's connection and reuses the transaction object for the next
+transaction begun on it. A reducer that commits or rolls back fails the checkpoint statement with
+Npgsql's `Transaction is already completed`. When a reducer commits and begins another transaction
+on the connection, the turn returns `Applied`, and the caller's commit then commits the checkpoint
+apart from the output already committed. The
+[EF projection runner](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
+refuses a reducer that commits or rolls back with its own message, but it cannot detect one that
+ends the transaction and natively begins another on the connection either.
+
 A transaction advisory lock per feed, projection and generation excludes competing turns and the
 same generation's activation; a competitor returns `Busy` at once, and a hash collision can cause
 extra `Busy` results. There is no FIFO. A running turn does not block source writers. Activation

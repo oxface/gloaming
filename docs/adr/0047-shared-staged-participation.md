@@ -29,8 +29,8 @@ One public extension API for capability authors owns those mechanics:
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` in `Gloaming.EntityFrameworkCore`, documented
 in [its README](../../src/Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Every capability that stages through it already references that package for its save
-coordinator registration; the committed feed references it for the transaction check alone. The
-API guarantees:
+coordinator registration; the committed feed's EF projection runner references it for the
+transaction check alone. The API guarantees:
 
 - **Lease-bound association.** `StagedParticipation<TProposal>.For` returns the state of the
   context's current lease and replaces the state an earlier lease left, so evidence never

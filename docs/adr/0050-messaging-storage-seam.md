@@ -329,8 +329,8 @@ Every package that issues raw SQL follows these rules:
 
 1. **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s.
    Driver types appear only where the base API cannot express the need: error codes (rule 4),
-   and PostgreSQL mechanisms such as RLS and the feed, where `NpgsqlCommand` and
-   `NpgsqlDbType` are legitimate.
+   and PostgreSQL mechanisms such as RLS, where `NpgsqlCommand` and `NpgsqlDbType` are
+   legitimate.
 2. **One timeout rule.** Storage never sets `CommandTimeout`, so every command inherits the
    driver's connection-string default (`Command Timeout` in Npgsql and SqlClient, `Default
    Timeout` in Microsoft.Data.Sqlite). Commands that EF itself issues, such as a projection's
@@ -369,17 +369,28 @@ Every package that issues raw SQL follows these rules:
    (PostgreSQL and SQL Server intake and processing require `ReadCommitted`; SQLite takes the
    write lock with its first statement).
 
-RLS (`Gloaming.Persistence.EntityFrameworkCore.Postgres`) and the event feed are PostgreSQL
-mechanisms by nature, so both keep `NpgsqlCommand` and bind `NpgsqlDbType` where a value needs
-it. Each builds every command it issues through one internal helper that sets no
-`CommandTimeout` (`RlsCommands.Command`, `FeedStorage.Command`) and quotes through one function
-(`RlsCommands.Quote`, `FeedStorage.Quote`). RLS policy deployment
-(`TenantRowSecurityInventory.ApplyAsync`) runs its DDL through that helper, not EF raw SQL, so
-EF's command interceptors and logging don't see it. The feed's reads and checkpoint statements
-take the driver's timeout, which matters to a consumer who sets
-only EF's timeout; a projection's output save through `SaveChanges` and any EF work in the
-consumer's callback keep EF's. Neither package classifies database errors. The `DbCommand`
-parameters in RLS belong to EF command-interceptor overrides; the package constructs none.
+RLS (`Gloaming.Persistence.EntityFrameworkCore.Postgres`) is a PostgreSQL mechanism by nature,
+so it keeps `NpgsqlCommand` and binds `NpgsqlDbType` where a value needs it. It builds every
+command it issues through one internal helper that sets no `CommandTimeout`
+(`RlsCommands.Command`) and quotes through one function (`RlsCommands.Quote`). RLS policy
+deployment (`TenantRowSecurityInventory.ApplyAsync`) runs its DDL through that helper, not EF raw
+SQL, so EF's command interceptors and logging don't see it. The `DbCommand` parameters in RLS
+belong to EF command-interceptor overrides; the package constructs none.
+
+The committed feed ([0028](0028-committed-feed-and-projection-generations.md)) follows the
+convention like Messaging storage: one EF-free package per database,
+`Gloaming.EventSourcing.Postgres` and `Gloaming.EventSourcing.Sqlite`, each building its commands
+from `DbConnection.CreateCommand()` with `DbParameter`s through one internal helper that sets no
+`CommandTimeout` (`PostgresFeedSql.Command`, `SqliteFeedSql.Command`) and quoting through one
+function (`PostgresFeedSql.Quote`, which calls `NpgsqlCommandBuilder.QuoteIdentifier`, and
+`SqliteFeedSql.Quote`). The PostgreSQL feed sets `DbType` on its text parameters and uses no
+`NpgsqlDbType`. Apart from that quoting, driver types appear only in each package's check that the
+caller's connection and transaction are its driver's (`NpgsqlConnection` and `NpgsqlTransaction`,
+`SqliteConnection` and `SqliteTransaction`).
+The feed's reads and checkpoint statements take the driver's timeout, which
+matters to a consumer who sets only EF's timeout; a projection's output save through
+`SaveChanges` in the EF projection runner and any EF work in the consumer's reducer keep EF's.
+Neither feed package classifies database errors.
 
 ### Provider test seam
 
@@ -483,7 +494,9 @@ and tested Dapper sample ([`samples/Dapper`](../../src/Gloaming.Messaging/sample
 is PostgreSQL-only.
 
 Out, each waiting for its own decision: row security on SQL Server, and due intents,
-contribution sets, recurrence and the event feed on SQL Server, on SQLite and without EF.
+contribution sets and recurrence on SQL Server, on SQLite and without EF. The event feed follows
+[0028](0028-committed-feed-and-projection-generations.md): an EF-free package on PostgreSQL and
+on SQLite, and none on SQL Server.
 
 ### Evidence
 
