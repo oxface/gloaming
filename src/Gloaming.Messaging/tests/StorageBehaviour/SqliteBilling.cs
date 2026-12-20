@@ -96,12 +96,12 @@ public static class SqliteBilling
             );
 
         public override IInboxProcessor<TStore> Processor(
-            Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null
         ) =>
             new SqliteInboxProcessor<TStore>(
                 SqliteBilling.Inbox,
                 new(TimeSpan.Zero),
-                failurePolicies
+                failurePolicy
             );
 
         public override async Task ExpireOutboxLeaseAsync(Guid messageId)

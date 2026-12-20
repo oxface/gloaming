@@ -11,7 +11,7 @@ A dead letter is the original retained row in a stopped state, not a second phys
 ```csharp
 services.AddPostgresInboxProcessor<RenderDbContext>(
     RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
-services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>("rendering.jobs");
+services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 ```
 
 Implement `IInboxFailurePolicy<TStore>.Decide(InboxFailure)`. Return either
@@ -23,7 +23,8 @@ The [rendering policy](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs
 classifies PostgreSQL serialization/deadlock failures and command conflicts. Its three-failure
 budget, delay and codes are consumer choices, not library defaults.
 
-The policy is scoped and keyed by store and subscription. It receives the original exception,
+The policy is scoped, and a store has one for all its subscriptions: a store with several
+subscriptions branches on `InboxFailure.SubscriptionKey`. It receives the original exception,
 subscription, retained envelope and proposed counts including this failure. Decide synchronously
 without I/O or business mutation, and return codes that follow the
 [failure-code rules](../Gloaming.Messaging/README.md#failure-codes). Invalid/null decisions and

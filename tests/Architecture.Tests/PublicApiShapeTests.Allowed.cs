@@ -82,18 +82,6 @@ public sealed partial class PublicApiShapeTests
             "R1 Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions.AddOutboxWorker<TStore>(services, options, openConnection) parameter openConnection: delegate"
         ] = HostingCard,
         [
-            "R1 Gloaming.Messaging.InboxProcessor<TStore>..ctor(options, failurePolicies, logger) parameter failurePolicies: delegate"
-        ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.Postgres.PostgresInboxProcessor<TStore>..ctor(table, options, failurePolicies, logger) parameter failurePolicies: delegate"
-        ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.SqlServer.SqlServerInboxProcessor<TStore>..ctor(table, options, failurePolicies, logger) parameter failurePolicies: delegate"
-        ] = HostingCard,
-        [
-            "R1 Gloaming.Messaging.Sqlite.SqliteInboxProcessor<TStore>..ctor(table, options, failurePolicies, logger) parameter failurePolicies: delegate"
-        ] = HostingCard,
-        [
             "R1 Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = Selector,
         [

@@ -100,9 +100,10 @@ Each storage package's registration methods bind one scoped role apiece: an inbo
 needs no outbox table or publisher, and dead-letter readers need no producer, worker or handler.
 The dispatcher registration resolves the scoped `TPublisher` (registered as scoped unless
 already registered), an optional `IOutboxFailurePolicy<TStore>` and a logger; it registers no
-global `IMessagePublisher`. The processor resolves the `IInboxFailurePolicy<TStore>` keyed by
-the subscription from its scope after a handler or completion failure and successful rollback to
-the savepoint. A second dispatcher or processor registration for the same store throws
+global `IMessagePublisher`. The processor registration resolves one optional
+`IInboxFailurePolicy<TStore>` for every subscription of the store and a logger; the processor
+calls the policy after a handler or completion failure and successful rollback to the
+savepoint. A second dispatcher or processor registration for the same store throws
 `InvalidOperationException`. Invalid table names and options throw at registration. The optional
 [hosting package](../Gloaming.Messaging.Hosting/README.md) supplies workers and the DI
 registration of handlers and failure policies.

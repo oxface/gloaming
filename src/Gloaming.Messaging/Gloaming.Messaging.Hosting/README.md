@@ -2,7 +2,7 @@
 
 `Gloaming.Messaging.Hosting` provides explicitly selected sequential workers around the callable
 roles in [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts), and the DI
-registration of keyed inbox handlers and failure policies. It depends on that package and native
+registration of keyed inbox handlers and of each store's failure policies. It depends on that package and native
 DI, Hosting and Logging abstractions. It has no EF, provider, transport, workflow,
 application-module or schema-discovery dependency. Enqueue-only applications and callers
 supplying their own execution loop do not need it.
@@ -41,12 +41,13 @@ only after committing. If the step throws, roll back or dispose the transaction 
 exception propagate. Do not catch and retry a commit failure inside the delegate.
 
 `AddInboxHandler<TStore,THandler>(subscriptionKey)`,
-`AddInboxFailurePolicy<TStore,TPolicy>(subscriptionKey)` and
+`AddInboxFailurePolicy<TStore,TPolicy>()` and
 `AddOutboxFailurePolicy<TStore,TPolicy>()` register scoped consumer code; a second registration
-for the same store, or store and subscription, throws `InvalidOperationException`. The inbox
-worker resolves the subscription's keyed handler and passes it to the processing step. A
-processor resolves the keyed failure policy for its subscription, and a dispatcher its store's
-policy.
+for the same store, or for a handler the same store and subscription, throws
+`InvalidOperationException`. The inbox worker resolves the subscription's keyed handler and
+passes it to the processing step. A processor resolves its store's one inbox failure policy,
+which branches on `InboxFailure.SubscriptionKey` when the store has several subscriptions, and a
+dispatcher its store's outbox policy.
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults.

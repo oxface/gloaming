@@ -60,12 +60,10 @@ public static class SqliteInboxServiceCollectionExtensions
     /// subscription's handler.</summary>
     /// <remarks>
     /// Each step runs in the caller's transaction and holds the database write lock from its first
-    /// statement until the caller commits. Does not start a worker or create tables. A subscription's
-    /// failure policy is the <see cref="IInboxFailurePolicy{TStore}"/> keyed by its subscription key.
-    /// The processor resolves it from its scope after a handler or completion failure and successful
-    /// rollback to the savepoint, not for an unreadable retained envelope. A container holds one
-    /// processor per store: a second registration for the same store throws rather than dropping its
-    /// options.
+    /// statement until the caller commits. Does not start a worker or create tables. The processor
+    /// resolves one <see cref="IInboxFailurePolicy{TStore}"/> for every subscription and a logger when
+    /// registered. A container holds one processor per store: a second registration for the same store
+    /// throws rather than dropping its options.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -97,8 +95,7 @@ public static class SqliteInboxServiceCollectionExtensions
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqliteInboxProcessor<TStore>(
             table,
             options,
-            subscriptionKey =>
-                provider.GetKeyedService<IInboxFailurePolicy<TStore>>(subscriptionKey),
+            provider.GetService<IInboxFailurePolicy<TStore>>(),
             provider.GetService<ILogger<SqliteInboxProcessor<TStore>>>()
         ));
         return services;

@@ -13,7 +13,7 @@ namespace Gloaming.Messaging;
 /// The caller begins the transaction, passes it with the subscription's handler and commits when a
 /// result returns. The step locks one delivery, sets a savepoint, calls the handler, then either
 /// marks the delivery processed or rolls back to the savepoint and records the failure. The object
-/// holds the options and policy lookup and opens no connection.
+/// holds the options and failure policy and opens no connection.
 /// </para>
 /// <para>
 /// Gloaming's database packages derive this class; it is not a supported extension point, and its
@@ -26,19 +26,20 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     private const string Savepoint = "gloaming_inbox_work";
 
     private readonly InboxProcessingOptions options;
-    private readonly Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies;
+    private readonly IInboxFailurePolicy<TStore>? failurePolicy;
     private readonly ILogger? logger;
 
     /// <summary>Called by a database package's processor; see the class remarks.</summary>
-    /// <param name="options">The default retry delay when a subscription has no failure policy.</param>
-    /// <param name="failurePolicies">Returns a subscription's failure policy, or null for the default
-    /// retry. The lookup receives the subscription key after a handler or completion failure and
-    /// successful rollback to the savepoint. Unreadable retained envelopes bypass the lookup.</param>
+    /// <param name="options">The default retry delay when there is no failure policy.</param>
+    /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
+    /// completion failures, or null to retry after <see cref="InboxProcessingOptions.RetryDelay"/>.
+    /// It is called after successful rollback to the savepoint, with the subscription key in
+    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>
     protected InboxProcessor(
         InboxProcessingOptions options,
-        Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies,
+        IInboxFailurePolicy<TStore>? failurePolicy,
         ILogger? logger
     )
     {
@@ -46,7 +47,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         MessagingStorageRules.AdmitProcessingOptions(options);
 
         this.options = options;
-        this.failurePolicies = failurePolicies;
+        this.failurePolicy = failurePolicy;
         this.logger = logger;
     }
 
@@ -295,22 +296,20 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         if (delivery is null)
             return new InboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
-        var policy = failurePolicies?.Invoke(subscriptionKey);
-        if (policy is null)
-            return new InboxFailureDecision.RetryAfter(
+        return failurePolicy is null
+            ? new InboxFailureDecision.RetryAfter(
                 options.RetryDelay,
                 MessagingFailureCodes.ProcessingFailed
-            );
-
-        return policy.Decide(
-            new InboxFailure(
-                subscriptionKey,
-                delivery,
-                failure,
-                checked(locked.FailureCount + 1),
-                checked(locked.FailuresSinceRedrive + 1)
             )
-        ) ?? throw new InvalidOperationException("An inbox failure policy returned no decision.");
+            : failurePolicy.Decide(
+                new InboxFailure(
+                    subscriptionKey,
+                    delivery,
+                    failure,
+                    checked(locked.FailureCount + 1),
+                    checked(locked.FailuresSinceRedrive + 1)
+                )
+            );
     }
 
     [LoggerMessage(

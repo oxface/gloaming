@@ -379,9 +379,7 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        var processor = harness.Processor(subscription =>
-            subscription == Subscription ? new DeadLetterEveryInboxFailure() : null
-        );
+        var processor = harness.Processor(new DeadLetterEveryInboxFailure());
         var handler = new InvoiceHandler(harness) { Failing = true };
         await using (var transaction = await harness.BeginAsync())
         {
@@ -474,6 +472,62 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
+    }
+
+    // A store has one inbox failure policy; it tells subscriptions apart by the key it receives.
+    [Fact]
+    public async Task OneInboxFailurePolicyClassifiesEachSubscriptionByItsKey()
+    {
+        await using var harness = await HarnessAsync();
+        string[] subscriptions = [Subscription, "billing.audit"];
+        await using (var transaction = await harness.BeginAsync())
+        {
+            foreach (string subscription in subscriptions)
+                await harness.Inbox.ReceiveAsync(
+                    transaction.Transaction,
+                    subscription,
+                    Incoming(),
+                    Token
+                );
+            await transaction.CommitAsync();
+        }
+
+        var processor = harness.Processor(new DeadLetterBySubscription());
+        var handler = new InvoiceHandler(harness) { Failing = true };
+        foreach (string subscription in subscriptions)
+        {
+            await using var transaction = await harness.BeginAsync();
+            Assert.Equal(
+                InboxProcessingResult.FailureRecorded,
+                await processor.ProcessNextAsync(
+                    transaction.Transaction,
+                    subscription,
+                    handler,
+                    Token
+                )
+            );
+            await transaction.CommitAsync();
+        }
+
+        await using (var transaction = await harness.BeginAsync())
+        {
+            foreach (string subscription in subscriptions)
+            {
+                var letter = Assert.Single(
+                    (
+                        await harness.InboxDeadLetters.ListAsync(
+                            transaction.Transaction,
+                            subscription,
+                            Producer,
+                            new(),
+                            Token
+                        )
+                    ).Items
+                );
+                Assert.Equal($"{subscription}.failed", letter.LastFailureCode);
+            }
+            await transaction.RollbackAsync();
+        }
     }
 
     private static async Task<object[]> ReadOutboxStateAsync(StorageHarness<TStore> harness)
@@ -597,5 +651,11 @@ public abstract partial class StorageBehaviour<TStore>
     {
         public InboxFailureDecision Decide(InboxFailure failure) =>
             new InboxFailureDecision.DeadLetter("billing.handler-failed");
+    }
+
+    private sealed class DeadLetterBySubscription : IInboxFailurePolicy<TStore>
+    {
+        public InboxFailureDecision Decide(InboxFailure failure) =>
+            new InboxFailureDecision.DeadLetter($"{failure.SubscriptionKey}.failed");
     }
 }

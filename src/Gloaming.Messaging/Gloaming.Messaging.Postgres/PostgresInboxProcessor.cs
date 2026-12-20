@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Postgres;
 /// <see cref="InboxProcessor{TStore}"/> holds the step; this class issues its PostgreSQL
 /// statements. The caller begins a ReadCommitted transaction, passes it with the subscription's
 /// handler and commits when a result returns. The object holds the table identity, options and
-/// policy lookup and opens no connection, so it can be constructed directly or registered with
+/// failure policy and opens no connection, so it can be constructed directly or registered with
 /// <see cref="PostgresInboxServiceCollectionExtensions.AddPostgresInboxProcessor{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
@@ -20,20 +20,21 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="PostgresMessagingSchema.CreateInboxTableSql"/>.</param>
-    /// <param name="options">The default retry delay when a subscription has no failure policy.</param>
-    /// <param name="failurePolicies">Returns a subscription's failure policy, or null for the default
-    /// retry. The lookup receives the subscription key after a handler or completion failure and
-    /// successful rollback to the savepoint. Unreadable retained envelopes bypass the lookup.</param>
+    /// <param name="options">The default retry delay when there is no failure policy.</param>
+    /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
+    /// completion failures, or null to retry after <see cref="InboxProcessingOptions.RetryDelay"/>.
+    /// It is called after successful rollback to the savepoint, with the subscription key in
+    /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>
     public PostgresInboxProcessor(
         StorageTable table,
         InboxProcessingOptions options,
-        Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null,
+        IInboxFailurePolicy<TStore>? failurePolicy = null,
         ILogger? logger = null
     )
-        : base(options, failurePolicies, logger)
+        : base(options, failurePolicy, logger)
     {
         this.table = PostgresSql.Quote(table);
     }

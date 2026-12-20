@@ -92,12 +92,12 @@ public static class SqlServerBilling
             );
 
         public override IInboxProcessor<TStore> Processor(
-            Func<string, IInboxFailurePolicy<TStore>?>? failurePolicies = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null
         ) =>
             new SqlServerInboxProcessor<TStore>(
                 SqlServerBilling.Inbox,
                 new(TimeSpan.Zero),
-                failurePolicies
+                failurePolicy
             );
 
         public override async Task ExpireOutboxLeaseAsync(Guid messageId)

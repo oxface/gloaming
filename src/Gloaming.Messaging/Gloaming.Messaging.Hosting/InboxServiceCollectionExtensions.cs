@@ -5,38 +5,35 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Hosting;
 
-/// <summary>Subscription-keyed inbox handler and failure-policy registration, and the optional inbox worker.</summary>
+/// <summary>Subscription-keyed inbox handler registration, the store's failure policy and the optional inbox worker.</summary>
 public static class InboxServiceCollectionExtensions
 {
-    /// <summary>Registers scoped consumer classification of one subscription's handler and completion failures;
-    /// omission retries them after the configured delay. Unreadable deliveries are dead-lettered either way.</summary>
+    /// <summary>Registers one scoped policy for every subscription of the store; omission retries
+    /// handler and completion failures after the configured delay. Unreadable deliveries are
+    /// dead-lettered either way.</summary>
+    /// <remarks>The policy receives the subscription key in <see cref="InboxFailure.SubscriptionKey"/>;
+    /// a store with several subscriptions branches on it.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <typeparam name="TPolicy">The consumer policy.</typeparam>
     /// <param name="services">The service collection.</param>
-    /// <param name="subscriptionKey">The subscription the policy classifies.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="InvalidOperationException">A policy is already registered for this store and subscription.</exception>
+    /// <exception cref="InvalidOperationException">A policy is already registered for this store.</exception>
     public static IServiceCollection AddInboxFailurePolicy<TStore, TPolicy>(
-        this IServiceCollection services,
-        string subscriptionKey
+        this IServiceCollection services
     )
         where TPolicy : class, IInboxFailurePolicy<TStore>
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
-
         if (
             services.Any(item =>
-                item.ServiceType == typeof(IInboxFailurePolicy<TStore>)
-                && item.IsKeyedService
-                && Equals(item.ServiceKey, subscriptionKey)
+                item.ServiceType == typeof(IInboxFailurePolicy<TStore>) && !item.IsKeyedService
             )
         )
             throw new InvalidOperationException(
-                "An inbox failure policy is already registered for this store/subscription."
+                "An inbox failure policy is already registered for this store."
             );
 
-        return services.AddKeyedScoped<IInboxFailurePolicy<TStore>, TPolicy>(subscriptionKey);
+        return services.AddScoped<IInboxFailurePolicy<TStore>, TPolicy>();
     }
 
     /// <summary>Registers one scoped handler; conflicting registrations reject rather than select arbitrarily.</summary>

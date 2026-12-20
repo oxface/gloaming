@@ -112,7 +112,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         };
         var services = Services(connection, handler);
         if (fault == "policy")
-            services.AddInboxFailurePolicy<InboxConsumer, ThrowingPolicy>("render");
+            services.AddInboxFailurePolicy<InboxConsumer, ThrowingPolicy>();
 
         services.AddInboxWorker<InboxConsumer>(
             "render",
