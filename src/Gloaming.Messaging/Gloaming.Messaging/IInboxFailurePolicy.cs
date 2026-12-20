@@ -1,7 +1,11 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Subscription-specific consumer classification and retry/stop policy.</summary>
-/// <remarks>Decide synchronously without I/O or business mutation. Invalid decisions/errors abort accounting.</remarks>
+/// <summary>The inbox store's consumer classification and retry/stop policy.</summary>
+/// <remarks>
+/// A store has one policy for all its subscriptions; a store with several subscriptions branches on
+/// <see cref="InboxFailure.SubscriptionKey"/>. Decide synchronously without I/O or business mutation.
+/// Invalid decisions/errors abort accounting.
+/// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
 public interface IInboxFailurePolicy<TStore>
 {
