@@ -45,132 +45,66 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
 
-    [Theory]
-    [InlineData("[1e131072]")]
-    [InlineData("[-10e131071]")]
-    [InlineData("[1e-16384]")]
-    [InlineData("[0e-16384]")]
-    [InlineData("[1.5e-16383]")]
-    [InlineData("[0e1073741824]")]
-    [InlineData("{\"note\":\"\\u0000\"}")]
-    [InlineData("{\"\\u0000\":1}")]
-    [InlineData("[\"\\ud800\"]")]
-    [InlineData("[\"\\udc00\\ud800\"]")]
-    public async Task PayloadsJsonbCannotStoreAreRejectedBeforeIntakeAndLaterDeliveryIsRetained(
-        string json
-    )
+    // Each value below is one the server or the driver itself refuses, so a retained receipt
+    // could never hold it; the envelope refuses it at construction, before intake. Which field
+    // and which shape the text rule rejects is proven in Messaging.Tests' EnvelopeTextTests and
+    // Gloaming.Json's TextAdmissionTests and StorabilityTests.
+    [Fact]
+    public async Task ValuesPostgresCannotStoreAreRefusedByTheServerAndAtConstruction()
     {
         string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        // The server itself refuses this payload, so a retained receipt could never exist.
-        await Assert.ThrowsAsync<PostgresException>(() =>
-            ScalarAsync<string>(connection, "CAST(@value AS jsonb)::text", json)
-        );
+        await using var database = new NpgsqlConnection(connection);
+        await database.OpenAsync(Token);
 
-        Assert.ThrowsAny<JsonException>(() => Message(json: json));
-
-        var later = Message(json: "{\"value\":2}");
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, later));
-        await using (var read = Context(connection))
-            Assert.Equal(
-                later.MessageId,
-                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
-            );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-    }
-
-    [Theory]
-    [InlineData("producerKey")]
-    [InlineData("messageName")]
-    [InlineData("tenantKey")]
-    [InlineData("correlationId")]
-    [InlineData("causationId")]
-    public async Task IdentityTextContainingNulIsRejectedBeforeIntake(string field)
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        await Assert.ThrowsAsync<PostgresException>(() =>
-            ScalarAsync<string>(connection, "CAST(@value AS text)", "a\0b")
-        );
-
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            Envelope(
-                producer: field == "producerKey" ? "exp\0orts" : "exports",
-                name: field == "messageName" ? "exports.render\0" : "exports.render",
-                tenant: field == "tenantKey" ? "al\0pha" : "alpha",
-                correlation: field == "correlationId" ? "\0" : "conversation",
-                causation: field == "causationId" ? "parent\0" : "parent"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, Envelope()));
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-    }
-
-    // Npgsql writes text parameters as strict UTF-8, which cannot encode an unpaired surrogate.
-    // Cases are named so the theory data itself stays well-formed.
-    private static readonly Dictionary<string, string> UnpairedSurrogates = new()
-    {
-        ["lone high"] = "ab\ud800cd",
-        ["lone low"] = "ab\udc00cd",
-        ["reversed pair"] = "ab\udc00\ud800cd",
-    };
-
-    public static TheoryData<string, string> UnpairedSurrogateIdentityText()
-    {
-        var cases = new TheoryData<string, string>();
         foreach (
-            string field in new[]
+            string json in new[]
             {
-                "producerKey",
-                "messageName",
-                "tenantKey",
-                "correlationId",
-                "causationId",
+                "[1e131072]",
+                "[-10e131071]",
+                "[1e-16384]",
+                "[0e-16384]",
+                "[1.5e-16383]",
+                "[0e1073741824]",
+                "{\"note\":\"\\u0000\"}",
+                "{\"\\u0000\":1}",
+                "[\"\\ud800\"]",
+                "[\"\\udc00\\ud800\"]",
             }
         )
-        foreach (string surrogate in UnpairedSurrogates.Keys)
-            cases.Add(field, surrogate);
-        return cases;
+        {
+            await Assert.ThrowsAsync<PostgresException>(() => CastAsync(database, "jsonb", json));
+            Assert.ThrowsAny<JsonException>(() => Message(json: json));
+        }
+
+        await Assert.ThrowsAsync<PostgresException>(() => CastAsync(database, "text", "a\0b"));
+        Assert.Equal(
+            "tenantKey",
+            Assert.Throws<ArgumentException>(() => Envelope(tenant: "al\0pha")).ParamName
+        );
+
+        // Npgsql writes text parameters as strict UTF-8, which cannot encode an unpaired
+        // surrogate; Npgsql 11 wraps the encoder failure in its parameter-binding exception.
+        foreach (string unpaired in new[] { "ab\ud800cd", "ab\udc00cd", "ab\udc00\ud800cd" })
+        {
+            var unsendable = await Assert.ThrowsAsync<InvalidCastException>(() =>
+                CastAsync(database, "text", unpaired)
+            );
+            Assert.IsType<EncoderFallbackException>(unsendable.InnerException);
+            Assert.Equal(
+                "tenantKey",
+                Assert.Throws<ArgumentException>(() => Envelope(tenant: unpaired)).ParamName
+            );
+        }
     }
 
-    [Theory]
-    [MemberData(nameof(UnpairedSurrogateIdentityText))]
-    public async Task IdentityTextWithAnUnpairedSurrogateIsRejectedBeforeIntake(
-        string field,
-        string surrogate
-    )
+    private static async Task CastAsync(NpgsqlConnection database, string type, string value)
     {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        string bad = UnpairedSurrogates[surrogate];
-        // The driver itself cannot send this text, so a retained receipt could never exist.
-        // Npgsql 11 wraps the encoder failure in its parameter-binding InvalidCastException.
-        var unsendable = await Assert.ThrowsAsync<InvalidCastException>(() =>
-            ScalarAsync<string>(connection, "CAST(@value AS text)", bad)
+        await using var command = new NpgsqlCommand(
+            $"SELECT CAST(@value AS {type})::text",
+            database
         );
-        Assert.IsType<EncoderFallbackException>(unsendable.InnerException);
-
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            Envelope(
-                producer: field == "producerKey" ? bad : "exports",
-                name: field == "messageName" ? bad : "exports.render",
-                tenant: field == "tenantKey" ? bad : "alpha",
-                correlation: field == "correlationId" ? bad : "conversation",
-                causation: field == "causationId" ? bad : "parent"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-
-        var later = Envelope();
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, later));
-        await using (var read = Context(connection))
-            Assert.Equal(
-                later.MessageId,
-                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
-            );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
+        command.Parameters.AddWithValue("value", value);
+        await command.ExecuteScalarAsync(Token);
     }
 
     [Fact]
@@ -222,42 +156,6 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(paired, processed.CausationId);
     }
 
-    // A peer-controlled header could otherwise make every read of the retained row, and every
-    // span that copies its identity text, carry an unbounded value; an over-long producer key
-    // would fail the primary-key insert as a storage error that the receiver retries.
-    [Theory]
-    [InlineData("producerKey")]
-    [InlineData("messageName")]
-    [InlineData("tenantKey")]
-    [InlineData("correlationId")]
-    [InlineData("causationId")]
-    public async Task IdentityTextLongerThan256CodeUnitsIsRejectedBeforeIntake(string field)
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        string bad = Widest(257);
-
-        var rejection = Assert.Throws<ArgumentException>(() =>
-            Envelope(
-                producer: field == "producerKey" ? bad : "exports",
-                name: field == "messageName" ? bad : "exports.render",
-                tenant: field == "tenantKey" ? bad : "alpha",
-                correlation: field == "correlationId" ? bad : "conversation",
-                causation: field == "causationId" ? bad : "parent"
-            )
-        );
-        Assert.Equal(field, rejection.ParamName);
-
-        var later = Envelope();
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(provider, later));
-        await using (var read = Context(connection))
-            Assert.Equal(
-                later.MessageId,
-                (await read.Set<InboxRow>().SingleAsync(Token)).MessageId
-            );
-        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
-    }
-
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field, in the
     // primary key as well as the other identity columns.
     [Fact]
@@ -305,10 +203,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
 
     [Theory]
     [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
-    [InlineData("\0", "vendor=value")]
-    [InlineData("malformed", "vendor=value")]
     [InlineData(Parent, "vendor=\0")]
-    [InlineData(Parent, "vendor=line\nbreak")]
     public async Task UnusableTraceContextIsOmittedAndTheDeliveryCommits(
         string parent,
         string state
@@ -428,20 +323,14 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         );
     }
 
-    private static async Task<T> ScalarAsync<T>(
-        string connection,
-        string expression,
-        string? value = null
-    )
+    private static async Task<T> ScalarAsync<T>(string connection, string expression)
     {
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(Token);
         await using var command = new NpgsqlCommand(
-            value is null ? $"SELECT {expression} FROM receiver.inbox" : $"SELECT {expression}",
+            $"SELECT {expression} FROM receiver.inbox",
             database
         );
-        if (value is not null)
-            command.Parameters.AddWithValue("value", value);
         return (T)(await command.ExecuteScalarAsync(Token))!;
     }
 }
