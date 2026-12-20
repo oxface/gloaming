@@ -218,6 +218,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             if (commit == "rejected")
                 await second.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
             await WaitAsync(() => Task.FromResult(WorkerErrors(logs).Length > 0));
             failed = WorkerErrors(logs)[0];
             Assert.False(worker.ExecuteTask!.IsCompleted);
@@ -235,6 +236,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             );
         else
             Assert.Same(lostCommit.Failure, failed.Exception);
+
         Assert.Equal("render", failed.Values["SubscriptionKey"]);
         Assert.Empty(logs.Critical());
         if (commit == "rejected")
@@ -412,6 +414,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         );
         foreach (var service in Services(connection, handler))
             builder.Services.Add(service);
+
         var polling = new WorkerPollingOptions(
             TimeSpan.FromMilliseconds(10),
             TimeSpan.FromMilliseconds(100)

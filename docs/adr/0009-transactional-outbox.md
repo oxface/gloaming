@@ -87,15 +87,20 @@ The optional sequential worker invokes the same operation in fresh scopes; it ap
 migrations, activates no producer publication and discovers no modules. After `FailureRecorded` or
 `ClaimLost` it polls at once, as the recorded delay holds back that message, not the lane. On
 either exception it logs a critical diagnostic naming the MessageId, waits its failure delay and
-polls again in a fresh scope, as after any other exception: the message keeps its lease until
-expiry, and other messages and the host's other workers keep running. A worker that stopped
-instead would widen one database's fault to every worker in a modular host without making the
-outcome any more certain. The cost is containment: while completion stays broken, each attempt
-publishes the next eligible message and leaves it leased, so the backlog is published and, after
-each lease expiry, published again, without consuming failure budgets, as a supervisor
-restarting the host would. Only a failure to resolve the worker's services or to dispose an
-attempt's scope faults it; native `HostOptions.BackgroundServiceExceptionBehavior` governs the
-host then, and the library sets no host-wide option.
+polls again in a fresh scope, as after any other exception: unless the unconfirmed write
+committed after all, the message keeps its lease until expiry, and the host's other workers keep
+running. A worker that stopped instead would widen one database's fault to every worker in a
+modular host without making the outcome any more certain. The cost is containment: while
+completion stays broken, each attempt claims the eligible message due first, publishes it and
+leaves it leased. Later attempts reach the messages behind it only while the earlier leases are
+live; once a lease expires, that message is due first again and is published again. The worker
+therefore cycles over the first-due messages it can claim within one lease duration, about one
+per failure delay, and the messages behind them wait; when the failure delay is at least the
+lease duration, every attempt republishes the first-due message and nothing behind it is
+published. No failure budget is consumed, as with a supervisor restarting the host. Only a
+failure to resolve the worker's services or to dispose an attempt's scope faults it; native
+`HostOptions.BackgroundServiceExceptionBehavior` governs the host then, and the library sets no
+host-wide option.
 
 ### Dead letters and operator retry
 

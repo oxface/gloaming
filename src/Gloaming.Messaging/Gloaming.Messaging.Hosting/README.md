@@ -115,8 +115,9 @@ metadata. None of these establishes that an external publisher rejected the mess
 no consecutive-fault limit: while accounting or completion stays broken, the worker logs one
 critical entry per attempt, `FailureDelay` apart, and alerting on it is the consumer's.
 Requested shutdown ends the worker without a fault, after any completion or failure accounting
-already under way; an attempt that throws during shutdown is still logged. See
-[outbox recovery](../docs/outbox-recovery.md) and
+already under way. An `OperationCanceledException` once shutdown is requested ends the worker
+without a log entry; any other exception an attempt throws during shutdown, the three above
+included, is still logged. See [outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees and repair steps.
 
 Cooperative cancellation reaches the operation and prevents subsequent attempts. A
