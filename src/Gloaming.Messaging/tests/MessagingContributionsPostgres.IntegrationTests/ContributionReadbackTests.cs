@@ -289,11 +289,7 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
     private async Task<string> SetupAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         await WriteAsync(connection, database =>
         {
@@ -333,18 +329,10 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
     private static ContributionValue Value(string contributor) =>
         new("consumer.content", 1, JsonSerializer.SerializeToElement(new { contributor }));
 
-    private static async Task<T> WriteAsync<T>(
+    private static Task<T> WriteAsync<T>(
         string connection,
         Func<ReadbackDatabase, Task<T>> operation
-    )
-    {
-        await using var database = Open(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        T result = await operation(database);
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return result;
-    }
+    ) => ContributionProof.WriteAsync(Open(connection), operation);
 
     // Digest of the whole retained set row, so a refused operation leaves every column unchanged.
     private static async Task<string> RetainedAsync(string connection)
@@ -366,23 +354,12 @@ public sealed class ContributionReadbackTests(PostgreSqlFixture postgres)
         Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
     }
 
-    // The registered guards resolve no scoped service, so one provider serves every context.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresContributions<ReadbackDatabase>()
-        .BuildServiceProvider();
-
     // The module's outbox, created from the storage DDL beside the EF schema.
     private static readonly StorageTable OutboxTable = new("readback", "outbox");
     private static readonly PostgresOutbox<ReadbackDatabase> Outbox = new(OutboxTable);
 
-    // Each context gets its own options, and so its own save coordinator.
     private static ReadbackDatabase Open(string connection) =>
-        new(
-            new DbContextOptionsBuilder<ReadbackDatabase>()
-                .UseNpgsql(connection)
-                .ConfigureGloamingCapabilities<ReadbackDatabase>(Capabilities)
-                .Options
-        );
+        new(ContributionProof.Options<ReadbackDatabase>(connection));
 
     private sealed class ReadbackDatabase(DbContextOptions<ReadbackDatabase> options)
         : DbContext(options)

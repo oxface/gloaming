@@ -34,11 +34,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public async Task MaximumPayloadDepthSurvivesRetainedDefinitionAndCompletion()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         string json = new string('[', 64) + "1" + new string(']', 64);
         using var document = JsonDocument.Parse(json);
@@ -176,11 +172,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public async Task RetainedOutcomeEnvelopesKeepTheirStoredPropertyNames()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         var signal = new OutgoingMessage(
             SignalId,
@@ -719,11 +711,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public async Task ARetainedNoticeBeyondTheBudgetIsRefusedAtRegistration(string notice)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         using var over = JsonDocument.Parse(Text(JsonAdmission.DefaultMaximumBytes + 1));
         OutgoingMessage Notice(Guid id, string kind) =>
@@ -762,11 +750,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     public async Task ANoticeJustWithinTheBudgetIsEnqueuedWithoutTheRenderedWhitespace(bool timeout)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         const string prefix = """{"note":"a, b: \"c d\" \\ e","items":[""";
         int remaining = JsonAdmission.DefaultMaximumBytes - 1 - prefix.Length - "]}".Length;
@@ -939,11 +923,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
-        await using (var database = Open(connection))
-        {
-            await database.Database.EnsureCreatedAsync(Token);
-            await database.CreateOutboxAsync(OutboxTable, Token);
-        }
+        await ContributionProof.CreateAsync(Open(connection), OutboxTable);
 
         await WriteAsync(connection, database =>
         {
@@ -1000,12 +980,6 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         SeparateOutboxTable
     );
 
-    // The registered guards resolve no scoped service, so one provider serves every context.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresContributions<ContributionDatabase>()
-        .BuildServiceProvider();
-
-    // Each context gets its own options, and so its own save coordinator.
     private static ContributionDatabase Open(
         string connection,
         params IInterceptor[] interceptors
@@ -1015,15 +989,7 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
         string connection,
         QueryTrackingBehavior tracking,
         params IInterceptor[] interceptors
-    ) =>
-        new(
-            new DbContextOptionsBuilder<ContributionDatabase>()
-                .UseNpgsql(connection)
-                .UseQueryTrackingBehavior(tracking)
-                .AddInterceptors(interceptors)
-                .ConfigureGloamingCapabilities<ContributionDatabase>(Capabilities)
-                .Options
-        );
+    ) => new(ContributionProof.Options<ContributionDatabase>(connection, tracking, interceptors));
 
     private static Task<ContributionResult> AddAsync(
         string connection,
@@ -1059,19 +1025,11 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             tracking
         );
 
-    private static async Task<T> WriteAsync<T>(
+    private static Task<T> WriteAsync<T>(
         string connection,
         Func<ContributionDatabase, Task<T>> operation,
         QueryTrackingBehavior tracking = QueryTrackingBehavior.TrackAll
-    )
-    {
-        await using var database = Open(connection, tracking);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        T result = await operation(database);
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return result;
-    }
+    ) => ContributionProof.WriteAsync(Open(connection, tracking), operation);
 
     private static Task<int> SaveAsync(
         ContributionDatabase database,
@@ -1122,30 +1080,13 @@ public sealed class ContributionTests(PostgreSqlFixture postgres)
             await Task.Delay(25, deadline.Token);
     }
 
-    private static readonly ServiceProvider SeparateCapabilities = new ServiceCollection()
-        .AddPostgresContributions<SeparateDatabase>()
-        .BuildServiceProvider();
-
     private static SeparateDatabase OpenSeparate(string connection) =>
-        new(
-            new DbContextOptionsBuilder<SeparateDatabase>()
-                .UseNpgsql(connection)
-                .ConfigureGloamingCapabilities<SeparateDatabase>(SeparateCapabilities)
-                .Options
-        );
+        new(ContributionProof.Options<SeparateDatabase>(connection));
 
-    private static async Task<T> WriteSeparateAsync<T>(
+    private static Task<T> WriteSeparateAsync<T>(
         string connection,
         Func<SeparateDatabase, Task<T>> operation
-    )
-    {
-        await using var database = OpenSeparate(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        T result = await operation(database);
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return result;
-    }
+    ) => ContributionProof.WriteAsync(OpenSeparate(connection), operation);
 
     // The same provided tables in another schema of the same database.
     private sealed class SeparateDatabase(DbContextOptions<SeparateDatabase> options)
