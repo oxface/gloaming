@@ -284,14 +284,22 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var services = Services(connection, handler);
         services.AddDbContext<InboxConsumer>(options => options.AddInterceptors(accounting));
         if (worker)
+        {
             services.AddScoped<
                 IInboxTransactionSource<InboxConsumer>,
                 EfInboxTransactionSource<InboxConsumer>
             >();
-        services.AddInboxWorker<InboxConsumer>(
-            "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
-        );
+            services.AddInboxWorker<InboxConsumer>(
+                "render",
+                new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            );
+        }
+        else
+        {
+            Assert.DoesNotContain(services, service =>
+                service.ServiceType == typeof(IHostedService)
+            );
+        }
 
         await using var provider = services.BuildServiceProvider();
         var original = Message();
