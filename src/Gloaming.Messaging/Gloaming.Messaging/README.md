@@ -154,8 +154,10 @@ package keeps its own SQL, locking and fences, and the rules never call back int
 - `DeadLetterPageRequest.Admit` validates a dead-letter page query and its continuation before
   any database work, against the
   [dead-letter query contract](../docs/outbox-recovery.md#dead-letter-queries). The store reads
-  at most `ReadLimit` rows after `After` in that order, and `Page` returns the page and its
-  continuation. Each storage package keeps its own paging SQL.
+  at most `ReadLimit` rows strictly after the `After` position (a `DeadLetterPosition`) in that
+  order, and `Page` returns them as a `DeadLetterPage<TItem>` with its continuation, reading the
+  last item's position through `IDeadLetter`, which `InboxDeadLetter` and `OutboxDeadLetter`
+  implement. Each storage package keeps its own paging SQL.
 - `MessagingStorageRules` admits a store's options before any database work:
   `AdmitDispatchOptions` (positive lease, nonnegative retry delay, and route keys that are null
   or a nonempty collection with no null or blank entry, copied so later changes to the caller's

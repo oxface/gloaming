@@ -59,14 +59,8 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
 
         await using var command = Lane(transaction, routeKey);
         command.CommandText = DeadLetterPager.Page(command, request, Columns, table, LaneFilter);
-        var (items, next) = await DeadLetterPager.ReadAsync(
-            command,
-            request,
-            Read,
-            item => (item.DeadLetteredAt, item.MessageId),
-            cancellationToken
-        );
-        return new(items, next);
+        var page = await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
+        return new(page.Items, page.NextCursor);
     }
 
     /// <inheritdoc />

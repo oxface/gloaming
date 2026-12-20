@@ -32,4 +32,4 @@ public sealed record InboxDeadLetter(
     DateTimeOffset LastFailedAt,
     long RedriveCount,
     DateTimeOffset? LastRedrivenAt
-);
+) : IDeadLetter;

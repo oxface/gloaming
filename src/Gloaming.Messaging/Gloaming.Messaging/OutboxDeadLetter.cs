@@ -30,4 +30,4 @@ public sealed record OutboxDeadLetter(
     DateTimeOffset LastFailedAt,
     long RedriveCount,
     DateTimeOffset? LastRedrivenAt
-);
+) : IDeadLetter;

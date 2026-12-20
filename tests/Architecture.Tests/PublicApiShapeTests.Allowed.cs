@@ -73,16 +73,6 @@ public sealed partial class PublicApiShapeTests
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
         // Gloaming.Messaging.*
         [
-            "R1 Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(observed, position) parameter position: delegate"
-        ] = HostingCard,
-        ["R2 Gloaming.Messaging.DeadLetterPageRequest.After: tuple"] = HostingCard,
-        [
-            "R2 Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(observed, position) parameter position: tuple"
-        ] = HostingCard,
-        [
-            "R2 Gloaming.Messaging.DeadLetterPageRequest.Page<TItem>(observed, position) return: tuple"
-        ] = HostingCard,
-        [
             "R1 Gloaming.Messaging.EntityFrameworkCore.EfMessaging.ProcessInTransactionAsync<TContext>(services, step, cancellationToken) parameter step: delegate"
         ] = HostingCard,
         [

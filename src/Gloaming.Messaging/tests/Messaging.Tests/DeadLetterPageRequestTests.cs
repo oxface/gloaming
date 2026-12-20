@@ -6,11 +6,11 @@ public sealed class DeadLetterPageRequestTests
 {
     private static readonly StorageTable Outbox = new("billing", "outbox");
 
-    private static readonly (DateTimeOffset DeadLetteredAt, Guid MessageId)[] Rows =
+    private static readonly Row[] Rows =
     [
-        (new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero), Guid.NewGuid()),
-        (new DateTimeOffset(2026, 12, 17, 9, 0, 1, TimeSpan.Zero), Guid.NewGuid()),
-        (new DateTimeOffset(2026, 12, 17, 9, 0, 2, TimeSpan.Zero), Guid.NewGuid()),
+        new(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero), Guid.NewGuid()),
+        new(new DateTimeOffset(2026, 12, 17, 9, 0, 1, TimeSpan.Zero), Guid.NewGuid()),
+        new(new DateTimeOffset(2026, 12, 17, 9, 0, 2, TimeSpan.Zero), Guid.NewGuid()),
     ];
 
     [Fact]
@@ -20,15 +20,18 @@ public sealed class DeadLetterPageRequestTests
         Assert.Equal(3, first.ReadLimit);
         Assert.Null(first.After);
 
-        var (items, continuation) = first.Page(Rows, row => row);
+        var (items, continuation) = first.Page(Rows);
         Assert.Equal(Rows[..2], items);
         Assert.NotNull(continuation);
 
         var second = Admit(after: continuation);
-        Assert.Equal(Rows[1], second.After);
+        Assert.Equal(
+            new DeadLetterPosition(Rows[1].DeadLetteredAt, Rows[1].MessageId),
+            second.After
+        );
         Assert.Equal("review", second.FailureCode);
 
-        var (last, end) = second.Page(Rows[2..], row => row);
+        var (last, end) = second.Page(Rows[2..]);
         Assert.Equal(Rows[2..], last);
         Assert.Null(end);
     }
@@ -41,7 +44,7 @@ public sealed class DeadLetterPageRequestTests
     [InlineData("code")]
     public void AContinuationFromAnotherQueryIsRejected(string change)
     {
-        string continuation = Admit(after: null).Page(Rows, row => row).Continuation!;
+        string continuation = Admit(after: null).Page(Rows).NextCursor!;
 
         var rejection = Assert.Throws<ArgumentException>(() =>
             DeadLetterPageRequest.Admit(
@@ -104,19 +107,19 @@ public sealed class DeadLetterPageRequestTests
     [Fact]
     public void APositionIsEncodedInUtc()
     {
-        var local = (
+        var local = new Row(
             new DateTimeOffset(2026, 12, 17, 11, 0, 0, TimeSpan.FromHours(2)),
             Guid.NewGuid()
         );
-        string continuation = Admit(after: null)
-            .Page([local, local, local], row => row)
-            .Continuation!;
+        string continuation = Admit(after: null).Page([local, local, local]).NextCursor!;
 
         var after = Admit(continuation).After!.Value;
         Assert.Equal(TimeSpan.Zero, after.DeadLetteredAt.Offset);
-        Assert.Equal(local.Item1, after.DeadLetteredAt);
+        Assert.Equal(local.DeadLetteredAt, after.DeadLetteredAt);
     }
 
     private static DeadLetterPageRequest Admit(string? after) =>
         DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], 2, "review", after);
+
+    private sealed record Row(DateTimeOffset DeadLetteredAt, Guid MessageId) : IDeadLetter;
 }

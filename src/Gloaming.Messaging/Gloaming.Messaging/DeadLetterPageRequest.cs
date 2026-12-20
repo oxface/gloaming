@@ -28,7 +28,7 @@ public sealed class DeadLetterPageRequest
         string scope,
         int pageSize,
         string? failureCode,
-        (DateTimeOffset DeadLetteredAt, Guid MessageId)? after
+        DeadLetterPosition? after
     )
     {
         this.scope = scope;
@@ -50,7 +50,7 @@ public sealed class DeadLetterPageRequest
 
     /// <summary>The position of the previous page's last item, which this page starts strictly after,
     /// or null for the first page. Its time is in UTC.</summary>
-    public (DateTimeOffset DeadLetteredAt, Guid MessageId)? After { get; }
+    public DeadLetterPosition? After { get; }
 
     /// <summary>Validates one dead-letter query and decodes its continuation, without database
     /// work.</summary>
@@ -93,39 +93,40 @@ public sealed class DeadLetterPageRequest
             scope,
             pageSize,
             failureCode,
-            cursor is null ? null : (cursor.DeadLetteredAt, cursor.MessageId)
+            cursor is null ? null : new DeadLetterPosition(cursor.DeadLetteredAt, cursor.MessageId)
         );
     }
 
     /// <summary>Turns the rows read for this request into one page.</summary>
     /// <typeparam name="TItem">The store's dead-letter item.</typeparam>
     /// <param name="observed">The rows read in order, at most <see cref="ReadLimit"/>.</param>
-    /// <param name="position">Reads an item's dead-letter time and message id.</param>
     /// <returns>At most <see cref="PageSize"/> items, and a continuation after the last of them when
     /// another row was read, otherwise null.</returns>
-    public (TItem[] Items, string? Continuation) Page<TItem>(
-        IReadOnlyList<TItem> observed,
-        Func<TItem, (DateTimeOffset DeadLetteredAt, Guid MessageId)> position
-    )
+    public DeadLetterPage<TItem> Page<TItem>(IReadOnlyList<TItem> observed)
+        where TItem : IDeadLetter
     {
         ArgumentNullException.ThrowIfNull(observed);
-        ArgumentNullException.ThrowIfNull(position);
 
         var items = observed.Take(PageSize).ToArray();
         if (observed.Count <= PageSize)
-            return (items, null);
+            return new(items, null);
 
-        var (deadLetteredAt, messageId) = position(items[^1]);
+        var last = items[^1];
         string continuation = Convert
             .ToBase64String(
                 JsonSerializer.SerializeToUtf8Bytes(
-                    new Cursor(Version, scope, deadLetteredAt.ToUniversalTime(), messageId)
+                    new Cursor(
+                        Version,
+                        scope,
+                        last.DeadLetteredAt.ToUniversalTime(),
+                        last.MessageId
+                    )
                 )
             )
             .TrimEnd('=')
             .Replace('+', '-')
             .Replace('/', '_');
-        return (items, continuation);
+        return new(items, continuation);
     }
 
     private static Cursor Decode(string after, string scope)

@@ -58,14 +58,8 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += DeadLetterPager.Page(command, request);
-        var (items, next) = await DeadLetterPager.ReadAsync(
-            command,
-            request,
-            Read,
-            item => (item.DeadLetteredAt, item.MessageId),
-            cancellationToken
-        );
-        return new(items, next);
+        var page = await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
+        return new(page.Items, page.NextCursor);
     }
 
     /// <inheritdoc />
