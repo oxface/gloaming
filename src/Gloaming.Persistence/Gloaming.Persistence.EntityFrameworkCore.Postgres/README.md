@@ -76,7 +76,7 @@ tenant-bearing relationships and policy deployment where selected.
 Register the capability and install its native interceptor:
 
 ```csharp
-services.AddTenantOwnershipValidation<NotesContext, string>(db => db.RequiredPartition);
+services.AddTenantOwnershipValidation<NotesContext>();
 services.AddPostgresTenantRowSecurity<NotesContext>();
 services.AddDbContext<NotesContext>((provider, options) =>
     options.UseNpgsql(runtimeConnection).UseRls<NotesContext>(provider));
@@ -246,7 +246,7 @@ startup, along with the owning type's usual registration:
 
 ```csharp
 services.AddPostgresTenantRowSecurity<JournalContext>();
-services.AddTenantOwnershipValidation<JournalContext, string>(db => db.RequiredPartition);
+services.AddTenantOwnershipValidation<JournalContext>();
 ```
 
 In the established tenant operation, with `provider` the operation's scoped service provider:
@@ -382,9 +382,8 @@ One setting may protect both `uuid`-owned tables and `text`-policy tables, such 
 `tenant_key`. The `uuid` policy matches any spelling of the same `Guid`; the `text` policy
 matches only the exact string, so rows under another spelling are hidden, not leaked. Admit one
 spelling per tenant, for example `Guid.ToString("D")`, and write exactly that value to
-text-policy columns. The ownership save validator takes one key type per context
-(`AddTenantOwnershipValidation<TContext, Guid>`); text-policy tables declared with
-`WithRlsPolicy` rely on their deployed policies, not `HasTenantOwnership`.
+text-policy columns. Text-policy tables declared with `WithRlsPolicy` rely on their deployed
+policies, not `HasTenantOwnership`, so the ownership save guard doesn't check them.
 
 `ApplyAsync` runs on the context's own connection: in the context's current transaction, or else
 in one transaction of its own through the context's execution strategy. A refused statement

@@ -100,7 +100,7 @@ public abstract class MappingBoundaryTests(TestDatabase provider)
         internal string RequiredTenant => _tenant;
 
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<GraphContext, string>(context => context.RequiredTenant)
+            .AddTenantOwnershipValidation<GraphContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

@@ -80,9 +80,7 @@ public static class SalesDatabase
 
     private static IServiceCollection AddCapabilities(IServiceCollection services)
     {
-        services.AddTenantOwnershipValidation<SalesDbContext, string>(context =>
-            context.RequiredOrganizationKey
-        );
+        services.AddTenantOwnershipValidation<SalesDbContext>();
         services.AddAuditValidation<SalesDbContext>();
         services.AddWorkflowValidation<SalesDbContext>();
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>

@@ -113,9 +113,7 @@ internal sealed class Operation : IAsyncDisposable
         services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope); // Idempotent registration.
 
         if (validateWrites)
-            services.AddTenantOwnershipValidation<ConsumerDatabase, string>(context =>
-                context.RequiredPartition
-            );
+            services.AddTenantOwnershipValidation<ConsumerDatabase>();
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
             services.TryAddGloamingCapability<

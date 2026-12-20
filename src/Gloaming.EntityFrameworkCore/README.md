@@ -35,7 +35,7 @@ distinguishes library contracts, adopter wiring and Wholesale business assertion
 ## Module composition
 
 ```csharp
-services.AddTenantOwnershipValidation<OrdersContext, string>(db => db.RequiredTenant);
+services.AddTenantOwnershipValidation<OrdersContext>();
 services.AddWorkflowValidation<OrdersContext>();
 services.AddEventReactions<OrdersContext, OrdersModule>(events =>
     events.AddReaction<OrderSubmitted, ReserveAllowance>());

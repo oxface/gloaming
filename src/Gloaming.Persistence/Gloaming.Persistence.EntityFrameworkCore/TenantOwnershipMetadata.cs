@@ -9,6 +9,10 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 internal static class TenantOwnershipMetadata
 {
     private static readonly ConditionalWeakTable<IModel, object> ValidatedModels = new();
+    private static readonly ConditionalWeakTable<
+        MemberInfo,
+        Func<DbContext, object?>
+    > TenantAccessors = new();
     internal const string Capability = "tenant-ownership";
     internal const string PropertyAnnotation = "Gloaming:TenantOwnershipProperty";
     internal const string FilterAnnotation = "Gloaming:TenantOwnershipFilter";
@@ -70,14 +74,12 @@ internal static class TenantOwnershipMetadata
             return new object();
         });
 
-    internal static IProperty Validate<TEntityKey>(IEntityType entity, string propertyName)
-        where TEntityKey : notnull
+    internal static Ownership Validate(IEntityType entity, string propertyName)
     {
         IProperty property = entity.FindProperty(propertyName)
             ?? throw Invalid(entity, propertyName, "The ownership property is not mapped.");
         if (
-            property.ClrType != typeof(TEntityKey)
-            || property.IsNullable
+            property.IsNullable
             || !property.IsConcurrencyToken
             || property.ValueGenerated != ValueGenerated.Never
             || property.GetBeforeSaveBehavior() != PropertySaveBehavior.Save
@@ -109,7 +111,7 @@ internal static class TenantOwnershipMetadata
                 }
             || left.Expression != predicate.Parameters[0]
             || left.Member != property.PropertyInfo
-            || right.Type != typeof(TEntityKey)
+            || right.Type != property.ClrType
             || !IsContextMember(right)
             || MemberIdentity(right.Member)
                 != entity.FindAnnotation(ContextMemberAnnotation)?.Value as string
@@ -122,6 +124,41 @@ internal static class TenantOwnershipMetadata
             );
         }
 
-        return property;
+        return new(property, right.Member);
     }
+
+    // Reads the operation tenant from the context member the entity's filter compares the owner
+    // with, on the saving context. The compiled accessor reads private members too.
+    internal static object? ReadTenant(Ownership ownership, DbContext context, IEntityType entity)
+    {
+        MemberInfo member = ownership.TenantMember;
+        if (member.DeclaringType?.IsInstanceOfType(context) != true)
+        {
+            throw Invalid(
+                entity,
+                ownership.Property.Name,
+                "The saving context does not declare the member the ownership filter reads."
+            );
+        }
+
+        return TenantAccessors.GetValue(member, static member =>
+        {
+            var context = Expression.Parameter(typeof(DbContext), "context");
+            return Expression
+                .Lambda<Func<DbContext, object?>>(
+                    Expression.Convert(
+                        Expression.MakeMemberAccess(
+                            Expression.Convert(context, member.DeclaringType!),
+                            member
+                        ),
+                        typeof(object)
+                    ),
+                    context
+                )
+                .Compile();
+        })(context);
+    }
+
+    // The owner property and the context member its filter reads, the operation tenant.
+    internal sealed record Ownership(IProperty Property, MemberInfo TenantMember);
 }

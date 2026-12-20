@@ -201,17 +201,13 @@ public static class TenantOwnershipExtensions
     }
 
     // The registered capability's guard. It checks registered model shapes and validates the
-    // detected tenant-owned writes; it does not fill values, query stored ownership, save, commit
-    // or retry.
-    internal static void ValidateTenantChanges<TTenant>(
-        this DbContext context,
-        Func<TTenant> requireTenant
-    )
-        where TTenant : notnull
+    // detected tenant-owned writes against the operation tenant, which it reads from the context
+    // member each entity's ownership filter compares; it does not fill values, query stored
+    // ownership, save, commit or retry.
+    internal static void ValidateTenantChanges(this DbContext context)
     {
         TenantOwnershipMetadata.ValidateModelShape(context.Model);
-        bool resolved = false;
-        TTenant tenant = default!;
+        Dictionary<MemberInfo, object>? tenants = null;
         foreach (EntityEntry entry in context.ChangeTracker.Entries())
         {
             if (
@@ -229,22 +225,19 @@ public static class TenantOwnershipExtensions
                 continue;
             }
 
-            IProperty property = TenantOwnershipMetadata.Validate<TTenant>(
-                entry.Metadata,
-                propertyName
-            );
-            if (!resolved)
+            var ownership = TenantOwnershipMetadata.Validate(entry.Metadata, propertyName);
+            IProperty property = ownership.Property;
+            // Each member is read once per save, and only for a tenant-owned write.
+            tenants ??= [];
+            if (!tenants.TryGetValue(ownership.TenantMember, out object? tenant))
             {
-                tenant = requireTenant();
-                if (tenant is null)
-                {
-                    throw TenantOwnershipMetadata.Invalid(
+                tenant = TenantOwnershipMetadata.ReadTenant(ownership, context, entry.Metadata)
+                    ?? throw TenantOwnershipMetadata.Invalid(
                         entry.Metadata,
                         propertyName,
                         "The required operation tenant is null."
                     );
-                }
-                resolved = true;
+                tenants.Add(ownership.TenantMember, tenant);
             }
 
             PropertyEntry owner = entry.Property(propertyName);

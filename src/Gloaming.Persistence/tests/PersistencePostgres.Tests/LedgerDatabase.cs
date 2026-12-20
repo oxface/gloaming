@@ -118,9 +118,7 @@ internal sealed class LedgerOperation : IAsyncDisposable
         );
         services.AddPostgresTenantRowSecurity<LedgerDatabase>();
         if (validateWrites)
-            services.AddTenantOwnershipValidation<LedgerDatabase, Guid>(context =>
-                context.RequiredTenant
-            );
+            services.AddTenantOwnershipValidation<LedgerDatabase>();
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
             services.TryAddGloamingCapability<

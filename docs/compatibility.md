@@ -401,7 +401,7 @@ each context:
    With `AddDbContext` or `AddDbContextFactory`, use the overload that passes the provider:
 
    ```csharp
-   services.AddTenantOwnershipValidation<HiringDbContext, Guid>(db => db.RequiredOrganization);
+   services.AddTenantOwnershipValidation<HiringDbContext>();
    services.AddAuditValidation<HiringDbContext>();
    services.AddPartitionedRecordsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
    services.AddDbContext<HiringDbContext>((provider, options) =>
@@ -458,12 +458,12 @@ options. Umbrine's ten contexts need:
 | `AccessDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
 | `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
 | `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddOperationsPersistence`, which both `AddAccessModule` (Server) and `AddAccessOperations` (Operator) call; register beside it there |
-| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation`, and `AddPartitionedRecordsValidation(db => db.RequiredOrganizationKey)`, which covers agent checkpoints, agent history and the conversation transcript | `AddDbContext` in `GrowthRegistration` |
+| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext>()`, `AddAuditValidation`, and `AddPartitionedRecordsValidation(db => db.RequiredOrganizationKey)`, which covers agent checkpoints, agent history and the conversation transcript | `AddDbContext` in `GrowthRegistration` |
 | `HiringDbContext` | the three registrations in the example above | `AddDbContext` in `HiringRegistration` |
-| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |
-| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext, Guid>(db => db.RequiredOrganization)`, `AddAuditValidation` | `AddDbContext` in `PersonnelRegistration` |
-| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` | `AddDbContext` in `ProjectsRegistration` |
-| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext, Guid>(db => db.OrganizationId)`, `AddAuditValidation` | `AddDbContext` in `TimeReportingRegistration`; the options `AbsenceReportingWriter` builds on its caller's transaction |
+| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext>()`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |
+| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext>()`, `AddAuditValidation` | `AddDbContext` in `PersonnelRegistration` |
+| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext>()`, `AddAuditValidation` | `AddDbContext` in `ProjectsRegistration` |
+| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext>()`, `AddAuditValidation` | `AddDbContext` in `TimeReportingRegistration`; the options `AbsenceReportingWriter` builds on its caller's transaction |
 | `InferenceUsageDbContext` | `AddAuditValidation` | `AddDbContext` in `AllowanceAdministrationRegistration`, `InferenceRegistration` and the integration-test `FoundationFixture`; the options the allowance tests build directly |
 
 Preserve original fixtures and verify native readers and provider behavior after dependency
