@@ -97,9 +97,10 @@ and package-free. Persistence ownership requires neither context family. Event s
 no messaging; state-stored modules need no event-sourcing types. Technical libraries reference
 no sample Contracts. Code that packages share must be public API in the lowest package that
 owns it, and packages grant internal access only to their own test assemblies
-([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)). PostgreSQL and RabbitMQ
-guarantees have real provider proofs; those results do not certify other providers or a
-transport matrix. The
+([ADR 0049](adr/0049-package-boundaries-without-friend-access.md)). Guarantees on PostgreSQL,
+SQL Server, SQLite and RabbitMQ have proofs on the real provider; the
+[database support table](compatibility.md#database-support) states what is proven on each
+database. Those results do not certify another provider or transport. The
 [native Kafka application recipe](../modular-monolith-patterns/kafka.md) links the Delivery
 sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven against a real
 broker; it adds no Kafka runtime/package or general transport matrix.
@@ -121,7 +122,8 @@ See [messaging observability](../src/Gloaming.Messaging/docs/observability.md).
 ## Samples, adoption and evidence
 
 [Wholesale](../samples/Wholesale/README.md) is a three-module reference application: Access,
-Sales and Inventory. Each module owns its implementation, Contracts and persistence. Its
+Sales and Inventory. It is a composition suite and a worked sample,
+[not a template](conventions/library-design.md#wholesale-is-not-a-template). Each module owns its implementation, Contracts and persistence. Its
 Organization/user/membership lifecycle, draft permissions, stock rules, RLS roles and
 operational commands are sample policy. They do not prescribe every adopter's project graph.
 Wholesale's tests prove families working together in one application or protect that sample

@@ -7,6 +7,9 @@ references this package for its provided bounded history reader. Wholesale's rep
 that reader with the separate JSON codec; the independent counter uses it without selecting the
 JSON codec.
 
+It is a package of its own, not part of EventSourcing, so that it can later carry domain events
+that are not event-sourced.
+
 ## Explicit consumer usage
 
 The consumer selects and orders rows, materializes them once, validates their metadata,
