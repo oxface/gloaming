@@ -13,6 +13,15 @@ public sealed class PostgresChangeDetectionTests(PostgreSqlFixture postgres)
 public sealed class PostgresKeyQueryTests(PostgreSqlFixture postgres)
     : KeyQueryTests(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresStoreTests(PostgreSqlFixture postgres)
+    : StoreTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresVersionedReadRepairTests(PostgreSqlFixture postgres)
+    : VersionedReadRepairTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresRegenerationContentionTests(PostgreSqlFixture postgres)
+    : RegenerationContentionTests(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresRebuildCancellationTests(PostgreSqlFixture postgres)
     : RebuildCancellationTests(new PostgreSqlDatabase(postgres));
 

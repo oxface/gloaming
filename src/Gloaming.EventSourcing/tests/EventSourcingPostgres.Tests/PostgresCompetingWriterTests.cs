@@ -9,12 +9,21 @@ using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
-// The shared concurrency proofs, plus the SQLSTATE exclusions EventStreamConflicts applies. 40001
+// The shared competing-writer proofs, plus the SQLSTATE rules EventStreamConflicts applies. 40001
 // and 40P01 are PostgreSQL's serialization-failure and deadlock codes, and only Npgsql's
 // exceptions can be built carrying them.
-public sealed class PostgresConcurrencyTests(PostgreSqlFixture postgres)
-    : ConcurrencyTests(new PostgreSqlDatabase(postgres))
+public sealed class PostgresCompetingWriterTests(PostgreSqlFixture postgres)
+    : CompetingWriterTests(new PostgreSqlDatabase(postgres))
 {
+    // Npgsql reports SQLSTATE 23505, so the overload without a classifier recognizes a lost insert.
+    [Fact]
+    public async Task ALosingCreatorIsAStreamConflictWithoutAClassifier()
+    {
+        var failure = await LoseCreationAsync();
+
+        Assert.True(EventStreamConflicts.IsStreamConflict(failure), Chain(failure));
+    }
+
     // 40001 and 40P01 stay excluded wherever they sit in the inner chain, including beneath a
     // DbException wrapper that carries no SQLSTATE. The 23514 rows keep the concurrency answer.
     [Theory]
