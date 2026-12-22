@@ -1,8 +1,9 @@
 # Actor identity
 
 A package-free, independently adoptable library for the identity performing an operation
-and optional initiator attribution. It has no dependency on tenancy, DI, ASP.NET Core, EF,
-transports, Aspire or sample Access types. Actor denotes attribution, not the actor
+and optional initiator attribution. It has no dependency on tenancy, ASP.NET Core, EF,
+transports, Aspire or sample Access types; its one registration method uses the dependency
+injection abstractions in the .NET shared framework. Actor denotes attribution, not the actor
 concurrency model. Consumers authenticate identities and authorize work.
 
 ## Public interface
@@ -16,6 +17,7 @@ concurrency model. Consumers authenticate identities and authorize work.
 - `IActorContextAccessor.Current`: read-only access to the established context.
 - `IActorContextInitializer.Initialize`: host-facing, single-assignment establishment.
 - `ActorContextAccessor`: scope-owned holder implementing both interfaces and `IDisposable`.
+- `AddActorContext()`: registers one scoped holder and resolves both interfaces to it.
 - `RequireIdentifiedActor()`: explicitly checks presence, throwing
   `IdentifiedActorRequiredException` for anonymity. It does not check trust or permission.
 
@@ -26,14 +28,10 @@ cancel work, save or commit. Different operations establish different scopes.
 
 ## Consumer setup
 
-DI registration stays visible in consumer code:
+Register the holder and initialize each operation scope:
 
 ```csharp
-services.AddScoped<ActorContextAccessor>();
-services.AddScoped<IActorContextAccessor>(provider =>
-    provider.GetRequiredService<ActorContextAccessor>());
-services.AddScoped<IActorContextInitializer>(provider =>
-    provider.GetRequiredService<ActorContextAccessor>());
+services.AddActorContext();
 
 await using var scope = serviceProvider.CreateAsyncScope();
 scope.ServiceProvider.GetRequiredService<IActorContextInitializer>()
@@ -41,6 +39,16 @@ scope.ServiceProvider.GetRequiredService<IActorContextInitializer>()
         Actor.System(new ActorId("sample.maintenance")),
         initiator: knownInitiator));
 ```
+
+`AddActorContext()` resolves the reader and the initializer to the scope's one holder, so the
+context a host initializes is the one business code reads. It registers no actor resolution. A
+worker, console command or test host calls it; an HTTP host calls
+[`AddHttpActorContext`](../Gloaming.ActorIdentity.AspNetCore/README.md) instead, which includes
+it.
+
+Calling `AddActorContext()` again changes nothing a scope resolves. A host whose scopes must start
+initialized, such as a worker that runs every operation as one system actor, registers its own
+scoped `ActorContextAccessor` after this call. A later call replaces that registration.
 
 Business code injects the read accessor. The consumer supplies trusted canonical keys,
 optional attribution and authorization. For OIDC, the sample's

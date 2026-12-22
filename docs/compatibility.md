@@ -365,7 +365,9 @@ contribution sets. For each module that used the outbox or inbox:
     and their two options records become `WorkerPollingOptions` with the same delays. Their type
     parameter is no longer constrained to a context: each worker resolves a connection or
     transaction source for its store, so register the EF adapter's source for each context. The
-    failure-policy, handler and worker registrations move to the same package, and
+    failure-policy and handler registrations move from `Gloaming.Messaging.EntityFrameworkCore` to
+    `Gloaming.Messaging` (namespace `Gloaming.Messaging`), so a module that registers handlers or
+    policies needs no Hosting reference; only the host that runs a worker takes one.
     `AddInboxFailurePolicy` takes no subscription key, because a store has one inbox policy that
     switches on `InboxFailure.SubscriptionKey`:
 

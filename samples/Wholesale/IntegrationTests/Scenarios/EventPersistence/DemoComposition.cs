@@ -1,3 +1,4 @@
+using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,13 +13,8 @@ public static class DemoComposition
         var services = new ServiceCollection();
         services.AddScoped<DemoClock>();
         services.AddScoped<TimeProvider>(provider => provider.GetRequiredService<DemoClock>());
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddInventoryDatabase(connectionString);
         services.AddStockPositionHistory();
         services.AddStockPositionCommands();

@@ -13,13 +13,7 @@ public static class StockRegeneration
     public static ServiceCollection CreateServices(string connection)
     {
         var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddTenantContext();
         services.AddInventoryDatabase(connection);
         services.AddStockPositionRebuilding();
         return services;

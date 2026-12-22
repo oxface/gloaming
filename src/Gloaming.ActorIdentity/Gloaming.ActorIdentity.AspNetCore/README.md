@@ -15,8 +15,9 @@ sample Access, transport or Aspire dependency. The foundation core remains packa
 - `ActorContextMiddleware`: after native authorization, completes establishment for requests
   where no policy invoked the evaluator. Both integration points share successful request
   establishment, so the resolver runs once rather than publishing twice.
-- `AddHttpActorContext<TResolver>()`: registers the scoped holder and both aliases, a scoped
-  consumer resolver and a transient wrapper around the native `PolicyEvaluator`.
+- `AddHttpActorContext<TResolver>()`: registers the scoped holder and both aliases through the
+  core's `AddActorContext()`, a scoped consumer resolver and a transient wrapper around the
+  native `PolicyEvaluator`.
 - `UseHttpActorContext()`: adds completion middleware at the consumer-selected pipeline position.
 
 Consumers register native authentication/authorization, then opt into actor establishment:
@@ -58,7 +59,7 @@ actor only from the scoped accessor. Features are a type-keyed HTTP extension me
 by servers and middleware, rather than general application storage. The two integration points
 use this marker to coordinate one successful resolution per request and one publication per
 request scope's holder, without adding HTTP state to the core.
-See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-10.0).
+See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-11.0).
 
 ## Guarantees and consumer obligations
 

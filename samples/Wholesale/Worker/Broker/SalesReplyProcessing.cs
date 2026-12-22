@@ -26,6 +26,9 @@ public static class SalesReplyProcessing
             );
 
         services.AddSingleton(organizations);
+        // Registered here rather than by AddTenantContext and AddActorContext: each scope's holders
+        // arrive initialized, because row security needs the tenant when the worker begins the
+        // step's transaction, before any delivery is read.
         services.AddScoped(_ =>
         {
             var tenant = new TenantContextAccessor();

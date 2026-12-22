@@ -21,8 +21,9 @@ app.MapGroup("/tenantless-tools").AllowTenantless();
 ```
 
 Choose one registration path and add the middleware once. The presets register a scoped tenant
-holder and its read/initialization aliases, validated options, the routing guard and a scoped
-consumer resolver. They register no authentication, authorization policy or evaluator.
+holder and its read/initialization aliases (the core's `AddTenantContext()`), validated options,
+the routing guard and a scoped consumer resolver. They register no authentication,
+authorization policy or evaluator.
 
 To register the resolver yourself (for example, with a scoped factory), use the non-generic
 `AddHttpTenantContext()` instead of a preset. It registers the same holder, options and guard.
@@ -82,9 +83,9 @@ case tenant reads still fail because no tenant is published, but endpoint code t
 tenant runs without admission. Endpoint selection that bypasses routing, such as a direct
 `SetEndpoint()` call, is likewise outside the policy.
 
-ASP.NET Core 10 does not expose a public short-circuit metadata type. The routing guard learns
-what `ShortCircuit()` adds from the native convention. The [pipeline tests](../tests/TenancyAspNetCore.Tests/PipelineOrderTests.cs)
-check the behavior of both native short-circuit APIs; rerun them when upgrading ASP.NET Core.
+The routing guard learns what `ShortCircuit()` adds from the native convention. The
+[pipeline tests](../tests/TenancyAspNetCore.Tests/PipelineOrderTests.cs) check the behavior of both
+native short-circuit APIs; rerun them when upgrading ASP.NET Core.
 
 ## Resolver contract
 

@@ -27,20 +27,8 @@ public static class BusinessOperations
         HostCredentials.RequireOnly(configuration, "Inventory operations", "Inventory");
         await WorkerLogins.VerifyInventoryAsync(connection, cancellationToken);
         var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ActorContextAccessor>();
-        services.AddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.AddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddInventoryDatabase(connection);
         services.AddStockPositionCommands();
         services.AddStockPositionQueries();

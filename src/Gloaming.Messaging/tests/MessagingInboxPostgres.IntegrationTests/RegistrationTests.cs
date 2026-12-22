@@ -1,6 +1,5 @@
 using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;

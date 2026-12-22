@@ -4,33 +4,9 @@ using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Hosting;
 
-/// <summary>Outbox failure-policy registration and the optional outbox worker.</summary>
+/// <summary>The optional outbox worker.</summary>
 public static class OutboxServiceCollectionExtensions
 {
-    /// <summary>Registers one scoped policy; omission retains indefinite delayed retry with durable observations.</summary>
-    /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
-    /// <typeparam name="TPolicy">The consumer policy.</typeparam>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The same service collection.</returns>
-    /// <exception cref="InvalidOperationException">A policy is already registered for this store.</exception>
-    public static IServiceCollection AddOutboxFailurePolicy<TStore, TPolicy>(
-        this IServiceCollection services
-    )
-        where TPolicy : class, IOutboxFailurePolicy<TStore>
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IOutboxFailurePolicy<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An outbox failure policy is already registered for this store."
-            );
-
-        return services.AddScoped<IOutboxFailurePolicy<TStore>, TPolicy>();
-    }
-
     /// <summary>Registers a sequential worker that resolves this module's dispatcher in a fresh scope per attempt.</summary>
     /// <remarks>
     /// Each attempt resolves <see cref="IOutboxDispatcher{TStore}"/> and

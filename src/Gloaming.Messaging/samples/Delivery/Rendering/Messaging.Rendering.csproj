@@ -3,7 +3,6 @@
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <ProjectReference Include="../../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../../../../Gloaming.Events/Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
   </ItemGroup>

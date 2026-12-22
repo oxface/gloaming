@@ -19,13 +19,7 @@ public static class HttpActorContextExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddScoped<ActorContextAccessor>();
-        services.AddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.AddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
+        services.AddActorContext();
         services.AddScoped<IHttpActorContextResolver, TResolver>();
         services.AddTransient<IPolicyEvaluator>(provider => new ActorContextPolicyEvaluator(
             new PolicyEvaluator(provider.GetRequiredService<IAuthorizationService>()),

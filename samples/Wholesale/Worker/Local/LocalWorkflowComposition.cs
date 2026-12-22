@@ -1,3 +1,4 @@
+using Gloaming.ActorIdentity;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -25,13 +26,8 @@ public static class LocalWorkflowComposition
         ArgumentNullException.ThrowIfNull(organizations);
 
         services.AddSingleton(organizations);
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddTenantContext();
+        services.AddActorContext();
         services.AddInventoryDatabase(inventoryConnection);
         services.AddStockReservationOrders();
         services.AddStockPositionCommands();

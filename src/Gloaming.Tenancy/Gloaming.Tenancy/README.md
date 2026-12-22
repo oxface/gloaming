@@ -1,8 +1,9 @@
 # Tenancy
 
 A package-free, independently adoptable library for an operation's explicitly selected
-isolation boundary. It has no dependency on actor identity, DI, ASP.NET Core, EF, transports,
-Aspire or the sample Access model. Membership and permissions remain consumer policy.
+isolation boundary. It has no dependency on actor identity, ASP.NET Core, EF, transports,
+Aspire or the sample Access model; its one registration method uses the dependency injection
+abstractions in the .NET shared framework. Membership and permissions remain consumer policy.
 
 ## Public interface
 
@@ -13,6 +14,7 @@ Aspire or the sample Access model. Membership and permissions remain consumer po
 - `ITenantContextAccessor.Current`: read-only access to the established context.
 - `ITenantContextInitializer.Initialize`: host-facing, single-assignment establishment.
 - `TenantContextAccessor`: scope-owned holder implementing both interfaces and `IDisposable`.
+- `AddTenantContext()`: registers one scoped holder and resolves both interfaces to it.
 - `RequireTenant()`: explicitly checks selection, throwing `TenantRequiredException` for
   deliberate tenantless execution. It does not establish membership or permission.
 
@@ -25,16 +27,23 @@ this key without renaming its domain types.
 ## Consumer setup
 
 ```csharp
-services.AddScoped<TenantContextAccessor>();
-services.AddScoped<ITenantContextAccessor>(provider =>
-    provider.GetRequiredService<TenantContextAccessor>());
-services.AddScoped<ITenantContextInitializer>(provider =>
-    provider.GetRequiredService<TenantContextAccessor>());
+services.AddTenantContext();
 
 await using var scope = serviceProvider.CreateAsyncScope();
 scope.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
     .Initialize(TenantContext.ForTenant(new TenantId(consumerTenantKey)));
 ```
+
+`AddTenantContext()` resolves the reader and the initializer to the scope's one holder, so the
+context a host initializes is the one business code reads. It registers no selection or
+admission. A worker, console command or test host calls it; an HTTP host calls
+[`AddHttpTenantContext` or one of its presets](../Gloaming.Tenancy.AspNetCore/README.md) instead,
+and each includes it.
+
+Calling `AddTenantContext()` again changes nothing a scope resolves. A host whose scopes must start
+initialized, such as a worker that begins a row-security transaction before any handler runs,
+registers its own scoped `TenantContextAccessor` after this call. A later call replaces that
+registration.
 
 Business code injects the read accessor. The host finishes required establishment before
 business work and disposes after awaiting all branches. Early reads, repeat initialization
