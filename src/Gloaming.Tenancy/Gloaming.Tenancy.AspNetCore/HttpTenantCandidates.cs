@@ -6,7 +6,7 @@ namespace Gloaming.Tenancy.AspNetCore;
 /// <summary>Optional request candidate extraction. Neither method resolves or admits a tenant.</summary>
 public static class HttpTenantCandidates
 {
-    /// <summary>Reads one subdomain label beneath an explicit base domain, without admission.</summary>
+    /// <summary>Reads one subdomain label, in lower case, beneath an explicit base domain, without admission.</summary>
     public static string? FromSubdomain(HttpContext context, string baseDomain)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -22,7 +22,7 @@ public static class HttpTenantCandidates
             {
                 string candidate = host[..^suffix.Length];
                 if (IsDnsLabel(candidate))
-                    return candidate;
+                    return candidate.ToLowerInvariant();
             }
         }
         throw new HttpTenantResolutionException(
