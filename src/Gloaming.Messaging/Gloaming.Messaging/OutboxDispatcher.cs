@@ -52,7 +52,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         OutboxDispatchOptions options,
         IOutboxFailurePolicy<TStore>? failurePolicy,
         ILogger? logger,
-        TimeProvider? timeProvider = null
+        TimeProvider? timeProvider
     )
     {
         ArgumentNullException.ThrowIfNull(publisher);
