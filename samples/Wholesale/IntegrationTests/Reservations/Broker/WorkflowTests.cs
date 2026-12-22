@@ -117,7 +117,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             {
                 ["producer-module"] = "inventory",
                 ["schema-version"] = 1,
-                ["owner-key"] = valid.TenantKey,
+                ["tenant-key"] = valid.TenantKey,
                 ["causation-id"] = valid.CausationId,
             },
         };
