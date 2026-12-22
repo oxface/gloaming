@@ -18,7 +18,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     private readonly PostgresFeedHarness harness = new(postgres);
 
     [Fact]
-    public async Task OneTransactionsRowsShareOnePositionInSourceStreamAndVersionOrder()
+    public async Task TransactionRows_FromTwoSources_ShareOnePositionInSourceStreamAndVersionOrder()
     {
         string connection = await harness.CreateAsync(install: false);
         await harness.LedgerAsync(connection, 1, 10);
@@ -49,7 +49,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HeldFirstWriterBlocksLaterPublicationUntilCommitOrRollback(bool rollback)
+    public async Task SecondWriter_WhileTheFirstHoldsTheFeedHead_WaitsUntilItCommitsOrRollsBack(
+        bool rollback
+    )
     {
         string connection = await harness.CreateAsync();
         await using var first = (NpgsqlConnection)await harness.OpenAsync(connection);
@@ -77,7 +79,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OlderTransactionWithUnrelatedWriteCanAppendAfterNewerStreamCommit()
+    public async Task OlderTransaction_AppendingAfterANewerStreamCommit_GetsTheLaterPosition()
     {
         string connection = await harness.CreateAsync();
         await harness.SqlAsync(connection, "CREATE TABLE app.unrelated(id integer PRIMARY KEY)");
@@ -109,7 +111,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     // join a position that a fence reader has passed. The README's restore statement then runs
     // against the installed schema and capture continues at a new position.
     [Fact]
-    public async Task AnAliasedHeadTransactionIdHidesItsRowsFromAFenceReader()
+    public async Task FenceReader_WithAnAliasedHeadTransactionId_MissesRowsOnlyBeforeTheRestoreStatement()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -151,7 +153,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
     // One transaction's rows may be inserted in any order; pages resume inside the position.
     [Fact]
-    public async Task BoundedPagesResumeInsideOneTransactionInsertedOutOfVersionOrder()
+    public async Task OnePosition_FilledOutOfVersionOrder_IsPagedInVersionOrder()
     {
         string connection = await harness.CreateAsync();
         await using (var session = await harness.OpenAsync(connection))
@@ -186,7 +188,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     // commit order, each baseline row at its own position, and one transaction's rows by source,
     // stream key and version, also when the plan reads heap rows in insertion order.
     [Fact]
-    public async Task TransactionGroupingIsTheSameForEveryPageSizeAndPlan()
+    public async Task FeedOrder_ForOneEventPagesWithoutIndexScans_MatchesTheFullPageRead()
     {
         const string a = "00000000-0000-0000-0000-0000000000a1";
         const string b = "00000000-0000-0000-0000-0000000000b1";
@@ -272,7 +274,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
     // The byte budget counts the envelope's UTF-8 bytes whatever the server encoding.
     [Fact]
-    public async Task EnvelopeBytesAreUtf8OnALatin1Server()
+    public async Task EnvelopeBytes_OnALatin1Database_AreCountedInUtf8()
     {
         // Only the test's own constants and generated database name are interpolated.
         var builder = new NpgsqlConnectionStringBuilder(await postgres.CreateDatabaseAsync(Token));
@@ -307,7 +309,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AConcurrentTurnOfTheSameGenerationIsBusyAtOnce()
+    public async Task ConcurrentTurn_OfTheSameGeneration_IsBusyWhileOtherGenerationsAndWritersProceed()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -346,7 +348,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RetainedSourceTruncationIsRefused()
+    public async Task RetainedSource_OnTruncate_IsRejected()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -358,7 +360,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     // Feed commands set no timeout of their own: they inherit the connection string's Command
     // Timeout (30 s by default), not EF's, here 1 s (ADR 0050's ADO.NET convention).
     [Fact]
-    public async Task CommandsInheritTheConnectionStringTimeoutRatherThanEfs()
+    public async Task FeedCommand_BlockedPastTheEfCommandTimeout_IsNotCancelledByIt()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -388,7 +390,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
     // A turn or activation needs PostgreSQL's ReadCommitted snapshot per statement.
     [Fact]
-    public async Task TurnsRefuseAnotherIsolationLevel()
+    public async Task Activation_InARepeatableReadTransaction_IsRejected()
     {
         string connection = await harness.CreateAsync();
         await using var session = await harness.OpenAsync(connection);
@@ -405,7 +407,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     // uncommitted capture, so both refuse it (ES-02). A transaction with a transaction ID but no
     // capture, here from an output write, reads and turns normally.
     [Fact]
-    public async Task AReadOrTurnOnATransactionThatCapturedRowsIsRefused()
+    public async Task ReadAndTurn_OnATransactionThatWrote_AreRejectedOnlyIfItCapturedRows()
     {
         const string refused = "The read's transaction captured feed rows it has not committed.";
         string connection = await harness.CreateAsync();
@@ -486,7 +488,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [InlineData("commit")]
     [InlineData("rollback")]
     [InlineData("commit and begin")]
-    public async Task ANpgsqlTurnSeesAReducerThatEndsItsTransactionOnlyThroughTheDriver(
+    public async Task NpgsqlTurn_WhoseReducerEndsItsTransaction_FailsOnlyIfNoNewOneIsBegun(
         string ending
     )
     {

@@ -14,7 +14,10 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task RebuildSavesItsRepairInTheCallersTransaction(bool missing, bool commit)
+    public async Task RebuildRepair_InTheCallerTransaction_IsSavedAndFollowsItsCommitOrRollback(
+        bool missing,
+        bool commit
+    )
     {
         var (connection, id) = await DamagedAsync(missing);
         await using var database = Open(provider, connection);
@@ -37,7 +40,7 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task RebuildingRequiresTheCallersTransaction()
+    public async Task Rebuild_WithoutATransaction_IsRejectedBeforeAnyQuery()
     {
         var (connection, id) = await DamagedAsync(false);
         var commands = new CommandTrace();
@@ -53,7 +56,7 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task RebuildingRequiresAContextThatTracksNoEntities()
+    public async Task Rebuild_WithTrackedEntities_IsRejectedBeforeAnyQuery()
     {
         var (connection, id) = await DamagedAsync(false);
         var commands = new CommandTrace();
@@ -77,7 +80,7 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task SuccessiveRebuildsInOneTransactionEachSave()
+    public async Task SecondRebuild_InTheSameContextAndTransaction_IsAccepted()
     {
         var (connection, id) = await DamagedAsync(false);
         await using var database = Open(provider, connection);

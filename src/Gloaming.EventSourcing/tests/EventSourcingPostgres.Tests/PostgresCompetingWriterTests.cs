@@ -17,7 +17,7 @@ public sealed class PostgresCompetingWriterTests(PostgreSqlFixture postgres)
 {
     // Npgsql reports SQLSTATE 23505, so the overload without a classifier recognizes a lost insert.
     [Fact]
-    public async Task ALosingCreatorIsAStreamConflictWithoutAClassifier()
+    public async Task LostCreation_WithoutAClassifier_IsAStreamConflictOnPostgres()
     {
         var failure = await LoseCreationAsync();
 
@@ -35,7 +35,7 @@ public sealed class PostgresCompetingWriterTests(PostgreSqlFixture postgres)
     [InlineData("40P01", "stateless", false)]
     [InlineData("23514", "direct", true)]
     [InlineData("23514", "stateless", true)]
-    public void ExcludedStatesAreFoundThroughEveryWrapper(
+    public void ConcurrencyFailure_WrappingASqlState_IsAStreamConflictExceptFor40001And40P01(
         string sqlState,
         string wrapper,
         bool conflict

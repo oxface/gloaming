@@ -27,7 +27,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     [InlineData("null-fact")]
     [InlineData("cancelled")]
     [InlineData("non-utc")]
-    public async Task StoreEncodingFailureCannotTrackAPartialBatch(string fault)
+    public async Task FailedAppend_ForBadInputOrCancellation_TracksAndStoresNothing(string fault)
     {
         string connection = await SeedAsync();
         await using var database = Database(connection);
@@ -64,7 +64,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task JsonElementPayloadSurvivesSourceDisposalAndFreshContextRoundTrip()
+    public async Task JsonPayload_AfterItsDocumentIsDisposed_IsStoredIntactByTheCallerSave()
     {
         string connection = await SeedAsync();
         await using (var write = Database(connection))
@@ -131,7 +131,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ProvidedStoreCapturesVersionWithoutACommandExpectationAndRejectsSupersededRoots()
+    public async Task StoreUse_WithoutATransactionOrWithASupersededOrUsedObservation_IsRejected()
     {
         string connection = await SeedAsync();
         await using (var write = Database(connection))
@@ -171,7 +171,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ProvidedStoreRejectsReconstitutionAtADifferentVersionWithoutTracking()
+    public async Task LoadedAggregate_AtAnotherVersionThanItsStream_IsRejectedWithoutTracking()
     {
         string connection = await SeedAsync();
         await using var write = Database(connection);
@@ -193,7 +193,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     // append. The matching one loads. A missing stream loads under a positive expectation, but
     // its creation is refused at the append.
     [Fact]
-    public async Task AnExpectedVersionAdmitsOnlyTheObservedHead()
+    public async Task ExpectedVersion_ThatTheStreamDoesNotHave_IsRejectedAsAVersionMismatch()
     {
         string connection = await SeedAsync();
         await using (var write = Database(connection))
@@ -253,7 +253,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task MappedOwnershipPrefixRejectsForeignEnvelopesAndAllowsSameGuidAcrossOwners()
+    public async Task Envelope_OfAnotherOwner_IsRejectedWhileTwoOwnersMayUseOneStreamId()
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var options = provider.Use(new DbContextOptionsBuilder<OwnedContext>(), connection).Options;

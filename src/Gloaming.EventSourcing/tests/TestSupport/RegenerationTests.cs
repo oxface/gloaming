@@ -14,7 +14,9 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeExecutorCompletesRepairWithoutAConsumerTransaction(bool missing)
+    public async Task MissingOrCorruptState_WithoutACallerTransaction_IsRegeneratedAndCommitted(
+        bool missing
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(
@@ -39,7 +41,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task NativeConcurrencyFromTheScopeFactoryDoesNotBecomeAnAutomaticRetry()
+    public async Task ConcurrencyException_FromTheScopeFactory_IsThrownWithoutRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         var error = new DbUpdateConcurrencyException("Unrelated initializer failure.");
@@ -61,7 +63,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task CancellationBeforeScopeCreationIsThrownWithoutAnAttempt()
+    public async Task Cancellation_BeforeTheFirstAttempt_IsThrownWithoutRunningScopeInitialization()
     {
         await using var container = new ServiceCollection().BuildServiceProvider();
         using var cancellation = new CancellationTokenSource();
@@ -73,7 +75,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task MissingAggregateIsNotFoundWithoutSaveCommitOrRetry()
+    public async Task UnknownStreamId_OnRegeneration_IsNotFoundWithoutSaveCommitOrRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
@@ -96,7 +98,9 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LostCommitAcknowledgmentIsThrownAsUnconfirmedAndIsNotRetried(bool cancelled)
+    public async Task CommitAcknowledgment_LostOrCancelled_IsThrownAsUnconfirmedWithoutRetry(
+        bool cancelled
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
@@ -127,7 +131,9 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     [InlineData("commit")]
     [InlineData("cancel")]
     [InlineData("not-found")]
-    public async Task CleanupErrorPreservesTheKnownOutcomeAndDoesNotRetry(string outcome)
+    public async Task CleanupFailure_AfterCommitCancellationOrNotFound_IsThrownOnlyForNotFound(
+        string outcome
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
@@ -170,7 +176,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     // The rebuild ends without observing the token. Cancellation is still thrown, after a cleanup
     // whose own failure stays secondary.
     [Fact]
-    public async Task CancellationBeforeANotFoundOutcomeIsThrownAfterCleanup()
+    public async Task Cancellation_BeforeANotFoundOutcome_IsThrownInsteadOfIt()
     {
         var (connection, id) = await SeedAsync(Provider);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -203,7 +209,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task AmbientTransactionIsRejectedBeforeConsumerInitialization()
+    public async Task AmbientTransaction_OnRegeneration_IsRejectedBeforeScopeInitialization()
     {
         var (connection, id) = await SeedAsync(Provider);
         await using var container = Services(connection).BuildServiceProvider();
@@ -219,7 +225,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     [InlineData(-1, 0)]
     [InlineData(1, -1)]
     [InlineData(1, 4294967295)]
-    public async Task InvalidPolicyIsRejectedBeforeScopeCreation(
+    public async Task RetryOptions_OutOfRange_AreRejectedBeforeScopeCreation(
         int attempts,
         long delayMilliseconds
     )
@@ -240,7 +246,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task NullAndEmptyArgumentsAreRejectedBeforeScopeCreation()
+    public async Task NullOrEmptyArgument_OnConstructionOrRegeneration_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() =>
             new AggregateRegenerator<Ledger, LedgerDatabase>(null!)
@@ -255,7 +261,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task AheadInlineStateIsAFailureThatIsNotRetried()
+    public async Task InlineStateAheadOfItsHeader_OnRegeneration_IsThrownWithoutRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateVersionSql(Provider, 4));
@@ -271,7 +277,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task FailedScopeInitializationDisposesBeforeThrowingTheFailure()
+    public async Task ScopeInitializationFailure_OnRegeneration_IsThrownWithoutRetry()
     {
         var services = new ServiceCollection();
         services.AddScoped<ScopeProbe>();

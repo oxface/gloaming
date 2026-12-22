@@ -11,7 +11,7 @@ public sealed class SqlServerLockingRepairTests(SqlServerFixture sqlServer)
     private readonly SqlServerDatabase provider = new(sqlServer, readCommittedSnapshot: false);
 
     [Fact]
-    public async Task ARepairWaitsForAnOpenAppendAndReplaysItsHead()
+    public async Task Rebuild_BehindAnOpenAppend_WaitsAndReplaysItsHead()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
@@ -37,7 +37,7 @@ public sealed class SqlServerLockingRepairTests(SqlServerFixture sqlServer)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASecondRepairWaitsForTheFirstAndFindsItsHead(bool missing)
+    public async Task SecondRebuild_WhileTheFirstIsOpen_WaitsThenSucceeds(bool missing)
     {
         var (connection, id) = await SeedAsync(provider);
         if (missing)

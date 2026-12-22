@@ -9,7 +9,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class RegistrationTests(TestDatabase provider)
 {
     [Fact]
-    public void AggregateRolesUseSeparateScopedImplementationsAndTypedContexts()
+    public void AggregateRoles_ForTwoAggregates_ResolveScopedImplementationsWithTypedContexts()
     {
         var services = Services();
         services
@@ -44,7 +44,9 @@ public abstract class RegistrationTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RepeatRegistrationPreservesClockOverrides(bool overrideAfter)
+    public void RepeatRegistration_WithAClockOverrideBeforeOrAfter_AddsNothingAndKeepsTheClock(
+        bool overrideAfter
+    )
     {
         var services = Services();
         var clock = new Clock();
@@ -70,7 +72,7 @@ public abstract class RegistrationTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void WritingAndMaintenanceCanBeRegisteredIndependently(bool maintenance)
+    public void StoreOrRebuilder_RegisteredAlone_DoesNotRegisterTheOther(bool maintenance)
     {
         var services = Services();
         if (maintenance)
@@ -91,7 +93,7 @@ public abstract class RegistrationTests(TestDatabase provider)
     }
 
     [Fact]
-    public void MaintenanceCanInjectAScopedHistoryReaderWithoutRegisteringWriting()
+    public void ScopedHistoryReader_InARebuilderWithoutAStore_IsInjectedPerScope()
     {
         var services = Services();
         services.AddScoped<LedgerHistoryReader>();

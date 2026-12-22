@@ -25,7 +25,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeWriterSessionDeathCannotPublishAPartialOrLateSkippedCapture(
+    public async Task TerminatedWriterSession_BeforeOrAfterCommit_PublishesOnlyCommittedRows(
         bool committed
     )
     {
@@ -46,7 +46,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PopulatedInstallationWaitsForANativeWriterAndThenCapturesItsFutureWrites()
+    public async Task Installation_BesideAnOpenNativeWriter_WaitsForItAndCapturesLaterWrites()
     {
         string connection = await harness.CreateAsync(install: false);
         var (old, oldTransaction) = await NativeInsertAsync(connection, 1);
@@ -78,7 +78,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancelActuallyBlockedNativeWriterThenFreshAppendHasNoPhantomBatch()
+    public async Task FeedPosition_AfterABlockedWriterIsCancelled_IsNotConsumed()
     {
         string connection = await harness.CreateAsync();
         await using var holder = await harness.OpenAsync(connection);
@@ -111,7 +111,9 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [InlineData(
         "INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-000000000082', 2, 'ledger.adjusted', 1, now(), '{}')"
     )]
-    public async Task UnsupportedNativeSourceShapeRollsBackInstallation(string change)
+    public async Task UnsupportedSourceShapeOrHistory_OnPostgresInstallation_IsRejectedAndRolledBack(
+        string change
+    )
     {
         string connection = await harness.CreateAsync(install: false);
         await harness.SqlAsync(connection, change);
@@ -125,7 +127,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActivationWaitsForAnActualWriterAndRechecksAfterCommitOrCancellation(
+    public async Task Activation_WhileAWriterIsOpen_WaitsThenIsCancelledOrFoundNotCaughtUp(
         bool cancel
     )
     {
@@ -178,7 +180,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     // two sessions wait before either has written. One activates and the other then sees the
     // changed pointer.
     [Fact]
-    public async Task TwoOverlappingOperatorsWithTheSameExpectedPointerActivateOnce()
+    public async Task TwoActivations_ExpectingTheSamePointer_ActivateOneAndConflictTheOther()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -234,7 +236,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReaderStatementAcrossCutoverKeepsItsOriginalGenerationSnapshot()
+    public async Task ReaderStatement_SpanningACutover_SeesTheGenerationItStartedWith()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -307,7 +309,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     // The runner owns a fresh native context: one already enlisted in a distributed transaction is
     // refused before the feed is touched.
     [Fact]
-    public async Task TheRunnerRefusesAContextEnlistedInAnotherTransaction()
+    public async Task Context_EnlistedInAnotherTransaction_IsRejectedByTheRunner()
     {
         string connection = await harness.CreateAsync();
         await using var native = new NpgsqlConnection(connection);

@@ -16,7 +16,7 @@ public abstract class CompetingWriterTests(TestDatabase provider)
     protected TestDatabase Provider => provider;
 
     [Fact]
-    public async Task SameVersionRepairInvalidatesAWriterWhichDecidedFromCorruptState()
+    public async Task Append_DecidedFromCorruptState_FailsAfterASameVersionRebuild()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
@@ -73,7 +73,7 @@ public abstract class CompetingWriterTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task OfTwoAppendsFromOneHeadTheSecondIsAStreamConflict()
+    public async Task SecondAppend_FromTheSameHead_IsAStreamConflict()
     {
         var (connection, id) = await SeedAsync(provider);
         await using var first = Open(provider, connection);
@@ -101,7 +101,7 @@ public abstract class CompetingWriterTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ALosingCreatorIsClassifiedWithTheDatabasesUniqueViolationRule()
+    public async Task LostCreation_WithTheDatabaseClassifier_IsAStreamConflict()
     {
         var failure = await LoseCreationAsync();
 
@@ -121,7 +121,9 @@ public abstract class CompetingWriterTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StateAheadOfItsHeaderOnlyOnceIsReadAgainRatherThanCorruption(bool rebuild)
+    public async Task StateAheadOfItsHeader_OnOneReadOnly_IsReadAgainAndLoadsTheNewHead(
+        bool rebuild
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         DateTimeOffset appended;

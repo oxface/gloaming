@@ -22,7 +22,7 @@ public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
     [InlineData("40P01", false)]
     [InlineData("23514", false)]
     [InlineData("23514", true)]
-    public async Task ADatabaseFailureWithoutACompetingWriterIsThrownWithoutRetry(
+    public async Task DatabaseFailure_WithoutACompetingWriter_IsThrownWithoutRetry(
         string sqlState,
         bool brokenClassifier
     )
