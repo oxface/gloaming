@@ -34,11 +34,10 @@ dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
 
-Orca runs the same commands in every new workspace, from [`orca.yaml`](../orca.yaml).
-
 The last command installs the Git hooks that run before each commit. Staged paths select the
 checks, which then read the working-tree contents, not the staged snapshot; see
-[local commit checks](../eng/repository/README.md#local-commit-checks).
+[local commit checks](../eng/repository/README.md#local-commit-checks). Orca runs these commands
+when it prepares a new workspace, from [`orca.yaml`](../orca.yaml).
 
 Run the day-to-day commands from the repository root. Test projects belong to a suite by
 name; the [test guide](../tests/README.md#suites) lists them.

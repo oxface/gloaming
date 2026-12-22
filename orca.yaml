@@ -1,4 +1,4 @@
-# Orca runs this in every new workspace before the agent starts.
+# Orca runs this when it creates a workspace with setup on, before the agent starts.
 # The commands are the ones in docs/development.md#build.
 setupAgentStartupPolicy: wait-for-setup
 scripts:
