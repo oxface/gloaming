@@ -6,9 +6,12 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 11), and `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
 with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring no driver: they
 use the caller's connection, so your project references the driver itself. They are proven with
-Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. The `.AspNetCore` packages need the
-ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft Agent Framework 1
-and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
+Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
+`Microsoft.Bcl.Cryptography` with a known advisory
+([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)), so also reference a
+version that the advisory lists as patched, until a newer driver brings one. The `.AspNetCore`
+packages need the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft
+Agent Framework 1 and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
 `Gloaming.Events.History` depend on no external package. Each package's nuspec lists its minimum
 versions. Package selection, application composition and migration ownership remain with the
 consumer. Native MAF owns workflow scheduling, request correlation and checkpoint serialization;
