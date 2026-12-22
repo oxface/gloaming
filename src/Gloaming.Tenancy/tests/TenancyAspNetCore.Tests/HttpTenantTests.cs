@@ -5,7 +5,7 @@ namespace Gloaming.Tenancy.AspNetCore.Tests;
 public sealed class HttpTenantTests
 {
     [Fact]
-    public async Task TenantlessExceptionOverridesRequiredDefault()
+    public async Task TenantlessEndpoint_UnderTheRequiredDefault_IsServedTenantless()
     {
         await using var app = await TestApplication.StartAsync();
         using var client = app.GetTestClient();
@@ -19,7 +19,7 @@ public sealed class HttpTenantTests
     [InlineData("/optional/unknown")]
     [InlineData("/optional/%20")]
     [InlineData("/scope/unknown")]
-    public async Task FailedCandidateCannotBecomeTenantless(string path)
+    public async Task FailedCandidate_OnAnEndpoint_IsRejectedRatherThanServedTenantless(string path)
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations: observations);
@@ -39,7 +39,7 @@ public sealed class HttpTenantTests
     [InlineData("/last", 200, "tenantless")]
     [InlineData("/controller/optional", 200, "tenantless")]
     [InlineData("/controller/required", 400, "")]
-    public async Task ExplicitMetadataOverridesGroupsAndDefault(
+    public async Task TenantRequirement_FromNestedMetadata_FollowsTheInnermostAndLatestDeclaration(
         string path,
         int status,
         string tenant
@@ -56,7 +56,7 @@ public sealed class HttpTenantTests
     }
 
     [Fact]
-    public async Task MissingSelectionFailsTheDefaultTenantRequirement()
+    public async Task MissingSelection_UnderTheRequiredDefault_IsRejected()
     {
         await using var app = await TestApplication.StartAsync();
         using var client = app.GetTestClient();
@@ -65,7 +65,7 @@ public sealed class HttpTenantTests
     }
 
     [Fact]
-    public async Task RouteCandidatePublishesCanonicalTenantBeforeEndpoint()
+    public async Task RouteCandidate_Resolved_IsPublishedAsTheCanonicalTenantBeforeTheEndpoint()
     {
         await using var app = await TestApplication.StartAsync();
         using var client = app.GetTestClient();

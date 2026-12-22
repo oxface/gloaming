@@ -8,7 +8,7 @@ namespace Gloaming.Tenancy.AspNetCore.Tests;
 public sealed class EstablishmentTests
 {
     [Fact]
-    public async Task ResolverIsConstructedOnlyForSelectedEndpoints()
+    public async Task Resolver_ForUnmatchedAndMatchedRequests_IsConstructedOnlyForMatched()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations: observations);
@@ -30,7 +30,9 @@ public sealed class EstablishmentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancellationDoesNotPublishOrInvokeBusinessWork(bool duringResolution)
+    public async Task CancelledRequest_BeforeOrDuringResolution_PublishesNoTenantAndRunsNoEndpoint(
+        bool duringResolution
+    )
     {
         using var cancellation = new CancellationTokenSource();
         var observations = new RequestObservations
@@ -75,7 +77,7 @@ public sealed class EstablishmentTests
     }
 
     [Fact]
-    public async Task ReplacedPrincipalCannotPublishResolvedTenant()
+    public async Task ReplacedPrincipal_DuringResolution_IsRejectedWithoutPublishingTheTenant()
     {
         var observations = new RequestObservations
         {
@@ -100,7 +102,7 @@ public sealed class EstablishmentTests
     }
 
     [Fact]
-    public async Task OverlappingScopesAndLaterTenantlessRequestHaveIndependentContexts()
+    public async Task OverlappingAndLaterRequests_OnOneHost_EachGetTheirOwnTenantContext()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations: observations);
@@ -119,7 +121,7 @@ public sealed class EstablishmentTests
     }
 
     [Fact]
-    public async Task InvalidRequirementConfigurationFailsStartup()
+    public async Task UndefinedDefaultRequirement_OnStartup_IsRejected()
     {
         await Assert.ThrowsAsync<OptionsValidationException>(() =>
             TestApplication.StartAsync((TenantRequirement)0)
@@ -129,7 +131,7 @@ public sealed class EstablishmentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConsumerAdmissionAndUnexpectedFaultsPropagateWithoutPublication(
+    public async Task ResolverException_FromAdmissionOrAFault_PropagatesUnchangedAndRunsNoEndpoint(
         bool admission
     )
     {

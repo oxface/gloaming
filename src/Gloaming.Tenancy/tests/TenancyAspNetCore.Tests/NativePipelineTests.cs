@@ -9,7 +9,7 @@ public sealed class NativePipelineTests
     [InlineData("/public", false)]
     [InlineData("/permissive", false)]
     [InlineData("/scope", true)]
-    public async Task AnonymousNamedAndFallbackPoliciesCannotBypassTenantRequirement(
+    public async Task MissingTenant_OnAnEndpointThatAuthorizationAdmits_IsStillRejected(
         string path,
         bool authenticated
     )
@@ -33,7 +33,7 @@ public sealed class NativePipelineTests
     [Theory]
     [InlineData(false, "/Account/Login")]
     [InlineData(true, "/Account/AccessDenied")]
-    public async Task NativeChallengeAndForbidRunBeforeTenantResolution(
+    public async Task DeniedRequest_ByNativeAuthorization_IsRedirectedWithoutTenantResolution(
         bool authenticated,
         string destination
     )
@@ -52,7 +52,7 @@ public sealed class NativePipelineTests
     }
 
     [Fact]
-    public async Task CustomUserSelectionReceivesPolicySelectedPrincipalWithoutActorLibrary()
+    public async Task CustomResolver_OnAPolicySelectedEndpoint_ReceivesThatPolicysPrincipal()
     {
         var observations = new RequestObservations { FromUser = true };
         await using var app = await TestApplication.StartAsync(observations: observations);

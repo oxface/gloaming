@@ -5,13 +5,13 @@ namespace Gloaming.Tenancy.Tests;
 public sealed class IdentityAndContextTests
 {
     [Fact]
-    public void NullKeysAreRejected() =>
+    public void TenantKey_Null_IsRejected() =>
         Assert.Throws<ArgumentNullException>(() => new TenantId(null!));
 
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    public void BlankKeysAreRejected(string key) =>
+    public void TenantKey_Blank_IsRejected(string key) =>
         Assert.Throws<ArgumentException>(() => new TenantId(key));
 
     [Theory]
@@ -20,7 +20,10 @@ public sealed class IdentityAndContextTests
     [InlineData(" 42", "42")]
     [InlineData("42 ", "42")]
     [InlineData("00042", "42")]
-    public void KeysPreserveExactValuesAndCompareOrdinally(string first, string second)
+    public void TenantKeys_ThatLookAlike_AreKeptExactlyAndCompareOrdinally(
+        string first,
+        string second
+    )
     {
         var tenant = new TenantId(first);
         Assert.Equal(first, tenant.Value);
@@ -29,7 +32,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void SelectedTenantRequiresAKeyAndReturnsThatExactIdentity()
+    public void TenantContext_ForASelectedTenant_ReturnsThatIdentityAndRejectsANullOne()
     {
         Assert.Throws<ArgumentNullException>(() => TenantContext.ForTenant(null!));
         var tenant = new TenantId("alpha");
@@ -42,7 +45,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void DeliberateTenantlessExecutionDoesNotSatisfyTenantRequirement()
+    public void TenantlessContext_WhenATenantIsRequired_IsRejected()
     {
         TenantContext context = TenantContext.Tenantless();
         Assert.Null(context.Tenant);
@@ -51,7 +54,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void RequirementCheckRejectsMissingContext()
+    public void MissingContext_OnRequiringATenant_IsRejected()
     {
         TenantContext absent = null!;
         Assert.Throws<ArgumentNullException>(() => absent.RequireTenant());
