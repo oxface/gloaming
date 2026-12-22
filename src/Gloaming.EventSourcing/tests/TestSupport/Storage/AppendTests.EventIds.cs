@@ -73,7 +73,7 @@ public abstract partial class AppendTests
     // A version 7 id cannot carry a time before the Unix epoch, so a new stream whose recorded
     // time would be earlier fails before anything is tracked.
     [Fact]
-    public async Task NewStream_RecordedBeforeTheUnixEpoch_IsRejectedBeforeTracking()
+    public async Task NewStream_RecordedBeforeTheUnixEpoch_IsRejectedWithoutTracking()
     {
         var (connection, _) = await RebuildConsumer.SeedAsync(provider);
         Guid id = Guid.NewGuid();

@@ -237,7 +237,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Contention_OnEveryAttempt_ReturnsConflictWithNothingRepaired()
+    public async Task Contention_OnEveryAttempt_ReturnsConflictWithNothingRebuilt()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)

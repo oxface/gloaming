@@ -92,7 +92,7 @@ public abstract class KeyQueryTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NullKeyComponent_OnAnInlineStateOrHistoryRead_IsRejectedAndTracksNothing(
+    public async Task NullKeyComponent_OnAnInlineStateOrHistoryRead_IsRejectedWithoutTracking(
         bool history
     )
     {

@@ -141,7 +141,7 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("version")]
     [InlineData("null")]
     [InlineData("pending")]
-    public async Task InvalidReplay_FromAFaultyReaderOrRehydrate_IsRejectedBeforeTracking(
+    public async Task InvalidReplay_FromAFaultyReaderOrRehydrate_IsRejectedWithoutTracking(
         string fault
     )
     {
@@ -177,7 +177,7 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("endpoint")]
     [InlineData("ahead")]
     [InlineData("candidate")]
-    public async Task CorruptStoredDataOrInvalidCandidate_OnRebuild_IsRejectedAndNotSaved(
+    public async Task CorruptStoredDataOrInvalidCandidate_OnRebuild_IsRejectedWithoutTracking(
         string fault
     )
     {

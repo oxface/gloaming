@@ -121,7 +121,7 @@ public abstract class CompetingWriterTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StateAheadOfItsHeader_OnOneReadOnly_IsReadAgainAndLoadsTheNewHead(
+    public async Task InlineStateAheadOfItsHeader_OnTheFirstRead_IsReadAgainAndLoadsTheNewHead(
         bool rebuild
     )
     {

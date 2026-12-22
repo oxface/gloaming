@@ -33,7 +33,7 @@ public abstract class KeyConfigurationTests(TestDatabase provider)
     [InlineData("header-order")]
     [InlineData("reference-owner")]
     [InlineData("event-owner")]
-    public void MismatchedKeys_WhenTheModelIsBuilt_AreRejected(string fault)
+    public void OwnershipPrefix_NotMatchingTheStreamKey_IsRejectedWhenTheModelIsBuilt(string fault)
     {
         var options = provider
             .Use(new DbContextOptionsBuilder<MalformedContext>(), provider.UnreachableConnection)

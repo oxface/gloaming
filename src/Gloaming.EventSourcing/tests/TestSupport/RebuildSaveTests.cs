@@ -14,7 +14,7 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task RebuildRepair_InTheCallerTransaction_IsSavedAndFollowsItsCommitOrRollback(
+    public async Task Rebuild_InTheCallerTransaction_IsSavedAndFollowsItsCommitOrRollback(
         bool missing,
         bool commit
     )

@@ -111,7 +111,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     [InlineData(
         "INSERT INTO app.ledger VALUES('00000000-0000-0000-0000-000000000091', '00000000-0000-0000-0000-000000000082', 2, 'ledger.adjusted', 1, now(), '{}')"
     )]
-    public async Task UnsupportedSourceShapeOrHistory_OnPostgresInstallation_IsRejectedAndRolledBack(
+    public async Task Source_WithAnUnsupportedShapeOrHistory_IsRejectedOnInstallationLeavingNoFeed(
         string change
     )
     {
@@ -180,7 +180,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
     // two sessions wait before either has written. One activates and the other then sees the
     // changed pointer.
     [Fact]
-    public async Task TwoActivations_ExpectingTheSamePointer_ActivateOneAndConflictTheOther()
+    public async Task TwoActivations_ExpectingTheSamePointer_EndAsOneActivatedAndOneConflict()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);

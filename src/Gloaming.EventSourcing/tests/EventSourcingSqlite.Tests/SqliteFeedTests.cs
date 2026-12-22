@@ -65,7 +65,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
     [Theory]
     [MemberData(nameof(OversizedKeys))]
-    public async Task Key_At512BytesOrOneOver_IsCapturedOnlyAt512UnderEveryConflictPolicy(
+    public async Task Key_At512BytesOrOneOver_IsCapturedOnlyAt512UnderEverySupportedConflictPolicy(
         string policy,
         string key
     )
@@ -98,7 +98,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // lower case, so two ids that differ only in case would share an event key.
     [Theory]
     [MemberData(nameof(Policies))]
-    public async Task EventKey_RenderingLikeAnotherRows_IsRejectedUnderEveryConflictPolicy(
+    public async Task EventKey_RenderingLikeAnotherRows_IsRejectedUnderEverySupportedConflictPolicy(
         string policy
     )
     {
@@ -391,7 +391,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')",
         "Feed event keys must be unique per source"
     )]
-    public async Task UnsupportedSourceShapeOrRows_OnSqliteInstallation_IsRejectedAndRolledBack(
+    public async Task Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed(
         string change,
         string message
     )

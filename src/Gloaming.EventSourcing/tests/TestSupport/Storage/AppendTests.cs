@@ -27,7 +27,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     [InlineData("null-fact")]
     [InlineData("cancelled")]
     [InlineData("non-utc")]
-    public async Task FailedAppend_ForBadInputOrCancellation_TracksAndStoresNothing(string fault)
+    public async Task FailedAppend_ForBadInputOrCancellation_TracksNothing(string fault)
     {
         string connection = await SeedAsync();
         await using var database = Database(connection);
