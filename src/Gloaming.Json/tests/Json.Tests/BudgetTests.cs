@@ -11,7 +11,7 @@ public sealed class BudgetTests
     private const int Budget = 1_048_576;
 
     [Fact]
-    public void TheDefaultBudgetIsOneMebibyte()
+    public void DefaultMaximumBytes_AsPublished_IsOneMebibyte()
     {
         Assert.Equal(Budget, JsonAdmission.DefaultMaximumBytes);
     }
@@ -23,7 +23,7 @@ public sealed class BudgetTests
     [InlineData("\"\\u00e9\\n\\/\\u0001\"")]
     [InlineData("\"é\"")]
     [InlineData("{ \"b\" : 1,\"a\":[ true , false,null ] }")]
-    public void TextAtTheBudgetIsAdmittedAndOneMoreByteIsRefused(string raw)
+    public void Text_AtTheByteBudgetOrOneByteOver_IsAdmittedOnlyAtTheBudget(string raw)
     {
         int pad = Budget - Encoding.UTF8.GetByteCount(raw) - "[,\"\"]".Length;
 
@@ -32,7 +32,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void WhitespaceCountsTowardTheBudget()
+    public void Whitespace_BetweenTokens_CountsTowardTheBudget()
     {
         string spaced = "[1," + new string(' ', Budget) + "2]";
 
@@ -41,7 +41,7 @@ public sealed class BudgetTests
 
     // The default encoder writes '<' as \u003C: six bytes of text for one character.
     [Fact]
-    public void EscapesCountAsWritten()
+    public void EscapedCharacters_InAString_CountAsWritten()
     {
         string escaped = JsonSerializer.Serialize(new string('<', 300_000));
 
@@ -53,7 +53,7 @@ public sealed class BudgetTests
     [InlineData(2)]
     [InlineData(64)]
     [InlineData(4 * Budget)]
-    public void AStoreBudgetAdmitsItsLimitAndRefusesOneMoreByte(int budget)
+    public void CallerSuppliedBudget_AtOrOneByteOver_IsAdmittedOnlyAtTheBudget(int budget)
     {
         AssertWithin(Text(budget), budget);
         AssertRefused(Text(budget + 1), budget);
@@ -62,7 +62,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void AdmissionDoesNotBoundTheSize()
+    public void OversizedValue_WithoutASizeCheck_IsAdmitted()
     {
         using var document = JsonDocument.Parse($"\"{new string('x', 2 * Budget)}\"");
 
@@ -73,7 +73,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void RefusalNamesTheCallersSubjectAndTheBudget()
+    public void Refusal_OverTheBudget_NamesTheSubjectAndTheBudget()
     {
         using var document = JsonDocument.Parse("[\"secret\"]");
 
@@ -84,7 +84,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void SizeIsReadWithoutACopy()
+    public void Size_OfAnOversizedValue_IsCheckedWithoutACopy()
     {
         byte[] json = Encoding.UTF8.GetBytes("\"" + new string('x', 2 * Budget) + "\"");
         using var document = JsonDocument.Parse(json);
@@ -102,7 +102,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void InvalidArgumentsAreRejected()
+    public void SizeCheckArguments_UndefinedBlankOrNotPositive_AreRejected()
     {
         using var document = JsonDocument.Parse("{}");
 

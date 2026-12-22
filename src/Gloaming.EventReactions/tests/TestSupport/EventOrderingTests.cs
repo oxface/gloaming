@@ -15,9 +15,7 @@ public abstract class EventOrderingTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InterleavedReservationsReleaseCapacityBeforeTheNextReservation(
-        bool synchronous
-    )
+    public async Task InterleavedEvents_FromTwoTrackedRoots_AreHandledInRaiseOrder(bool synchronous)
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();

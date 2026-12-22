@@ -9,13 +9,13 @@ public sealed class TextAdmissionTests
     [InlineData(1)]
     [InlineData(255)]
     [InlineData(256)]
-    public void TextWithinTheBoundIsAdmitted(int length)
+    public void Text_WithinTheLengthBound_IsAdmitted(int length)
     {
         TextAdmission.Admit(new string('k', length), "key");
     }
 
     [Fact]
-    public void NullAndBlankTextAreLeftToTheCaller()
+    public void NullOrBlankText_OnAdmission_IsLeftToTheCaller()
     {
         TextAdmission.Admit(null, "key");
         TextAdmission.Admit("", "key");
@@ -25,7 +25,7 @@ public sealed class TextAdmissionTests
     [Theory]
     [InlineData(257)]
     [InlineData(1024 * 1024)]
-    public void TextLongerThan256CodeUnitsIsRejected(int length)
+    public void Text_LongerThan256CodeUnits_IsRejected(int length)
     {
         var rejection = Assert.Throws<ArgumentException>(() =>
             TextAdmission.Admit(new string('k', length), "key")
@@ -39,7 +39,7 @@ public sealed class TextAdmissionTests
     }
 
     [Fact]
-    public void ASurrogatePairCountsAsTwoCodeUnits()
+    public void SurrogatePair_AtTheLengthBound_CountsAsTwoCodeUnits()
     {
         string pairs = string.Concat(Enumerable.Repeat("\ud83d\ude00", 128));
 
@@ -51,7 +51,7 @@ public sealed class TextAdmissionTests
     [InlineData("\0")]
     [InlineData("a\0b")]
     [InlineData("ab\0")]
-    public void TextContainingNulIsRejected(string value)
+    public void Text_ContainingNul_IsRejected(string value)
     {
         var rejection = Assert.Throws<ArgumentException>(() => TextAdmission.Admit(value, "key"));
 
@@ -78,7 +78,7 @@ public sealed class TextAdmissionTests
 
     [Theory]
     [MemberData(nameof(UnpairedSurrogateCases))]
-    public void TextWithAnUnpairedSurrogateIsRejected(string surrogate)
+    public void Text_WithAnUnpairedSurrogate_IsRejected(string surrogate)
     {
         var rejection = Assert.Throws<ArgumentException>(() =>
             TextAdmission.Admit(UnpairedSurrogates[surrogate], "key")
@@ -92,7 +92,7 @@ public sealed class TextAdmissionTests
     }
 
     [Fact]
-    public void SurrogatePairsAreAdmitted()
+    public void SurrogatePairs_AtEitherEndOfTheText_AreAdmitted()
     {
         // U+1F600 and U+10FFFF, including a pair at each end of the value.
         TextAdmission.Admit("\ud83d\ude00a\udbff\udfffb\ud83d\ude00", "key");
@@ -102,7 +102,7 @@ public sealed class TextAdmissionTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]
-    public void ABlankParameterNameIsRejected(string? paramName)
+    public void ParameterName_NullOrBlank_IsRejected(string? paramName)
     {
         Assert.ThrowsAny<ArgumentException>(() => TextAdmission.Admit("key", paramName!));
     }

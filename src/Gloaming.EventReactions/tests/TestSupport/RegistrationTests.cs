@@ -40,7 +40,7 @@ public abstract class RegistrationTests(TestDatabase database)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AdditionalRegistrationForOneContextIsRejectedBeforeChangingServices(bool sameTag)
+    public void SecondRegistration_ForOneContext_IsRejectedWithoutChangingServices(bool sameTag)
     {
         var services = new ServiceCollection();
         AddContext<FirstContext>(services);
@@ -77,7 +77,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public void ReusingModuleTagForAnotherContextIsRejectedBeforeChangingServices()
+    public void ModuleTag_ReusedForAnotherContext_IsRejectedWithoutChangingServices()
     {
         var services = new ServiceCollection();
         services.AddEventReactions<FirstContext, FirstModule>(_ => { });
@@ -94,7 +94,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public void UnkeyedContextRegistrationCanCoexistWithAKeyedDispatcher()
+    public void KeyedDispatcher_BesideAContextRegistration_StaysSeparate()
     {
         var services = new ServiceCollection();
         var keyed = new EventReactionDispatcher<FirstModule>(new(), new());
@@ -117,7 +117,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public async Task RegisteredSinksAndHandlerInstancesAreModuleQualifiedAndOperationScoped()
+    public async Task SinksAndHandlers_ForTwoModules_AreSeparateAndScopedToTheOperation()
     {
         var services = new ServiceCollection();
         AddContext<FirstContext>(services);
@@ -176,7 +176,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public void ARaiseForAContextWhoseModelOmitsEventReactionsFails()
+    public void RaisedFact_WhenTheModelOmitsEventReactions_IsRejected()
     {
         var services = new ServiceCollection();
         AddContext<UnconfiguredContext>(services);
@@ -203,7 +203,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public void ARepeatedReactionIsRejectedAtRegistration()
+    public void Reaction_AddedTwiceInOneRegistration_IsRejected()
     {
         var services = new ServiceCollection();
         services.AddScoped<List<string>>();
