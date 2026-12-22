@@ -9,7 +9,7 @@ public sealed class ActorContextAccessor
         IActorContextInitializer,
         IDisposable
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private ActorContext? _context;
     private bool _disposed;
 
