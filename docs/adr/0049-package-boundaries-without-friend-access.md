@@ -50,7 +50,7 @@ takes one of three forms:
 Packages share no source and keep no copies: no linked `Compile` items and no duplicated files,
 because two copies of one rule drift and a fix must find every copy.
 
-The architecture test `InternalsVisibleToNamesOnlyTestAssemblies`
+The architecture test `InternalsVisibleTo_InEveryShippingPackage_NamesOnlyItsFamilysTestAssemblies`
 ([PackageDependencyTests](../../tests/Architecture.Tests/PackageDependencyTests.cs)) reads every
 grant from each package's project file and from its compiled assembly, which also carries
 source attributes and grants added by imports. It accepts no other grant.

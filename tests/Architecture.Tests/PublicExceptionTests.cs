@@ -46,7 +46,7 @@ public sealed class PublicExceptionTests
     };
 
     [Fact]
-    public void EveryPublicExceptionHasItsReviewedBase()
+    public void PublicExceptions_AgainstTheReviewedList_MatchItInTypeAndBase()
     {
         string[] expected = Bases.Select(entry => Describe(entry.Key, entry.Value)).ToArray();
         string[] actual = Exceptions()
@@ -67,7 +67,7 @@ public sealed class PublicExceptionTests
     }
 
     [Fact]
-    public void EveryPublicExceptionIsSealedConstructibleAndNamesItsReason()
+    public void PublicExceptions_InShippingPackages_FollowTheSealingConstructorAndReasonNamingRules()
     {
         string[] violations = Exceptions().SelectMany(Violations).ToArray();
 

@@ -7,7 +7,7 @@ namespace Gloaming.ArchitectureTests;
 public sealed class EventReactionBoundaryTests
 {
     [Fact]
-    public void CoreReferencesOnlyTheRuntime()
+    public void EventReactionsCore_InItsCompiledReferences_NamesOnlyTheRuntime()
     {
         Assert.All(typeof(PendingEvents).Assembly.GetReferencedAssemblies(), reference =>
             Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
@@ -15,7 +15,7 @@ public sealed class EventReactionBoundaryTests
     }
 
     [Fact]
-    public void EfAdapterReferencesOnlyCoreSharedSavingAndNativeEf()
+    public void EventReactionsEfPackage_InItsCompiledReferences_NamesOnlyItsCoreSaveCoordinatorEfAndDi()
     {
         Assert.All(
             typeof(EventReactionServiceCollectionExtensions).Assembly.GetReferencedAssemblies(),
@@ -39,7 +39,7 @@ public sealed class EventReactionBoundaryTests
     // The reaction tests raise and handle these facts, so a fact needs no marker, base type or
     // infrastructure dependency: the model assembly references only the runtime.
     [Fact]
-    public void ReactionFactsDeclareNothingAndReferenceOnlyTheRuntime()
+    public void ReactionEventModel_InItsProjectAndAssembly_HasNoDependencyButTheRuntime()
     {
         var declaration = RepositoryProjects.Load(
             "src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj"

@@ -23,7 +23,7 @@ public sealed partial class PublicApiShapeTests
     ];
 
     [Fact]
-    public void PublicSignaturesFollowTheDelegateTupleAndAttributeRules()
+    public void PublicSurface_OfShippingPackages_BreaksDelegateTupleAndAttributeRulesOnlyWhereAllowed()
     {
         string[] violations = Violations();
         string[] unexpected = violations
@@ -39,7 +39,7 @@ public sealed partial class PublicApiShapeTests
     }
 
     [Fact]
-    public void EveryAllowedViolationStillExists()
+    public void AllowedShapeViolation_ListedAsAnException_StillExists()
     {
         HashSet<string> violations = [.. Violations()];
         string[] stale = Allowed.Keys.Where(entry => !violations.Contains(entry)).ToArray();

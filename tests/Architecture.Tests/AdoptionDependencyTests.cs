@@ -7,7 +7,7 @@ namespace Gloaming.ArchitectureTests;
 public sealed class AdoptionDependencyTests
 {
     [Fact]
-    public void MessagingModulesDeclareOnlyUsedContractsAndNativeDependencies()
+    public void DeliveryAndWholesaleModules_InTheirProjectFiles_DeclareExactDependenciesAndNoWorkerHosting()
     {
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
@@ -57,7 +57,7 @@ public sealed class AdoptionDependencyTests
     // The producer's project file is not pinned, so check its complete runtime graph: an indirect
     // module dependency previously pulled the optional worker package into this API-only host.
     [Fact]
-    public void ProducerRuntimeGraphHasNoWorkerHostingRenderingOrBroker()
+    public void ProducerRuntimeGraph_OfTheDeliverySample_HasNoWorkerHostingRenderingOrRabbitMq()
     {
         string[] forbidden =
         [
@@ -85,7 +85,7 @@ public sealed class AdoptionDependencyTests
     }
 
     [Fact]
-    public void IndependentStorageMappingDeclaresOnlyTheStoragePackage() =>
+    public void CounterStorageFixture_InItsProjectFile_DeclaresOnlyTheEventSourcingEfPackage() =>
         Check(
             "src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj",
             projects: ["Gloaming.EventSourcing.EntityFrameworkCore"],
@@ -96,7 +96,7 @@ public sealed class AdoptionDependencyTests
     // uses only Serialization (no History) and the reactions suite only the reactions packages
     // and a dependency-free model. PackageDependencyTests pins those packages' closures.
     [Fact]
-    public void CodecSuiteAdoptsOnlySerialization() =>
+    public void EventCodecSuite_InItsProjectFile_DeclaresOnlyEventSerializationAndXunit() =>
         Check(
             "src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj",
             projects: ["Gloaming.Events.Serialization"],
@@ -105,7 +105,7 @@ public sealed class AdoptionDependencyTests
 
     // The reactions behaviour suite is shared by one suite per database; each derives it only.
     [Fact]
-    public void ReactionsSuiteAdoptsOnlyReactionsAndADependencyFreeModel()
+    public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheModelAndTestSupport()
     {
         Check(
             "src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj",
