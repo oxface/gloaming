@@ -5,7 +5,7 @@ namespace Gloaming.EventSourcing.Tests;
 public sealed class AggregateTests
 {
     [Fact]
-    public void CompleteCandidateIsValidatedOnceAndPendingFactsSpanDecisions()
+    public void Decisions_WhenTwoAreAccepted_ValidateEachCandidateOnceAndAccumulatePendingEvents()
     {
         var aggregate = new Counter(Guid.NewGuid(), 7, new State(4));
         Fact[] first = [new(23), new(-22)];
@@ -28,7 +28,7 @@ public sealed class AggregateTests
     [InlineData("null-event")]
     [InlineData("null-candidate")]
     [InlineData("version-overflow")]
-    public void RejectedBatchPreservesPreviouslyAcceptedStateVersionAndPendingFacts(string fault)
+    public void StateVersionAndPendingEvents_AfterARejectedBatch_AreUnchanged(string fault)
     {
         var aggregate = new Counter(
             Guid.NewGuid(),
@@ -59,7 +59,7 @@ public sealed class AggregateTests
     }
 
     [Fact]
-    public void HistoricalInitializationDoesNotApplyCurrentPolicyOrCreatePendingFacts()
+    public void HistoricalState_OnInitializationAndAnEmptyDecision_IsNotValidatedAndAddsNoEvents()
     {
         var aggregate = new Counter(Guid.NewGuid(), 8, new State(90));
         Assert.Equal(0, aggregate.Validations);
@@ -76,7 +76,9 @@ public sealed class AggregateTests
     [InlineData("negative-version")]
     [InlineData("state-without-history")]
     [InlineData("history-without-state")]
-    public void InitializationRequiresConsistentObservedStateAndVersion(string fault)
+    public void AggregateInitialization_WithAnEmptyIdOrInconsistentStateAndVersion_IsRejected(
+        string fault
+    )
     {
         Assert.ThrowsAny<ArgumentException>(() =>
             new Counter(

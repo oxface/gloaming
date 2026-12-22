@@ -34,7 +34,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void TerminalDecodeAndCurrentWritesUseTheFrozenNativeOptions()
+    public void JsonOptions_ChangedAfterConstruction_DoNotAffectAnUpcastingCodec()
     {
         var options = Options();
         options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -54,7 +54,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void ChainAndIntermediateSourcesReachCurrentTypeAndWritesKeepCurrentIdentity()
+    public void StoredVersion_AnywhereInAChain_ReadsAsTheCurrentTypeAndIsWrittenAsTheCurrentVersion()
     {
         var codec = Codec(JsonEventUpcaster.PassThrough(Name, 2, 3), new RenameAmount());
         using var old = JsonDocument.Parse("""{"amount":10.125}""");
@@ -71,7 +71,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void ExplicitJumpDoesNotInventIntermediateVersions()
+    public void Version_SkippedByAnUpcastStep_IsAnUnknownEvent()
     {
         var codec = Codec(new RenameAmount(1, 3));
         using var payload = JsonDocument.Parse("""{"amount":2.5}""");
@@ -87,7 +87,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void PassThroughUsesOptionalDefaultsWithoutAddingJsonProperties()
+    public void OptionalField_MissingBehindAPassThroughStep_ReadsAsItsDefault()
     {
         var codec = Codec(JsonEventUpcaster.PassThrough(Name, 1, 3));
         using var payload = JsonDocument.Parse("""{"quantity":2.5}""");
@@ -101,7 +101,9 @@ public sealed class UpcastingTests
     [InlineData("{}")]
     [InlineData("{\"quantity\":1}")]
     [InlineData("{\"quantity\":1,\"deliveryReference\":null}")]
-    public void PassThroughDoesNotBypassNativeRequiredFieldsOrNullability(string json)
+    public void RequiredField_MissingOrNullBehindAPassThroughStep_MakesThePayloadInvalid(
+        string json
+    )
     {
         var codec = new JsonEventCodec<IEvent>(
             Options(),
@@ -118,7 +120,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void ExactRegistrationsForDifferentClrSchemasRemainIndependent()
+    public void ExactRegistrations_ForTwoVersionsOfOneName_ReadAndWriteIndependently()
     {
         var codec = new JsonEventCodec<IEvent>(
             Options(),
@@ -139,7 +141,7 @@ public sealed class UpcastingTests
     [InlineData("stock.received", 4)]
     [InlineData("Stock.Received", 1)]
     [InlineData("unknown", 1)]
-    public void UndeclaredIdentityFailsBeforePayloadInspection(string name, int version)
+    public void UndeclaredIdentity_BesideAnUpcastPath_IsAnUnknownEvent(string name, int version)
     {
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec(new RenameAmount(1, 3)).Deserialize(name, version, default)
@@ -155,18 +157,21 @@ public sealed class UpcastingTests
     [InlineData("stock.received", 0, 2)]
     [InlineData("stock.received", 2, 2)]
     [InlineData("stock.received", 2, 1)]
-    public void MetadataMustDescribeOneForwardStep(string name, int from, int to) =>
-        Assert.ThrowsAny<ArgumentException>(() => JsonEventUpcaster.PassThrough(name, from, to));
+    public void StepMetadata_WithABlankNameOrInvalidVersions_IsRejected(
+        string name,
+        int from,
+        int to
+    ) => Assert.ThrowsAny<ArgumentException>(() => JsonEventUpcaster.PassThrough(name, from, to));
 
     [Fact]
-    public void NullNamesAndStepsAreCallerErrors()
+    public void NullNameOrStep_OnConstruction_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => JsonEventUpcaster.PassThrough(null!, 1, 2));
         Assert.Throws<ArgumentNullException>(() => Codec([null!]));
     }
 
     [Fact]
-    public void DuplicateSourcesCannotBranchOrDependOnOrder()
+    public void SourceVersion_ClaimedByTwoSteps_IsRejectedInAnyOrder()
     {
         var first = JsonEventUpcaster.PassThrough(Name, 1, 2);
         var second = JsonEventUpcaster.PassThrough(Name, 1, 3);
@@ -179,20 +184,24 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void ExactRegistrationCannotBeShadowedByAnUpcaster() =>
+    public void RegisteredVersion_AlsoAnUpcastSource_IsRejected() =>
         Assert.Throws<ArgumentException>(() => Codec(JsonEventUpcaster.PassThrough(Name, 3, 4)));
 
     [Theory]
     [InlineData("stock.received", 1, 2)]
     [InlineData("stock.received", 1, 4)]
     [InlineData("other.event", 1, 3)]
-    public void EveryDeclaredPathMustReachItsOwnRegisteredTerminal(string name, int from, int to) =>
+    public void UpcastPath_NotReachingItsOwnRegisteredVersion_IsRejected(
+        string name,
+        int from,
+        int to
+    ) =>
         Assert.Throws<ArgumentException>(() =>
             Codec(JsonEventUpcaster.PassThrough(name, from, to))
         );
 
     [Fact]
-    public void RegistrationOrderAndLaterCollectionChangesCannotRebindPaths()
+    public void UpcastPath_WithStepsListedInReverseOrClearedLater_StillReachesTheCurrentType()
     {
         List<JsonEventUpcaster> steps =
         [
@@ -214,7 +223,9 @@ public sealed class UpcastingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NullOrUndefinedIntermediateFailsUnderOriginalIdentity(bool nullPayload)
+    public void StepResult_NullOrUndefined_IsAnInvalidPayloadUnderTheStoredIdentity(
+        bool nullPayload
+    )
     {
         var codec = Codec(new EmptyResult(nullPayload));
         using var payload = JsonDocument.Parse("{}");
@@ -235,7 +246,7 @@ public sealed class UpcastingTests
     [Theory]
     [InlineData("null")]
     [InlineData("{\"quantity\":\"private\"}")]
-    public void InvalidSourceOrTerminalRetainsPersistedIdentity(string json)
+    public void InvalidPayload_BehindAPassThroughStep_ReportsTheStoredVersion(string json)
     {
         using var payload = JsonDocument.Parse(json);
         var failure = Assert.Throws<EventDecodingException>(() =>
@@ -251,7 +262,7 @@ public sealed class UpcastingTests
     [InlineData("key")]
     [InlineData("kind")]
     [InlineData("format")]
-    public void AccessorFailureInAStepIsAnInvalidPayload(string accessor)
+    public void AccessorFailure_InAStep_IsAnInvalidPayload(string accessor)
     {
         using var payload = JsonDocument.Parse("{}");
         Exception thrown = accessor switch
@@ -268,7 +279,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void JsonTransformFailureIsClassifiedButProgrammerFailurePropagates()
+    public void StepException_JsonExceptionOrProgrammingFault_PropagatesOnlyForTheFault()
     {
         using var payload = JsonDocument.Parse("{}");
         var malformed = new JsonException("Invalid old shape.");
@@ -298,7 +309,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void InputAndIntermediateElementsOwnTheirDocumentLifetimes()
+    public void PayloadElement_AfterItsDocumentIsDisposed_StaysReadableByTheStep()
     {
         using var source = JsonDocument.Parse("""{"quantity":7.5}""");
         using var intermediate = JsonDocument.Parse("""{"quantity":7.5}""");
@@ -332,7 +343,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void AlreadyDisposedConsumerResultIsNotDisguisedAsBadStoredJson()
+    public void StepResult_OfADisposedDocument_IsRejectedAsDisposed()
     {
         using var payload = JsonDocument.Parse("{}");
         Assert.Throws<ObjectDisposedException>(() =>

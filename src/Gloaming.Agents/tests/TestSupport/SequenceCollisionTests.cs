@@ -13,7 +13,7 @@ namespace Gloaming.Agents.TestSupport;
 public abstract partial class PersistenceTests
 {
     [Fact]
-    public async Task Checkpoints_OverlappingUnlockedAppends_RejectDuplicateSequence()
+    public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()
     {
         var connection = await DatabaseAsync();
         Func<DemoContext, string, CancellationToken, Task<CheckpointInfo>> append = (
@@ -73,7 +73,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Transcript_OverlappingUnlockedAppends_RejectDuplicateSequence()
+    public async Task DuplicateTranscriptSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()
     {
         var connection = await DatabaseAsync();
         Func<DemoContext, string, CancellationToken, Task<ConversationEntry>> append = (

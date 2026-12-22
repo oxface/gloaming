@@ -10,7 +10,7 @@ namespace Gloaming.EventSourcing.TestSupport.Storage;
 public abstract class KeyConfigurationTests(TestDatabase provider)
 {
     [Fact]
-    public void MatchingOwnershipPrefixesCanUseDifferentConsumerPropertyNames()
+    public void OwnershipPrefix_WithDifferentPropertyNames_IsMappedAsTheForeignKey()
     {
         var options = provider
             .Use(new DbContextOptionsBuilder<MatchingContext>(), provider.UnreachableConnection)
@@ -33,7 +33,7 @@ public abstract class KeyConfigurationTests(TestDatabase provider)
     [InlineData("header-order")]
     [InlineData("reference-owner")]
     [InlineData("event-owner")]
-    public void MismatchedIdentitiesFailBeforeTheConsumerCanUseTheModel(string fault)
+    public void OwnershipPrefix_NotMatchingTheStreamKey_IsRejectedWhenTheModelIsBuilt(string fault)
     {
         var options = provider
             .Use(new DbContextOptionsBuilder<MalformedContext>(), provider.UnreachableConnection)
@@ -45,7 +45,7 @@ public abstract class KeyConfigurationTests(TestDatabase provider)
     // SQL Server scopes constraint names to the schema, so two event-sourced pairs in one schema
     // need check constraints named after their own tables.
     [Fact]
-    public async Task TwoStreamAndEventTablePairsCanShareOneSchema()
+    public async Task TwoStreamAndEventTablePairs_InOneSchema_GetDistinctCheckConstraints()
     {
         string connection = await provider.CreateDatabaseAsync(
             TestContext.Current.CancellationToken

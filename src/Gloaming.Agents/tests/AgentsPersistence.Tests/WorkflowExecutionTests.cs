@@ -16,7 +16,9 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_TimeoutSignalsNativeCancellationBeforeExecutorReturns(string entry)
+    public async Task Turn_WhenTheCallerDeadlinePasses_SignalsTheExecutorBeforeItReturnsAndEndsCancelled(
+        string entry
+    )
     {
         var token = TestContext.Current.CancellationToken;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -43,7 +45,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_WrapsNativeExecutorFailure(string entry)
+    public async Task ExecutorFailure_InATurn_IsWrappedWithItsExecutorId(string entry)
     {
         var failure = new InvalidOperationException("native executor failure");
         var observed = new RecordedEvents();
@@ -67,7 +69,9 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_WrapsWorkflowFailureWithoutException(string entry)
+    public async Task WorkflowFailure_ReportedWithoutAnException_IsATurnFailureWithNoInnerExceptionOrExecutorId(
+        string entry
+    )
     {
         var thrown = await Record.ExceptionAsync(() =>
             Turn(
@@ -86,7 +90,9 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ExecutorCancellationWithoutCallerCancellation_IsAFailure(string entry)
+    public async Task ExecutorCancellation_WithoutCallerCancellation_IsWrappedInATurnFailure(
+        string entry
+    )
     {
         var failure = new OperationCanceledException("executor-owned timeout");
 
@@ -106,7 +112,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_CallerCancellation_SurfacesAsCancellation(string entry)
+    public async Task Turn_OnCallerCancellation_SurfacesAsTheCallersCancellation(string entry)
     {
         var token = TestContext.Current.CancellationToken;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -127,7 +133,7 @@ public sealed class WorkflowExecutionTests
     // the turn inspects a reported cancellation.
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ReportedCancellationAfterCallerCancels_SurfacesAsCancellation(
+    public async Task Turn_WithACancellationReportedAfterTheCallerCancels_SurfacesAsTheCallersCancellation(
         string entry
     )
     {
@@ -151,7 +157,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ObserverFailurePropagatesUnchanged(string entry)
+    public async Task ObserverException_InATurn_PropagatesUnchanged(string entry)
     {
         var failure = new InvalidOperationException("observer failure");
 
@@ -170,7 +176,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(EntriesAndFlags))]
-    public async Task Turn_PreservesExecutionFailureWhenRequestingCancellation(
+    public async Task ExecutorFailure_WhenTheTurnRequestsCancellation_IsKeptAsTheTurnFailure(
         string entry,
         bool throwOnCancel
     )
@@ -214,7 +220,9 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ExecutionFailureSurvivesDisposalFailure(string entry)
+    public async Task ExecutorFailure_FollowedByADisposalFailure_IsKeptAsTheTurnFailure(
+        string entry
+    )
     {
         var failure = new InvalidOperationException("native executor failure");
         var executor = new LifecycleExecutor(
@@ -238,7 +246,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ReportsDisposalFailureAfterSuccessfulDrain(string entry)
+    public async Task DisposalFailure_AfterASuccessfulTurn_PropagatesUnchanged(string entry)
     {
         var failure = new InvalidOperationException("cleanup failure");
         var executor = new LifecycleExecutor(null, failure);
@@ -259,7 +267,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(EntriesAndFlags))]
-    public async Task Turn_ObservesCancellationThroughDisposal(
+    public async Task Turn_DuringExecutorDisposal_AwaitsItAndIsCancelledOnlyIfTheCallerCancels(
         string entry,
         bool cancelDuringDisposal
     )

@@ -11,7 +11,7 @@ namespace Gloaming.EventSourcing.TestSupport.Storage;
 public abstract partial class AppendTests
 {
     [Fact]
-    public async Task DefaultEnvelopeWorksThroughProvidedStoreAndExistingConsumerTables()
+    public async Task DefaultEnvelope_OverExistingConsumerTables_StoresRowsTheConsumerMappingReads()
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         await using (var setup = Database(connection))

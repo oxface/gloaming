@@ -15,7 +15,7 @@ namespace Gloaming.Agents.TestSupport;
 public abstract partial class PersistenceTests
 {
     [Fact]
-    public async Task Transcript_MissingTransaction_RejectsBeforeStoringEntries()
+    public async Task TranscriptAppend_WithoutATransaction_IsRejectedAndStoresNoEntry()
     {
         await using var database = Open(await DatabaseAsync());
         var payload = JsonSerializer.SerializeToElement("value");
@@ -28,7 +28,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task AgentStores_WithoutTransaction_CommitEachWriteOnADedicatedContext()
+    public async Task AgentStoreWrites_WithoutATransactionOnADedicatedContext_AreCommitted()
     {
         var connection = await DatabaseAsync();
         var payload = JsonSerializer.SerializeToElement(new { state = "checkpointed" });
@@ -82,7 +82,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Lifecycle_MultiplePendingRequests_AnswersOnlySelectedIdAndType()
+    public async Task PendingRequest_AmongSeveral_IsAnsweredAloneAndOnlyAsItsOwnType()
     {
         var connection = await DatabaseAsync();
         string rightId;
@@ -162,7 +162,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Lifecycle_ProviderFailureAndCancellation_ExposeFailureAndLeaveNoCommittedTurn()
+    public async Task FailedOrCancelledTurn_RolledBackByTheCaller_SurfacesItsExceptionAndLeavesNoRows()
     {
         var connection = await DatabaseAsync();
         await using (var database = Open(connection))

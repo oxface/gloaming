@@ -32,7 +32,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Coordinated_StoresAppendAndRestore_ThroughRegisteredValidation()
+    public async Task Stores_WithTheSaveGuardRegistered_AppendAndRestore()
     {
         await using var services = await CoordinatedServicesAsync();
         var client = new RecordingClient();
@@ -74,7 +74,7 @@ public abstract partial class PersistenceTests
 
     [Theory]
     [MemberData(nameof(CoordinatedRejections))]
-    public async Task Coordinated_RetainedDeleteOrForeignInsert_RejectsBeforeSaving(
+    public async Task RetainedDeleteOrForeignInsert_OnSave_IsRejectedBeforeAnyWrite(
         string record,
         bool foreignInsert
     )
@@ -105,7 +105,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Coordinated_OmittedRegistration_RejectsBothSavePaths()
+    public async Task Save_WithoutTheSaveGuardRegistration_IsRejectedSyncAndAsync()
     {
         await using var services = await CoordinatedServicesAsync(register: false);
         string expected =
@@ -128,7 +128,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Coordinated_UnadmittedPartition_IsResolvedOnlyForInserts()
+    public async Task Save_WithNoAdmittedPartition_FailsOnInsertAndPassesForUnchangedRecords()
     {
         await using var services = await CoordinatedServicesAsync();
         await SeedCoordinatedAsync(services, new RecordingClient());
@@ -155,7 +155,7 @@ public abstract partial class PersistenceTests
     [InlineData("history")]
     [InlineData("checkpoint")]
     [InlineData("entry")]
-    public async Task Coordinated_InvalidResolvedPartition_RejectsInsert(string record)
+    public async Task ResolvedPartitionKey_OneOverTheLimit_IsRejectedOnSave(string record)
     {
         string key = new('p', 201);
         await using var services = await CoordinatedServicesAsync();
@@ -172,7 +172,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Keys_AtTheBound_RoundTripThroughEveryStoreAndTheCoordinator()
+    public async Task Keys_AtTheLimit_AreAdmittedByEveryStoreAndTheSaveGuard()
     {
         string partition = new('p', 200);
         string conversation = new('c', 200);
@@ -245,7 +245,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Keys_BeyondTheBoundOrBlank_RejectWithTheirParameterName()
+    public async Task Key_BlankOrOneOverTheLimit_IsRejectedNamingItsParameter()
     {
         await using var database = Open(provider.UnreachableConnection);
         AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
@@ -321,7 +321,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task History_RestoredSessionKeyBeyondTheBoundOrBlank_RejectsLoadAndStore()
+    public async Task RestoredSessionKey_BlankOrOneOverTheLimit_IsRejectedOnLoadAndStore()
     {
         var connection = await DatabaseAsync();
         var client = new RecordingClient();
@@ -385,7 +385,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Mapping_KeyColumns_AreBoundedInTheProviderSchema()
+    public async Task KeyColumns_InTheProviderSchema_CarryTheLimitWhereTheDatabaseDeclaresLength()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);

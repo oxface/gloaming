@@ -33,7 +33,7 @@ public sealed class CodecTests
         );
 
     [Fact]
-    public void ConflictingDurableIdentityCannotDependOnRegistrationOrder()
+    public void DurableIdentity_RegisteredForTwoTypes_IsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
             new JsonEventCodec<IEvent>(
@@ -47,7 +47,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void OneClrTypeCannotHaveAmbiguousWriteIdentities()
+    public void EventType_RegisteredUnderTwoIdentities_IsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
             new JsonEventCodec<IEvent>(
@@ -61,7 +61,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void InterfaceTypedWriteEmitsExplicitIdentityAndConcretePayload()
+    public void Write_ThroughTheEventInterface_EmitsTheIdentityAndConcretePayload()
     {
         IEvent receipt = new RenamedReceipt(10.125m, "DELIVERY-1");
         SerializedEvent stored = Codec().Serialize(receipt);
@@ -73,7 +73,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void LiteralIdentityDecodesRenamedClrEventWithAnOptionalDefault()
+    public void StoredPayload_WithoutAnOptionalField_ReadsAsTheRegisteredTypeWithTheDefault()
     {
         using var payload = JsonDocument.Parse("""{"amountValue":10.125}""");
         var receipt = Assert.IsType<RenamedReceipt>(
@@ -88,7 +88,7 @@ public sealed class CodecTests
     [InlineData("stock.received", 99)]
     [InlineData("Stock.Received", 1)]
     [InlineData("Old.Namespace.Receipt", 1)]
-    public void UnknownIdentityDoesNotFallBackToClrNamesOrAnotherVersion(string name, int version)
+    public void Identity_NotExactlyRegistered_IsAnUnknownEvent(string name, int version)
     {
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec().Deserialize(name, version, default)
@@ -103,7 +103,7 @@ public sealed class CodecTests
     [InlineData("{}")]
     [InlineData("null")]
     [InlineData("{\"amountValue\":\"private-payload-data\"}")]
-    public void InvalidPayloadIsClassifiedWithoutCopyingItsContentsToTheMessage(string json)
+    public void InvalidPayload_OnRead_IsClassifiedWithoutItsContentsInTheMessage(string json)
     {
         using var payload = JsonDocument.Parse(json);
         var failure = Assert.Throws<EventDecodingException>(() =>
@@ -118,7 +118,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void MissingJsonElementIsInvalidPayloadRatherThanUnknownIdentity()
+    public void MissingPayload_ForARegisteredIdentity_IsAnInvalidPayload()
     {
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec().Deserialize("stock.received", 1, default)
@@ -127,7 +127,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void EstablishedCodecRetainsConsumerOptionsAndRegistrationSnapshot()
+    public void OptionsAndRegistrations_ChangedAfterConstruction_DoNotAffectTheCodec()
     {
         var options = Options();
         options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -162,7 +162,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void UnregisteredDerivedTypeDoesNotUseABaseWriteIdentity()
+    public void DerivedType_WithOnlyItsBaseRegistered_IsRejectedOnWrite()
     {
         var codec = new JsonEventCodec<IEvent>(
             Options(),
@@ -174,7 +174,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void RegistrationCannotDispatchAnAbstractEventType()
+    public void AbstractEventType_OnRegistration_IsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
             EventRegistration<IEvent>.For<AbstractEvent>("abstract.event", 1)
@@ -182,7 +182,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void ConverterBugIsNotDisguisedAsStoredPayloadCorruption()
+    public void ConverterFailure_OnRead_PropagatesUnclassified()
     {
         var expected = new InvalidOperationException("Consumer converter failure.");
         var options = Options();

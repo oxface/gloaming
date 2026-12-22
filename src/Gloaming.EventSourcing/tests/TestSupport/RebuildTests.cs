@@ -13,7 +13,9 @@ public abstract class RebuildTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PooledContextLeaseDoesNotRetainPreviousMaintenanceWrite(bool rebuildAgain)
+    public async Task PooledContext_ReusedAfterARebuild_CommitsTheNextRebuildOrAppend(
+        bool rebuildAgain
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         var services = new ServiceCollection();
@@ -64,7 +66,7 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("behind")]
     [InlineData("corrupt")]
     [InlineData("correct")]
-    public async Task FullReplayReplacesAggregateStateWithoutChangingHistoryAndSupportsFreshDecisions(
+    public async Task InlineState_MissingBehindCorruptOrCurrent_IsRebuiltWithoutChangingHistory(
         string damage
     )
     {
@@ -139,7 +141,9 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("version")]
     [InlineData("null")]
     [InlineData("pending")]
-    public async Task InvalidReplayFailsBeforeTracking(string fault)
+    public async Task InvalidReplay_FromAFaultyReaderOrRehydrate_IsRejectedWithoutTracking(
+        string fault
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         await using var database = Open(provider, connection);
@@ -173,7 +177,9 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("endpoint")]
     [InlineData("ahead")]
     [InlineData("candidate")]
-    public async Task CorruptStoredInputsAndCandidateFailureDoNotSaveReplacement(string fault)
+    public async Task CorruptStoredDataOrInvalidCandidate_OnRebuild_IsRejectedWithoutTracking(
+        string fault
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         string events = LedgerTable(provider, "events");
@@ -220,7 +226,7 @@ public abstract class RebuildTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task FailedReplacementAndRollbackRetainServingStateThenFreshRepairWorks()
+    public async Task FailedRebuild_OnceRolledBack_LeavesTheStateUnchangedForAFreshRebuild()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(

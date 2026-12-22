@@ -230,6 +230,11 @@ designation when no such identity is established. Anonymous work is deliberate; 
 is an error.
 _Avoid_: Initiator, authorized user, actor-model component
 
+**Identified actor**:
+A human or system actor whose identity is known to be present, as opposed to the anonymous
+designation. It states who acts, not that the work is trusted or permitted.
+_Avoid_: Authenticated user, authorized actor
+
 **Initiator**:
 The identity that originally caused work to begin, which may differ from its current actor.
 _Avoid_: Executing actor, authority

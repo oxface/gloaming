@@ -12,7 +12,9 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ImmutableJsonRecords_ReloadTrackAndSaveJsonOnlyChanges(bool asynchronous)
+    public async Task ImmutableJsonRecord_WithOnlyJsonChanges_IsTrackedSavedAndReloaded(
+        bool asynchronous
+    )
     {
         var (connection, id, _) = await SeedAsync();
         await using (var context = Open(connection, "alpha"))
@@ -95,7 +97,7 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task ForeignTrackedJsonOnlyChange_IsRejectedAfterReload(
+    public async Task ForeignTrackedRow_WithOnlyAJsonChange_IsRejected(
         bool asynchronous,
         bool rootCollection
     )
@@ -131,7 +133,7 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TenantChangesAndForeignInsertRemainRejected(bool asynchronous)
+    public async Task JsonDocumentOwner_ChangedOrForeignOnInsert_IsRejected(bool asynchronous)
     {
         var (connection, _, _) = await SeedAsync();
         await using (var context = Open(connection, "alpha"))
@@ -180,7 +182,7 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task FiltersAndRollback_KeepOrdinaryOwnerSemantics()
+    public async Task JsonDocumentRows_UnderNamedFiltersAndRollback_AreTenantScopedAndRestored()
     {
         var (connection, _, _) = await SeedAsync();
         await using (var context = Open(connection, "alpha"))
@@ -220,7 +222,9 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ForeignDeleteIsRejected_AndSameTenantDeleteRemainsNative(bool asynchronous)
+    public async Task JsonDocumentDelete_ByAForeignOrOwningTenant_IsAcceptedOnlyForTheOwner(
+        bool asynchronous
+    )
     {
         var (connection, _, betaId) = await SeedAsync();
         await using (var context = Open(connection, "alpha"))

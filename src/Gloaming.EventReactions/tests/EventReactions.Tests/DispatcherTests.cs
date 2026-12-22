@@ -15,7 +15,7 @@ public sealed class DispatcherTests
     private readonly record struct Imported(int Count);
 
     [Fact]
-    public void OrdinaryValueRecordsNeedNoEventMarkerOrBaseClass()
+    public void ValueRecord_WithoutAMarkerOrBaseClass_IsDispatched()
     {
         int imported = 0;
         var registry = new EventReactionRegistry<SalesModule>();
@@ -31,7 +31,9 @@ public sealed class DispatcherTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OrderedHandlersDrainCascadesAndNewSourcesBeforeReturning(bool asynchronous)
+    public async Task Cascade_FromHandlersIntoNewSources_DrainsInOrderBeforeReturning(
+        bool asynchronous
+    )
     {
         var trace = new List<string>();
         var sink = new PendingEvents();
@@ -73,7 +75,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void EqualValuesAreDistinctOccurrencesButTheSameSourceIsCollectedOnce()
+    public void EqualEvents_FromASourceListedTwice_AreEachHandledOnce()
     {
         int calls = 0;
         var source = new PendingEvents();
@@ -91,9 +93,7 @@ public sealed class DispatcherTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RaiseOrderAcrossAggregatesAndOperationSinkSurvivesReversedSourceCollection(
-        bool asynchronous
-    )
+    public async Task CaptureOrder_WithSourcesCollectedInReverse_IsKept(bool asynchronous)
     {
         var trace = new List<int>();
         var sink = new PendingEvents();
@@ -125,7 +125,7 @@ public sealed class DispatcherTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DownstreamEventsPreserveCaptureOrderAcrossNewSourcesAndTheSink(
+    public async Task DownstreamEvents_AcrossNewSourcesAndTheSink_KeepCaptureOrder(
         bool asynchronous
     )
     {
@@ -176,7 +176,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void ModuleRegistriesAreIsolatedForTheSamePublicFact()
+    public void SharedEvent_RaisedInOneModule_ReachesOnlyThatModulesHandlers()
     {
         int firstCalls = 0,
             secondCalls = 0;
@@ -196,7 +196,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void RegistrationsAreFrozenAndMissingRequiredHandlersFail()
+    public void Handler_AddedAfterTheDispatcherIsBuilt_IsRejectedAndItsEventFailsDispatch()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
@@ -210,7 +210,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void DuplicateHandlerInstancesAreRejected()
+    public void HandlerInstance_AddedTwice_IsRejected()
     {
         var handler = new Handler<Submitted>(_ => { });
         var registry = new EventReactionRegistry<SalesModule>();
@@ -219,7 +219,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void EachBatchIsClearedBeforeHandlersAndFailureRequiresFreshState()
+    public void Batch_WhenAHandlerFails_IsAlreadyClearedAndDispatchStaysFailed()
     {
         var source = new PendingEvents();
         var registry = new EventReactionRegistry<SalesModule>();
@@ -239,7 +239,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void CascadingCycleStopsAtTheInvocationCeiling()
+    public void CascadingCycle_BeyondTheInvocationCeiling_FailsTheDispatch()
     {
         int calls = 0;
         var sink = new PendingEvents();
@@ -258,7 +258,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void CompletionAtTheExactInvocationLimitSucceeds()
+    public void InvocationCount_ExactlyAtTheCeiling_LetsTheDispatchComplete()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         int calls = 0;
@@ -270,7 +270,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void SwallowingNestedDispatchDoesNotAllowOuterSuccess()
+    public void NestedDispatch_SwallowedInAHandler_StillFailsTheOuterDispatch()
     {
         EventReactionDispatcher<SalesModule>? dispatcher = null;
         var registry = new EventReactionRegistry<SalesModule>();
@@ -289,7 +289,7 @@ public sealed class DispatcherTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task SwallowingNestedDispatchDuringCollectionRejectsOuterDispatchBeforeHandling(
+    public async Task NestedDispatch_SwallowedDuringCollection_FailsTheOuterDispatchBeforeAnyHandler(
         bool asynchronous,
         bool hasPendingEvents
     )
@@ -324,7 +324,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public async Task AsyncOnlyHandlerRunsAsynchronouslyAndSyncDispatchRejectsIt()
+    public async Task AsyncOnlyHandler_UnderSyncOrAsyncDispatch_RunsOnlyUnderAsync()
     {
         int calls = 0;
         var registry = new EventReactionRegistry<SalesModule>();
@@ -346,7 +346,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public async Task CancellationIsObservedBeforeCollectingOrCallingHandlers()
+    public async Task CancelledToken_BeforeDispatch_LeavesEventsPending()
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -357,6 +357,22 @@ public sealed class DispatcherTests
             dispatcher.DispatchAsync(Sources.None, cancellation.Token)
         );
         Assert.Equal(1, sink.Count);
+    }
+
+    [Fact]
+    public async Task Cancellation_InTheFirstOfTwoReactions_StopsTheSecondFromRunning()
+    {
+        using var cancellation = new CancellationTokenSource();
+        int secondCalls = 0;
+        var registry = new EventReactionRegistry<SalesModule>();
+        registry.Add<Submitted>(new Handler<Submitted>(_ => cancellation.Cancel()));
+        registry.Add<Submitted>(new Handler<Submitted>(_ => secondCalls++));
+        var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
+        dispatcher.Sink.Raise(new Submitted(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            dispatcher.DispatchAsync(Sources.None, cancellation.Token)
+        );
+        Assert.Equal(0, secondCalls);
     }
 
     private sealed class Handler<T>(Action<T> handle)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Evaluations;
 using Microsoft.Extensions.AI.Evaluation;
+using Microsoft.Extensions.Time.Testing;
 using WorkflowEvaluationDemo;
 
 namespace Gloaming.Evaluations.Tests;
@@ -8,7 +9,7 @@ namespace Gloaming.Evaluations.Tests;
 public sealed partial class RunnerTests
 {
     [Fact]
-    public async Task NativeWorkflows_SameCases_WithAgentWithoutAgentAndRecorded_ProduceTypedReports()
+    public async Task SampleTargets_OnTheSameCases_PassAndProduceATypedReport()
     {
         var report = await DocumentEvaluations.RunAsync(
             new()
@@ -68,7 +69,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Selection_RepetitionsAndBaseline_KeepStableMatrixAndMetricDeltas()
+    public async Task Report_WithSelectionRepetitionsAndBaseline_HoldsOnlySelectedAttemptsAndNoWrongDelta()
     {
         var suite = Suite() with
         {
@@ -107,7 +108,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FreshInputs_EachAttemptGetsIndependentMutableInput()
+    public async Task MutableInput_AcrossAttempts_IsCreatedAfreshForEach()
     {
         var creates = 0;
         var suite = new EvaluationSuite<List<int>, int>(
@@ -164,7 +165,9 @@ public sealed partial class RunnerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Runner_JudgesEveryDeclaredMetricOfEveryCheck(bool secondCheckReturns)
+    public async Task Attempt_WithTwoChecks_PassesOnlyIfEveryDeclaredMetricIsReturned(
+        bool secondCheckReturns
+    )
     {
         var suite = Suite() with
         {
@@ -192,7 +195,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Preflight_InvalidSelectionAndOversizedMatrix_ExecuteNoCallbacks()
+    public async Task RunSetup_Invalid_IsRejectedWithoutExecutingATarget()
     {
         var calls = 0;
         var target = Target("one", (value, _, _) =>
@@ -230,7 +233,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task CallbackFailure_IsReportedWithoutSensitiveExceptionText_AndOtherAttemptsContinue()
+    public async Task TargetException_InOneAttempt_IsReportedWithoutItsMessageAndOthersStillPass()
     {
         var report = await EvaluationRunner.RunAsync(
             Suite(),
@@ -257,7 +260,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FailureObserver_ReceivesTheAttemptException_WhileTheLedgerKeepsOnlyItsType()
+    public async Task TargetException_WithAFailureObserver_ReachesTheObserverAndTheReportKeepsOnlyTheType()
     {
         var failure = new InvalidOperationException("private prompt and credentials");
         var observed = new RecordingObserver();
@@ -285,7 +288,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FailureObserver_ExceptionFailsTheRun()
+    public async Task ObserverException_OnAnAttemptFailure_FailsTheRun()
     {
         var thrown = new InvalidOperationException("observer failure");
 
@@ -314,7 +317,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Cancellation_StopsAdmission_WaitsForCleanup_AndRetainsCompleteLedger()
+    public async Task Run_CancelledByTheCaller_StartsNoMoreAttemptsAwaitsCleanupAndReportsAllAsCancelled()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -351,27 +354,45 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Timeout_UsesAttemptToken_AndAwaitsCallbackDisposal()
+    public async Task Attempt_PastItsTimeout_IsCancelledAwaitedAndReportedAsTimedOut()
     {
+        var clock = new FakeTimeProvider();
+        var start = clock.GetUtcNow();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var disposed = false;
-        var report = await EvaluationRunner.RunAsync(Suite(), [Target("slow", async (_, _, token) =>
-                {
-                    try
-                    {
-                        await Task.Delay(Timeout.Infinite, token);
-                        return 1;
-                    }
-                    finally
-                    {
-                        disposed = true;
-                    }
-                })], new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) }, cancellationToken: Token);
+        var target = Target("slow", async (_, _, token) =>
+        {
+            try
+            {
+                entered.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return 1;
+            }
+            finally
+            {
+                disposed = true;
+            }
+        });
+
+        var run = EvaluationRunner.RunAsync(
+            Suite(),
+            [target],
+            new() { AttemptTimeout = TimeSpan.FromHours(1) },
+            timeProvider: clock,
+            cancellationToken: Token
+        );
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        clock.Advance(TimeSpan.FromHours(1));
+        var report = await run.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
         Assert.True(disposed);
         Assert.Equal(EvaluationStatus.TimedOut, Assert.Single(report.Attempts).Status);
+        Assert.Equal(start, report.StartedAt);
+        Assert.Equal(start.AddHours(1), report.CompletedAt);
     }
 
     [Fact]
-    public async Task UndeclaredMetric_IsExecutionError_NotPartialSuccess()
+    public async Task Metric_NotDeclaredByItsCheck_MakesTheAttemptAnError()
     {
         var suite = Suite() with
         {

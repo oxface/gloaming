@@ -24,7 +24,7 @@ public sealed class FeedContractTests
 
     [Theory]
     [MemberData(nameof(Accepted))]
-    public void LocationsSourcesAndCursorsKeepIdentifiersOfAtMost63Bytes(string name)
+    public void Identifier_At63Bytes_IsAcceptedInLocationsSourcesAndCursors(string name)
     {
         Assert.Equal(63, Encoding.UTF8.GetByteCount(name));
 
@@ -55,7 +55,7 @@ public sealed class FeedContractTests
 
     [Theory]
     [MemberData(nameof(Rejected))]
-    public void LocationsSourcesAndCursorsRejectOtherIdentifiersWithTheRuleForThatParameter(
+    public void Identifier_OutsideTheIdentifierRule_IsRejectedInLocationsSourcesColumnsAndCursors(
         string name
     )
     {
@@ -75,7 +75,7 @@ public sealed class FeedContractTests
     }
 
     [Fact]
-    public void LocationRejectsNullSchemaWithItsParameterName()
+    public void LocationSchema_WhenNull_IsRejectedNamingThatParameter()
     {
         Assert.Throws<ArgumentNullException>("schema", () =>
             new EventFeedLocation(null!, Guid.NewGuid())
@@ -85,7 +85,9 @@ public sealed class FeedContractTests
     [Theory]
     [InlineData("stream")]
     [InlineData("bad-name")]
-    public void SourceReportsTheShapeRuleForDuplicateStreamKeyColumns(string column)
+    public void DuplicateStreamKeyColumns_ValidlyNamedOrNot_AreRejectedByTheKeyColumnRule(
+        string column
+    )
     {
         var error = Assert.Throws<ArgumentException>("streamKeyColumns", () =>
             Source(streamKeys: [column, column])
@@ -96,7 +98,9 @@ public sealed class FeedContractTests
     [Theory]
     [InlineData("id")]
     [InlineData("bad-name")]
-    public void SourceReportsTheShapeRuleForDuplicateEventKeyColumns(string column)
+    public void DuplicateEventKeyColumns_ValidlyNamedOrNot_AreRejectedByTheKeyColumnRule(
+        string column
+    )
     {
         var error = Assert.Throws<ArgumentException>("eventKeyColumns", () =>
             Source(eventKeys: [column, column])
@@ -105,7 +109,7 @@ public sealed class FeedContractTests
     }
 
     [Fact]
-    public void SourceKeepsDistinctKeyColumnsInTheSpecifiedOrder()
+    public void KeyColumns_WhenDistinct_AreKeptInTheDeclaredOrder()
     {
         var source = Source(streamKeys: ["tenant", "stream"], eventKeys: ["tenant", "id"]);
 
@@ -141,7 +145,7 @@ public sealed class FeedContractTests
         "missing",
         "Declare the version column as an integer source column."
     )]
-    public void KeysAndVersionMustBeDeclaredColumnsOfAKeyType(
+    public void KeyOrVersionColumn_UndeclaredOrOfTheWrongType_IsRejected(
         string parameter,
         string column,
         string message
@@ -159,7 +163,7 @@ public sealed class FeedContractTests
     }
 
     [Fact]
-    public void ColumnsMustBeOneToThirtyTwoDistinctNames()
+    public void SourceColumns_EmptyDuplicatedOver32OrOfAnUnknownType_AreRejected()
     {
         foreach (
             EventFeedColumn[] columns in new[]

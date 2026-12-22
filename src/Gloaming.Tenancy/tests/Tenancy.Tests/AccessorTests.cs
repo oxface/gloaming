@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Gloaming.Tenancy;
 
@@ -42,65 +43,73 @@ public sealed class AccessorTests
         Assert.Same(first, reader.Current);
     }
 
+    // Many rounds, because one attempt rarely overlaps: a separate check and assignment lets both
+    // callers of some round succeed. On a loaded machine the test stops after five seconds.
     [Fact]
-    public async Task CompetingInitializersPublishExactlyOneCompleteContext()
+    public async Task Initialize_CompetingCallers_PublishesExactlyOneContext()
     {
-        using var holder = new TenantContextAccessor();
-        ITenantContextAccessor reader = holder;
-        ITenantContextInitializer initializer = holder;
-        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        TenantContext alpha = TenantContext.ForTenant(new TenantId("alpha"));
-        TenantContext beta = TenantContext.ForTenant(new TenantId("beta"));
+        const int MaxRounds = 10_000;
+        TenantContext[] contexts =
+        [
+            TenantContext.ForTenant(new TenantId("alpha")),
+            TenantContext.ForTenant(new TenantId("beta")),
+        ];
+        var holders = Enumerable
+            .Range(0, MaxRounds)
+            .Select(_ => new TenantContextAccessor())
+            .ToArray();
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        int rounds = MaxRounds;
+        int arrived = 0;
+        long started = Stopwatch.GetTimestamp();
 
-        Task<TenantContext?>[] attempts = [AttemptAsync(alpha), AttemptAsync(beta)];
-        start.SetResult();
-        TenantContext?[] results = await Task.WhenAll(attempts)
-            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        bool[][] succeeded = await Task.WhenAll(CompeteAsync(0), CompeteAsync(1))
+            .WaitAsync(TimeSpan.FromSeconds(30), cancellation);
 
-        TenantContext winner = Assert.Single(results.OfType<TenantContext>());
-        Assert.Single(results, result => result is null);
-        Assert.Same(winner, reader.Current);
-        Assert.Equal(winner.Tenant, reader.Current.Tenant);
-
-        async Task<TenantContext?> AttemptAsync(TenantContext context)
+        for (int i = 0; i < rounds; i++)
         {
-            await start.Task.WaitAsync(TestContext.Current.CancellationToken);
-            try
+            Assert.NotEqual(succeeded[0][i], succeeded[1][i]);
+            Assert.Same(contexts[succeeded[0][i] ? 0 : 1], holders[i].Current);
+        }
+
+        Task<bool[]> CompeteAsync(int caller) =>
+            Task.Factory.StartNew(
+                () => Compete(caller),
+                cancellation,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default
+            );
+
+        bool[] Compete(int caller)
+        {
+            var won = new bool[MaxRounds];
+            for (int round = 0; ; round++)
             {
-                initializer.Initialize(context);
-                return context;
-            }
-            catch (InvalidOperationException)
-            {
-                return null;
+                // Only the first caller ends the test early, and before it reaches the round, so
+                // that both callers stop at the same one.
+                if (caller == 0 && Stopwatch.GetElapsedTime(started) > TimeSpan.FromSeconds(5))
+                    Volatile.Write(ref rounds, round);
+
+                // Spin until both callers reach this round, so that their calls overlap.
+                Interlocked.Increment(ref arrived);
+                var wait = new SpinWait();
+                while (Volatile.Read(ref arrived) < contexts.Length * (round + 1))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    wait.SpinOnce(sleep1Threshold: -1);
+                }
+
+                if (round >= Volatile.Read(ref rounds))
+                    return won;
+
+                try
+                {
+                    holders[round].Initialize(contexts[caller]);
+                    won[round] = true;
+                }
+                catch (InvalidOperationException) { }
             }
         }
-    }
-
-    [Fact]
-    public async Task ParallelReadersObserveTheSameCompleteImmutableValue()
-    {
-        using var holder = new TenantContextAccessor();
-        ITenantContextAccessor reader = holder;
-        TenantContext expected = TenantContext.ForTenant(new TenantId("alpha"));
-        holder.Initialize(expected);
-
-        Task[] reads = Enumerable
-            .Range(0, 16)
-            .Select(_ =>
-                Task.Run(
-                    () =>
-                    {
-                        TenantContext actual = reader.Current;
-                        Assert.Same(expected, actual);
-                        Assert.Equal("alpha", actual.RequireTenant().Value);
-                    },
-                    TestContext.Current.CancellationToken
-                )
-            )
-            .ToArray();
-        await Task.WhenAll(reads)
-            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     [Theory]

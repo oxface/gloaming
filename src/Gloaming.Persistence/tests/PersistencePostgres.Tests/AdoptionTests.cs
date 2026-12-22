@@ -32,7 +32,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public async Task BothContextsWritesCommitOrRollBackTogetherUnderTheirPolicies(
+    public async Task WritesOfBothContexts_InAnAdoptedTransaction_CommitOrRollBackTogetherUnderRls(
         bool commit,
         bool asynchronous
     )
@@ -121,7 +121,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task AnAdoptingContextCannotCommitOrRollBackTheOwnersTransaction(
+    public async Task AdoptingContext_EndingTheOwnersTransaction_IsRejected(
         bool asynchronous,
         bool ownerId
     )
@@ -186,7 +186,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData("tenant", true)]
     [InlineData("tenant", false)]
     [InlineData("ambient", true)]
-    public async Task OnlyAnOpenObservedTransactionForTheSettingAndTenantIsAdopted(
+    public async Task IneligibleTransaction_OfferedForAdoption_IsRejectedAndStaysOpen(
         string mode,
         bool asynchronous
     )
@@ -267,7 +267,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData("rollback", true)]
     [InlineData("dispose", true)]
     [InlineData("dispose", false)]
-    public async Task ATransactionItsOwnerEndedCannotBeAdopted(string end, bool asynchronous)
+    public async Task EndedTransaction_OfferedForAdoption_IsRejected(string end, bool asynchronous)
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
@@ -297,7 +297,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AFailedOwnerCommitEndsTheLifetimeForRetainedAndNewAdopters(bool asynchronous)
+    public async Task OwnerTransaction_AfterAFailedCommit_IsRejectedForRetainedAndNewAdopters(
+        bool asynchronous
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
@@ -364,7 +366,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [InlineData("dispose", "owner", true)]
     [InlineData("dispose", "raw", true)]
     [InlineData("dispose", "raw", false)]
-    public async Task ARetainedAdopterIsRejectedOnceItsOwnerEndsEvenIfTheNativeObjectIsReused(
+    public async Task RetainedAdopter_AfterTheOwnerEnds_IsRejectedEvenIfTheNativeObjectIsReused(
         string end,
         string replacement,
         bool asynchronous
@@ -459,7 +461,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationBeforeTheAdoptionCheckDoesNotPublishOrEndTheOwnerTransaction()
+    public async Task Cancellation_BeforeTheAdoptionCheck_LeavesTheOwnerTransactionOpenAndUnadopted()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
@@ -484,7 +486,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationDuringTheAdoptionCheckDoesNotPublishOrEndTheOwnerTransaction()
+    public async Task Cancellation_DuringTheAdoptionCheck_LeavesTheOwnerTransactionAbortedAndUnadopted()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
@@ -538,7 +540,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASavepointRollbackInTheAdoptingContextKeepsTheTenant(bool asynchronous)
+    public async Task TenantSetting_AfterASavepointRollbackInTheAdoptingContext_StaysSet(
+        bool asynchronous
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using (var operation = new AdoptionOperation(proof, ProofDatabase.Alpha))
@@ -602,7 +606,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     // the caller is never an observed lifetime; RequireResetOnClose stays as a second check.
     [Theory]
     [InlineData("reset")]
-    public async Task UnsafePoolModesStayRejectedEvenWhenTheValueMatches(string mode)
+    public async Task CallerBegunTransaction_OnANoResetOnCloseConnection_IsRejectedForAdoption(
+        string mode
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)

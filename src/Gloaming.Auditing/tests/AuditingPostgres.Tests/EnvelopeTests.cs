@@ -8,7 +8,7 @@ namespace Gloaming.Auditing.Postgres.Tests;
 public sealed class EnvelopeTests
 {
     [Fact]
-    public void CapturesOwnedJsonExactOpaqueKeysAndUtcTimeWithoutInventingInitiator()
+    public void AuditEntry_OnConstruction_KeepsTextExactlyCopiesDetailsAndConvertsTimeToUtc()
     {
         AuditEntry entry;
         using (var document = JsonDocument.Parse("{\"nested\":{\"version\":4}}"))
@@ -55,7 +55,7 @@ public sealed class EnvelopeTests
     [InlineData("null")]
     [InlineData("tenant")]
     [InlineData("reason")]
-    public void InvalidEnvelopesFailBeforeStaging(string invalid)
+    public void AuditEntry_WithAnInvalidValue_IsRejectedOnConstruction(string invalid)
     {
         Assert.ThrowsAny<ArgumentException>(() =>
             new AuditEntry(
@@ -112,7 +112,7 @@ public sealed class EnvelopeTests
 
     [Theory]
     [MemberData(nameof(UnstorableTextCases))]
-    public void TextPostgresCannotStoreOrLongerThan256CodeUnitsFailsBeforeStaging(
+    public void EnvelopeText_WithNulUnpairedSurrogateOrOver256CodeUnits_IsRejectedOnConstruction(
         string field,
         string text
     )
@@ -135,7 +135,7 @@ public sealed class EnvelopeTests
 
     [Theory]
     [MemberData(nameof(TextFieldCases))]
-    public void TextOf256CodeUnitsWithSurrogatePairsIsRetainedUnchanged(string field)
+    public void EnvelopeText_At256CodeUnitsWithSurrogatePairs_IsKeptExactly(string field)
     {
         // 127 pairs and two other characters: a surrogate pair counts as two code units.
         string longest = "a" + string.Concat(Enumerable.Repeat("\ud83d\ude00", 127)) + "b";
@@ -175,7 +175,7 @@ public sealed class EnvelopeTests
     [Theory]
     [InlineData("depth")]
     [InlineData("repeated")]
-    public void DetailsBeyondTheAdmissionLimitsFailBeforeStaging(string limit)
+    public void Details_TooDeepOrWithARepeatedName_AreRejectedOnConstruction(string limit)
     {
         using var repeated = JsonDocument.Parse("""{"x":1,"\u0078":2}""");
         var details = limit switch
@@ -195,7 +195,7 @@ public sealed class EnvelopeTests
     }
 
     [Fact]
-    public void DetailsMayRepeatANameOnlyAcrossObjectsOrInAnotherCase()
+    public void Details_WithANameRepeatedAcrossObjectsOrInAnotherCase_AreAccepted()
     {
         const string json = """{"a":1,"A":2,"o":[{"x":1},{"x":2}]}""";
         using var document = JsonDocument.Parse(json);
@@ -204,7 +204,7 @@ public sealed class EnvelopeTests
     }
 
     [Fact]
-    public void AnonymousAndTenantlessAreExplicitAndIndependentOfOptionalInitiator()
+    public void AuditEntry_AnonymousWithoutATenant_KeepsItsInitiator()
     {
         var entry = AuditConsumer.Entry(
             attribution: new ActorContext(Actor.Anonymous, Actor.Human(new ActorId("initiator")))

@@ -2,6 +2,7 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.TestSupport;
@@ -13,7 +14,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     : RegenerationProof(provider)
 {
     [Fact]
-    public async Task ScopeFactoryInitializesBeforeNativeResolutionInEveryFreshAttempt()
+    public async Task ScopeInitialization_OnEveryAttempt_RunsInAFreshScopeBeforeTheContextIsResolved()
     {
         var (connection, id) = await SeedAsync(Provider);
         int writes = 0;
@@ -57,9 +58,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RealConcurrencyEntriesFromAnotherContextAreNotRegenerationConflicts(
-        bool duringSave
-    )
+    public async Task ConcurrencyFailure_FromAnotherContext_IsThrownWithoutRetry(bool duringSave)
     {
         var (connection, id) = await SeedAsync(Provider);
         async Task UnrelatedConflict()
@@ -106,7 +105,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task CancellationDuringRetryDelayStartsNoNewScope()
+    public async Task Cancellation_DuringTheRetryDelay_StartsNoNewAttempt()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)
@@ -135,11 +134,41 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         await AssertCommittedAsync(Provider, connection, id, 16, 3);
     }
 
+    [Fact]
+    public async Task Regeneration_FirstAttemptLosesRace_WaitsTheRetryDelay()
+    {
+        var (connection, id) = await SeedAsync(Provider);
+        var native = new SaveObservation(Isolation)
+        {
+            BeforeSave = () => MoveAsync(connection, id),
+        };
+        await using var container = Services(connection, native).BuildServiceProvider();
+        var clock = new TimerSignallingTimeProvider();
+        var retryDelay = TimeSpan.FromHours(1);
+        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
+            container.GetRequiredService<IServiceScopeFactory>(),
+            clock
+        ).RegenerateAsync(id, new() { MaxAttempts = 2, RetryDelay = retryDelay }, Token);
+        Assert.Equal(
+            retryDelay,
+            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Single(native.Contexts);
+
+        clock.Advance(retryDelay);
+
+        var result = await operation.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
+        Assert.Equal(2, result.Attempts);
+    }
+
     // The same lost race with and without a cleanup failure: only a clean attempt is retried.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ACleanupFailureEndsTheRetriesOfALostRace(bool cleanupFails)
+    public async Task LostRace_WithOrWithoutACleanupFailure_IsRetriedOnlyWithoutOne(
+        bool cleanupFails
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         int writes = 0;
@@ -178,7 +207,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     // The losing attempt ends without observing the token. Cancellation is still thrown, after a
     // cleanup whose own failure stays secondary.
     [Fact]
-    public async Task CancellationBeforeAConflictIsThrownAfterCleanup()
+    public async Task Cancellation_BeforeAConflictOutcome_IsThrownInsteadOfIt()
     {
         var (connection, id) = await SeedAsync(Provider);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -208,7 +237,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ContentionOnEveryAttemptExhaustsTheBudgetAsConflict()
+    public async Task Contention_OnEveryAttempt_ReturnsConflictWithNothingRebuilt()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)
@@ -230,7 +259,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ALostInsertOfMissingStateIsAConflictThatRetries()
+    public async Task LostInsertOfMissingState_WithTheDatabaseClassifier_IsRetriedAndCompletes()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, DeleteStateSql(Provider));
@@ -267,6 +296,29 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(2, result.Attempts);
         await AssertCommittedAsync(Provider, connection, id);
+    }
+
+    // Advancing before the delay's timer exists would leave it waiting.
+    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource<TimeSpan> started = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        // The due time of the first timer.
+        public Task<TimeSpan> TimerStarted => started.Task;
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        )
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            started.TrySetResult(dueTime);
+            return timer;
+        }
     }
 
     private sealed class SignalledScopes(IServiceScopeFactory scopes, Action disposed)

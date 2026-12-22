@@ -14,7 +14,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class StoreTests(TestDatabase provider)
 {
     [Fact]
-    public async Task AnotherConstraintFailureOfAStreamSaveIsNotAStreamConflict()
+    public async Task CheckViolation_OnAStreamSave_IsNotAStreamConflict()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(
@@ -49,7 +49,9 @@ public abstract class StoreTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HeaderAndInlineStateAreReadInOneStatement(bool rebuild)
+    public async Task HeaderAndInlineState_OnAHealthyLoadOrRebuild_AreReadInOneStatement(
+        bool rebuild
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
@@ -80,7 +82,7 @@ public abstract class StoreTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InlineStateAheadOfItsHeaderIsCorruptionRatherThanAConflict(bool rebuild)
+    public async Task InlineStateAheadOfItsHeader_OnLoadOrRebuild_IsRejectedAsCorrupt(bool rebuild)
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateVersionSql(provider, 3));
@@ -100,7 +102,9 @@ public abstract class StoreTests(TestDatabase provider)
     [Theory]
     [InlineData(-1)]
     [InlineData(1)]
-    public async Task AppendTimeIsTheWriterClockClampedToTheStreamsLastAppend(int skewSeconds)
+    public async Task AppendTime_WithASkewedWriterClock_IsTheLaterOfItAndTheLastAppend(
+        int skewSeconds
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         DateTimeOffset last;

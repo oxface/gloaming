@@ -16,7 +16,9 @@ public abstract partial class AppendTests
     [InlineData("long")]
     // A name repeated after unescaping, of which JSONB would keep only the last value.
     [InlineData("repeated")]
-    public async Task AppendRejectsPayloadsTheFeedCannotReadBackBeforeTrackingTheBatch(string shape)
+    public async Task Payload_TooDeepTooLargeOrWithARepeatedName_IsRejectedWithoutTracking(
+        string shape
+    )
     {
         string json = shape switch
         {
@@ -56,7 +58,7 @@ public abstract partial class AppendTests
     }
 
     [Fact]
-    public async Task AppendAdmitsNamesThatDifferInCaseOrRepeatOnlyAcrossObjects()
+    public async Task PropertyNames_DifferingInCaseOrRepeatedAcrossObjects_AreAccepted()
     {
         string connection = await SeedAsync();
         using var payload = JsonDocument.Parse("""{"a":1,"A":2,"o":[{"x":1},{"x":2}]}""");

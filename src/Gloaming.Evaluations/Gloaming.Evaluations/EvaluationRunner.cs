@@ -11,12 +11,14 @@ public static class EvaluationRunner
     /// <param name="targets">The implementations to run each selected case against.</param>
     /// <param name="options">The selected matrix and its bounds; the defaults when null.</param>
     /// <param name="failureObserver">Optionally receives the exception that stopped each attempt, which the report records only by type.</param>
+    /// <param name="timeProvider">Supplies the report's timestamps and each attempt's deadline; the system provider when null.</param>
     /// <param name="cancellationToken">Cancels the run; the report still lists every planned attempt.</param>
     public static async Task<EvaluationReport<TOutput>> RunAsync<TInput, TOutput>(
         EvaluationSuite<TInput, TOutput> suite,
         IReadOnlyList<IEvaluationTarget<TInput, TOutput>> targets,
         EvaluationRunOptions? options = null,
         IEvaluationFailureObserver? failureObserver = null,
+        TimeProvider? timeProvider = null,
         CancellationToken cancellationToken = default
     )
     {
@@ -28,6 +30,7 @@ public static class EvaluationRunner
         ArgumentNullException.ThrowIfNull(suite.Checks);
 
         var settings = Snapshot(options ?? new());
+        var clock = timeProvider ?? TimeProvider.System;
         var cases = suite
             .Cases.Select(item =>
             {
@@ -124,7 +127,7 @@ public static class EvaluationRunner
             from repetition in Enumerable.Range(1, settings.Repetitions)
             select (Item: item, Target: target, Repetition: repetition)
         ).ToArray();
-        var started = DateTimeOffset.UtcNow;
+        var started = clock.GetUtcNow();
         var budget = new EvaluationCallBudget(settings.MaxModelCalls);
         var attempts = new EvaluationAttempt<TOutput>[jobs.Length];
         await Parallel.ForEachAsync(
@@ -141,6 +144,7 @@ public static class EvaluationRunner
                     settings,
                     budget,
                     failureObserver,
+                    clock,
                     cancellationToken
                 );
             }
@@ -150,7 +154,7 @@ public static class EvaluationRunner
             suite.Id,
             suite.DatasetVersion,
             started,
-            DateTimeOffset.UtcNow,
+            clock.GetUtcNow(),
             settings,
             variants
                 .Select(x => new EvaluationTargetInfo(x.Id, x.Version, x.Kind, x.Metadata))
@@ -172,10 +176,11 @@ public static class EvaluationRunner
         EvaluationRunOptions options,
         EvaluationCallBudget budget,
         IEvaluationFailureObserver? failureObserver,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken
     )
     {
-        using var deadline = new CancellationTokenSource(options.AttemptTimeout);
+        using var deadline = new CancellationTokenSource(options.AttemptTimeout, timeProvider);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(
             cancellationToken,
             deadline.Token

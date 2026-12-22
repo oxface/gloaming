@@ -27,7 +27,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ConcurrentAttemptsOnOneKeyExecuteOnceAndAllReturnItsResult()
+    public async Task ConcurrentAttempts_OnOneKey_ExecuteOnceAndAllReturnThatResult()
     {
         const int attempts = 8;
         var key = Key();
@@ -84,7 +84,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(KeptText))]
-    public async Task EqualAttemptsReplayTheRetainedResultExactlyAndChangedInputConflicts(
+    public async Task RetainedResult_ForEqualOrChangedInput_IsReplayedIfEqualAndConflictsIfChanged(
         string name
     )
     {
@@ -118,7 +118,9 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(RefusedText))]
-    public async Task RefusedInputIsRefusedBeforeExecution(string name)
+    public async Task Input_OutsideTheTextRuleOrOverTheSizeBudget_IsRejectedAndLeavesTheKeyUnclaimed(
+        string name
+    )
     {
         string input = Refused(name);
         var key = Key();
@@ -148,7 +150,9 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(RefusedText))]
-    public async Task ARefusedResultIsRefusedBeforeStorage(string name)
+    public async Task Result_OutsideTheTextRuleOrOverTheSizeBudget_IsRejectedOnConstruction(
+        string name
+    )
     {
         var key = Key();
         await using (var connection = await H.OpenAsync(Token))
@@ -169,7 +173,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InputAndResultAtTheBudgetAreKeptExactly()
+    public async Task InputAndResult_AtTheSizeBudget_AreKeptExactly()
     {
         string text = AtBudget();
         var key = Key();
@@ -181,7 +185,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OwnerRemovalOfAReceiptReopensItsKey()
+    public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
     {
         var key = Key();
         Assert.Null(await ExecuteAsync(key, "input", new(1, "first")));
@@ -206,7 +210,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RollingBackLeavesTheKeyUnclaimed(bool retained)
+    public async Task Key_AfterRollback_StaysUnclaimed(bool retained)
     {
         var key = Key();
         await using (var connection = await H.OpenAsync(Token))
@@ -234,7 +238,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task KeyTextIsOrdinalAndScopeAndOperationAreIndependent()
+    public async Task Keys_DifferingOnlyInCaseOrUnicodeForm_KeepSeparateReceipts()
     {
         Guid id = Guid.NewGuid();
         CommandReceiptKey[] keys =
@@ -259,7 +263,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AWaitingAttemptReplaysTheResultItsHolderCommits()
+    public async Task WaitingAttempt_WhenTheHolderCommits_ReplaysTheHolderResult()
     {
         var key = Key();
         var held = new CommandReceiptContent(3, "held");
@@ -281,7 +285,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AcquireAndRetainRefuseACompletedTransaction()
+    public async Task Transaction_AlreadyCommitted_IsRejectedOnAcquireAndRetain()
     {
         await using var connection = await H.OpenAsync(Token);
         var transaction = await H.BeginAsync(connection, Token);

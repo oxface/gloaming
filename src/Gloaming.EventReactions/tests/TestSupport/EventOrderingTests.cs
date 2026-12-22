@@ -15,7 +15,7 @@ public abstract class EventOrderingTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InterleavedReservationsReleaseCapacityBeforeTheNextReservation(
+    public async Task InterleavedEvents_FromTwoTrackedRoots_ReleaseCapacityBeforeTheNextReservation(
         bool synchronous
     )
     {

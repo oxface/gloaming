@@ -17,7 +17,9 @@ public abstract class KeyQueryTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CompleteKeysReuseOneParameterizedQueryAndPreserveFilters(bool history)
+    public async Task KeyedRead_ForDifferentCompleteKeys_ReusesOneParameterizedQueryAndKeepsFilters(
+        bool history
+    )
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         // Isolate the native query cache so other tests cannot warm this query first.
@@ -90,7 +92,9 @@ public abstract class KeyQueryTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AMissingReferenceKeyFailsTheReadAndTracksNothing(bool history)
+    public async Task NullKeyComponent_OnAnInlineStateOrHistoryRead_IsRejectedWithoutTracking(
+        bool history
+    )
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var options = provider

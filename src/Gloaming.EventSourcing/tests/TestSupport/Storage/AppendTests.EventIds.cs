@@ -9,7 +9,7 @@ public abstract partial class AppendTests
     // near each other in the primary key index; SQL Server sorts a uniqueidentifier by its last
     // six bytes first, which are random. The proof checks the ids, not their index placement.
     [Fact]
-    public async Task AppendedEventIdsAreVersion7AtTheirRecordedTime()
+    public async Task EventIds_OfAppendedEvents_AreVersion7AtTheRecordedTime()
     {
         var (connection, _) = await RebuildConsumer.SeedAsync(provider);
         await using var database = RebuildConsumer.Open(provider, connection);
@@ -25,7 +25,10 @@ public abstract partial class AppendTests
     [Theory]
     [InlineData(false, 0)]
     [InlineData(true, -1)]
-    public async Task AnAppendRecordedFromTheUnixEpochCommits(bool existing, int clockMilliseconds)
+    public async Task Append_WithARecordedTimeAtOrAfterTheUnixEpoch_Commits(
+        bool existing,
+        int clockMilliseconds
+    )
     {
         var (connection, seeded) = await RebuildConsumer.SeedAsync(provider);
         Guid id = existing ? seeded : Guid.NewGuid();
@@ -70,7 +73,7 @@ public abstract partial class AppendTests
     // A version 7 id cannot carry a time before the Unix epoch, so a new stream whose recorded
     // time would be earlier fails before anything is tracked.
     [Fact]
-    public async Task CreatingAStreamBeforeTheUnixEpochFailsBeforeTracking()
+    public async Task NewStream_RecordedBeforeTheUnixEpoch_IsRejectedWithoutTracking()
     {
         var (connection, _) = await RebuildConsumer.SeedAsync(provider);
         Guid id = Guid.NewGuid();

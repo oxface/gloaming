@@ -17,7 +17,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task PassesOnTheRestrictedTextUuidAndPolicyOnlyProofDatabases()
+    public async Task Verification_OfRestrictedTextUuidAndPolicyOnlyDatabases_Passes()
     {
         await using (var proof = await ProofDatabase.CreateAsync(postgres, Token))
         {
@@ -57,7 +57,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReportsRestrictivePoliciesWithoutFailing()
+    public async Task RestrictivePolicy_OnASelectedTable_IsReportedWithoutFailingVerification()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
@@ -73,7 +73,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     // deployed clauses must equal it exactly. The text column's case-insensitive collation and
     // the varchar length modifier are copied too.
     [Fact]
-    public async Task MatchesTheRenderedPredicateExactlyForEachColumnType()
+    public async Task PolicyPredicate_OfADeployedTable_PassesVerificationOnlyOnAnExactMatch()
     {
         await using var proof = await ProofDatabase.CreateAsync(
             postgres,
@@ -129,7 +129,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CollationSchemaDenialLeavesNoProbeTablesAndGrantingUsageRestoresVerification()
+    public async Task CollationSchema_WithoutUsage_FailsVerificationAndLeavesNoProbeTables()
     {
         await using var proof = await ProofDatabase.CreateAsync(
             postgres,
@@ -188,7 +188,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ALoginWithoutTemporaryFailsClosedNamingThePrivilegeAndDatabase()
+    public async Task RuntimeLogin_WithoutTemporaryPrivilege_FailsVerificationNamingPrivilegeAndDatabase()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         string database = new NpgsqlConnectionStringBuilder(proof.Admin).Database!;
@@ -213,7 +213,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LeavesNoProbeTablesAfterPassingOrFailingVerification()
+    public async Task ProbeTables_AfterPassingOrFailingVerification_AreNotLeftBehind()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await using var model = Ledger(proof);
@@ -243,7 +243,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     // in a later command that sets READ WRITE, which PostgreSQL refuses inside a read-only
     // transaction or after its first query, so the probe can't share that transaction.
     [Fact]
-    public async Task RunsCatalogChecksReadOnlyAndTheProbeInItsOwnTransaction()
+    public async Task VerificationStatements_ForCatalogAndProbe_RunReadOnlyThenReadWrite()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         string database = new NpgsqlConnectionStringBuilder(proof.Runtime).Database!;
@@ -489,7 +489,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [InlineData("partition")]
     [InlineData("inheritance parent")]
     [InlineData("inheritance child")]
-    public async Task RejectsPartitionedAndInheritanceTablesWhoseRelativesExposeRows(string shape)
+    public async Task SelectedTable_InAPartitionOrInheritanceTree_FailsVerification(string shape)
     {
         const string Policy =
             "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')";
@@ -560,7 +560,10 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(Faults))]
-    public async Task FailsNamingTheTableOrRoleAndTheViolatedRule(string fault, string expected)
+    public async Task DeploymentFault_InSchemaOrRole_FailsVerificationNamingTheTableOrRoleAndRule(
+        string fault,
+        string expected
+    )
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
@@ -583,7 +586,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [InlineData("BYPASSRLS", "has BYPASSRLS")]
     [InlineData("CREATEROLE", "has CREATEROLE")]
     [InlineData("REPLICATION", "has REPLICATION")]
-    public async Task RejectsTransitiveMembershipInARoleWithAPrivilegedAttribute(
+    public async Task TransitiveMembership_InARoleWithAPrivilegedAttribute_FailsVerification(
         string attribute,
         string reason
     )
@@ -610,7 +613,9 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [InlineData("pg_execute_server_program")]
     [InlineData("pg_read_server_files")]
     [InlineData("pg_write_server_files")]
-    public async Task RejectsTransitiveMembershipInAServerFileOrProgramRole(string privileged)
+    public async Task TransitiveMembership_InAServerFileOrProgramRole_FailsVerification(
+        string privileged
+    )
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         string group = proof.Role + "_group";
@@ -631,7 +636,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RejectsOwnershipOfTheConnectedDatabaseApartFromTableOwnership(
+    public async Task DatabaseOwnership_DirectOrThroughMembership_FailsVerification(
         bool throughMembership
     )
     {
@@ -671,7 +676,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task RejectsOwnershipOfASelectedTablesSchemaWhateverItsCreatePrivilege(
+    public async Task SchemaOwnership_WithOrWithoutCreatePrivilege_FailsVerification(
         bool throughMembership,
         bool createRevoked
     )
@@ -726,7 +731,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task APolicyOnlyContextFailsClosedWithoutATransactionAndIsScopedWithOne()
+    public async Task PolicyOnlyTable_OnRead_IsTenantScopedInATransactionAndRejectedOutsideOne()
     {
         await using var proof = await AuditHistoryDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AuditHistoryOperation(
@@ -759,7 +764,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AContextWithoutSelectedTablesIsRefusedBeforeConnecting()
+    public async Task ContextWithoutSelectedTables_OnVerification_IsRejectedBeforeConnecting()
     {
         await using var model = new UnselectedDatabase(
             new DbContextOptionsBuilder<UnselectedDatabase>()
@@ -779,7 +784,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     // Pool isolation relies on Npgsql's reset-on-close, so a runtime connection string that
     // turns it off is refused before any connection is opened: nothing listens on port 1.
     [Fact]
-    public async Task AResetDisabledRuntimeConnectionIsRefusedBeforeConnecting()
+    public async Task NoResetOnCloseRuntimeConnection_OnVerification_IsRejectedBeforeConnecting()
     {
         const string Unreachable = "Host=127.0.0.1;Port=1;Database=unused";
         await using var model = new UnqualifiedDatabase(
@@ -796,7 +801,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnqualifiedMappingChecksTheFirstRelationInTheRuntimeSearchPath()
+    public async Task UnqualifiedMapping_OnVerification_ChecksTheFirstRelationInTheRuntimeSearchPath()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(

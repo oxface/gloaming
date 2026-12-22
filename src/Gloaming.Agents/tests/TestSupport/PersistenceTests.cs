@@ -41,13 +41,13 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         new(Options(connection), partition);
 
     [Fact]
-    public async Task Workflow_ReconstructRefineAccept_PreservesNativeHistoryAndAvoidsProviderCallOnAccept()
+    public async Task ReconstructedWorkflow_RefinedThenAccepted_KeepsContextAndAcceptsWithoutAModelCall()
     {
         await DemoProgram.RunJourneyAsync(Options(await DatabaseAsync()), Token);
     }
 
     [Fact]
-    public async Task Workflow_EarlierCheckpointBranch_ExcludesLaterNativeContext()
+    public async Task Branch_FromAnEarlierCheckpoint_ExcludesLaterContext()
     {
         var connection = await DatabaseAsync();
         var client = new RecordingClient();
@@ -118,7 +118,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task History_OlderSessionAndBranch_ExcludeLaterContextAndForeignScopes()
+    public async Task RestoredSession_FromBeforeALaterTurn_ReadsNoLaterOrForeignContext()
     {
         var connection = await DatabaseAsync();
         var client = new RecordingClient();
@@ -193,7 +193,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task History_NativeToolsAndReducer_PreserveProtocolWithoutReducingVisibleEntries()
+    public async Task HistoryAndTranscript_WithToolCallsOrAReducer_KeepToolMessagesAndEntryButDropReducedContext()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -268,7 +268,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Checkpoints_RejectPayloadBeyondReaderDepthBeforeStaging()
+    public async Task Checkpoint_NestedBeyondTheReaderDepth_IsRejectedWithoutTracking()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -293,7 +293,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Checkpoints_MaximumReaderDepthRoundTripsAcrossFreshContext()
+    public async Task Checkpoint_AtTheReaderDepthLimit_RoundTripsThroughAFreshContext()
     {
         var connection = await DatabaseAsync();
         using var value = JsonDocument.Parse(new string('[', 64) + new string(']', 64));
@@ -321,7 +321,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Checkpoints_IndexParentAndOpaquePayload_PreserveOrderAndIsolation()
+    public async Task StoredCheckpoints_ReadByAFreshContext_KeepOrderParentAndPayloadAndStayInScope()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -377,7 +377,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Transaction_Rollback_RemovesNativeContextCheckpointTranscriptAndBusinessHead()
+    public async Task StoreWritesAndDocumentHead_WhenTheCallerRollsBack_LeaveNoRows()
     {
         var connection = await DatabaseAsync();
         await using (var database = Open(connection))
@@ -414,7 +414,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Transcript_PagingVersionsAndDuplicateIdentity_KeepCommittedEntriesUnchanged()
+    public async Task Transcript_PagedAndGivenADuplicateId_ReadsInAppendOrderAndTheDatabaseRejectsTheDuplicate()
     {
         var connection = await DatabaseAsync();
         Guid id = Guid.NewGuid();
@@ -477,7 +477,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Transcript_NonUtcOccurrenceTime_StoresTheSameInstantAtOffsetZero()
+    public async Task OccurrenceTime_WithANonUtcOffset_IsStoredAsTheSameInstantInUtc()
     {
         var connection = await DatabaseAsync();
         var occurredAt = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.FromHours(3));
@@ -523,9 +523,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
 
     [Theory]
     [MemberData(nameof(TranscriptArgumentCases))]
-    public async Task Transcript_InvalidArgument_ThrowsItsArgumentExceptionBeforeStaging(
-        string name
-    )
+    public async Task TranscriptArgument_Invalid_IsRejectedWithoutTracking(string name)
     {
         await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -577,7 +575,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     // The library owns no lock: this is the one proof of the consumer pattern the Agents READMEs
     // document, run through the sample's lock helper.
     [Fact]
-    public async Task ConsumerPattern_SampleDocumentLock_SerializesWritersUntilCommit()
+    public async Task SecondWriter_WhileTheSampleDocumentLockIsHeld_IsAdmittedOnlyAfterTheCommit()
     {
         var connection = await DatabaseAsync();
         await using var first = Open(connection);

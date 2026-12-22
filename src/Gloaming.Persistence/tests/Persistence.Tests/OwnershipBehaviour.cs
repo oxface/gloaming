@@ -22,7 +22,7 @@ public sealed class PostgresTextOwnerCollationTests(PostgreSqlFixture postgres)
 public sealed class PostgresRelationalColumnTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task NativeRelationalValuesMapToPostgreSqlColumns()
+    public async Task RelationalValues_InAnOwnedDocument_MapToNativePostgreSqlColumns()
     {
         var connection = await postgres.CreateDatabaseAsync(Token);
         await using (

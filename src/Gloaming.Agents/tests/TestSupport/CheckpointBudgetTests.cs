@@ -19,7 +19,7 @@ public abstract partial class PersistenceTests
         );
 
     [Fact]
-    public async Task Checkpoints_AtTheBudget_RoundTripAndOneUtf8ByteBeyondIsRefusedBeforeStaging()
+    public async Task Checkpoint_AtTheBudgetOrOneUtf8ByteOver_IsAdmittedOnlyAtTheBudget()
     {
         const int budget = 4096;
         var connection = await DatabaseAsync();
@@ -72,7 +72,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Checkpoints_DefaultBudget_AdmitsEightMiBAndRefusesOneByteMore()
+    public async Task Checkpoint_AtTheDefaultBudgetOrOneByteOver_IsAdmittedOnlyAtEightMiB()
     {
         await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -96,7 +96,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Checkpoints_OverBudgetWorkflowTurn_SurfacesTheTypedRefusalWithoutACheckpointRow()
+    public async Task OverBudgetCheckpoint_InAWorkflowTurn_IsRejectedAndLeavesNoCheckpointRow()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -128,7 +128,7 @@ public abstract partial class PersistenceTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task Checkpoints_NonPositiveBudget_IsRejectedWithItsParameterName(int maxBytes)
+    public async Task CheckpointBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
     {
         await using var database = Open(await DatabaseAsync());
 

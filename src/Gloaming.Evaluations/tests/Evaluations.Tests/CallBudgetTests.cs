@@ -9,7 +9,7 @@ namespace Gloaming.Evaluations.Tests;
 public sealed partial class RunnerTests
 {
     [Fact]
-    public async Task NativeEvaluator_UsesConsumerProjectionAndSharedJudgeBudget_WithoutAnAgent()
+    public async Task NativeEvaluator_WrappedInAConsumerCheck_RunsAsAJudgeAndItsModelCallIsCounted()
     {
         var calls = 0;
         var suite = Suite() with
@@ -97,7 +97,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task SharedBudget_GenerationStreamingAndJudge_AllCountBeforeTransport()
+    public async Task ModelCalls_GeneratedStreamedAndJudged_ReachTheClientOnlyWithinTheSharedLimit()
     {
         var transportCalls = 0;
         var target = Target("tool-loop", async (input, execution, token) =>
@@ -160,7 +160,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task ConcurrentBudget_NeverAdmitsMoreThanCap_AndSwallowingLimitCannotPass()
+    public async Task ConcurrentAttempts_CatchingTheCallLimitException_ShareTheLimitAndEndAsCallLimitReached()
     {
         var transportCalls = 0;
         var target = Target("parallel", async (input, execution, token) =>
@@ -195,7 +195,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task DefaultBudget_ProhibitsTransport_AndArtifactsOutliveTheirJsonDocument()
+    public async Task ModelCallAndArtifact_WithDefaultLimitAndADisposedDocument_AreRejectedAndKept()
     {
         var calls = 0;
         var report = await EvaluationRunner.RunAsync(

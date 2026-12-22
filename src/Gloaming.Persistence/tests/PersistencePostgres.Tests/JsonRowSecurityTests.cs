@@ -9,7 +9,7 @@ public sealed class JsonRowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task JsonOnlyEdits_PreserveRuntimeRlsAndBothOwnershipSavePaths(bool asynchronous)
+    public async Task JsonOnlyEdit_UnderRls_IsSavedOnlyForTheOwningTenant(bool asynchronous)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var alpha = new Operation(proof.Runtime, ProofDatabase.Alpha))

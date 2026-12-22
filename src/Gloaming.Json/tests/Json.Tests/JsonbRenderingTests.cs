@@ -12,7 +12,7 @@ public sealed class JsonbRenderingTests
     [InlineData(" \t\r\n{ \"a\" :\n1 }\r\n", "{\"a\":1}")]
     [InlineData("7", "7")]
     [InlineData("\"\"", "\"\"")]
-    public void WhitespaceBetweenTokensIsRemoved(string rendered, string compact)
+    public void Whitespace_BetweenTokens_IsRemoved(string rendered, string compact)
     {
         Assert.Equal(compact, JsonbRendering.Compact(rendered));
     }
@@ -24,7 +24,7 @@ public sealed class JsonbRenderingTests
     [InlineData("""["a \\", "b"]""", """["a \\","b"]""")]
     [InlineData("""["\\\" x", 1]""", """["\\\" x",1]""")]
     [InlineData("""{"k e y": "\u00e9 \n \/"}""", """{"k e y":"\u00e9 \n \/"}""")]
-    public void StringsAreCopiedUnchanged(string rendered, string compact)
+    public void Strings_WithSpacesAndEscapes_AreCopiedUnchanged(string rendered, string compact)
     {
         string result = JsonbRendering.Compact(rendered);
 
@@ -36,7 +36,7 @@ public sealed class JsonbRenderingTests
 
     // Numbers keep the positional form PostgreSQL renders them in.
     [Fact]
-    public void NumbersAreCopiedUnchanged()
+    public void Numbers_InPositionalForm_AreCopiedUnchanged()
     {
         Assert.Equal(
             "[100000000000000000000000000000000000,-0.00001,1.50]",
@@ -45,7 +45,7 @@ public sealed class JsonbRenderingTests
     }
 
     [Fact]
-    public void NullTextIsRejected()
+    public void NullText_AsTheRenderedValue_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => JsonbRendering.Compact(null!));
     }

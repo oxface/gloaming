@@ -10,7 +10,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class EventHistoryReaderTests(TestDatabase provider)
 {
     [Fact]
-    public async Task FullAndEarlierPrefixesDecodeInOrderWithoutTrackingOrWriting()
+    public async Task History_ReadFullyOrToAnEarlierVersion_IsOrderedWithoutTrackingOrWriting()
     {
         var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
@@ -38,7 +38,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task CapturedPrefixExcludesLaterCommittedAppendAndFreshObservationIncludesIt()
+    public async Task History_OfAnEarlierObservedStream_ExcludesALaterAppend()
     {
         var (connection, id) = await SeedAsync(provider);
         await using var database = Open(provider, connection);
@@ -63,7 +63,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData(-1)]
     [InlineData(0)]
     [InlineData(3)]
-    public async Task InvalidBoundsRejectBeforeQueryOrDecoding(long target)
+    public async Task VersionBound_OutsideTheObservedStream_IsRejectedBeforeQueryOrDecoding(
+        long target
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
@@ -84,7 +86,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task MissingFirstMiddleOrTailRejectsBeforeDecoding(long missingPosition)
+    public async Task History_MissingItsFirstMiddleOrLastEvent_IsRejectedAsCorruptBeforeDecoding(
+        long missingPosition
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         await AppendAsync(connection, id, 4);
@@ -109,7 +113,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData("end")]
     [InlineData("outside")]
     [InlineData("regression")]
-    public async Task TimestampCorruptionRejectsBeforeDecoding(string damage)
+    public async Task History_WithInconsistentTimestamps_IsRejectedAsCorruptBeforeDecoding(
+        string damage
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         await AppendAsync(connection, id, 4);
@@ -154,7 +160,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData("schema")]
     [InlineData("payload")]
     [InlineData("null")]
-    public async Task DecoderFailuresPropagateWithoutChangingStoredOrTrackedState(string damage)
+    public async Task DecoderFailureOrNullEvent_OnRead_IsThrownWithoutChangingStoredOrTrackedState(
+        string damage
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         string events = LedgerTable(provider, "events");
@@ -192,7 +200,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancellationBeforeQueryOrBetweenDecodesDoesNotWrite(bool duringDecode)
+    public async Task CancelledRead_BeforeTheQueryOrDuringDecoding_ThrowsWithoutWriting(
+        bool duringDecode
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
@@ -217,7 +227,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task WrongStreamTypeRejectsBeforeQuery()
+    public async Task StreamType_OtherThanTheReaders_IsRejectedBeforeQuery()
     {
         var (connection, id) = await SeedAsync(provider);
         var commands = new CommandTrace();
@@ -234,7 +244,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task CompleteCompositeKeysSelectOnlyTheObservedOwnerAndDecodeDistinctPayloadShapes()
+    public async Task SharedStreamId_AcrossTwoOwners_ReturnsOnlyTheObservedOwnersEvents()
     {
         var (connection, id) = await SeedOwnedAsync();
         foreach (
@@ -274,7 +284,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task EventGlobalFiltersRemainEffectiveAndCannotConcealAnIncompletePrefix()
+    public async Task History_WithAnEventHiddenByAQueryFilter_IsRejected()
     {
         var (connection, id) = await SeedOwnedAsync();
         // A bulk update outside the save path, as the hand-written damage elsewhere is.

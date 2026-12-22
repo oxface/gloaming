@@ -9,23 +9,18 @@ public sealed class ActorContextAccessor
         IActorContextInitializer,
         IDisposable
 {
-    private readonly object _gate = new();
-    private ActorContext? _context;
-    private bool _disposed;
+    private volatile ActorContext? _context;
+    private volatile bool _disposed;
 
     /// <inheritdoc />
     public ActorContext Current
     {
         get
         {
-            lock (_gate)
-            {
-                ObjectDisposedException.ThrowIf(_disposed, this);
-                return _context
-                    ?? throw new InvalidOperationException(
-                        "Actor context has not been initialized."
-                    );
-            }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            return _context
+                ?? throw new InvalidOperationException("Actor context has not been initialized.");
         }
     }
 
@@ -33,27 +28,12 @@ public sealed class ActorContextAccessor
     public void Initialize(ActorContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_context is not null)
-            {
-                throw new InvalidOperationException("Actor context has already been initialized.");
-            }
+        ObjectDisposedException.ThrowIf(_disposed, this);
 
-            _context = context;
-        }
+        if (Interlocked.CompareExchange(ref _context, context, null) is not null)
+            throw new InvalidOperationException("Actor context has already been initialized.");
     }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        lock (_gate)
-        {
-            _disposed = true;
-            _context = null;
-        }
-
-        GC.SuppressFinalize(this);
-    }
+    public void Dispose() => _disposed = true;
 }

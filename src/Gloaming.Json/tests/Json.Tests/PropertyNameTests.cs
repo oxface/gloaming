@@ -10,7 +10,7 @@ public sealed class PropertyNameTests
     [InlineData("""{"outer":[{"secretName":1,"secretName":2}]}""")]
     [InlineData("""{"secretName":1,"\u0073ecretName":2}""")]
     [InlineData("""[[{"a":{"secretName":1,"other":0,"secretName":1}}]]""")]
-    public void RepeatedNamesAreRejectedAtAnyDepthWithoutNamingThem(string json)
+    public void RepeatedName_AtAnyDepth_IsRejectedWithoutBeingQuoted(string json)
     {
         using var document = JsonDocument.Parse(json);
 
@@ -32,7 +32,7 @@ public sealed class PropertyNameTests
     [InlineData("""{}""")]
     [InlineData("1")]
     [InlineData("null")]
-    public void NamesRepeatedOnlyAcrossObjectsOrDifferingInCaseAreUnique(string json)
+    public void Names_UniqueWithinEachObject_AreAdmitted(string json)
     {
         using var document = JsonDocument.Parse(json);
 
@@ -40,7 +40,7 @@ public sealed class PropertyNameTests
     }
 
     [Fact]
-    public void UniquenessIsCheckedOnlyForAValueWithinTheOtherLimits()
+    public void RepeatedName_InAValueBreakingAnotherLimit_IsReportedAsThatLimit()
     {
         string deep = new string('[', 65) + """{"a":1,"a":2}""" + new string(']', 65);
         using var tooDeep = JsonDocument.Parse(deep, new JsonDocumentOptions { MaxDepth = 128 });

@@ -14,7 +14,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
     [Fact]
-    public void InstallationRejectsAnEmptyOrDuplicatedSourceSelection() =>
+    public void SourceSelection_EmptyOrDuplicated_IsRejectedOnInstallation() =>
         Assert.All(
             new EventFeedSource[][] { [], [harness.Sources[0], harness.Sources[0]] },
             selection =>
@@ -29,7 +29,10 @@ public abstract class FeedReadTests(FeedHarness harness)
     [InlineData(64, true)]
     [InlineData(65, false)]
     [InlineData(128, false)]
-    public async Task PayloadDepthAgreesWithTheBoundedEnvelope(int depth, bool accepted)
+    public async Task Payload_AroundTheDepthLimitOf64Containers_IsDeliveredOnlyWithinTheLimit(
+        int depth,
+        bool accepted
+    )
     {
         string connection = await harness.CreateAsync();
         string payload = new string('[', depth) + "1" + new string(']', depth);
@@ -57,7 +60,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     // The envelope holds exactly the declared columns, each rendered by its declared type: the
     // same JSON values on every database, whatever form the consumer's writer stored.
     [Fact]
-    public async Task TheEnvelopeRendersEachDeclaredColumnTheSameWayOnEveryDatabase()
+    public async Task Envelope_WithEachColumnType_HoldsTheDeclaredColumnsInCanonicalForm()
     {
         var id = Guid.Parse("0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4");
         var stream = Guid.Parse("f0e1d2c3-b4a5-4968-8776-655443322110");
@@ -111,7 +114,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task PopulatedBaselineAndMultiSourceTransactionsUseCompleteKeysAndStreamOrder()
+    public async Task BaselineAndMultiSourceTransaction_WhenRead_ArriveCompleteAndInStreamOrder()
     {
         string connection = await harness.CreateAsync(install: false);
         await harness.LedgerAsync(connection, 1, 10);
@@ -152,7 +155,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task RollbackBeforeAndAfterFirstCapturePreservesAtomicHeadAndRows()
+    public async Task Capture_AfterSavepointRollbacks_KeepsOnlyTheRemainingRowsAndTheirHead()
     {
         string connection = await harness.CreateAsync();
         await using (var session = await harness.OpenAsync(connection))
@@ -182,7 +185,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task BoundedPagesResumeAndRejectAnOversizedFirstEvent()
+    public async Task PagedRead_AcrossPages_ResumesInOrderAndRejectsAnOversizedEventOrForeignCursor()
     {
         string connection = await harness.CreateAsync();
         await using (var session = await harness.OpenAsync(connection))
@@ -228,7 +231,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     // later commits arriving between reads. They deliver the same sequence as one page holding
     // everything.
     [Fact]
-    public async Task PageSizeDoesNotChangeTheDeliveredSequence()
+    public async Task DeliveredSequence_WithOneEventPagesAndCommitsBetweenReads_EqualsOneFullRead()
     {
         var a = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
         var b = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
@@ -295,7 +298,7 @@ public abstract class FeedReadTests(FeedHarness harness)
 
     // The byte budget counts each envelope's stored JSON text in UTF-8.
     [Fact]
-    public async Task PageByteBudgetCountsStoredUtf8EnvelopeBytes()
+    public async Task PageByteLimit_WithMultibyteText_CountsStoredUtf8Bytes()
     {
         string connection = await harness.CreateAsync();
         // 'é' is two UTF-8 bytes.
@@ -338,7 +341,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     [Theory]
     [InlineData("UPDATE {0} SET schema = 2")]
     [InlineData("DELETE FROM {0}")]
-    public async Task RetainedSourceMutationIsRefused(string sql)
+    public async Task RetainedSourceRow_OnUpdateOrDelete_IsRejected(string sql)
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -358,7 +361,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     // A read on the caller's transaction sees the committed head in that transaction's snapshot;
     // a transaction of another connection is refused.
     [Fact]
-    public async Task AReadRunsOnTheCallersTransaction()
+    public async Task CallerTransaction_OnARead_IsAcceptedOnlyWithItsOwnConnection()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -387,7 +390,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task LargestSupportedEscapedKeysReturnARestorableCursor()
+    public async Task Cursor_ForLargeEscapedKeys_IsRestoredAndResumes()
     {
         string connection = await harness.CreateAsync(install: false);
         await harness.SqlAsync(

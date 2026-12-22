@@ -67,9 +67,14 @@ public sealed class TenantContextMiddleware
             if (requirement == TenantRequirement.Required)
                 established.Context.RequireTenant();
 
-            // A fresh error scope (CreateScopeForErrors) has its own empty holder.
-            if (!ReferenceEquals(established.Initializer, initializer))
+            // A fresh error scope (CreateScopeForErrors) has its own empty holder; a later
+            // re-execution in that scope finds it already initialized.
+            if (!established.Holders.Contains(initializer))
+            {
                 initializer.Initialize(established.Context);
+                established.Holders.Add(initializer);
+            }
+
             return;
         }
 
@@ -94,11 +99,17 @@ public sealed class TenantContextMiddleware
             tenant.RequireTenant();
 
         initializer.Initialize(tenant);
-        context.Features.Set(new EstablishedTenant(tenant, initializer));
+        var record = new EstablishedTenant(tenant);
+        record.Holders.Add(initializer);
+        context.Features.Set(record);
     }
 
-    private sealed record EstablishedTenant(
-        TenantContext Context,
-        ITenantContextInitializer Initializer
-    );
+    private sealed class EstablishedTenant(TenantContext context)
+    {
+        internal TenantContext Context { get; } = context;
+
+        // Every holder that received the context, compared by reference.
+        internal HashSet<ITenantContextInitializer> Holders { get; } =
+            new(ReferenceEqualityComparer.Instance);
+    }
 }

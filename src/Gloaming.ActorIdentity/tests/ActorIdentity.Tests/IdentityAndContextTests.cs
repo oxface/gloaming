@@ -56,12 +56,22 @@ public sealed class IdentityAndContextTests
         var fresh = new ActorContext(workflow);
         var anonymous = new ActorContext(Actor.Anonymous, human);
         var anonymousOrigin = new ActorContext(workflow, Actor.Anonymous);
-        Assert.Same(workflow, deferred.RequireIdentifiedActor());
+        Assert.Equal(workflow.Id, deferred.RequireIdentifiedActor().Id);
         Assert.Same(human, deferred.Initiator);
         Assert.Null(fresh.Initiator);
         Assert.NotEqual(deferred, fresh);
         Assert.Same(Actor.Anonymous, anonymousOrigin.Initiator);
         Assert.Throws<IdentifiedActorRequiredException>(() => anonymous.RequireIdentifiedActor());
+    }
+
+    [Fact]
+    public void IdentifiedActor_HumanOrSystemActor_HasTheActorsKindAndId()
+    {
+        var id = new ActorId("42");
+        IdentifiedActor human = new ActorContext(Actor.Human(id)).RequireIdentifiedActor();
+        IdentifiedActor system = new ActorContext(Actor.System(id)).RequireIdentifiedActor();
+        Assert.Equal((ActorKind.Human, "42"), (human.Kind, human.Id.Value));
+        Assert.Equal((ActorKind.System, "42"), (system.Kind, system.Id.Value));
     }
 
     [Fact]

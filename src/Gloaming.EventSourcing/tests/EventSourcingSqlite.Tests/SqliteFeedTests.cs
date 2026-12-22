@@ -21,7 +21,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     private readonly SqliteFeedHarness harness = new(sqlite);
 
     [Fact]
-    public async Task CaptureRefusesAStreamVersionOutOfOrderAndRollsBackTheWrite()
+    public async Task StreamVersion_OutOfOrder_IsRejectedOnCaptureAndNotStored()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -65,7 +65,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
     [Theory]
     [MemberData(nameof(OversizedKeys))]
-    public async Task CaptureRefusesAKeyOver512BytesUnderEveryConflictPolicy(
+    public async Task Key_At512BytesOrOneOver_IsCapturedOnlyAt512UnderEverySupportedConflictPolicy(
         string policy,
         string key
     )
@@ -98,7 +98,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // lower case, so two ids that differ only in case would share an event key.
     [Theory]
     [MemberData(nameof(Policies))]
-    public async Task CaptureRefusesAnEventKeyAnotherRowRendersUnderEveryConflictPolicy(
+    public async Task EventKey_RenderingLikeAnotherRows_IsRejectedUnderEverySupportedConflictPolicy(
         string policy
     )
     {
@@ -143,7 +143,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // version 7 ids in version order, so an append of many events in one millisecond reaches the
     // capture trigger in version order.
     [Fact]
-    public async Task AnEventStoreAppendOfManyEventsInOneSaveIsCapturedInVersionOrder()
+    public async Task ManyEventAppend_InOneSave_IsCapturedInVersionOrder()
     {
         var database = new SqliteDatabase(sqlite);
         var (connection, id) = await RebuildConsumer.SeedAsync(database);
@@ -198,7 +198,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // A turn holds the database write lock from its first statement until its transaction ends,
     // so every writer, business writes included, waits out its own busy timeout.
     [Fact]
-    public async Task ATurnExcludesEveryWriterUntilItsTransactionEnds()
+    public async Task WriterAndSecondTurn_WhileATurnIsOpen_FailBusy()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -248,7 +248,9 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancellationDuringTheLastReadOfAnUncommittedOutcomeIsThrown(bool activation)
+    public async Task Cancellation_AtTheLastReadOfAnIdleTurnOrRepeatedActivation_IsThrown(
+        bool activation
+    )
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -332,7 +334,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     }
 
     [Fact]
-    public void InstallationRefusesASourceOutsideTheFeedsDatabase()
+    public void Source_OutsideTheFeedDatabase_IsRejectedOnScriptCreation()
     {
         var other = Sources("other");
         Assert.Equal(
@@ -389,7 +391,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')",
         "Feed event keys must be unique per source"
     )]
-    public async Task UnsupportedSourceShapeOrRowsRollBackInstallation(
+    public async Task Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed(
         string change,
         string message
     )

@@ -25,7 +25,12 @@ public sealed class CompositionTests
             .Initialize(TenantContext.ForTenant(new TenantId("tenant-a")));
 
         Assert.Equal(
-            new Snapshot(executor, initiator, new TenantId("tenant-a")),
+            new Snapshot(
+                ActorKind.System,
+                new ActorId("invoice-worker"),
+                initiator,
+                new TenantId("tenant-a")
+            ),
             RequiredOperation(scope).Read()
         );
     }
@@ -86,14 +91,15 @@ public sealed class CompositionTests
     {
         public Snapshot Read()
         {
-            var actor = actors.Current;
+            IdentifiedActor actor = actors.Current.RequireIdentifiedActor();
             return new(
-                actor.RequireIdentifiedActor(),
-                actor.Initiator,
+                actor.Kind,
+                actor.Id,
+                actors.Current.Initiator,
                 tenants.Current.RequireTenant()
             );
         }
     }
 
-    private sealed record Snapshot(Actor Actor, Actor? Initiator, TenantId Tenant);
+    private sealed record Snapshot(ActorKind Kind, ActorId Id, Actor? Initiator, TenantId Tenant);
 }

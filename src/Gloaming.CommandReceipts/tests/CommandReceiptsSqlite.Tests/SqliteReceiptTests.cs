@@ -16,7 +16,7 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     public ValueTask DisposeAsync() => harness.DisposeAsync();
 
     [Fact]
-    public async Task ADeferredTransactionThatReadBeforeAnotherCommitFailsClosed()
+    public async Task DeferredTransaction_ThatReadBeforeAnotherCommit_FailsClosedOnAcquire()
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         await using var stale = new SqliteConnection(harness.ConnectionString(timeoutSeconds: 1));
@@ -47,7 +47,7 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     // Deterministic contention: the holder has acquired but written nothing yet, so only the
     // store's own write lock can stop a deferred competitor from reading past it.
     [Fact]
-    public async Task ADeferredCompetitorCannotReadPastAHolderThatHasNotWrittenYet()
+    public async Task DeferredCompetitor_WhileTheHolderHasNotWritten_FailsBusyOnAcquire()
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         await using var holder = await harness.OpenAsync(Token);
@@ -81,7 +81,7 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("receipts\0shadow")]
-    public void StoreRejectsInvalidNamesWithTheRuleForThatParameter(string name)
+    public void Identifier_BlankOrWithNul_IsRejected(string name)
     {
         AssertRule("schema", () => new SqliteCommandReceipts(name));
         AssertRule("table", () => new SqliteCommandReceipts("main", name));

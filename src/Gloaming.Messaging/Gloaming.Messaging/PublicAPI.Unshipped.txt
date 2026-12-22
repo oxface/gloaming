@@ -316,7 +316,7 @@ Gloaming.Messaging.OutboxDeadLetterQuery.PageSize.init -> void
 Gloaming.Messaging.OutboxDispatcher<TStore>
 Gloaming.Messaging.OutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
 Gloaming.Messaging.OutboxDispatcher<TStore>.Options.get -> Gloaming.Messaging.OutboxDispatchOptions!
-Gloaming.Messaging.OutboxDispatcher<TStore>.OutboxDispatcher(Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger) -> void
+Gloaming.Messaging.OutboxDispatcher<TStore>.OutboxDispatcher(Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy, Microsoft.Extensions.Logging.ILogger? logger, System.TimeProvider? timeProvider) -> void
 Gloaming.Messaging.OutboxDispatchOptions
 Gloaming.Messaging.OutboxDispatchOptions.<Clone>$() -> Gloaming.Messaging.OutboxDispatchOptions!
 Gloaming.Messaging.OutboxDispatchOptions.Deconstruct(out System.TimeSpan LeaseDuration, out System.TimeSpan RetryDelay) -> void
