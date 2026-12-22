@@ -35,16 +35,17 @@ and static readonly fields are `PascalCase`. **Check:** review.
 
 ### Constructors
 
-Use a primary constructor for a record, and for a type that only stores its parameters. Any other
-type has an explicit constructor that assigns readonly fields, because a primary constructor's
-parameters are mutable and cannot carry the field prefix. **Check:** review.
+In library code, use a primary constructor for a record, and for a type that only stores its
+parameters. Any other type has an explicit constructor that assigns readonly fields, because a
+primary constructor's parameters are mutable and cannot carry the field prefix. **Check:**
+review.
 
 ## Types and members
 
 ### Sealed types
 
-A concrete class is `sealed`; a base meant for derivation is `abstract`. A class then becomes an
-extension point only on purpose. **Check:** review.
+A concrete public class is `sealed`; a public base meant for derivation is `abstract`. A class
+then becomes an extension point only on purpose. **Check:** review.
 
 ### Enum values
 
@@ -59,8 +60,9 @@ accepting them as valid application state. **Check:** review.
 
 ### Options
 
-An options type is a `sealed record` with `init` members and defaults, validated where it is
-accepted. Adding a setting is then not a breaking change. A type that the host binds through
+An options type is a `sealed record` without positional parameters. Its settings are `init`
+members with defaults, validated where the type is accepted. Adding a setting then changes no
+constructor and is not a breaking change. A type that the host binds through
 `IOptions<T>` is a class with `set` members instead. A single setting is a parameter, not an
 options type. **Check:** review.
 
@@ -100,8 +102,8 @@ which have no synchronization context. **Check:** review; CA2007 stays off.
 ### Time
 
 Library code takes the current time, delays and timeouts from `TimeProvider`, so a test can
-control them. `Stopwatch` is fine for elapsed time. A time that raw SQL writes or compares
-comes from the database instead ([Raw SQL](library-design.md#raw-sql)). **Check:** review.
+control them. `Stopwatch` is fine for elapsed time. SQL that needs the current time takes it from
+the database ([Raw SQL](library-design.md#raw-sql)). **Check:** review.
 
 ### Locks
 
@@ -123,6 +125,7 @@ The file's diff is the public API diff that a pull request presents for review.
 Until 1.0 every entry stays in the unshipped file, and all packages share the empty
 [`src/PublicAPI.Shipped.txt`](../../src/PublicAPI.Shipped.txt) that the analyzer requires. RS0026
 and RS0027, which protect a shipped API when optional parameters are added, are off until then.
+At 1.0 each package moves its entries into its own shipped file and the two rules are turned on.
 **Check:** RS0016 and RS0017.
 
 ### Glossary names
@@ -137,10 +140,36 @@ The verb of an extension method tells the reader what it extends:
 - `Add*` extends `IServiceCollection`.
 - `Use*` extends `DbContextOptionsBuilder` or `IApplicationBuilder`.
 - `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
-- `Configure*` applies one Gloaming feature to an EF model.
+- `Configure*` extends `ModelBuilder` and maps one Gloaming table.
 
 Each returns the builder it received, never `void`. **Check:** review of the public API file's
 diff.
+
+Some existing `Configure*` methods differ. `ConfigureEventReactions` maps no table,
+`ConfigureEventSourcingStorage` and `ConfigurePostgresContributions` map two, and the methods for
+audit, agent, conversation, due-intent and recurrence tables return the table's
+`EntityTypeBuilder`. They are no precedent for a new method.
+
+### Decided names
+
+These names are settled, so that one concept is not named twice. Use them in new code and text.
+The public API still has older names; [#412](https://github.com/oxface/gloaming/issues/412)
+renames them together.
+
+| Concept | Name | Not |
+| --- | --- | --- |
+| Row-level security in PostgreSQL | The stem `Rls`, as in `AddPostgresTenantRls` and `TenantRlsTable` | `RowSecurity` |
+| Protecting an entity's table with it | `HasRls`, `HasRlsPolicy` | `WithRls`, `WithRlsPolicy` |
+| Registering a save guard | `Add*SaveGuard`, as in `AddAuditSaveGuard` | `Add*Validation` |
+| Installing the save coordinator on a context | `UseGloamingSaveCoordinator` | `ConfigureGloamingCapabilities` |
+| Declaring in the model that a save capability is required | `HasSaveCapability` | `RequireGloamingCapability` |
+| Asking a model whether a save capability is required | `IsSaveCapabilityRequired` | `RequiresGloamingCapability` |
+| Registering a save capability | `AddSaveCapability` | `TryAddGloamingCapability` |
+| The phase in which a save capability runs | `SaveCapabilityPhase` | `CapabilityPhase` |
+| Making a dead letter eligible again | `RedriveAsync`, `DeadLetterRedriveResult` | `RetryAsync`, `*RetryResult` |
+
+[Limits](#limits) and the [context type parameter](#context-type-parameter) have their own rules.
+**Check:** review of the public API file's diff.
 
 ### Extension classes
 
@@ -165,8 +194,8 @@ records; review for classes.
 
 ### Delegates
 
-A named interface can be registered, tested and documented; a delegate cannot. A public or
-protected signature contains a delegate only as:
+A named interface has a place to document what its implementer must do; `Func` and `Action` have
+only a signature. A public or protected signature contains a delegate only as:
 
 1. a configure callback `Action<TOptions>` or `Action<TBuilder>` in a parameter named
    `configure…`;
@@ -216,13 +245,19 @@ catches it to act differently or reads its properties. The type:
 4. exposes identifying properties, never payload, and names the property that holds its reason
    enum `Reason`.
 
-**Check:** [`PublicExceptionTests`](../../tests/Architecture.Tests/PublicExceptionTests.cs), which
-also lists every public exception with its base; update the list with the type.
+**Check:** [`PublicExceptionTests`](../../tests/Architecture.Tests/PublicExceptionTests.cs) for
+the base, sealing, public constructors and the name `Reason`; it lists every public exception
+with its base, so update the list with the type. Review for the rest: whether the type is needed,
+what its constructors take, that both failures are kept, and that no payload is exposed.
+
+The operations that own their transaction state how they report failure in their own guides, for
+example [aggregate regeneration](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations)
+and the [projection runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner).
 
 ### Exception reasons
 
-Where a caller acts differently on a condition, the typed exception carries a reason for it. The
-message is for people: neither a caller nor a
+Where a caller acts differently on a condition, the existing typed exception carries a reason
+enum in its `Reason` property, not a string. The message is for people: neither a caller nor a
 [test](../../tests/README.md#assert-the-type-and-the-state) reads it to tell conditions apart.
 **Check:** review.
 
@@ -232,6 +267,7 @@ message is for people: neither a caller nor a
 
 A name is a contract once a dashboard uses it. Metrics and spans are named
 `gloaming.<family>.<noun>`. An attribute uses the OpenTelemetry semantic-convention key where one
-exists and a `gloaming.` key otherwise. Every metric has a unit and a description, a duration
-metric states its histogram buckets, and the activity source and meter carry the assembly
-version. The Messaging instrumentation does not meet this rule yet. **Check:** review.
+exists and a `gloaming.` key otherwise. Every metric has a description and a unit in
+[UCUM](https://ucum.org/ucum) notation, such as `s` for seconds. A duration metric states its
+histogram buckets, and the activity source and meter carry the assembly version. The Messaging
+instrumentation does not meet this rule yet. **Check:** review.

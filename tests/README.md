@@ -108,17 +108,24 @@ process, browser or package case only when that boundary can fail in its own way
 
 ### Shared test bodies
 
-A shared test body never asks which database it runs on, because a body that branches proves a
-different contract on each one. Where databases differ, the suite's harness supplies the
-difference as a value, a step or a named ability such as "single writer", or the case belongs to
-that database's own suite.
+A guarantee that holds on several databases has one shared test body, which each database's suite
+runs. Copies in each suite drift apart. The shared body never asks which database it runs on,
+because a body that branches proves a different contract on each one; asking for an ability, such
+as `provider.SingleWriter`, is the same question. Where databases differ, the harness supplies a
+value or a step that every run uses, or the case belongs to that database's own suite.
+
+Some shared bodies still branch, and some guarantees still have a copy per database.
+[#420](https://github.com/oxface/gloaming/issues/420) corrects the event sourcing suites and
+[#374](https://github.com/oxface/gloaming/pull/374) the Messaging suites. The agent and auditing
+suites also branch in a few places.
 
 ### Assert the type and the state
 
 Where a caller acts differently on a condition, the exception
-[carries a reason](../docs/conventions/dotnet.md#exception-reasons) and the test asserts it.
+[carries a reason enum](../docs/conventions/dotnet.md#exception-reasons) and the test asserts it.
 Otherwise a test asserts the exception's type and the state left behind. It never asserts the
-message text, which may be reworded at any time.
+message text, which may be reworded at any time. Existing assertions on message text are corrected
+in [#402](https://github.com/oxface/gloaming/issues/402).
 
 ## Test boundaries
 

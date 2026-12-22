@@ -55,7 +55,7 @@ integration, unit of work
 **Save guard**:
 A capability's check that the save coordinator runs before EF writes
 ([contract](src/Gloaming.EntityFrameworkCore/README.md#execution-and-extension)).
-_Avoid_: Validation middleware, authorization check
+_Avoid_: Save validation, validation middleware, authorization check
 
 **Staged participation**:
 Rows that a capability stages in the caller's native transaction for the caller to save and
@@ -209,7 +209,7 @@ _Avoid_: Missing tenant, unrestricted access
 
 **Policy-only table**:
 A table that only a deployed PostgreSQL row security policy on its tenant column protects,
-without EF tenant ownership, query filter or save validation.
+without EF tenant ownership, query filter or save guard.
 Gloaming's audit, agent and conversation tables are the usual examples.
 _Avoid_: Tenant-owned table, unprotected table
 
