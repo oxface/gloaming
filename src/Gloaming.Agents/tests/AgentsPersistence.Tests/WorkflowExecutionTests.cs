@@ -16,7 +16,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_WhenTheCallerDeadlinePasses_SignalsTheExecutorAndWaitsForItToReturn(
+    public async Task Turn_WhenTheCallerDeadlinePasses_SignalsTheExecutorBeforeItReturnsAndEndsCancelled(
         string entry
     )
     {
@@ -69,7 +69,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task WorkflowFailure_ReportedWithoutAnException_IsWrappedWithNoInnerExceptionOrExecutorId(
+    public async Task WorkflowFailure_ReportedWithoutAnException_IsATurnFailureWithNoInnerExceptionOrExecutorId(
         string entry
     )
     {
@@ -90,7 +90,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task ExecutorCancellation_WithoutCallerCancellation_IsWrappedAsATurnFailure(
+    public async Task ExecutorCancellation_WithoutCallerCancellation_IsWrappedInATurnFailure(
         string entry
     )
     {
@@ -112,7 +112,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_CallerCancellation_SurfacesAsCancellation(string entry)
+    public async Task Turn_OnCallerCancellation_SurfacesAsTheCallersCancellation(string entry)
     {
         var token = TestContext.Current.CancellationToken;
         using var caller = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -133,7 +133,7 @@ public sealed class WorkflowExecutionTests
     // the turn inspects a reported cancellation.
     [Theory]
     [MemberData(nameof(Entries))]
-    public async Task Turn_ReportedCancellationAfterCallerCancels_SurfacesAsCancellation(
+    public async Task Turn_WithACancellationReportedAfterTheCallerCancels_SurfacesAsTheCallersCancellation(
         string entry
     )
     {
@@ -267,7 +267,7 @@ public sealed class WorkflowExecutionTests
 
     [Theory]
     [MemberData(nameof(EntriesAndFlags))]
-    public async Task Turn_DuringExecutorDisposal_AwaitsItAndIsCanceledOnlyIfTheCallerCancels(
+    public async Task Turn_DuringExecutorDisposal_AwaitsItAndIsCancelledOnlyIfTheCallerCancels(
         string entry,
         bool cancelDuringDisposal
     )

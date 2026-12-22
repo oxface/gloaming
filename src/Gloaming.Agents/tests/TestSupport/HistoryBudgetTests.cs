@@ -17,7 +17,7 @@ public abstract partial class PersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OverBudgetSnapshot_OnStore_IsRejectedBeforeStagingAndKeepsTheSelectedSnapshot(
+    public async Task OverBudgetSnapshot_OnStore_IsRejectedBeforeStagingAndTheSelectedSnapshotStays(
         bool reduced
     )
     {
@@ -224,7 +224,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task DefaultSnapshotBudget_AtEightMiBOrOneByteOver_IsAdmittedOnlyAtEightMiB()
+    public async Task Snapshot_AtTheDefaultBudgetOrOneByteOver_IsAdmittedOnlyAtEightMiB()
     {
         var connection = await DatabaseAsync();
         var empty = SnapshotBytes([new(ChatRole.User, "")]);
@@ -270,7 +270,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task LargerSnapshot_UnderASmallerBudget_IsRestoredAndTheNextStoreIsRejected()
+    public async Task LargerSnapshot_UnderASmallerBudget_IsRestoredAndTheNextSnapshotIsRejected()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);

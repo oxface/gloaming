@@ -93,7 +93,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task DefaultOutputAndTargetCancellation_WithoutCallerCancellation_ArePassedAndErrorWithNoOutput()
+    public async Task DefaultOutputAndTargetCancellation_WithoutCallerCancellation_AreAPassWithOutputAndAnError()
     {
         var suite = Suite() with { Cases = [new("zero", () => 0, 0)] };
         var report = await EvaluationRunner.RunAsync(

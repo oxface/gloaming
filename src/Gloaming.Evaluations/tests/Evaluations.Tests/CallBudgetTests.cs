@@ -9,7 +9,7 @@ namespace Gloaming.Evaluations.Tests;
 public sealed partial class RunnerTests
 {
     [Fact]
-    public async Task NativeEvaluator_WrappedInAConsumerCheck_RunsAsAJudgeAndCountsItsModelCall()
+    public async Task NativeEvaluator_WrappedInAConsumerCheck_RunsAsAJudgeAndItsModelCallIsCounted()
     {
         var calls = 0;
         var suite = Suite() with
@@ -160,7 +160,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task ConcurrentModelCall_OverTheLimit_IsRejectedEvenWhenItsCallbackSwallowsIt()
+    public async Task ConcurrentAttempts_CatchingTheCallLimitException_ShareTheLimitAndEndAsCallLimitReached()
     {
         var transportCalls = 0;
         var target = Target("parallel", async (input, execution, token) =>
@@ -195,7 +195,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task DefaultCallLimitAndArtifact_OnOneAttempt_RejectTheCallAndOutliveTheSourceDocument()
+    public async Task ModelCallAndArtifact_WithDefaultLimitAndADisposedDocument_AreRejectedAndKept()
     {
         var calls = 0;
         var report = await EvaluationRunner.RunAsync(
