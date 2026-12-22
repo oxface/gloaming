@@ -20,7 +20,8 @@ no evidence against the envelope.
 ### Ownership and intake before acknowledgement
 
 Each receiving module owns its store key, its inbox table (from its storage package's DDL, in its
-own migrations) and explicitly keyed handler registrations. Intake, processing and hosting are
+own migrations) and, for the hosting worker, explicitly keyed handler registrations. Intake, processing
+and hosting are
 selected independently; an inbox-only consumer needs no outbox, publisher, event sourcing, tenancy
 or actor package. The packages and their transaction rules are the
 [Messaging storage seam](0050-messaging-storage-seam.md).
@@ -31,7 +32,7 @@ acceptance. The key is subscription, producer and MessageId. A redelivery is com
 retained row, whether pending, dead-lettered or processed: equal name, schema version, payload,
 tenant, correlation and causation return `AlreadyReceived`; anything else throws
 `InboxMessageConflictException`, never an accepted duplicate. Trace context is not compared.
-Payloads compare as JSON values on PostgreSQL and SQL Server and as minified text on SQLite.
+Payloads compare as JSON values on every database.
 Producer and tenant metadata grant no access; trusted transport mapping, admission and decoding are
 consumer policy. MessageId identifies a delivery, correlation groups related work and causation
 names the immediate cause; delivery deduplication and logical business-action identity
@@ -64,7 +65,7 @@ SQL back to it, earlier saves and outgoing SQL included; the lock survives, and 
 then holds only confirmed failure accounting and the consumer's decision for the caller to commit.
 There is no later accounting transaction or public claim protocol. The savepoint undoes SQL, not
 tracked state: the caller must discard the failed scope and its tracked proposals rather than
-save them again, which the Hosting worker does by using a fresh scope per attempt. A keyed
+save them again, which the Hosting worker does by using a fresh scope per attempt. The store's
 `IInboxFailurePolicy<TStore>` chooses a nonnegative delayed retry or a dead letter; without one,
 retry continues at `RetryDelay` with `processing-failed`.
 
@@ -99,7 +100,7 @@ it, for native host supervision. The library sets no host-wide option.
 ### Dead letters and receipt generations
 
 A dead letter is the retained row in a stopped state; `DeadLetteredAt` maps to `dead_lettered_at`,
-as in the outbox. A store-keyed `IInboxDeadLetters<TStore>` lists and gets bounded metadata for one
+as in the outbox. The store's `IInboxDeadLetters<TStore>` lists and gets bounded metadata for one
 subscription and producer, paged as outbox dead letters are, and retries on the caller's
 transaction. Each intake generation gets an immutable UUID `ReceiptId`, separate from MessageId and
 the delivery key. Retry requires the observed `ReceiptId` and revision and applies only to an
@@ -128,8 +129,9 @@ composition; the optional RabbitMQ session is [0021](0021-optional-rabbitmq-sess
 - A worker whose accounting path stays broken, or whose commit keeps being rejected, retries the
   same delivery every failure delay, running its handler each time (unless its envelope is
   unreadable) without consuming the failure budget, until the dependency is repaired; deliveries
-  behind it on that worker wait. A commit whose response was lost committed the recorded failure:
-  it counts against the budget and its retry delay holds the delivery back.
+  behind it on that worker wait. A commit whose response was lost may have committed the recorded
+  failure:
+  if it did, it counts against the budget and its retry delay holds the delivery back.
   Retrying an unrepaired row fails rebuild again.
 - Consumers apply the DDL and grants before deploying, and every processor, operator and cleaner
   of one inbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility

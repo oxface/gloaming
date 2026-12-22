@@ -1,6 +1,18 @@
 # .NET conventions
 
-## Statement spacing
+These rules apply to the C# in this repository; a rule about public types covers the shipping
+packages. Cite a rule by its name. **Check** says what enforces it: a named build diagnostic or
+test, or review. Some older code predates a rule; new and changed code follows it.
+
+Rules for packages, dependencies, registration and SQL are in the
+[library design conventions](library-design.md). Rules for tests are in the
+[test guide](../../tests/README.md#test-rules).
+
+## Layout
+
+### Statement spacing
+
+Blank lines show where one step ends and the next begins.
 
 Use a blank line after initial argument/exception guards, before the main operation.
 Separate a completed control-flow block from the next independent statement with a blank
@@ -8,11 +20,34 @@ line, including after loops. Keep connected clauses (`else`, `catch`, `finally`)
 do not add a blank line before the enclosing block's closing brace or a connected delimiter.
 Use the same separation after an unbraced guard that throws or returns.
 
-CSharpier formats syntax and preserves these statement-level separators, but its configuration
-does not provide an option to insert them automatically. Apply this convention when editing
-code; it does not authorize repository-wide reformatting.
+CSharpier keeps these blank lines but does not add them. Apply the rule to code you edit, not to
+the whole repository. **Check:** review.
 
-## Enum values
+### One type per file
+
+A file holds one top-level type and has its name, so a type can be found by its file. An
+implementation class is not nested in a static extension class. **Check:** review.
+
+### Private fields
+
+Private instance fields are `_camelCase`, so a field is never mistaken for a parameter. Constants
+and static readonly fields are `PascalCase`. **Check:** review.
+
+### Constructors
+
+In library code, use a primary constructor for a record, and for a type that only stores its
+parameters. Any other type has an explicit constructor that assigns readonly fields, because a
+primary constructor's parameters are mutable and cannot carry the field prefix. **Check:**
+review.
+
+## Types and members
+
+### Sealed types
+
+A concrete public class is `sealed`; a public base meant for derivation is `abstract`. A class
+then becomes an extension point only on purpose. **Check:** review.
+
+### Enum values
 
 Assign every enum member an explicit numeric value, starting at 1. Reserve 0 for invalid
 or uninitialized data; it must not represent a valid domain state, including anonymity.
@@ -21,10 +56,63 @@ requires an explicit data migration.
 
 Explicit numbering does not prevent a cast or deserializer from producing 0 or another
 undefined value. Validate enum values at external-input and persistence boundaries before
-accepting them as valid application state. The context factories expose named actor
-construction rather than accepting a caller-supplied enum value.
+accepting them as valid application state. **Check:** review.
 
-## Public API files
+### Options
+
+An options type is a `sealed record` without positional parameters. Its settings are `init`
+members with defaults, validated where the type is accepted. Adding a setting then changes no
+constructor and is not a breaking change. A type that the host binds through
+`IOptions<T>` is a class with `set` members instead. A single setting is a parameter, not an
+options type. **Check:** review.
+
+### Collections
+
+A public collection is never null: it is empty by default and typed `IReadOnlyList<T>` or
+`IReadOnlySet<T>`. Callers then need no null check. **Check:** review.
+
+### Limits
+
+A limit is named `Max*`, and a limit that cannot be configured is a `const`. One word for one
+concept lets a reader find every limit. **Check:** review of the public API file's diff.
+
+### Context type parameter
+
+The type parameter for a consumer's `DbContext` is `TContext` in every package. **Check:** review
+of the public API file's diff.
+
+## Asynchronous code, time and locks
+
+### Cancellation
+
+`CancellationToken` is the last parameter. It is optional on a method that a consumer calls and
+required on a member that a consumer implements, so an implementer cannot overlook it.
+**Check:** CA1068 for the position; review for the rest.
+
+### Task by default
+
+Return `Task`. Return `ValueTask` only where a framework interface has it or the member usually
+completes synchronously, because a `ValueTask` may be awaited only once. **Check:** review.
+
+### ConfigureAwait
+
+Don't use `ConfigureAwait`. The libraries target ASP.NET Core and generic-host applications,
+which have no synchronization context. **Check:** review; CA2007 stays off.
+
+### Time
+
+Library code takes the current time, delays and timeouts from `TimeProvider`, so a test can
+control them. `Stopwatch` is fine for elapsed time. SQL that needs the current time takes it from
+the database ([Raw SQL](library-design.md#raw-sql)). **Check:** review.
+
+### Locks
+
+A lock is a `System.Threading.Lock`, not an `object`: the type states the purpose, and the
+compiler warns when it is converted to another type. **Check:** review.
+
+## Public API
+
+### Public API files
 
 Each shipping package lists its public API in the `PublicAPI.Unshipped.txt` beside its project
 file. [PublicApiAnalyzers](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md)
@@ -34,84 +122,152 @@ with `dotnet format analyzers <project> --diagnostics RS0016`, or the IDE's code
 the entries of removed or changed symbols. Signatures carry nullability (`string!`, `string?`).
 The file's diff is the public API diff that a pull request presents for review.
 
-Until 1.0 every entry stays in the unshipped file, so a removal deletes its line and a release
-moves nothing. The analyzer also requires a shipped file; all packages share the empty
-[`src/PublicAPI.Shipped.txt`](../../src/PublicAPI.Shipped.txt). RS0026 and RS0027, which keep a
-shipped API binary compatible when optional parameters are added, are off until then. At 1.0
-each package moves its entries into its own shipped file and the two rules are turned on.
+Until 1.0 every entry stays in the unshipped file, and all packages share the empty
+[`src/PublicAPI.Shipped.txt`](../../src/PublicAPI.Shipped.txt) that the analyzer requires. RS0026
+and RS0027, which protect a shipped API when optional parameters are added, are off until then.
+At 1.0 each package moves its entries into its own shipped file and the two rules are turned on.
+**Check:** RS0016 and RS0017.
 
-## Positional parameters
+### Glossary names
 
-Give every positional parameter of a public record in a shipping package a `<param>` tag on the
-record. The compiler reports a missing tag only when another parameter of the same record has
-one, so the [architecture tests](../../tests/Architecture.Tests/PublicDocumentationTests.cs)
-check every package's documentation file. Document the primary-constructor parameters of a public
-class the same way; compiled metadata doesn't identify them, so no test checks them.
+A public name uses the [glossary](../../CONTEXT.md) term for its concept, so one concept has one
+word. A new concept gets its glossary entry in the same pull request. **Check:** review.
 
-## Delegates, tuples and attributes in public signatures
+### Method verbs
 
-Don't put a delegate or a tuple in a public signature for convenience when a named interface,
-native dependency injection or a record is as simple. These rules apply to every public or
-protected member of a shipping package.
+The verb of an extension method tells the reader what it extends:
 
-- **R1 Delegates.** A public signature contains a delegate only as:
-  1. a configure callback `Action<TOptions>` or `Action<TBuilder>` in a parameter named
-     `configure…`;
-  2. an `Expression<Func<…>>` member selector;
-  3. a delegate the host framework mandates, such as ASP.NET Core's `RequestDelegate`, or a
-     member that overrides or implements a framework member;
-  4. a pure selector of at most one argument that Gloaming calls synchronously and that a
-     consumer would not register in DI or test alone.
+- `Add*` extends `IServiceCollection`.
+- `Use*` extends `DbContextOptionsBuilder` or `IApplicationBuilder`.
+- `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
+- `Configure*` extends `ModelBuilder` and maps one Gloaming table.
 
-  Everything else is a named interface: anything asynchronous, anything with a synchronous and
-  an asynchronous pair, anything that begins, commits or holds a resource, and anything that
-  receives `IServiceProvider`. Don't add a `Func<IServiceProvider, T>` factory overload: a
-  consumer who constructs a service explicitly registers it with native DI. Declare no custom
-  delegate type.
+Each returns the builder it received, never `void`. **Check:** review of the public API file's
+diff.
 
-- **R2 Tuples.** No tuple in a public signature. Name the shape with a record.
-- **R3 Attributes.** No custom attribute for discovery or registration; register explicitly.
-  An attribute is allowed where the host framework's metadata model is attribute-shaped, such as
-  ASP.NET Core endpoint metadata.
+Some existing `Configure*` methods differ. `ConfigureEventReactions` maps no table,
+`ConfigureEventSourcingStorage` and `ConfigurePostgresContributions` map two, and the methods for
+audit, agent, conversation, due-intent and recurrence tables return the table's
+`EntityTypeBuilder`. They are no precedent for a new method.
 
-The [architecture tests](../../tests/Architecture.Tests/PublicApiShapeTests.cs) check every
-shipping package by reflection. They accept kind 1 by parameter name and type, kind 2 as
-`Expression<…>`, and kind 3 for members that override or implement a framework member and for the
-framework delegates the test names, today only `RequestDelegate`. Kind 4,
-and any other exception the maintainer accepts, needs an entry in the test's
-[allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs) with one reason.
-An entry for a member that is due to change names the work item that changes it, and that change
-removes the entry; the test fails while an entry names a member that no longer breaks a rule.
+### Decided names
+
+These names are settled, so that one concept is not named twice. Use them in new code and text.
+The public API still has older names; [#412](https://github.com/oxface/gloaming/issues/412)
+renames them together.
+
+| Concept | Name | Not |
+| --- | --- | --- |
+| Row-level security in PostgreSQL | The stem `Rls`, as in `AddPostgresTenantRls` and `TenantRlsTable` | `RowSecurity` |
+| Protecting an entity's table with it | `HasRls`, `HasRlsPolicy` | `WithRls`, `WithRlsPolicy` |
+| Registering a save guard | `Add*SaveGuard`, as in `AddAuditSaveGuard` | `Add*Validation` |
+| Installing the save coordinator on a context | `UseGloamingSaveCoordinator` | `ConfigureGloamingCapabilities` |
+| Declaring in the model that a save capability is required | `HasSaveCapability` | `RequireGloamingCapability` |
+| Asking a model whether a save capability is required | `IsSaveCapabilityRequired` | `RequiresGloamingCapability` |
+| Registering a save capability | `AddSaveCapability` | `TryAddGloamingCapability` |
+| The phase in which a save capability runs | `SaveCapabilityPhase` | `CapabilityPhase` |
+| Making a dead letter eligible again | `RedriveAsync`, `DeadLetterRedriveResult` | `RetryAsync`, `*RetryResult` |
+
+[Limits](#limits) and the [context type parameter](#context-type-parameter) have their own rules.
+**Check:** review of the public API file's diff.
+
+### Extension classes
+
+An extension class is named for its feature and for what it extends, as in .NET itself:
+`<Feature>ServiceCollectionExtensions`, `<Feature>ModelBuilderExtensions`. It extends one receiver
+type. **Check:** review of the public API file's diff.
+
+### XML documentation
+
+IntelliSense shows the summary first, so `<summary>` is one sentence that says what the member
+does. Limits, ordering and caveats go in `<remarks>`. Every parameter has a `<param>` tag and
+every returned value a `<returns>` tag. Don't mention pull requests, issues or reviews.
+**Check:** CS1591 for a missing comment; review for the rest.
+
+### Positional parameters
+
+Give every positional parameter of a public record a `<param>` tag on the record. The compiler
+reports a missing tag only when another parameter of the same record has one. Document the
+primary-constructor parameters of a public class the same way. **Check:**
+[`PublicDocumentationTests`](../../tests/Architecture.Tests/PublicDocumentationTests.cs) for
+records; review for classes.
+
+### Delegates
+
+A named interface has a place to document what its implementer must do; `Func` and `Action` have
+only a signature. A public or protected signature contains a delegate only as:
+
+1. a configure callback `Action<TOptions>` or `Action<TBuilder>` in a parameter named
+   `configure…`;
+2. an `Expression<Func<…>>` member selector;
+3. a delegate the host framework mandates, such as ASP.NET Core's `RequestDelegate`, or a
+   member that overrides or implements a framework member;
+4. a pure selector of at most one argument that Gloaming calls synchronously and that a
+   consumer would not register in DI or test alone.
+
+Everything else is a named interface: anything asynchronous, anything with a synchronous and
+an asynchronous pair, anything that begins, commits or holds a resource, and anything that
+receives `IServiceProvider`. Don't add a `Func<IServiceProvider, T>` factory overload: a
+consumer who constructs a service explicitly registers it with native DI. Declare no custom
+delegate type. **Check:** [`PublicApiShapeTests`](../../tests/Architecture.Tests/PublicApiShapeTests.cs).
+Kind 4, and any other exception the maintainer accepts, needs an entry with a reason in its
+[allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs).
+
+### Tuples
+
+No tuple in a public signature. A record names the shape and its parts. **Check:**
+`PublicApiShapeTests`.
+
+### Attributes
+
+No custom attribute for discovery or registration; register explicitly, so the consumer's code
+shows what runs. An attribute is allowed where the host framework's metadata model is
+attribute-shaped, such as ASP.NET Core endpoint metadata. **Check:** `PublicApiShapeTests`.
 
 ## Exceptions
 
+### Exception types
+
 Throw a BCL type where one fits: `ArgumentException`, `InvalidOperationException`,
-`OperationCanceledException`, `TimeoutException`.
+`OperationCanceledException`, `TimeoutException`. Declare an exception type only when a caller
+catches it to act differently or reads its properties. The type:
 
-- **R9 Exceptions.** Declare an exception type only when a caller catches it to act differently or
-  reads its properties. The type:
-  1. is `sealed`, and its constructors are ordinary public constructors that take exactly what the
-     library passes, so a consumer's test can construct it;
-  2. derives from the BCL type it refines: `InvalidOperationException` for a conflict with current
-     state, or for a state the operation requires and lacks. It derives from `Exception` when no
-     BCL type fits: input or stored data that is not valid, a wrapped failure of delegated work, or
-     an outcome that was not confirmed;
-  3. never derives from `AggregateException`: `Flatten` returns, and `Handle` throws for what its
-     predicate leaves unhandled, a plain `AggregateException` without the type's own properties.
-     Pass the original failure as the inner exception, expose a second one as a property and
-     include it in `ToString`, so a log keeps both;
-  4. exposes identifying properties, never payload, and names the property that holds its reason
-     enum `Reason`.
+1. is `sealed`, and its constructors are ordinary public constructors that take exactly what the
+   library passes, so a consumer's test can construct it;
+2. derives from the BCL type it refines: `InvalidOperationException` for a conflict with current
+   state, or for a state the operation requires and lacks. It derives from `Exception` when no
+   BCL type fits: input or stored data that is not valid, a wrapped failure of delegated work, or
+   an outcome that was not confirmed;
+3. never derives from `AggregateException`: `Flatten` returns, and `Handle` throws for what its
+   predicate leaves unhandled, a plain `AggregateException` without the type's own properties.
+   Pass the original failure as the inner exception, expose a second one as a property and
+   include it in `ToString`, so a log keeps both;
+4. exposes identifying properties, never payload, and names the property that holds its reason
+   enum `Reason`.
 
-The event-sourcing operations that own their transaction, `ProjectionRunner` and
-`AggregateRegenerator`, return their outcomes as result values and throw failures and cancellation,
-after cleanup. A commit that began without acknowledgment throws `CommitNotConfirmedException`,
-because the caller must not repeat the operation blindly. A cleanup failure never replaces the
-operation's own failure; beside an acknowledged commit, the result carries it. Messaging's
-operations have their own failure and cancellation rules, in
-[ADR 0009](../adr/0009-transactional-outbox.md) and [ADR 0010](../adr/0010-durable-inbox.md).
+**Check:** [`PublicExceptionTests`](../../tests/Architecture.Tests/PublicExceptionTests.cs) for
+the base, sealing, public constructors and the name `Reason`; it lists every public exception
+with its base, so update the list with the type. Review for the rest: whether the type is needed,
+what its constructors take, that both failures are kept, and that no payload is exposed.
 
-The [architecture tests](../../tests/Architecture.Tests/PublicExceptionTests.cs) list every public
-exception of the shipping packages with its base, and check by reflection that each is sealed, has
-only public constructors, doesn't derive from `AggregateException` and names its reason enum
-`Reason`. Adding an exception or changing its base updates that list.
+The operations that own their transaction state how they report failure in their own guides, for
+example [aggregate regeneration](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations)
+and the [projection runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner).
+
+### Exception reasons
+
+Where a caller acts differently on a condition, the existing typed exception carries a reason
+enum in its `Reason` property, not a string. The message is for people: neither a caller nor a
+[test](../../tests/README.md#assert-the-type-and-the-state) reads it to tell conditions apart.
+**Check:** review.
+
+## Telemetry
+
+### Telemetry names
+
+A name is a contract once a dashboard uses it. Metrics and spans are named
+`gloaming.<family>.<noun>`. An attribute uses the OpenTelemetry semantic-convention key where one
+exists and a `gloaming.` key otherwise. Every metric has a description and a unit in
+[UCUM](https://ucum.org/ucum) notation, such as `s` for seconds. A duration metric states its
+histogram buckets, and the activity source and meter carry the assembly version. The Messaging
+instrumentation does not meet this rule yet. **Check:** review.

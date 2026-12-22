@@ -1,18 +1,18 @@
 namespace Gloaming.ArchitectureTests;
 
-// The exceptions to rules R1 to R3, one reason each. An entry is either kept for good or names
-// the board card that removes the member; that card deletes its entries when it merges.
+// The exceptions to the Delegates, Tuples and Attributes rules, one reason each. An entry is either
+// kept for good or names the issue that removes the member; that change deletes its entries.
 public sealed partial class PublicApiShapeTests
 {
     private const string Selector =
-        "kept, class (d): a pure selector of at most one argument that Gloaming calls synchronously";
+        "kept, kind 4: a pure selector of at most one argument that Gloaming calls synchronously";
 
     private const string WorkflowHandler =
-        "kept by the maintainer (A1): builder handlers follow the minimal-API idiom, and "
+        "kept by the maintainer: builder handlers follow the minimal-API idiom, and "
         + "consumers pass method groups";
 
     private const string EndpointMetadata =
-        "kept (R3): ASP.NET Core endpoint metadata is attribute-shaped, as AuthorizeAttribute is";
+        "kept: ASP.NET Core endpoint metadata is attribute-shaped, as AuthorizeAttribute is";
 
     private static readonly IReadOnlyDictionary<string, string> Allowed = new Dictionary<
         string,
@@ -21,33 +21,33 @@ public sealed partial class PublicApiShapeTests
     {
         // Gloaming.EntityFrameworkCore
         [
-            "R1 Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
+            "Delegates: Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(services, partitionKey) parameter partitionKey: delegate"
         ] = Selector,
         // Gloaming.Evaluations
         [
-            "R1 Gloaming.Evaluations.EvaluationCase<TInput,TOutput>..ctor(Id, CreateInput, Expected, Tags) parameter CreateInput: delegate"
+            "Delegates: Gloaming.Evaluations.EvaluationCase<TInput,TOutput>..ctor(Id, CreateInput, Expected, Tags) parameter CreateInput: delegate"
         ] = Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
-        ["R1 Gloaming.Evaluations.EvaluationCase<TInput,TOutput>.CreateInput: delegate"] =
+        ["Delegates: Gloaming.Evaluations.EvaluationCase<TInput,TOutput>.CreateInput: delegate"] =
             Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
         // Gloaming.EventReactions.*
         [
-            "R1 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
+            "Delegates: Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
         ] = Selector + "; the alternative makes domain entities implement a Gloaming interface",
         // Gloaming.Messaging.*
         [
-            "R1 Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
+            "Delegates: Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = Selector,
         [
-            "R1 Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
+            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
         ] = WorkflowHandler,
         [
-            "R1 Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnSignal<TSignal>(continuationName, handler) parameter handler: delegate"
+            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnSignal<TSignal>(continuationName, handler) parameter handler: delegate"
         ] = WorkflowHandler,
         [
-            "R1 Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
+            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
         ] = WorkflowHandler,
         // Gloaming.Tenancy.AspNetCore
-        ["R3 Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =
+        ["Attributes: Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =
             EndpointMetadata,
     };
 }
