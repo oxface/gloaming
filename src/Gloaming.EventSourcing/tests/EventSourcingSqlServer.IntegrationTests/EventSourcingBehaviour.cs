@@ -11,8 +11,14 @@ namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 public sealed class SqlServerAppendTests(SqlServerFixture sqlServer)
     : AppendTests(new SqlServerDatabase(sqlServer));
 
-public sealed class SqlServerConcurrencyTests(SqlServerFixture sqlServer)
-    : ConcurrencyTests(new SqlServerDatabase(sqlServer));
+public sealed class SqlServerStoreTests(SqlServerFixture sqlServer)
+    : StoreTests(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerVersionedReadRepairTests(SqlServerFixture sqlServer)
+    : VersionedReadRepairTests(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerRegenerationContentionTests(SqlServerFixture sqlServer)
+    : RegenerationContentionTests(new SqlServerDatabase(sqlServer));
 
 public sealed class SqlServerEventHistoryReaderTests(SqlServerFixture sqlServer)
     : EventHistoryReaderTests(new SqlServerDatabase(sqlServer));
@@ -46,8 +52,11 @@ public sealed class SqlServerRegistrationTests(SqlServerFixture sqlServer)
 public sealed class SqlServerLockingAppendTests(SqlServerFixture sqlServer)
     : AppendTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
 
-public sealed class SqlServerLockingConcurrencyTests(SqlServerFixture sqlServer)
-    : ConcurrencyTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
+public sealed class SqlServerLockingStoreTests(SqlServerFixture sqlServer)
+    : StoreTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
+
+public sealed class SqlServerLockingRegenerationContentionTests(SqlServerFixture sqlServer)
+    : RegenerationContentionTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
 
 public sealed class SqlServerLockingEventHistoryReaderTests(SqlServerFixture sqlServer)
     : EventHistoryReaderTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));

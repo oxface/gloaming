@@ -110,10 +110,6 @@ public abstract class TestDatabase
     // pads trailing spaces under every collation); PostgreSQL and SQLite compare text exactly.
     public virtual bool DefaultCollationIgnoresCase => false;
 
-    // Whether the driver reports SQLSTATE codes through DbException.SqlState. Only Npgsql does;
-    // SqlClient and Microsoft.Data.Sqlite leave it null and report their own error numbers.
-    public virtual bool ReportsSqlState => false;
-
     public override string ToString() => Provider.ToString();
 
     // Registers this database's EF provider services, for a proof that gives EF its own internal

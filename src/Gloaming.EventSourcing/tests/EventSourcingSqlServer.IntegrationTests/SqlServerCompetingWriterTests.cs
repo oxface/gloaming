@@ -1,0 +1,21 @@
+using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.TestSupport;
+using Gloaming.Tests.Infrastructure;
+using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+
+namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
+
+// The shared competing-writer proofs, plus the classification limit SqlClient sets.
+public sealed class SqlServerCompetingWriterTests(SqlServerFixture sqlServer)
+    : CompetingWriterTests(new SqlServerDatabase(sqlServer))
+{
+    // SqlClient leaves DbException.SqlState null, so only the database's own rule recognizes a
+    // lost insert here (docs/compatibility.md).
+    [Fact]
+    public async Task ALosingCreatorIsNotAStreamConflictWithoutAClassifier()
+    {
+        var failure = await LoseCreationAsync();
+
+        Assert.False(EventStreamConflicts.IsStreamConflict(failure), Chain(failure));
+    }
+}
