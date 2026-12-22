@@ -12,10 +12,16 @@ public sealed class HostSelectionTests
     public void CandidateTextIsPreservedForConsumerCanonicalization()
     {
         var context = new DefaultHttpContext();
-        context.Request.Host = new HostString("ACME.TENANTS.EXAMPLE.TEST.:8443");
         context.Request.RouteValues["organization"] = " AcMe ";
-        Assert.Equal("ACME", HttpTenantCandidates.FromSubdomain(context, "tenants.example.test"));
         Assert.Equal(" AcMe ", HttpTenantCandidates.FromRoute(context, "organization"));
+    }
+
+    [Fact]
+    public void SubdomainCandidate_FromAnUpperCaseHost_IsLowerCase()
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Host = new HostString("ACME.TENANTS.EXAMPLE.TEST.:8443");
+        Assert.Equal("acme", HttpTenantCandidates.FromSubdomain(context, "tenants.example.test"));
     }
 
     [Theory]
