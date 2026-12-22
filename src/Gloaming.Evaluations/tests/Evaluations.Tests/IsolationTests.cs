@@ -5,7 +5,7 @@ namespace Gloaming.Evaluations.Tests;
 public sealed partial class RunnerTests
 {
     [Fact]
-    public async Task BoundedConcurrency_AdmitsOnlyConfiguredWorkers_AndAwaitsAllScopes()
+    public async Task Attempts_BeyondMaxConcurrency_RunAtMostThatManyAtOnceAndAllFinish()
     {
         var active = 0;
         var maximum = 0;
@@ -57,7 +57,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task SelectionAndMetadata_AreSnapshottedBeforeCallbacks()
+    public async Task SelectionAndMetadata_ChangedDuringAnAttempt_KeepTheirStartingValuesInTheReport()
     {
         var metadata = new Dictionary<string, string> { ["prompt"] = "v1" };
         string[] selected = ["one"];
@@ -93,7 +93,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task ProducedDefaultOutput_IsDistinctFromNoOutput_AndIndependentCancellationIsError()
+    public async Task DefaultOutputAndTargetCancellation_WithoutCallerCancellation_ArePassedAndErrorWithNoOutput()
     {
         var suite = Suite() with { Cases = [new("zero", () => 0, 0)] };
         var report = await EvaluationRunner.RunAsync(

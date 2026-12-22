@@ -15,7 +15,7 @@ public abstract partial class PersistenceTests
     [InlineData("DEMO", "document")]
     [InlineData("demo", "document ")]
     [InlineData("demo ", "document")]
-    public async Task Transcript_KeysDifferingOnlyInCaseOrTrailingSpaces_FollowTheColumnCollation(
+    public async Task TranscriptKeys_DifferingOnlyInCaseOrTrailingSpaces_ReadTheEntryOnlyWhereTheCollationMatchesThem(
         string partition,
         string conversation
     )

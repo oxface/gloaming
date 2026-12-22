@@ -72,7 +72,7 @@ public sealed class EvaluationGateTests
 
     [Theory]
     [MemberData(nameof(CaseNames))]
-    public void ExpectedMetric_PassesOnlyWhenEveryRuleHolds(string condition)
+    public void ExpectedMetric_AtTheGate_PassesOnlyWhenEveryRuleHolds(string condition)
     {
         var (metric, passes) = Cases[condition];
 
@@ -80,14 +80,14 @@ public sealed class EvaluationGateTests
     }
 
     [Fact]
-    public void EmptyExpectedList_NeverPasses()
+    public void Result_WithAnEmptyExpectedList_DoesNotPass()
     {
         Assert.False(EvaluationGate.Passed(new EvaluationResult(), []));
         Assert.False(EvaluationGate.Passed(Result(Interpreted(new BooleanMetric(Name, true))), []));
     }
 
     [Fact]
-    public void EveryExpectedMetric_MustPass_AndUnexpectedMetricsAreIgnored()
+    public void Result_WithAFailedUnexpectedMetric_PassesOnlyIfEveryExpectedMetricPasses()
     {
         var result = new EvaluationResult(
             Interpreted(new BooleanMetric("Exact", true)),
@@ -101,7 +101,7 @@ public sealed class EvaluationGateTests
     }
 
     [Fact]
-    public void NullArguments_Throw()
+    public void GateArgument_Null_IsRejectedNamingItsParameter()
     {
         Assert.Equal(
             "result",
