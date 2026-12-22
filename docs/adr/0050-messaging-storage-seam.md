@@ -562,10 +562,11 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   exception reaches it only through the dispatcher's logger, and the stored row keeps only the
   failure code.
 - The SQL Server claim needs an index in the claim's `ORDER BY` order. In the prototype a
-  mismatched index spread 200 messages as [0, 0, 198, 2] over 2503 ms. The likely cause, not
-  confirmed with a captured plan, is that with a sort in the plan `UPDLOCK` locks every row read
-  and `READPAST` makes other workers see no work. The published DDL keeps the order, and
-  reordering its keys fails the shared proof that four workers share a backlog.
+  mismatched index spread 200 messages as [0, 0, 198, 2] over 2503 ms. Captured plans and locks
+  later showed why: with a sort in the plan, or a selection of 16 or more routes, `UPDLOCK` held
+  every row the claim read and `READPAST` made other workers see no work. The claim therefore
+  reads the index without keeping locks and locks only the row it takes. The published DDL keeps
+  the order, so that a claim reads no further than its first message instead of sorting.
 - SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
   shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
   space on every database. The key columns are `nvarchar(256)`, the length the rule admits; the
