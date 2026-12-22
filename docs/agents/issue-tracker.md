@@ -61,9 +61,10 @@ to the implementer, then verify the revised candidate.
 
 Hand over the pull request as a [review package](owner-collaboration.md#review-package) and
 link the source issue if there is one. The change is ready for the maintainer when the
-agent review approved the current head and the required check passed on it; it is done when
-the maintainer merged it. For local-only work, hand off the tested, uncommitted diff.
-Merging follows the [repository workflow](../conventions/repository.md#pull-request-handoff).
+agent review approved the current head, or the Delivery steps let it skip that review, and
+the required check passed on that head; it is done when the maintainer merged it. For
+local-only work, hand off the tested, uncommitted diff. Merging follows the [repository
+workflow](../conventions/repository.md#pull-request-handoff).
 
 ## Tool mappings
 

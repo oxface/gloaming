@@ -30,7 +30,7 @@ or a recorded decision is not an ask.
 
 - An ask from the list above.
 - A change ready for review: its review package is complete and the agent review passed on the
-  exact head.
+  exact head, or the [Delivery steps](../../AGENTS.md#delivery) let it skip that review.
 - A manual operation agents can't perform: elevated commands, GitHub actions reserved for the
   maintainer (approvals, merging, settings, secrets), credentials or access. Give the
   exact command, why an agent can't run it, and what it unblocks.
@@ -67,9 +67,10 @@ Order the digest as follows, sorting each part by how much it unblocks:
 
 A slice groups related changes into one reviewable change and one PR. Keep slices independent of
 other open PRs. One that depends on an unmerged PR waits for its merge. Present a slice only after
-its agent review passed on the exact head. An approval and its evidence also cover a later head
-that only merges `main` without conflicts; when `main` changed something the change relies on, the
-reviewer rechecks. Each package contains:
+its agent review passed on the exact head, unless the
+[Delivery steps](../../AGENTS.md#delivery) let it skip that review. An approval and its evidence
+also cover a later head that only merges `main` without conflicts; when `main` changed something
+the change relies on, the reviewer rechecks. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
    - affected behaviors: new, changed and removed, in consumer terms;
