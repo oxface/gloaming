@@ -34,8 +34,9 @@ or a recorded decision is not an ask.
 - A manual operation agents can't perform: elevated commands, GitHub actions reserved for the
   maintainer (approvals, merging, settings, secrets), credentials or access. Give the
   exact command, why an agent can't run it, and what it unblocks.
-- Stuck work: retries are exhausted, or two distinct fix attempts failed, and no agent can resolve
-  it.
+- Stuck work. For CI on a pull request, ask after two failed fixes, without further condition. For
+  other work, ask when retries are exhausted, or two distinct fix attempts failed, and no agent can
+  resolve it.
 - A request to or from another project, such as a consumer capability request. The maintainer
   routes it.
 
