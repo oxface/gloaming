@@ -182,7 +182,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentOutOfRangeException>(() => new CommandReceiptContent(version, "r"));
 
     [Fact]
-    public void EmptyNulOrOverlongKeyPartOrNullResult_OnConstruction_IsRejected()
+    public void KeyOrResult_WithAnEmptyNulOrOverlongKeyPartOrNullPayload_IsRejectedOnConstruction()
     {
         Assert.Equal("scopeKey", KeyRejection("", "publish"));
         Assert.Equal("operation", KeyRejection("scope", ""));
