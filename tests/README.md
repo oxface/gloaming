@@ -96,6 +96,30 @@ Wholesale suites in full on `main` and the release PR, and PackageSmoke on every
 The [development guide](../docs/development.md) documents native
 local/container prerequisites.
 
+## Test rules
+
+Cite a rule by its name. All three are enforced in review.
+
+### One proof per guarantee
+
+Each guarantee has one proof, at the lowest level that can fail for the stated reason. A second
+proof of the same guarantee costs time on every run and finds nothing new. Add a provider,
+process, browser or package case only when that boundary can fail in its own way.
+
+### Shared test bodies
+
+A shared test body never asks which database it runs on, because a body that branches proves a
+different contract on each one. Where databases differ, the suite's harness supplies the
+difference as a value, a step or a named ability such as "single writer", or the case belongs to
+that database's own suite.
+
+### Assert the type and the state
+
+Where a caller acts differently on a condition, the exception
+[carries a reason](../docs/conventions/dotnet.md#exception-reasons) and the test asserts it.
+Otherwise a test asserts the exception's type and the state left behind. It never asserts the
+message text, which may be reworded at any time.
+
 ## Test boundaries
 
 | Level | Failure it should catch | Examples |
@@ -107,9 +131,7 @@ local/container prerequisites.
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
 | Package adoption | Packaged contents, dependency closure, source mapping or external consumer behavior break. | [PackageSmoke](PackageSmoke/README.md). |
 
-Assert each behavior at the cheapest level that can detect its regression. Add a provider,
-process, browser or package case when that boundary creates a distinct failure. Use literal
-consumer payloads and migration inputs with independently stated expected outcomes.
+Use literal consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.
 Architecture checks enforce the module and package dependency boundaries. They read each
 shipping package's project file in place and check its compiled references, so a new package

@@ -1,6 +1,9 @@
 # Wholesale reference application
 
-Wholesale is the reference application for Gloaming. Its three [modules](modules/README.md),
+Wholesale is the reference application for Gloaming. It is a composition suite and a worked
+sample: it proves that the library families work together in one application and shows how. It is
+not a template; for the structure of your own application, follow the
+[modular monolith patterns](../../modular-monolith-patterns/README.md). Its three [modules](modules/README.md),
 Access, Sales and Inventory, each have a Contracts project and their own PostgreSQL schema and
 migrations.
 
