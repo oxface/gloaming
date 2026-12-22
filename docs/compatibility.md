@@ -209,15 +209,16 @@ as this Renovate package rule:
 
 | Obligation | Review and consumer responsibility |
 | --- | --- |
-| Public interfaces | The package smoke must restore, build and execute against the selected archives. Record removed or breaking interfaces in the release's change notes. |
+| Public interfaces | The package smoke must restore and build against the selected archives. Record removed or breaking interfaces in the release's change notes. |
 | Native checkpoints | Restore unchanged owned fixtures with the same graph/executor/agent/port identities, closed message types, state scopes/keys and serializer metadata. Native MAF version changes require restoration evidence. |
 | Stored payloads | Keep retained readers for application envelopes, visible transcript payloads, audit details and native messages. Gloaming does not choose business payload schemas or convert native formats. |
 | EF mappings | Review native final models and migration SQL, provider behavior, save enforcement, runtime grants and atomic rollback. Consumers retain and deploy their migrations. |
 
 Library assemblies retain `AssemblyVersion` **1.0.0.0** for this compatible package line.
 Package/File/Informational versions remain separate; informational metadata identifies the
-selected package version and full source revision. The package smoke reads each restored
-assembly's identity. An assembly-identity change requires a
+selected package version and full source revision. An
+[architecture test](../tests/Architecture.Tests/PackageDependencyTests.cs) checks each shipped
+assembly's version. An assembly-identity change requires a
 separate compatibility decision; changing package versions must not accidentally change
 persisted CLR identities. This is not a custom assembly resolver or a promise that native
 MAF accepts every historical format. MAF's own assembly versions remain MAF-owned.
