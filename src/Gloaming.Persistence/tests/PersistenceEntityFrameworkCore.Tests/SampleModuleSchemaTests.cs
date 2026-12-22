@@ -14,7 +14,7 @@ public sealed class SampleModuleSchemaTests
     [Theory]
     [InlineData("inventory")]
     [InlineData("sales")]
-    public void ModuleMappingsAndMigrationArtifactsStayWithinTheirSchema(string module)
+    public void ModuleMappingsAndMigrations_OfEachSampleModule_StayInTheirOwnSchema(string module)
     {
         using DbContext context =
             module == "inventory"

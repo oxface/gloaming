@@ -26,7 +26,9 @@ public sealed class LaneDeclarationTests
 
     [Theory]
     [MemberData(nameof(UnsupportedRoles))]
-    public async Task EveryDeclarationRejectsAnUnsupportedExemptRole(string role)
+    public async Task UnsupportedExemptRole_InAPolicyDeclarationOrLaneVerification_IsRejected(
+        string role
+    )
     {
         var model = new ModelBuilder();
         var entity = Account.Map(model);
@@ -45,7 +47,7 @@ public sealed class LaneDeclarationTests
     }
 
     [Fact]
-    public void WithRlsRejectsADuplicateOrUnsupportedExemptRoleBeforeSelecting()
+    public void ExemptRoles_WithADuplicateOrPublic_AreRejectedBeforeTheTableIsSelected()
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -66,7 +68,7 @@ public sealed class LaneDeclarationTests
     }
 
     [Fact]
-    public void WithoutExemptRolesNoExemptPolicyIsDeclared()
+    public void ExemptPolicy_WithNoExemptRoles_IsNotDeclared()
     {
         var model = new ModelBuilder();
         var entity = Account.Map(model);

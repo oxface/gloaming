@@ -11,7 +11,7 @@ namespace Gloaming.Persistence.Postgres.Tests;
 public sealed class DeclarationTests
 {
     [Fact]
-    public void RlsRequiresOwnershipAndRejectsDuplicateSelectionWithoutChangingTheEfFilter()
+    public void RlsSelection_WithoutOwnershipOrRepeated_IsRejected()
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -32,7 +32,7 @@ public sealed class DeclarationTests
     [InlineData("generated")]
     [InlineData("guid-to-string")]
     [InlineData("string-to-guid")]
-    public void GuidOwnershipIsSelectableOnlyWhenRequiredUngeneratedAndUnconverted(string shape)
+    public void GuidOwnership_SelectedForRls_MustBeRequiredUngeneratedAndUnconverted(string shape)
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -63,7 +63,7 @@ public sealed class DeclarationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GuidOwnershipOnANonUuidColumnFailsBeforeOpeningAConnection(bool converted)
+    public async Task GuidOwnership_OnANonUuidColumn_FailsBeforeOpeningAConnection(bool converted)
     {
         await using var operation = new LedgerOperation(
             "Host=127.0.0.1;Port=1;Database=unused",
@@ -113,7 +113,7 @@ public sealed class DeclarationTests
     }
 
     [Fact]
-    public async Task BlankPaddedOwnershipFailsBeforeOpeningAConnection()
+    public async Task BlankPaddedOwnerColumn_OnSave_FailsBeforeOpeningAConnection()
     {
         await using var operation = new Operation(
             "Host=127.0.0.1;Port=1;Database=unused",
@@ -149,7 +149,7 @@ public sealed class DeclarationTests
     [InlineData("role")]
     [InlineData("app.Bad")]
     [InlineData("app.x'; SELECT 1")]
-    public void TheSettingDeclarationRejectsUnsupportedNames(string setting)
+    public void SettingName_ThatIsUnsupported_IsRejectedAtDeclaration(string setting)
     {
         var model = new ModelBuilder();
         Assert.Equal(
@@ -162,7 +162,7 @@ public sealed class DeclarationTests
     // The context declares its one setting once, so every selected table shares it; selecting a
     // table without declaring it fails before a connection opens.
     [Fact]
-    public async Task ASelectionWithoutTheSettingFailsBeforeOpeningAConnection()
+    public async Task RlsSelection_WithoutADeclaredSetting_FailsBeforeOpeningAConnection()
     {
         var services = new ServiceCollection();
         services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
@@ -191,7 +191,7 @@ public sealed class DeclarationTests
     [InlineData(nameof(PolicyRow.Converted), false)]
     [InlineData(nameof(PolicyRow.Number), false)]
     [InlineData("Missing", false)]
-    public void PolicyOnlySelectionTakesAStringOrGuidPropertyWithoutOwnership(
+    public void PolicyOnlySelection_OfAProperty_IsAcceptedOnlyForStringOrGuidWithoutConversion(
         string property,
         bool accepted
     )
@@ -216,7 +216,7 @@ public sealed class DeclarationTests
     }
 
     [Fact]
-    public void PolicyOnlySelectionIsDeclaredOncePerEntity()
+    public void PolicyOnlySelection_OnAnAlreadySelectedEntity_IsRejected()
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -241,7 +241,7 @@ public sealed class DeclarationTests
     [Theory]
     [InlineData("view")]
     [InlineData("shared")]
-    public void PolicyOnlySelectionRequiresAnOrdinaryUnsharedTable(string shape)
+    public void PolicyOnlySelection_OnAViewOrSharedTable_IsRejected(string shape)
     {
         var model = new ModelBuilder();
         var entity = model.Entity<PolicyRow>();

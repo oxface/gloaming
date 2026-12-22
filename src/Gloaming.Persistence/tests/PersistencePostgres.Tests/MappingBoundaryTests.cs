@@ -15,7 +15,7 @@ public sealed class MappingBoundaryTests
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, false, true)]
-    public async Task RlsRejectsSeparateOwnedTablesBeforeConnectionOrTenantResolution(
+    public async Task SeparateOwnedTable_UnderRls_IsRejectedBeforeConnecting(
         bool collection,
         bool selectRlsFirst,
         bool asynchronous

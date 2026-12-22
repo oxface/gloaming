@@ -43,7 +43,9 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(RlsScope.Transaction)]
     [InlineData(RlsScope.TransactionOrConnection)]
-    public async Task SetupRefusesTheBaselineDespiteAShadowingEqualsOperator(RlsScope scope)
+    public async Task AuthorizingSessionDefault_BehindAShadowingEqualsOperator_IsStillRefused(
+        RlsScope scope
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
@@ -87,7 +89,7 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(RlsScope.Transaction)]
     [InlineData(RlsScope.TransactionOrConnection)]
-    public async Task SetupSetsTheTenantDespiteAShadowingSetConfig(RlsScope scope)
+    public async Task Tenant_WithAShadowingSetConfigFunction_IsStillSet(RlsScope scope)
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(
@@ -135,7 +137,9 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
     [InlineData("current_setting")]
     [InlineData("collation")]
     [InlineData("operator")]
-    public async Task TheAdoptionCheckIgnoresSearchPathShadows(string shadow)
+    public async Task Adoption_WithShadowsOnTheSearchPath_StillRequiresTheExactTenantSetting(
+        string shadow
+    )
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(

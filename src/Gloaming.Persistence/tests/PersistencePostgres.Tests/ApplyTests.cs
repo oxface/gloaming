@@ -14,7 +14,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task AppliesThePoliciesOfEverySelectedTableAndTheVerifierCertifiesThem()
+    public async Task Policies_OfEverySelectedTable_AreAppliedAndPassVerification()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -43,7 +43,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ApplyingAgainChangesNothing()
+    public async Task Policies_AppliedASecondTime_AreUnchanged()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -63,7 +63,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     // The reserved policies are rebuilt from the model whatever state they drifted into; the
     // consumer's own policies on a selected table stay.
     [Fact]
-    public async Task ReplacesDriftedReservedPoliciesAndKeepsTheConsumersOwn()
+    public async Task DriftedPolicies_OnReapply_AreReplacedAndConsumerPoliciesAreKept()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -119,7 +119,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     // A model change moves the policy of each selected table on the next run. A table the model
     // stops selecting keeps its policies: the consumer's own migration removes them.
     [Fact]
-    public async Task AModelChangeReplacesThePoliciesOfEachSelectedTable()
+    public async Task Policies_AfterAModelChange_AreReplacedOnEachSelectedTable()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using (var first = DeploymentDatabase.First(proof.Admin))
@@ -153,7 +153,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RunsInTheContextsCurrentTransaction()
+    public async Task PolicyChanges_InTheContextsTransaction_FollowItsCommitOrRollback()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -176,7 +176,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     // Tables are applied in model order in one transaction, so a refusal after the first table
     // leaves every table unchanged.
     [Fact]
-    public async Task ARefusedStatementLeavesEveryTableUnchanged()
+    public async Task PolicyDeployment_WithARefusedStatement_LeavesEveryTableUnchanged()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.WithMissingRole(proof.Admin);
@@ -196,7 +196,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RetypingAPolicyColumnNeedsItsPolicyDroppedFirst(bool deployed)
+    public async Task PolicyColumn_Retyped_RequiresItsPolicyToBeDroppedFirst(bool deployed)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -241,7 +241,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheDeselectionCleanupReplaysWithOrWithoutDeployedPolicies(bool deployed)
+    public async Task DeselectionCleanup_WithOrWithoutDeployedPolicies_Succeeds(bool deployed)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         if (deployed)
@@ -274,7 +274,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AContextThatSelectsNoTablesChangesNothing()
+    public async Task Catalog_ForAContextThatSelectsNoTables_IsUnchanged()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var unselected = new UnselectedDatabase(
@@ -299,7 +299,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     // ApplyAsync sets no timeout of its own: its command inherits the connection string's Command
     // Timeout (30 s by default), not EF's, here 1 s (ADR 0050's ADO.NET convention).
     [Fact]
-    public async Task ApplyInheritsTheConnectionStringTimeoutRatherThanEfs()
+    public async Task CommandTimeout_WhenDeployingPolicies_ComesFromTheConnectionStringNotEf()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
