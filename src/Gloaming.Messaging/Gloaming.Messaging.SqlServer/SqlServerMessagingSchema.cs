@@ -99,7 +99,7 @@ public static class SqlServerMessagingSchema
                 CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
             CREATE CLUSTERED INDEX [ix_received] ON {quoted} (received_at);
-            CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) INCLUDE (processed_at, dead_lettered_at) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX [ix_dead_letters] ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
             """;

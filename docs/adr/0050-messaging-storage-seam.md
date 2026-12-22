@@ -568,6 +568,14 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   reads the index without keeping locks and locks only the row it takes. The published DDL keeps
   the order, so that a claim can stop at its first message instead of sorting the backlog; with 65
   or more selected routes SQL Server may still sort.
+- The SQL Server inbox processing step has the claim's shape, but it holds its lock while the
+  handler runs, so its statement also names the indexes it uses. It locks through the clustered
+  index: a lock on the primary key, where the claim's shape would put it, blocks the key ranges
+  that intake locks, so a redelivery and new identities next to the held one would wait for the
+  handler. It names the pending index, whose included columns answer the whole predicate, because
+  a read through the primary key, or one that looks up each entry in the table, can escalate to a
+  lock on the whole table. It also runs without parallelism, because each thread would lock a
+  delivery. The cost is that a step fails when either index is missing or renamed.
 - SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
   shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
   space on every database. The key columns are `nvarchar(256)`, the length the rule admits; the

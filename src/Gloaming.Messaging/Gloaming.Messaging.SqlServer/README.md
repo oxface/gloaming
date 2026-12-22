@@ -43,6 +43,12 @@ The pending index's keys are in the claim's `ORDER BY` order; keep that order if
 index, or every claim sorts the whole backlog. The outbox claim seeks the index by `available_at`
 with `FORCESEEK`, also when routes are selected: while the index is missing, disabled or starts
 with another key, every dispatch fails with error 8622.
+The inbox processing step names two indexes, so keep their names: it reads `ix_pending` by
+`subscription_key` and `available_at`, and locks through the clustered `ix_received` by
+`received_at`. While either is missing, disabled or starts with other keys, every step fails with
+error 308, 315 or 362. Keep the included columns of `ix_pending` too: without them the step also looks
+up every entry it reads in the table, and with thousands of pending deliveries it can then lock
+the whole table.
 The outbox's pending and dead-letter indexes include the columns of their filters, so the backlog
 read counts from them; without those columns SQL Server scans the clustered index, dispatched rows
 included. The suite proves the read uses both indexes.
@@ -123,10 +129,18 @@ parameter declarations.
   stops at the first message it can take. With 65 or more selected routes, SQL Server may instead
   read every pending row and sort the selected ones for each claim: with 100,000 pending rows, a
   tenth of them selected, a claim took about 60 ms with 65 routes and 1 ms with 64.
-- **Processing steps** lock one eligible delivery `WITH (UPDLOCK, READPAST, ROWLOCK)` and hold it
-  until the caller's transaction ends; another step skips it. SQL Server can choose a plan that
-  sorts for this statement. Such a step holds every eligible delivery until its transaction ends,
-  and other steps return `NoWork` meanwhile.
+- **Processing steps** read the pending index and lock one eligible delivery in the same way, and
+  hold it until the caller's transaction ends; another step skips it. A step locks only the
+  delivery it processes, one row in the clustered index, however long the handler runs. It locks
+  nothing on the primary key, so while the handler runs, intake of the same or any other identity
+  doesn't wait for it, and neither do retention, `RetryAsync` or other steps' failure accounting
+  for other deliveries. The suite proves these with `READ_COMMITTED_SNAPSHOT` on and off, and the
+  single lock with 10,000 pending deliveries, with statistics that make other plans look cheaper
+  and with an index that makes every step sort. Once the step has written its result, an intake of
+  the same identity waits until the caller commits if `READ_COMMITTED_SNAPSHOT` is off.
+  Deliveries that intake stored within one step of the database clock share a `received_at`. While
+  a step looks for its own among them it locks each one for a moment, so another step can pass over
+  one of them and take it on a later call.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
   key-range lock makes a concurrent intake of the same identity wait for the first transaction:
   it then compares with the committed row as any duplicate intake does, or inserts after a

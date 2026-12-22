@@ -618,6 +618,189 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         );
     }
 
+    // A step holds its locks for as long as the handler runs, so every other delivery it locks waits
+    // for that handler. A plan that sorts did that to the whole backlog; from some thousand rows SQL
+    // Server then locks the table instead. False statistics make the ordered read look expensive, so
+    // that SQL Server picks such a plan if it has one. With a pending index that looks large, it
+    // reads through the primary key unless the statement names the index; with a table that looks
+    // large, it sorts for the lookups that an index without the included columns needs. The last
+    // case has an index in another key order, which every plan has to sort, and in parallel if the
+    // statement allows it.
+    [Theory]
+    [InlineData(false, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
+    [InlineData(false, "WITH ROWCOUNT = 50000000, PAGECOUNT = 5000000")]
+    [InlineData(true, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
+    public async Task AnOpenStepHidesNoOtherDelivery(bool indexOutOfOrder, string statistics)
+    {
+        if (indexOutOfOrder)
+            await DefineAsync(PendingIndexOutOfOrder);
+        await DefineAsync(
+            $"""
+            ALTER DATABASE CURRENT SET AUTO_UPDATE_STATISTICS OFF;
+            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
+            SELECT N'{Subscription}', N'orders', NEWID(), N'orders.placed', 1, N'7', at, at
+            FROM (SELECT TOP (10000) DATEADD(second, ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 11000, SYSDATETIMEOFFSET()) AS at
+                FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+            UPDATE STATISTICS billing.inbox WITH FULLSCAN;
+            UPDATE STATISTICS billing.inbox {statistics};
+            """
+        );
+        const string inOrder = "SELECT message_id FROM billing.inbox ORDER BY available_at OFFSET ";
+        var first = await ScalarAsync<Guid>(inOrder + "0 ROWS FETCH NEXT 1 ROWS ONLY", null);
+        var second = await ScalarAsync<Guid>(inOrder + "1 ROWS FETCH NEXT 1 ROWS ONLY", null);
+
+        // The second step runs inside the first one's handler, and so passes a delivery that is held.
+        var handled = new List<Guid>();
+        var held = new List<int>();
+        async Task RecordAsync(InboxDelivery delivery)
+        {
+            handled.Add(delivery.Message.MessageId);
+            held.Add(await HeldInboxLocksAsync(delivery.Transaction));
+        }
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await ProcessAsync(async delivery =>
+            {
+                await RecordAsync(delivery);
+                Assert.Equal(
+                    InboxProcessingResult.Processed,
+                    await ProcessAsync(RecordAsync).WaitAsync(TimeSpan.FromSeconds(10), Token)
+                );
+            })
+        );
+        Assert.Equal([first, second], handled);
+        Assert.Equal([1, 1], held);
+    }
+
+    // The step locks a delivery only after it read the pending index, so it checks the delivery again
+    // once it holds the lock. Each case changes one of the conditions in between. The index in another
+    // key order opens that gap: the step reads all of it and sorts before it locks. With the shipped
+    // index the step still has the entry locked while it locks the row, and no change fits between.
+    [Theory]
+    [InlineData("processed_at = SYSDATETIMEOFFSET()")]
+    [InlineData("available_at = '2999-01-01'")]
+    [InlineData(
+        "dead_lettered_at = SYSDATETIMEOFFSET(), failure_count = 1, failures_since_redrive = 1, last_failed_at = SYSDATETIMEOFFSET(), last_failure_code = N'failed'"
+    )]
+    public async Task AStepSkipsADeliveryThatChangedAfterItReadTheIndex(string change)
+    {
+        await DefineAsync(PendingIndexOutOfOrder);
+        var changed = Incoming();
+        var next = Incoming();
+        await ReceiveAsync(changed);
+        await ReceiveAsync(next);
+        await MakeFirstAsync(changed);
+
+        // Page locks on the clustered index leave the pending index readable and stop the step at its
+        // row lock: with ROWLOCK, READPAST skips locked rows but waits for locked pages.
+        await using var gate = await BeginAsync();
+        await ExecuteOnAsync(
+            gate,
+            "SET LOCK_TIMEOUT 5000; DECLARE @rows int; SELECT @rows = COUNT(payload) FROM billing.inbox WITH (XLOCK, PAGLOCK, INDEX(1))"
+        );
+        var handled = new List<Guid>();
+        int held = 0;
+        var step = ProcessAsync(async delivery =>
+        {
+            handled.Add(delivery.Message.MessageId);
+            held = await HeldInboxLocksAsync(delivery.Transaction);
+        });
+        await WaitForBlockedSessionAsync();
+        await ExecuteOnAsync(
+            gate,
+            $"UPDATE billing.inbox SET {change} WHERE message_id = '{changed.MessageId}'"
+        );
+        await gate.CommitAsync(Token);
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await step.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Equal(next.MessageId, Assert.Single(handled));
+        Assert.Equal(1, held);
+    }
+
+    // Everything else a consumer runs against the table completes while a handler is running. Intake
+    // needs the step to stay off the primary key: it locks the key range up to the next identity, so
+    // a step that locked its own there would stop a redelivery and every new identity just before it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOpenStepBlocksNoOtherOperation(bool readCommittedSnapshot)
+    {
+        if (!readCommittedSnapshot)
+        {
+            var (created, reads) = await SqlServerBilling.CreateAsync(sqlServer, false, Token);
+            connection = created;
+            opened.Add(reads);
+        }
+
+        var processed = Incoming();
+        await ReceiveAsync(processed);
+        Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(_ => Task.CompletedTask));
+        var cutoff = await CutoffAfterCompletedWorkAsync();
+        var deadLettered = Incoming();
+        await ReceiveAsync(deadLettered);
+        Assert.Equal(InboxProcessingResult.FailureRecorded, await FailAsync());
+        var receipt = await ScalarAsync<Guid>(
+            "SELECT receipt_id FROM billing.inbox WHERE message_id = @id",
+            deadLettered.MessageId
+        );
+        var other = Incoming();
+        await ReceiveAsync(other);
+        var held = Incoming();
+        await ReceiveAsync(held);
+        await MakeFirstAsync(held);
+
+        async Task RunTheOthersAsync(InboxDelivery delivery)
+        {
+            Assert.Equal(held.MessageId, delivery.Message.MessageId);
+            Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(held));
+            // "order" sorts before every "orders" identity, so the next key is one of theirs.
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await ReceiveAsync(Incoming(producer: "order"))
+            );
+            Assert.Equal(InboxProcessingResult.FailureRecorded, await FailAsync());
+            Assert.Equal(
+                InboxRetryResult.Retried,
+                await InTransactionAsync(await OpenAsync(), transaction =>
+                    new SqlServerInboxDeadLetters<Billing>(SqlServerBilling.Inbox).RetryAsync(
+                        transaction,
+                        Subscription,
+                        deadLettered.ProducerKey,
+                        deadLettered.MessageId,
+                        receipt,
+                        1,
+                        Token
+                    )
+                )
+            );
+            Assert.Equal(
+                1,
+                await InTransactionAsync(await OpenAsync(), transaction =>
+                    SqlServerInboxRetention.DeleteProcessedBatchAsync(
+                        transaction,
+                        SqlServerBilling.Inbox,
+                        Subscription,
+                        processed.ProducerKey,
+                        cutoff,
+                        10,
+                        Token
+                    )
+                )
+            );
+        }
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await ProcessAsync(delivery =>
+                RunTheOthersAsync(delivery).WaitAsync(TimeSpan.FromSeconds(10), Token)
+            )
+        );
+    }
+
     [Fact]
     public async Task OperationsThatDependOnReadCommittedRefuseAnotherIsolationLevel()
     {
@@ -1080,6 +1263,55 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         return result;
     }
 
+    // The pending index without the order the step reads in, so every plan sorts.
+    private const string PendingIndexOutOfOrder = """
+        CREATE INDEX [ix_pending] ON billing.inbox (subscription_key, available_at)
+        INCLUDE (received_at, producer_key, message_id, processed_at, dead_lettered_at)
+        WHERE processed_at IS NULL AND dead_lettered_at IS NULL WITH (DROP_EXISTING = ON)
+        """;
+
+    // One committed step in its own transaction.
+    private async Task<InboxProcessingResult> ProcessAsync(Func<InboxDelivery, Task> handle) =>
+        await InTransactionAsync(await OpenAsync(), transaction =>
+            new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero)
+            ).ProcessNextAsync(transaction, Subscription, new HoldingHandler(handle), Token)
+        );
+
+    // One committed step whose handler fails and whose policy dead-letters the delivery.
+    private async Task<InboxProcessingResult> FailAsync() =>
+        await InTransactionAsync(await OpenAsync(), transaction =>
+            new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero),
+                new DeadLetterInboxFailure()
+            ).ProcessNextAsync(transaction, Subscription, new Handler(true), Token)
+        );
+
+    private Task MakeFirstAsync(IncomingMessage message) =>
+        ExecuteAsync(
+            "UPDATE billing.inbox SET available_at = DATEADD(hour, -1, available_at) WHERE message_id = @id",
+            message.MessageId
+        );
+
+    // The row locks a step's transaction holds in the inbox, plus any lock on the whole table that
+    // is more than the intent to lock rows.
+    private static async Task<int> HeldInboxLocksAsync(DbTransaction transaction)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT COUNT(*) FROM sys.dm_tran_locks AS locks
+            LEFT JOIN sys.partitions AS part ON part.hobt_id = locks.resource_associated_entity_id
+            WHERE locks.request_session_id = @@SPID AND locks.request_status = 'GRANT'
+                AND ((locks.resource_type = 'KEY' AND part.object_id = OBJECT_ID('billing.inbox'))
+                    OR (locks.resource_type = 'OBJECT' AND locks.request_mode NOT IN ('IS', 'IX')
+                        AND locks.resource_associated_entity_id = OBJECT_ID('billing.inbox')))
+            """;
+        return (int)(await command.ExecuteScalarAsync(Token))!;
+    }
+
     private async Task WaitForBlockedSessionAsync()
     {
         var observer = await OpenAsync();
@@ -1199,6 +1431,12 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
                     new InvalidOperationException("The invoice could not be issued.")
                 )
                 : Task.CompletedTask;
+    }
+
+    private sealed class HoldingHandler(Func<InboxDelivery, Task> handle) : IInboxHandler<Billing>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            handle(delivery);
     }
 
     // Runs the test's hold, then returns or fails as a transport would.
