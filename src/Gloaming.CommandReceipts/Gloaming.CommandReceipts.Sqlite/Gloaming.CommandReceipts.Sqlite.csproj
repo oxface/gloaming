@@ -3,8 +3,8 @@
     <Description>Logical-command receipts on SQLite over the caller's ADO.NET transaction: equal retries return the retained result and different input under the same identity conflicts.</Description>
     <PackageTags>command-receipts;idempotency;sqlite</PackageTags>
   </PropertyGroup>
+  <!-- Base ADO.NET types only: the caller's Microsoft.Data.Sqlite connection supplies the driver. -->
   <ItemGroup>
     <ProjectReference Include="../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
-    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 </Project>

@@ -18,8 +18,7 @@
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
     <!-- Transitive through Microsoft.IdentityModel.Tokens and Microsoft.Data.SqlClient 8.0.0, which
-         asks for 10.0.15; GHSA-jhxf-6qff-p2jg is fixed in 10.0.16. Gloaming.CommandReceipts.SqlServer
-         references it directly, so its consumers restore the fixed version too. -->
+         asks for 10.0.15; GHSA-jhxf-6qff-p2jg is fixed in 10.0.16. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <PackageVersion Include="RabbitMQ.Client" Version="7.3.1" />
