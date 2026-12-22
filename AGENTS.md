@@ -42,6 +42,8 @@ branch and one pull request, handled by one chat.
    description.
 2. **Implement** and run the checks the change needs. When pull request delivery is authorized, push
    and open a draft with `gh`, which is signed in as the `oxface-agents` app. Never use another login.
+   If the pull request resolves an issue, include `Fixes #N` in its description. GitHub then links
+   the two, moves the issue's status along and closes the issue on merge.
 3. **Agent review.** Start a reviewer in the same workspace, with a brief that names the change, the
    exact head and what to check:
    `orca orchestration worker-start --worktree current --agent codex --model gpt-6.2-astra --effort
