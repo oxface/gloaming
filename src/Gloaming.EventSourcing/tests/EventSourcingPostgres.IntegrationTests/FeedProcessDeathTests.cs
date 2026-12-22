@@ -17,7 +17,7 @@ public sealed class FeedProcessDeathTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("staged")]
     [InlineData("saved")]
-    public async Task TurnOutputAndCheckpoint_AfterProcessDeathBeforeCommit_AreRecoveredTogether(
+    public async Task Turn_WhenItsProcessDiesBeforeCommit_LeavesNoOutputAndItsEventsForTheNextTurn(
         string phase
     )
     {

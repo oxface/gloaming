@@ -25,7 +25,7 @@ public sealed class SqliteSingleWriterTests(SqliteFixture sqlite)
     // On a server database a repair overtakes this writer, whose save then fails. Here the repair
     // must wait, so the writer commits what it decided from the damaged state.
     [Fact]
-    public async Task DecisionFromDamagedState_WhileACompetingWriterCannotBegin_IsCommitted()
+    public async Task DecisionFromCorruptState_WhileACompetingWriterCannotBegin_IsCommitted()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));

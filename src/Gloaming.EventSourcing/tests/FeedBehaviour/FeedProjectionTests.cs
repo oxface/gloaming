@@ -52,7 +52,9 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [InlineData("poison")]
     [InlineData("save")]
     [InlineData("constraint")]
-    public async Task ReducerOrSaveFailure_InATurn_RollsBackItAndTheNextTurnApplies(string failure)
+    public async Task ReducerOrSaveFailure_InATurn_RollsTheTurnBackAndTheNextTurnApplies(
+        string failure
+    )
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -222,7 +224,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task Activation_OfANewGeneration_RequiresTheExpectedPointerAndACaughtUpCheckpoint()
+    public async Task NewGeneration_DuringLiveAppends_IsActivatedOnlyWhenCaughtUpAndThePointerIsAsExpected()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -674,7 +676,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     // Without EF, a turn and an activation run on the caller's transaction: the reducer writes on
     // it, and only the caller's commit keeps the output, the checkpoint and the pointer.
     [Fact]
-    public async Task TurnAndActivation_OnTheCallerTransaction_RollBackWithIt()
+    public async Task TurnAndActivation_WithoutTheRunner_RollBackWithTheCallerTransaction()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);

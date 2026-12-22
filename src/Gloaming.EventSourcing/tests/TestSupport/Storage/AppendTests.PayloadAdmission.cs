@@ -16,7 +16,7 @@ public abstract partial class AppendTests
     [InlineData("long")]
     // A name repeated after unescaping, of which JSONB would keep only the last value.
     [InlineData("repeated")]
-    public async Task Payload_TooDeepTooLargeOrWithARepeatedName_IsRejectedBeforeTracking(
+    public async Task Payload_TooDeepTooLargeOrWithARepeatedName_IsRejectedWithoutTracking(
         string shape
     )
     {

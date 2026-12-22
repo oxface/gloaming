@@ -111,7 +111,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     // join a position that a fence reader has passed. The README's restore statement then runs
     // against the installed schema and capture continues at a new position.
     [Fact]
-    public async Task FenceReader_WithAnAliasedHeadTransactionId_MissesRowsOnlyBeforeTheRestoreStatement()
+    public async Task CursorAtTheHead_WithAnAliasedTransactionId_MissesOnlyRowsBeforeTheRestoreStatement()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -390,7 +390,7 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
     // A turn or activation needs PostgreSQL's ReadCommitted snapshot per statement.
     [Fact]
-    public async Task Activation_InARepeatableReadTransaction_IsRejected()
+    public async Task Activation_InRepeatableReadWithoutACheckpoint_IsRejected()
     {
         string connection = await harness.CreateAsync();
         await using var session = await harness.OpenAsync(connection);

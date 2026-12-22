@@ -37,7 +37,7 @@ public sealed class SqlServerLockingRepairTests(SqlServerFixture sqlServer)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SecondRebuild_WhileTheFirstIsOpen_WaitsThenSucceeds(bool missing)
+    public async Task SecondRebuild_WhileTheFirstIsOpen_WaitsThenReplaysTheSameHead(bool missing)
     {
         var (connection, id) = await SeedAsync(provider);
         if (missing)

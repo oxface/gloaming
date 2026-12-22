@@ -41,7 +41,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task ConcurrencyException_FromTheScopeFactory_IsThrownWithoutRetry()
+    public async Task ConcurrencyFailure_FromTheScopeFactory_IsThrownWithoutRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         var error = new DbUpdateConcurrencyException("Unrelated initializer failure.");
@@ -225,7 +225,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     [InlineData(-1, 0)]
     [InlineData(1, -1)]
     [InlineData(1, 4294967295)]
-    public async Task RetryOptions_OutOfRange_AreRejectedBeforeScopeCreation(
+    public async Task RetryOptions_OutOfRange_AreRejectedOnRegeneration(
         int attempts,
         long delayMilliseconds
     )
@@ -261,7 +261,7 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
     }
 
     [Fact]
-    public async Task InlineStateAheadOfItsHeader_OnRegeneration_IsThrownWithoutRetry()
+    public async Task InlineStateAheadOfItsHeader_OnRegeneration_IsRejectedAsCorruptWithoutRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateVersionSql(Provider, 4));

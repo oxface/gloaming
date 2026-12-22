@@ -86,7 +86,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public async Task History_MissingItsFirstMiddleOrLastEvent_IsRejectedBeforeDecoding(
+    public async Task History_MissingItsFirstMiddleOrLastEvent_IsRejectedAsCorruptBeforeDecoding(
         long missingPosition
     )
     {
@@ -113,7 +113,9 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData("end")]
     [InlineData("outside")]
     [InlineData("regression")]
-    public async Task History_WithCorruptTimestamps_IsRejectedBeforeDecoding(string damage)
+    public async Task History_WithInconsistentTimestamps_IsRejectedAsCorruptBeforeDecoding(
+        string damage
+    )
     {
         var (connection, id) = await SeedAsync(provider);
         await AppendAsync(connection, id, 4);
@@ -158,7 +160,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     [InlineData("schema")]
     [InlineData("payload")]
     [InlineData("null")]
-    public async Task DecoderFailure_OnRead_PropagatesWithoutChangingStoredOrTrackedState(
+    public async Task DecoderFailureOrNullEvent_OnRead_IsThrownWithoutChangingStoredOrTrackedState(
         string damage
     )
     {
@@ -242,7 +244,7 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task SharedStreamId_AcrossTwoOwners_ReadsOnlyTheObservedOwnersEvents()
+    public async Task SharedStreamId_AcrossTwoOwners_ReturnsOnlyTheObservedOwnersEvents()
     {
         var (connection, id) = await SeedOwnedAsync();
         foreach (
