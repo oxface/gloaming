@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gloaming.EventReactions.TestSupport;
 
-// Native EF save integration. Wholesale owns the consumer-composition journeys (all save
-// overloads, competing versions, required faults, cancellation and nested saves).
+// Native EF save integration. Wholesale adds the consumer composition with CommandReceipts and
+// Tenancy ownership validation.
 public abstract class SaveTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

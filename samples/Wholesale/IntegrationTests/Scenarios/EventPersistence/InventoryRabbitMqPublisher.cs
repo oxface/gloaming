@@ -5,7 +5,7 @@ using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 
-/// <summary>Consumer-owned native RabbitMQ acceptance and route policy; no transport code lives in Gloaming.</summary>
+/// <summary>Consumer-owned native RabbitMQ acceptance and route policy.</summary>
 public sealed class InventoryRabbitMqPublisher(IChannel channel) : IMessagePublisher
 {
     public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
