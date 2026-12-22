@@ -20,6 +20,16 @@ public sealed class VendorNeutralityTests
         ".RabbitMQ",
     ];
 
+    // The Vendor words rule of docs/conventions/library-design.md, for public names.
+    private static readonly string[] VendorWords =
+    [
+        "Postgres",
+        "Npgsql",
+        "SqlServer",
+        "Sqlite",
+        "RabbitMq",
+    ];
+
     // Database drivers, EF providers and broker clients: package names or name prefixes, matched
     // anywhere in a compiled string.
     private static readonly string[] ProviderPackages =
@@ -64,6 +74,36 @@ public sealed class VendorNeutralityTests
                 + string.Join(Environment.NewLine, named)
         );
     }
+
+    [Theory]
+    [MemberData(nameof(NeutralPackages))]
+    public void NeutralPackagesNameNoVendorInTheirPublicNames(string package)
+    {
+        string[] named = PublicNames(package)
+            .Where(name =>
+                VendorWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase))
+            )
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(
+            named.Length == 0,
+            $"{package} has a vendor's name in public identifiers:"
+                + Environment.NewLine
+                + string.Join(Environment.NewLine, named)
+        );
+    }
+
+    // The entries of the package's public API file, which RS0016 and RS0017 keep equal to its
+    // public surface: namespaces, types, members, type parameters and parameter names.
+    private static IEnumerable<string> PublicNames(string package) =>
+        File.ReadLines(
+            Path.Combine(
+                Path.GetDirectoryName(RepositoryProjects.Packages[package].FilePath)!,
+                "PublicAPI.Unshipped.txt"
+            )
+        );
 
     // String literals (the operands of ldstr, in the user-string heap) and string constants
     // (const fields and default parameter values). Attribute arguments are not read.
