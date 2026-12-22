@@ -328,7 +328,7 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 
 | Exception | Meaning |
 | --- | --- |
-| `OperationCanceledException` | Cancellation before entering commit, also before the first attempt or during a retry delay; work/context discarded. |
+| `OperationCanceledException` | Cancellation before entering commit, also before the first attempt, during a retry delay, or before a rebuild that would end NotFound or Conflict has ended; work/context discarded. |
 | `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed or was cancelled; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
 | Any other | The original pre-commit failure, including integrity, scope creation or SQL errors. |
 
@@ -355,8 +355,10 @@ SQL constraint is not contention. Two
 repairs inserting the same missing state lose with a unique violation on the state row, which
 is contention too where the classifier recognizes it: on SQL Server, set
 `AggregateRegenerationOptions.UniqueViolations` to the database's rule (see
-[classifying a lost race](#classifying-a-lost-race)), or that attempt fails without a retry. When
-an attempt's rebuild fails, including a lost race, CapturedHead is null.
+[classifying a lost race](#classifying-a-lost-race)), or that attempt fails without a retry. A
+classifier that throws recognizes no lost race: the save's own failure is thrown, not the
+classifier's, and there is no retry. When an attempt's rebuild fails, including a lost race,
+CapturedHead is null.
 Dispose/restart explicitly after correcting an error or inspecting an indeterminate outcome.
 
 Replay must be deterministic and free of external effects. Explicit restart replays the full
@@ -511,7 +513,8 @@ projection's credentials must be able to write every row a page produces. Reduce
 own fan-out; page limits do not bound how many output rows a reducer stages.
 
 Poison input, native constraint, checkpoint or save failures and other exceptions are thrown as they
-occurred, once the transaction and scope are disposed, and so is cancellation before commit. Once
+occurred, once the transaction and scope are disposed, and so is cancellation before commit,
+including cancellation requested before a turn or activation that commits nothing has ended. Once
 commit starts, a missing or cancelled acknowledgment throws `CommitNotConfirmedException`, whose
 InnerException is what the commit threw. Inspect retained state before deciding whether to resume
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),

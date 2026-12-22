@@ -60,7 +60,7 @@ public sealed class ProjectionRunner<TContext>
     /// <returns><see cref="ProjectionTurnStatus.Applied"/>, <see cref="ProjectionTurnStatus.NoWork"/>
     /// or <see cref="ProjectionTurnStatus.Busy"/>, after transaction and scope cleanup.</returns>
     /// <exception cref="OperationCanceledException">Cancellation stopped the turn before its commit
-    /// began.</exception>
+    /// began, or was requested before the feed ended a turn that commits nothing.</exception>
     /// <exception cref="CommitNotConfirmedException">The commit began and was not
     /// acknowledged.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
@@ -106,7 +106,7 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="ArgumentException">A name or generation is blank, longer than 256
     /// characters or contains NUL.</exception>
     /// <exception cref="OperationCanceledException">Cancellation stopped the activation before its
-    /// commit began.</exception>
+    /// commit began, or was requested before the feed ended one that commits nothing.</exception>
     /// <exception cref="CommitNotConfirmedException">The commit began and was not
     /// acknowledged.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
@@ -167,11 +167,10 @@ public sealed class ProjectionRunner<TContext>
             );
             (result, commit) = await action(database, transaction, token);
             RequireTransaction(database, transaction);
+            // The feed can end without observing the token, whatever its outcome.
+            token.ThrowIfCancellationRequested();
             if (commit)
-            {
-                token.ThrowIfCancellationRequested();
                 await OwnedTransaction.CommitAsync(transaction, token);
-            }
         }
         catch
         {

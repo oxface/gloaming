@@ -12,7 +12,8 @@ public sealed record AggregateRegenerationOptions
     /// <summary>
     /// The database's unique-violation rule, which recognizes a lost insert of missing state as
     /// a conflict. Null recognizes SQLSTATE 23505 only, as Npgsql reports it; set it on SQL
-    /// Server. SQLite needs none: its single writer prevents the race.
+    /// Server. SQLite needs none: its single writer prevents the race. A classifier that throws
+    /// recognizes nothing: the save's own failure is thrown and the attempt is not retried.
     /// </summary>
     public IUniqueViolationClassifier? UniqueViolations { get; init; }
 }

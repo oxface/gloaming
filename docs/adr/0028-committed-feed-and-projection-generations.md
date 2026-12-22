@@ -40,7 +40,8 @@ so that a save left with a staged insert or update pending or detached, or a sta
 pending, cannot advance the checkpoint silently. A stored read would guard only against the
 consumer's own code ([library test](../conventions/library-design.md#library-test), question 3).
 The runner returns a turn's or activation's outcome and throws failures and cancellation after
-cleanup. An unacknowledged commit throws `CommitNotConfirmedException` without automatic callback
+cleanup, also when cancellation is requested before a turn or activation that commits nothing has
+ended. An unacknowledged commit throws `CommitNotConfirmedException` without automatic callback
 retry; fresh retained state determines recovery. Poison input stops progress. A cleanup failure
 never hides an acknowledged commit, whose result carries it.
 
