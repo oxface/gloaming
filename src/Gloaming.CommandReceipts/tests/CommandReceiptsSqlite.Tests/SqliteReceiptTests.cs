@@ -47,7 +47,7 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     // Deterministic contention: the holder has acquired but written nothing yet, so only the
     // store's own write lock can stop a deferred competitor from reading past it.
     [Fact]
-    public async Task DeferredCompetitor_WhileTheHolderHasNotWritten_IsBusyOnAcquire()
+    public async Task DeferredCompetitor_WhileTheHolderHasNotWritten_FailsBusyOnAcquire()
     {
         var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         await using var holder = await harness.OpenAsync(Token);

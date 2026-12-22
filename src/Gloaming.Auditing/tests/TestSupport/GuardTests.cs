@@ -20,7 +20,7 @@ public abstract class GuardTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StagedDetails_ReplacedByEqualJson_IsAcceptedOnSaveOnlyWithTheSameText(
+    public async Task StagedDetails_ReplacedByEqualJson_AreAcceptedOnSaveOnlyWithTheSameText(
         bool sameText
     )
     {
@@ -58,7 +58,7 @@ public abstract class GuardTests(TestDatabase provider)
     }
 
     [Fact]
-    public void Audit_WithoutAModelOrATransaction_IsRejectedBeforeConnecting()
+    public void AuditStaging_WithoutAnAuditModelOrATransaction_IsRejectedBeforeConnecting()
     {
         string unreachable = provider.UnreachableConnection;
         using var bare = new BareDatabase(
@@ -385,7 +385,7 @@ public abstract class GuardTests(TestDatabase provider)
     // EF tells transactions apart by its wrapper: adopting the same native transaction again gives
     // a new one, so the saved audit counts as no longer current and its stored row isn't read.
     [Fact]
-    public async Task SavedAudit_AfterReadoptingTheSameNativeTransaction_IsNotCheckedOnSave()
+    public async Task SavedAudit_AfterReadoptingTheSameNativeTransaction_IsNotCheckedOnTheNextSave()
     {
         string connection = await SetupAsync();
         await using var database = AuditDatabase.Open(provider, connection);
@@ -426,7 +426,7 @@ public abstract class GuardTests(TestDatabase provider)
     [Theory]
     [InlineData("transaction")]
     [InlineData("none")]
-    public async Task UnsavedAudit_AfterRollback_IsRejectedOnSaveAndAFreshContextSucceeds(
+    public async Task UnsavedAudit_AfterRollback_IsRejectedOnSaveAndAFreshContextSavesANewOne(
         string later
     )
     {
@@ -495,7 +495,7 @@ public abstract class GuardTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task CommittedTransaction_NotYetDisposed_IsRejectedAtStagingAndSave()
+    public async Task CommittedTransaction_NotYetDisposed_IsRejectedOnStagingAndSave()
     {
         string connection = await SetupAsync();
         await using var database = AuditDatabase.Open(provider, connection);
@@ -511,7 +511,7 @@ public abstract class GuardTests(TestDatabase provider)
     // EF keeps the wrapper current while the native transaction ends underneath it.
     [Theory]
     [MemberData(nameof(NativeEndings))]
-    public async Task NativelyEndedTransaction_StillCurrentInEf_IsRejectedAtStagingAndSave(
+    public async Task NativelyEndedTransaction_StillCurrentInEf_IsRejectedOnStagingAndSave(
         string ending,
         string step
     )
@@ -655,7 +655,7 @@ public abstract class GuardTests(TestDatabase provider)
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task SavedAudit_WithConsumerMappedColumns_IsAcceptedOnlyIfTheStoredNoteIsUnchanged(
+    public async Task SavedAudit_WithAConsumerMappedColumn_IsAcceptedOnlyIfThatStoredValueIsUnchanged(
         bool synchronous,
         bool changeStoredNote
     )

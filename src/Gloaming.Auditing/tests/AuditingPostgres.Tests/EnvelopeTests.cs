@@ -8,7 +8,7 @@ namespace Gloaming.Auditing.Postgres.Tests;
 public sealed class EnvelopeTests
 {
     [Fact]
-    public void AuditEntry_OnConstruction_KeepsExactTextOwnDetailsAndUtcTime()
+    public void AuditEntry_OnConstruction_KeepsTextExactlyCopiesDetailsAndConvertsTimeToUtc()
     {
         AuditEntry entry;
         using (var document = JsonDocument.Parse("{\"nested\":{\"version\":4}}"))
@@ -112,7 +112,7 @@ public sealed class EnvelopeTests
 
     [Theory]
     [MemberData(nameof(UnstorableTextCases))]
-    public void EnvelopeText_WithNulLoneSurrogateOrOver256CodeUnits_IsRejectedOnConstruction(
+    public void EnvelopeText_WithNulUnpairedSurrogateOrOver256CodeUnits_IsRejectedOnConstruction(
         string field,
         string text
     )
@@ -135,7 +135,7 @@ public sealed class EnvelopeTests
 
     [Theory]
     [MemberData(nameof(TextFieldCases))]
-    public void EnvelopeText_At256CodeUnitsWithSurrogatePairs_IsKeptUnchanged(string field)
+    public void EnvelopeText_At256CodeUnitsWithSurrogatePairs_IsKeptExactly(string field)
     {
         // 127 pairs and two other characters: a surrogate pair counts as two code units.
         string longest = "a" + string.Concat(Enumerable.Repeat("\ud83d\ude00", 127)) + "b";
