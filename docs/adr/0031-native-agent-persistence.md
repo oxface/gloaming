@@ -69,8 +69,8 @@ A workflow checkpoint is also an immutable full copy of state, written at every 
 checkpoint store applies the same kind of budget: it measures the UTF-8 bytes of each
 checkpoint's JSON text before staging it, refuses a larger one with a typed exception and adds
 nothing. The constructor option defaults to 8 MiB, and restoration does not measure. Measured on a
-consumer: a run of its integration tests wrote 2,034 checkpoints of at most 185 KiB (average
-14 KiB). A criterion proposal whose pasted instruction was the largest that consumer's
+consumer: 2,034 checkpoints of at most 185 KiB (average 14 KiB). A criterion proposal whose pasted instruction was the
+largest that consumer's
 input admission accepts produced checkpoints of at most 1.51 MiB for ASCII text and 1.59 MiB for
 text that MAF's checkpoint options escape as `\uXXXX`. Those checkpoints carry the turn's input
 about three times; the history snapshot is stored separately and only referenced. 8 MiB admits

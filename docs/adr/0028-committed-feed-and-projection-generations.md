@@ -61,13 +61,12 @@ do not own feed objects; fixed security-definer capture runs as a restricted mig
 SQLite has no roles, so any connection that writes the file can change the feed. No startup DDL,
 projection fleet, message runtime, automatic source expansion or history deletion is selected.
 
-Without the shared base, each database and each reducer style would carry its own copy of the
-commit-safety and recovery steps, so the base stays. A registry of providers or handlers would
-add interface without removing code, so there is none. The cost is blocking: on PostgreSQL a slow
-source transaction holds back the whole feed, and on SQLite a slow reducer blocks every writer.
-The feed's order is the order in which commits became visible. It is not business causality,
-FIFO delivery or exactly-once effects outside the database. Required inline command aggregates
-keep the exact-head contract of
+Deleting the neutral base would redistribute the same commit-safety and recovery protocol across
+each database and each reducer style, so the base stays; generic provider or handler registries
+would widen the interface. A slow source transaction deliberately blocks the
+complete selected feed on PostgreSQL, and a slow reducer blocks every writer on SQLite. This is
+measured technical publication order, not domain causality, FIFO delivery or external exactly-once
+effects. Required inline command aggregates keep the exact-head contract of
 [0005](0005-aggregate-writes-and-rebuilding.md).
 
 The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),
