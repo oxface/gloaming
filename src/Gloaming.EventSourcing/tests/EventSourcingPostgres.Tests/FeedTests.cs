@@ -390,10 +390,36 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
 
     // A turn or activation needs PostgreSQL's ReadCommitted snapshot per statement.
     [Fact]
-    public async Task Activation_InRepeatableReadWithoutACheckpoint_IsRejected()
+    public async Task Turn_InARepeatableReadTransaction_IsRejected()
     {
         string connection = await harness.CreateAsync();
         await using var session = await harness.OpenAsync(connection);
+        await using var transaction = await session.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead,
+            Token
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
+        );
+    }
+
+    [Fact]
+    public async Task Activation_InARepeatableReadTransaction_IsRejected()
+    {
+        string connection = await harness.CreateAsync();
+        await using var session = await harness.OpenAsync(connection);
+        // The candidate has a checkpoint, so only the isolation level stands in the way.
+        await using (
+            var turn = await session.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            await harness.Feed.ProjectNextAsync(turn, Ledger(), new NoOutput(), Limits, Token);
+            await turn.CommitAsync(Token);
+        }
+
         await using var transaction = await session.BeginTransactionAsync(
             System.Data.IsolationLevel.RepeatableRead,
             Token
