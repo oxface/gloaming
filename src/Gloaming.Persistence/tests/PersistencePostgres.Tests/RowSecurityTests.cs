@@ -17,7 +17,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task BeginningTheTransactionEstablishesContextAndEndingItClearsContextOnTheSameBackend()
+    public async Task TenantSetting_AcrossTransactionsOnOneBackend_LastsOnlyForItsTransaction()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         int? backend = null;
@@ -83,7 +83,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TrackedWritesUseAutomaticSetupAndPreserveNativeReturningResults(
+    public async Task TrackedWrites_InATransaction_SetTheTenantAndKeepNativeReturningResults(
         bool asynchronous
     )
     {
@@ -123,7 +123,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task WithCheckRejectsForeignTrackedInsertsEvenWhenConsumerWriteValidationIsFaulty()
+    public async Task ForeignTrackedInsert_WithoutEfWriteValidation_IsRejectedByThePolicy()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var operation = new Operation(
@@ -145,7 +145,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task BulkAndRawWritesAreLimitedByUsingAndWithCheckAfterFiltersAreDisabled()
+    public async Task BulkAndRawWrites_WithQueryFiltersDisabled_AreLimitedByThePolicy()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var operation = new Operation(proof.Runtime, ProofDatabase.Alpha))
@@ -215,7 +215,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SavepointsRollbackAndFreshTransactionsRetainTheFixedOperationTenant()
+    public async Task OperationTenant_AfterSavepointRollbackAndInNewTransactions_IsUnchanged()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
@@ -259,7 +259,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [InlineData("save")]
     [InlineData("bulk")]
     [InlineData("raw")]
-    public async Task ProtectedWorkRequiresTheExistingOwnerToBeginATransaction(string path)
+    public async Task ProtectedWork_WithoutACallerTransaction_IsRefused(string path)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
@@ -288,7 +288,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(null)]
     [InlineData("tenantless")]
-    public async Task MissingOrTenantlessContextRejectsSetupAndDisposesTheUnpublishedNativeTransaction(
+    public async Task Transaction_WithAMissingOrTenantlessContext_IsRefusedAndNotLeftOpen(
         string? selected
     )
     {
@@ -306,7 +306,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MissingUseRlsIsDetectedBeforeSavingAndMissingRegistrationFailsAtConfiguration()
+    public async Task RlsSetup_MissingUseRlsOrRegistration_IsRefused()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (
@@ -331,7 +331,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationDuringTransactionSetupRollsBackBeforeFreshOperationRetry()
+    public async Task TransactionSetup_WhenCancelled_DisposesTheTransactionAndAllowsAFreshRetry()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -360,7 +360,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AuthorizingSessionDefaultsAreRejectedBeforeBusinessWork()
+    public async Task SessionDefault_ThatAuthorizesATenant_IsRejectedWhenBeginningATransaction()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await proof.AuthorizingRoleDefaultAsync(Token);
@@ -373,7 +373,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PreopenedConnectionWorksButAdoptedTransactionRemainsCallerOwnedAndIsRejected()
+    public async Task PreopenedConnection_WithABegunOrAdoptedTransaction_AllowsOnlyTheBegunOne()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var external = new NpgsqlConnection(proof.Runtime);
@@ -404,7 +404,9 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [InlineData("reset")]
     [InlineData("ambient begin")]
     [InlineData("ambient save")]
-    public async Task AmbientTransactionsAndUnsafePoolModesAreRejected(string mode)
+    public async Task UnsupportedTransactionOrPoolMode_WithTransactionRlsScope_IsRejected(
+        string mode
+    )
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
@@ -465,7 +467,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     // Setup remembers the reset-on-close verdict only for the connection string that passed, so
     // a context of the same type and operation scope on an unsafe connection is still refused.
     [Fact]
-    public async Task AnUnsafePoolModeIsRejectedAfterASafeTransactionInTheSameScope()
+    public async Task NoResetOnCloseConnection_AfterASafeTransactionInTheScope_IsRejected()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime) { NoResetOnClose = true };
@@ -491,7 +493,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DirectNativeCommandsOnTheOwningTransactionReceiveReadAndWritePolicies()
+    public async Task DirectNativeCommands_OnTheOwningTransaction_AreLimitedByThePolicies()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
@@ -533,7 +535,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DatabaseTenantComparisonStaysExactWithACaseInsensitiveColumnCollation()
+    public async Task PolicyTenantComparison_WithACaseInsensitiveColumnCollation_StaysExact()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await proof.PoliciesAsync(false, Token);
@@ -560,7 +562,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnselectedContextExecutesWithoutTenancyOrTransaction()
+    public async Task UnselectedContext_WithoutTenancyOrATransaction_Executes()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var services = new ServiceCollection();
@@ -583,7 +585,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     // The verifier certifies the applied policy and the restricted runtime login; removing the
     // policy fails it and exposes every row, and applying it again restores both.
     [Fact]
-    public async Task RemovedPoliciesFailTheVerifierUntilApplyRestoresThem()
+    public async Task RemovedPolicies_UntilAppliedAgain_FailVerification()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         using var tenancy = new TenantContextAccessor();

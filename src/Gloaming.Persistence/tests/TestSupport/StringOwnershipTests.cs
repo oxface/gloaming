@@ -12,7 +12,7 @@ public abstract class StringOwnershipTests(TestDatabase provider)
     private const string Alpha = "alpha";
 
     [Fact]
-    public void MissingOwnerFailsWithoutAutomaticPopulation()
+    public void MissingOwner_OnSaveValidation_FailsWithoutBeingFilledIn()
     {
         using var context = new CustomerContext(Options());
         var row = new NoteRow { Id = Guid.NewGuid(), Organization = null! };
@@ -25,7 +25,7 @@ public abstract class StringOwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void DetachedEditPassesTheGuardWhenOwnershipIsPartOfAnAlternateKey()
+    public void DetachedEdit_WithTheOwnerInAnAlternateKey_PassesTheSaveGuard()
     {
         using var context = new CustomerContext(Options());
         var row = new CustomerRow

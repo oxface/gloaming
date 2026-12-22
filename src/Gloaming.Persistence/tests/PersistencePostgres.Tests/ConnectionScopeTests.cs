@@ -45,7 +45,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InterleavedTenantsTenantlessAndUnselectedContextsOnOnePooledBackendNeverSeeAnotherTenant(
+    public async Task PooledBackend_SharedByInterleavedContexts_NeverExposesAnotherTenant(
         bool autoPrepare
     )
     {
@@ -113,7 +113,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AConnectionOpenedOutsideATransactionKeepsExactlyOneTenantThroughItsTransactions(
+    public async Task SessionTenant_OnAConnectionOpenedOutsideATransaction_StaysTheSameThroughTransactions(
         bool asynchronous
     )
     {
@@ -182,7 +182,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheSettingIsClearedAfterCloseAndAfterCancelledCommands(bool autoPrepare)
+    public async Task TenantSetting_AfterCloseOrCancellation_IsCleared(bool autoPrepare)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, autoPrepare, Token);
         var (backend, _, _) = await PoolProbeAsync(proof);
@@ -245,7 +245,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AFailedSessionSetupClosesTheConnectionItOpened(bool asynchronous)
+    public async Task Connection_WhenSessionSetupFails_IsClosed(bool asynchronous)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await proof.AuthorizingRoleDefaultAsync(Token);
@@ -274,7 +274,9 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ASplitQueryRunsEachCommandOnTheInitializedConnection(bool asynchronous)
+    public async Task SplitQuery_InConnectionScope_RunsEveryCommandOnTheInitializedConnection(
+        bool asynchronous
+    )
     {
         await using var proof = await ProofDatabase.CreateAsync(
             postgres,
@@ -320,7 +322,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     // selected type on that connection sees the session tenant as a non-empty baseline and is
     // refused, whatever its tenant; it joins the first context's transaction by adoption.
     [Fact]
-    public async Task AnotherSelectedContextTypeOnAnInitializedConnectionIsRefused()
+    public async Task AnotherSelectedContextType_OnAnInitializedConnection_IsRefused()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(
@@ -355,7 +357,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OnlyASameTypeContextInTheSameOperationScopeSharesTheInitializedSession(
+    public async Task InitializedSession_ForASecondContextOfTheSameType_IsSharedOnlyInTheSameOperationScope(
         bool asynchronous
     )
     {
@@ -401,7 +403,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ACallerSuppliedOpenConnectionStaysTransactionOnly()
+    public async Task CallerOpenedConnection_WithConnectionRlsScope_RequiresATransaction()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var external = new NpgsqlConnection(proof.Runtime))
@@ -441,7 +443,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PoliciesApplyToReadsRawSqlAndBulkStatementsInConnectionScope()
+    public async Task ReadsRawSqlAndBulkStatements_InConnectionScope_AreLimitedByThePolicies()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var operation = Open(proof, ProofDatabase.Alpha, validateWrites: false))
@@ -526,7 +528,9 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [InlineData("ambient after open")]
     [InlineData("enlisted after open")]
     [InlineData("reset")]
-    public async Task AdoptedAndAmbientTransactionsAndUnsafePoolModesStayRejected(string mode)
+    public async Task UnsupportedTransactionOrPoolMode_WithConnectionRlsScope_IsRejected(
+        string mode
+    )
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
@@ -598,7 +602,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void AnUnknownScopeIsRejectedAtRegistration() =>
+    public void RlsScope_WithAnUnknownValue_IsRejectedAtRegistration() =>
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ServiceCollection().AddPostgresTenantRowSecurity<ConsumerDatabase>((RlsScope)0)
         );

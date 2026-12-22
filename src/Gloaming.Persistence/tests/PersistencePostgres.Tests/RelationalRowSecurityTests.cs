@@ -9,9 +9,7 @@ public sealed class RelationalRowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NestedInlineOnlyWritesRetainOwnershipAndRestrictedRowSecurity(
-        bool asynchronous
-    )
+    public async Task NestedInlineOnlyEdit_UnderRls_IsSavedOnlyForTheOwningTenant(bool asynchronous)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var alpha = new Operation(proof.Runtime, ProofDatabase.Alpha))

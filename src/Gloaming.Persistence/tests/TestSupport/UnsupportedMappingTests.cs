@@ -11,13 +11,15 @@ namespace Gloaming.Persistence.TestSupport;
 public abstract class UnsupportedMappingTests(TestDatabase provider)
 {
     [Fact]
-    public void InheritedOwnershipIsRejected() => AssertRejected(new InheritedContext(Options()));
+    public void InheritedMapping_WithOwnership_IsRejected() =>
+        AssertRejected(new InheritedContext(Options()));
 
     [Fact]
-    public void SplitEntityOwnershipIsRejected() => AssertRejected(new SplitContext(Options()));
+    public void SplitEntityMapping_WithOwnership_IsRejected() =>
+        AssertRejected(new SplitContext(Options()));
 
     [Fact]
-    public void InlineComplexValueKeepsItsOrdinaryOwnerTableAndOwnershipToken()
+    public void InlineComplexValue_OnAnOwnedRow_KeepsItsOwnerTableAndToken()
     {
         using var context = new ComplexContext(Options());
         var entity = Assert.Single(context.Model.GetEntityTypes());
@@ -28,7 +30,7 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void JsonComplexValueKeepsItsOrdinaryOwnerTableAndOwnershipToken()
+    public void JsonComplexValue_OnAnOwnedRow_KeepsItsOwnerTableAndToken()
     {
         using var context = new JsonComplexContext(Options());
         var entity = context.Model.FindEntityType(typeof(RootRow))!;
@@ -38,7 +40,7 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void JsonAndInlineComplexValuesShareTheirOrdinaryOwnerTable()
+    public void JsonAndInlineComplexValues_OnOneOwnedRow_ShareItsTable()
     {
         using var context = new MixedComplexContext(Options());
         var entity = Assert.Single(context.Model.GetEntityTypes());
@@ -48,11 +50,11 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OwnedJsonEntityMappingRemainsUnsupported() =>
+    public void OwnedJsonEntityMapping_WithOwnership_IsRejected() =>
         AssertRejected(new OwnedJsonContext(Options()));
 
     [Fact]
-    public void JsonModelContainsOnlyOneEntityAndPreservesOwnershipFilters()
+    public void JsonDocumentModel_WithComplexJsonValues_HasOneEntityAndKeepsItsFilters()
     {
         using var context = new JsonDocumentsContext(Options(), "alpha");
         var entity = Assert.Single(context.Model.GetEntityTypes());
@@ -67,7 +69,7 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void RootJsonCollectionOnlyChangeTriggersTheOwnershipGuard()
+    public void RootJsonCollectionChange_OnAForeignRow_IsRejectedByTheSaveGuard()
     {
         using var context = new JsonDocumentsContext(Options(), "alpha");
         var row = new JsonDocumentRow
@@ -86,7 +88,7 @@ public abstract class UnsupportedMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void InlineComplexValuesCanBeConfiguredAfterOwnershipRegistration()
+    public void InlineComplexValue_ConfiguredAfterOwnershipRegistration_IsAccepted()
     {
         using var context = new LateComplexContext(Options());
         context.Add(new RootRow { Id = Guid.NewGuid() });
