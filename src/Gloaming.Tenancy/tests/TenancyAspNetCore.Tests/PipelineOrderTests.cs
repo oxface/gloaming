@@ -188,7 +188,7 @@ public sealed class PipelineOrderTests
     // The handler re-executes the pipeline in a fresh scope. The error endpoint's empty 500 then
     // makes status-code pages re-execute it again, still in that scope.
     [Fact]
-    public async Task ReExecution_TwiceInOneFreshErrorScope_KeepsTheFirstTenant()
+    public async Task ReExecution_TwiceInOneFreshErrorScope_KeepsTheFirstContext()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, app =>

@@ -9,7 +9,7 @@ public sealed class NativePipelineTests
     [InlineData("/public", false)]
     [InlineData("/permissive", false)]
     [InlineData("/scope", true)]
-    public async Task MissingTenant_OnAnEndpointThatAuthorizationAdmits_IsStillRejected(
+    public async Task MissingCandidate_OnAnEndpointThatAuthorizationAdmits_IsStillRejected(
         string path,
         bool authenticated
     )

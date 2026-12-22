@@ -32,7 +32,7 @@ public sealed class MiddlewareCompositionTests
 
     [Theory]
     [MemberData(nameof(Compositions))]
-    public async Task Registration_WithEitherMiddlewareEntryPoint_AdmitsTheTenantAfterRouting(
+    public async Task Registration_WithEitherMiddlewareEntryPoint_AdmitsTheTenant(
         Registration registration,
         bool useNativeMiddleware
     )
@@ -50,7 +50,7 @@ public sealed class MiddlewareCompositionTests
     }
 
     [Fact]
-    public async Task NativeMiddleware_WithRoutingAddedByTheHost_AdmitsTheTenant()
+    public async Task TenantMiddleware_WithRoutingAddedByTheHost_AdmitsTheTenant()
     {
         const string path = "/regular/acme";
         var observations = new RequestObservations();
@@ -91,7 +91,7 @@ public sealed class MiddlewareCompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TenantMiddleware_WithoutTheTenancyRegistration_FailsStartup(
+    public async Task TenantMiddleware_WithoutTheTenancyRegistration_IsRejectedOnStartup(
         bool useNativeMiddleware
     )
     {

@@ -46,7 +46,7 @@ public sealed class AccessorTests
     // Many rounds, because one attempt rarely overlaps: a separate check and assignment lets both
     // callers of some round succeed. On a loaded machine the test stops after five seconds.
     [Fact]
-    public async Task Initialize_CompetingCallers_PublishesExactlyOneContext()
+    public async Task Initialization_ByCompetingCallers_PublishesExactlyOneContext()
     {
         const int MaxRounds = 10_000;
         TenantContext[] contexts =
@@ -115,7 +115,7 @@ public sealed class AccessorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Accessor_AfterRepeatedDisposal_RejectsReadsAndInitialization(bool initialize)
+    public void ReadsAndInitialization_AfterRepeatedDisposal_AreRejected(bool initialize)
     {
         var holder = new TenantContextAccessor();
         ITenantContextAccessor reader = holder;

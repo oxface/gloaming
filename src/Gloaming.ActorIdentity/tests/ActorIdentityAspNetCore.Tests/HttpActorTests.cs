@@ -47,7 +47,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task Resolver_ForAnonymousAndUnmatchedRequests_IsNotConstructed()
+    public async Task Resolver_ForAnonymousRequestsMatchedOrNot_IsNotConstructed()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations, fallbackPolicy: false);
@@ -142,7 +142,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task FailedSelectedScheme_WithAValidDefaultCookie_ChallengesWithoutThatActor()
+    public async Task FailedSelectedScheme_WithAValidDefaultCookie_ChallengesWithoutTheCookieUsersActor()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -163,7 +163,7 @@ public sealed class HttpActorTests
     [InlineData("/protected", "unknown")]
     [InlineData("/public", "unknown")]
     [InlineData("/public", "anonymous-output")]
-    public async Task UnmappedOrAnonymousResult_ForAnAuthenticatedUser_IsRejectedBeforeAuthorization(
+    public async Task UnmappedOrAnonymousResult_ForAnAuthenticatedUser_IsRejectedBeforeTheEndpoint(
         string path,
         string subject
     )

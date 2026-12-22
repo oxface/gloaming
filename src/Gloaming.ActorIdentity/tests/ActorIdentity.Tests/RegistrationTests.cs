@@ -37,6 +37,6 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public void Registration_WithNullServices_IsRejected() =>
+    public void NullServices_OnRegistration_AreRejected() =>
         Assert.Throws<ArgumentNullException>(() => ((IServiceCollection)null!).AddActorContext());
 }
