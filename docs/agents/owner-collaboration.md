@@ -95,6 +95,8 @@ workspace, not in the public PR.
 A workspace's chat batches its own asks and hands over its own change. A chat that coordinates
 several workspaces sends one digest for all of them, and their agents report to it. Only the
 coordinator runs on Fable; implementers run on Sonnet or Opus, chosen by the complexity of the
-change. The coordinator starts each [agent review](../../AGENTS.md#delivery) and passes the
-findings on. An implementer stops at the draft pull request and finishes the hand-over when the
-coordinator says the review approved. Keep evidence files until the pull request is merged.
+change. The coordinator starts each [agent review](../../AGENTS.md#delivery), giving `--worktree`
+the change's workspace selector instead of `current`, and passes the findings on. An implementer
+stops at the draft pull request. When the review step is satisfied, by an approval or a permitted
+skip, the coordinator releases the implementer to mark it ready and finish the hand-over. Keep
+evidence files until the pull request is merged.
