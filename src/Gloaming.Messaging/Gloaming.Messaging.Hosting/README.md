@@ -50,6 +50,13 @@ passes it to the processing step. A processor resolves its store's one inbox fai
 which branches on `InboxFailure.SubscriptionKey` when the store has several subscriptions, and a
 dispatcher its store's outbox policy.
 
+Both workers wait their polling delays on the `TimeProvider` registered in the container, or on
+the system provider when none is, and the outbox dispatcher registrations read it for the
+publication deadline. A worker is a singleton, so register `TimeProvider` as a singleton: with a
+scoped one the host fails to start under scope validation, as in Development, and otherwise keeps
+one instance for its whole life. A test clock registered there also stops the workers from polling
+until the test advances it.
+
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults. A worker
 faults only when it cannot resolve its services or dispose an attempt's scope; storage and

@@ -76,6 +76,10 @@ public static class InboxServiceCollectionExtensions
     /// step or the commit a second time; the next attempt, after the failure delay when this one
     /// threw, starts in a fresh scope. Startup fails when any of the three is not registered.
     /// Does not create schemas or establish trusted tenants.
+    /// The worker waits on the <see cref="TimeProvider"/> registered in the container, or on the
+    /// system provider when none is. The worker is a singleton, so register it as a singleton too: a
+    /// scoped registration fails startup under scope validation, and otherwise one instance lives as
+    /// long as the host.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
