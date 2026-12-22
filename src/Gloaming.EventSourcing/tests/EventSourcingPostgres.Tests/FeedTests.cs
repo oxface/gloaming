@@ -328,7 +328,6 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             await entered.Task.WaitAsync(Token);
             var busy = await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
             Assert.Equal(ProjectionTurnStatus.Busy, busy.Status);
-            Assert.Null(busy.Error);
             // Another generation has its own lock, and source writers are not excluded.
             Assert.Equal(
                 ProjectionTurnStatus.Applied,

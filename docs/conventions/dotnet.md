@@ -102,6 +102,11 @@ Throw a BCL type where one fits: `ArgumentException`, `InvalidOperationException
   4. exposes identifying properties, never payload, and names the property that holds its reason
      enum `Reason`.
 
+An operation that owns its transaction returns its outcomes as result values and throws failures
+and cancellation, after cleanup. A commit that began without acknowledgment gets its own exception
+type, because the caller must not repeat the operation blindly. A cleanup failure never replaces
+the operation's own failure; beside an acknowledged commit, the result carries it.
+
 The [architecture tests](../../tests/Architecture.Tests/PublicExceptionTests.cs) list every public
 exception of the shipping packages with its base, and check by reflection that each is sealed, has
 only public constructors, doesn't derive from `AggregateException` and names its reason enum

@@ -32,10 +32,7 @@ public static class Application
             deadline.Token
         );
         if (result.Status != ProjectionTurnStatus.Applied)
-            throw new InvalidOperationException(
-                "The independent projection did not apply.",
-                result.Error
-            );
+            throw new InvalidOperationException("The independent projection did not apply.");
     }
 
     private static async Task HoldAsync(string requested, string phase, CancellationToken token)

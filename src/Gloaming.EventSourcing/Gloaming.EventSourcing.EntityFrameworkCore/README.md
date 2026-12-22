@@ -309,37 +309,41 @@ supplies a consumer-owned native scope-factory decorator that publishes its alre
 immutable tenant before returning each scope. Initialize required context before resolving the
 attempt's DbContext; complete asynchronous admission before invoking the executor. A factory
 must dispose a created scope if initialization fails before returning it. Inventory resolves
-only synchronous context-establishment services before that return. Initialization failure
-returns Failed and counts as one attempt. Consumers needing no
-operation context use the ordinary native scope factory. Context establishment grants no authority.
+only synchronous context-establishment services before that return. An initialization failure is
+thrown and not retried. Consumers needing no operation context use the ordinary native scope
+factory. Context establishment grants no authority.
 
 Options default to one attempt and zero delay. MaxAttempts must be positive; RetryDelay is a
 constant nonnegative interval within native Task.Delay's supported range. Invalid arguments
-throw before an attempt. Cancellation before the first attempt returns Cancelled with zero
-attempts. Other operational failures are returned after cleanup. Ambient transactions and
-nonfresh contexts are rejected; there is no adoption of another operation's transaction.
+throw before an attempt. Ambient transactions and nonfresh contexts are rejected; there is no
+adoption of another operation's transaction.
 
 | Result status | Meaning |
 | --- | --- |
 | Completed | Commit acknowledged. CapturedHead identifies the repaired head at that commit. |
-| NotFound | No stream within the consumer's native filter. |
-| Conflict | Recognized contention exhausted the selected attempt budget. |
-| Cancelled | Cancellation before entering commit; work/context discarded. |
-| Failed | Other pre-commit failure, including integrity, scope creation or SQL errors. |
-| Indeterminate | Commit was attempted but acknowledgment failed/cancelled; no automatic retry. |
+| NotFound | No stream within the consumer's native filter; nothing was written. |
+| Conflict | Recognized contention exhausted the selected attempt budget; nothing was written. |
 
-Cancelled requires the provider to raise OperationCanceledException: on SQL Server, a save
-cancelled while it waits on a lock can surface as SqlClient's DbUpdateException instead, which
-returns Failed with that exception in Error.
+Every other ending is thrown, after the attempt's transaction and scope are disposed:
 
-The result carries Attempts, optional CapturedHead and diagnostic Error. CapturedHead alone
-never establishes durability. Cleanup errors remain available in Error without replacing an
-acknowledged Completed status; inspect Error even after completion if cleanup diagnostics matter.
-The executor attempts both transaction and scope disposal. Failed cleanup prevents automatic retry.
-It does not log exception messages; the consumer chooses safe presentation and exit codes.
+| Exception | Meaning |
+| --- | --- |
+| `OperationCanceledException` | Cancellation before entering commit, also before the first attempt or during a retry delay; work/context discarded. |
+| `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed or was cancelled; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
+| Any other | The original pre-commit failure, including integrity, scope creation or SQL errors. |
 
-The executor reports no intermediate progress: the returned result is the only outcome, and a
-host that wants a log line prints it from that result, as the Wholesale CLI does.
+Cancellation surfaces as the provider reports it: on SQL Server, a save cancelled while it waits
+on a lock can throw SqlClient's DbUpdateException instead of OperationCanceledException.
+
+The result carries Attempts, CapturedHead once Completed, and CleanupFailure. The executor attempts
+both transaction and scope disposal, and failed cleanup prevents automatic retry. After an
+acknowledged commit, CleanupFailure holds what cleanup threw and the status stays Completed;
+inspect it if cleanup diagnostics matter. A cleanup failure never replaces the operation's own
+failure, and it is thrown when nothing was committed. The executor does not log exception
+messages; the consumer chooses safe presentation and exit codes.
+
+The executor reports no intermediate progress. A host that wants a log line prints it from the
+result or the exception, as the Wholesale CLI does.
 
 A failed save of the rebuild permits retry only when
 [EventStreamConflicts](#classifying-a-lost-race) classifies it as a lost race and every entry it
@@ -412,7 +416,7 @@ reports both as a `DbUpdateConcurrencyException`; the classifier still returns f
 whatever exception type the provider uses and wherever the state sits in the inner exception
 chain (a wrapping `DbException` without a `SqlState` doesn't hide it), so its answer doesn't
 depend on the provider version.
-The optional executor returns `Failed` after that attempt instead of retrying. Retrying a
+The optional executor throws it after that attempt instead of retrying. Retrying a
 database-level transient failure is the caller's policy: check the inner `DbException.SqlState`
 in your own `catch`.
 
@@ -473,7 +477,7 @@ sealed class BalancesProjection(BalanceDecoder decoder) : IProjection<ReportingD
 
 Every operation owns a fresh scope and context and begins a ReadCommitted transaction through it.
 Ambient transactions, already open connections and pretracked, enlisted or current-transaction
-contexts return `Failed`, with
+contexts throw `InvalidOperationException`, with
 `Feed operations own native transactions; ambient transactions are unsupported.` or
 `Feed operations require a fresh native context.`; factories must return a
 context whose connection is closed. The reducer writes
@@ -506,17 +510,17 @@ Any entity type EF can save can be an output. A page can hold events of several 
 projection's credentials must be able to write every row a page produces. Reducers bound their
 own fan-out; page limits do not bound how many output rows a reducer stages.
 
-Poison input, native constraint, checkpoint or save failures and other exceptions, including the
-`ArgumentException` for an activation's invalid name or generation, return `Failed`
-with `Error`; cancellation before commit returns `Cancelled`; once commit starts, a missing
-acknowledgment returns `Indeterminate`. Inspect retained state before deciding whether to resume
+Poison input, native constraint, checkpoint or save failures and other exceptions are thrown as they
+occurred, once the transaction and scope are disposed, and so is cancellation before commit. Once
+commit starts, a missing or cancelled acknowledgment throws `CommitNotConfirmedException`, whose
+InnerException is what the commit threw. Inspect retained state before deciding whether to resume
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
 [SQLite](../Gloaming.EventSourcing.Sqlite/README.md#inspect-state-after-an-indeterminate-commit)).
-Never automatically repeat external work. The scope is disposed after every outcome; an
-acknowledged result stays known if cleanup fails, with `Error` holding the cleanup diagnostics, so
-check both status and error. The feed's own SQL runs on the context's connection under that
-connection string's timeout, not EF's; the runner's save takes EF's command timeout. Hosts own
-polling, supervision and retry presentation.
+Never automatically repeat external work. If cleanup fails after an acknowledged commit, the
+result keeps its status and `CleanupFailure` holds the error; a cleanup failure never replaces the
+operation's own failure, and it is thrown when nothing was committed. The feed's own SQL runs on
+the context's connection under that connection string's timeout, not EF's; the runner's save takes
+EF's command timeout. Hosts own polling, supervision and retry presentation.
 
 ## Not supported
 

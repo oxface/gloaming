@@ -73,18 +73,12 @@ public interface IProjection
     );
 }
 
-/// <summary>The outcome of one projection turn.</summary>
-/// <remarks>
-/// A turn on the caller's transaction (<see cref="EventFeed.ProjectNextAsync"/>) returns
-/// <see cref="Applied"/>, <see cref="NoWork"/> or <see cref="Busy"/> and throws otherwise. A turn
-/// that owns its transaction, such as the EF projection runner, also reports
-/// <see cref="Failed"/>, <see cref="Cancelled"/> and <see cref="Indeterminate"/>.
-/// </remarks>
+/// <summary>The outcome of one projection turn. Failures and cancellation are thrown.</summary>
 public enum ProjectionTurnStatus
 {
     /// <summary>The turn advanced the checkpoint, with the output of the page it read; that page
     /// is empty when the turn only passed positions without events, as the first turn on an empty
-    /// feed does. Commit the transaction to keep both.</summary>
+    /// feed does. On the caller's transaction, commit it to keep both.</summary>
     Applied = 1,
 
     /// <summary>No events remained through the observed head and the checkpoint was already at
@@ -94,39 +88,24 @@ public enum ProjectionTurnStatus
     /// <summary>The generation lock is held by another turn or activation; no reducer ran and
     /// nothing was written.</summary>
     Busy = 3,
-
-    /// <summary>A failure before commit stopped the owned turn; inspect the error.</summary>
-    Failed = 4,
-
-    /// <summary>Requested cancellation stopped the owned turn before commit began.</summary>
-    Cancelled = 5,
-
-    /// <summary>The owned commit began without acknowledgment; fresh retained state decides
-    /// recovery.</summary>
-    Indeterminate = 6,
 }
 
 /// <summary>The outcome of one projection turn and the page it read.</summary>
 /// <param name="Status">The outcome.</param>
 /// <param name="Page">The page the turn read when it ends <see cref="ProjectionTurnStatus.Applied"/> or <see cref="ProjectionTurnStatus.NoWork"/>; otherwise null.</param>
-/// <param name="Error">For an owned turn, the failure behind a failed, cancelled or indeterminate outcome, combined with any cleanup failure; an acknowledged commit can carry only a cleanup failure. Always null on the caller's transaction.</param>
+/// <param name="CleanupFailure">For a turn that owns its transaction, what disposing the transaction or scope threw after an acknowledged commit, which it does not undo; otherwise null.</param>
 public sealed record ProjectionTurnResult(
     ProjectionTurnStatus Status,
     FeedPage? Page = null,
-    Exception? Error = null
+    Exception? CleanupFailure = null
 );
 
-/// <summary>The outcome of one generation activation.</summary>
-/// <remarks>
-/// Activation on the caller's transaction (<see cref="EventFeed.ActivateAsync"/>) returns
-/// <see cref="Activated"/>, <see cref="AlreadyActive"/>, <see cref="NotCaughtUp"/>,
-/// <see cref="Conflict"/> or <see cref="Busy"/> and throws otherwise. An activation that owns its
-/// transaction also reports <see cref="Failed"/>, <see cref="Cancelled"/> and
-/// <see cref="Indeterminate"/>.
-/// </remarks>
+/// <summary>The outcome of one generation activation. Failures and cancellation are
+/// thrown.</summary>
 public enum ActivationStatus
 {
-    /// <summary>The active pointer now names the candidate. Commit the transaction to keep it.</summary>
+    /// <summary>The active pointer now names the candidate. On the caller's transaction, commit it
+    /// to keep the change.</summary>
     Activated = 1,
 
     /// <summary>The candidate was already active; nothing was written.</summary>
@@ -141,18 +120,9 @@ public enum ActivationStatus
     /// <summary>The candidate's generation lock is held by a turn or another activation; nothing
     /// was written.</summary>
     Busy = 5,
-
-    /// <summary>A failure before commit stopped the owned activation; inspect the error.</summary>
-    Failed = 6,
-
-    /// <summary>Requested cancellation stopped the owned activation before commit began.</summary>
-    Cancelled = 7,
-
-    /// <summary>The owned commit began without acknowledgment; inspect the current pointer.</summary>
-    Indeterminate = 8,
 }
 
 /// <summary>The outcome of one generation activation.</summary>
 /// <param name="Status">The outcome.</param>
-/// <param name="Error">For an owned activation, the failure behind a failed, cancelled or indeterminate outcome, combined with any cleanup failure; an acknowledged commit can carry only a cleanup failure. Always null on the caller's transaction.</param>
-public sealed record ActivationResult(ActivationStatus Status, Exception? Error = null);
+/// <param name="CleanupFailure">For an activation that owns its transaction, what disposing the transaction or scope threw after an acknowledged commit, which it does not undo; otherwise null.</param>
+public sealed record ActivationResult(ActivationStatus Status, Exception? CleanupFailure = null);

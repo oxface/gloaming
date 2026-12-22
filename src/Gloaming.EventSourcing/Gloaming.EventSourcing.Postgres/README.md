@@ -152,7 +152,8 @@ transaction; projection atomicity belongs to the selected page.
 
 ## Inspect state after an indeterminate commit
 
-After a turn or activation returns `Indeterminate`, open a fresh connection to the authoritative
+After the EF runner throws `CommitNotConfirmedException`, or the caller's own commit of a turn or
+activation is not acknowledged, open a fresh connection to the authoritative
 PostgreSQL database, not a replica. Run this statement on its own, outside any ambient
 transaction, against the known v1 installation. Here `"feed"` is the installed schema
 identifier; substitute only the trusted schema from your installation configuration, quoted as an
@@ -191,10 +192,10 @@ activate a generation, or retry an operation. `ReadAsync` reads feed facts, not 
 
 **The result describes current committed state, not the outcome of a particular attempt.** A
 matching pointer means the candidate is selected in this snapshot; a different generation may
-have superseded a successful cutover. `Indeterminate` does not return the attempted page. Without a
+have superseded a successful cutover. The exception does not carry the attempted page. Without a
 trusted prior observation and control of concurrent progress, a checkpoint cannot be attributed to
-the call that returned `Indeterminate`. A projection turn commits only when it advances the
-checkpoint, but an unchanged checkpoint read soon after `Indeterminate` does not prove rollback:
+the call whose commit was not confirmed. A projection turn commits only when it advances the
+checkpoint, but an unchanged checkpoint read soon after such a commit does not prove rollback:
 the commit may still be in flight. Treat cursor values as opaque; do not order them as strings or
 subtract positions to infer lag or activation readiness.
 

@@ -24,8 +24,9 @@ dotnet run --project samples/Wholesale/Worker -- \
 ## Outcome and exit codes
 
 When the operation ends, the command writes one flushed JSON line to stdout with
-`organizationKey`, `stockPositionId`, `attempts`, `outcome`, nullable `version` and nullable
-`reason`. `reason` is `writer-conflict`, `cancellation` or an exception type name, never a
+`organizationKey`, `stockPositionId`, `outcome`, and nullable `attempts`, `version` and
+`reason`. `attempts` is null when the operation threw: for `cancelled`, `indeterminate` and a
+nonretryable `failed`. `reason` is `writer-conflict`, `cancellation` or an exception type name, never a
 provider message or connection string. Redirect stdout to keep a log; the output is not a
 completion ledger.
 

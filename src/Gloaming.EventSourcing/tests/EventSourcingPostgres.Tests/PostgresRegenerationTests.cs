@@ -16,11 +16,16 @@ public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
 {
     // ADR 0005: only a stale header or a lost insert retries. Npgsql 11 reports 40001 and 40P01
     // as DbUpdateConcurrencyException; neither is a competing stream writer. 23514 is the control.
+    // A consumer's classifier that itself throws recognizes no lost race.
     [Theory]
-    [InlineData("40001")]
-    [InlineData("40P01")]
-    [InlineData("23514")]
-    public async Task ADatabaseFailureWithoutACompetingWriterFailsWithoutRetry(string sqlState)
+    [InlineData("40001", false)]
+    [InlineData("40P01", false)]
+    [InlineData("23514", false)]
+    [InlineData("23514", true)]
+    public async Task ADatabaseFailureWithoutACompetingWriterIsThrownWithoutRetry(
+        string sqlState,
+        bool brokenClassifier
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(
@@ -36,12 +41,15 @@ public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
         var native = new SaveObservation(Isolation);
         await using var container = Services(connection, native).BuildServiceProvider();
 
-        var result = await Executor(container)
-            .RegenerateAsync(id, new() { MaxAttempts = 2 }, cancellationToken: Token);
+        var options = new AggregateRegenerationOptions
+        {
+            MaxAttempts = 2,
+            UniqueViolations = brokenClassifier ? new BrokenClassifier() : null,
+        };
+        var save = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
+            Executor(container).RegenerateAsync(id, options, cancellationToken: Token)
+        );
 
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
-        var save = Assert.IsAssignableFrom<DbUpdateException>(result.Error);
         Assert.NotEmpty(save.Entries);
         Assert.Equal(
             sqlState,
@@ -51,5 +59,11 @@ public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(Provider, connection, id);
+    }
+
+    private sealed class BrokenClassifier : IUniqueViolationClassifier
+    {
+        public bool IsUniqueViolation(DbException exception) =>
+            throw new NotSupportedException("Injected classifier failure.");
     }
 }

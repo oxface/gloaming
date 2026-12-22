@@ -228,21 +228,18 @@ static Gloaming.EventSourcing.FeedPage.operator !=(Gloaming.EventSourcing.FeedPa
 const Gloaming.EventSourcing.ProjectionGeneration.MaxIdentityLength = 256 -> int
 Gloaming.EventSourcing.ActivationResult
 Gloaming.EventSourcing.ActivationResult.<Clone>$() -> Gloaming.EventSourcing.ActivationResult!
-Gloaming.EventSourcing.ActivationResult.ActivationResult(Gloaming.EventSourcing.ActivationStatus Status, System.Exception? Error = null) -> void
-Gloaming.EventSourcing.ActivationResult.Deconstruct(out Gloaming.EventSourcing.ActivationStatus Status, out System.Exception? Error) -> void
+Gloaming.EventSourcing.ActivationResult.ActivationResult(Gloaming.EventSourcing.ActivationStatus Status, System.Exception? CleanupFailure = null) -> void
+Gloaming.EventSourcing.ActivationResult.Deconstruct(out Gloaming.EventSourcing.ActivationStatus Status, out System.Exception? CleanupFailure) -> void
 Gloaming.EventSourcing.ActivationResult.Equals(Gloaming.EventSourcing.ActivationResult? other) -> bool
-Gloaming.EventSourcing.ActivationResult.Error.get -> System.Exception?
-Gloaming.EventSourcing.ActivationResult.Error.init -> void
+Gloaming.EventSourcing.ActivationResult.CleanupFailure.get -> System.Exception?
+Gloaming.EventSourcing.ActivationResult.CleanupFailure.init -> void
 Gloaming.EventSourcing.ActivationResult.Status.get -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationResult.Status.init -> void
 Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationStatus.Activated = 1 -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationStatus.AlreadyActive = 2 -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationStatus.Busy = 5 -> Gloaming.EventSourcing.ActivationStatus
-Gloaming.EventSourcing.ActivationStatus.Cancelled = 7 -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationStatus.Conflict = 4 -> Gloaming.EventSourcing.ActivationStatus
-Gloaming.EventSourcing.ActivationStatus.Failed = 6 -> Gloaming.EventSourcing.ActivationStatus
-Gloaming.EventSourcing.ActivationStatus.Indeterminate = 8 -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.ActivationStatus.NotCaughtUp = 3 -> Gloaming.EventSourcing.ActivationStatus
 Gloaming.EventSourcing.IProjection
 Gloaming.EventSourcing.IProjection.ApplyAsync(System.Data.Common.DbTransaction! transaction, string! generation, Gloaming.EventSourcing.FeedPage! page, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
@@ -253,21 +250,18 @@ Gloaming.EventSourcing.ProjectionGeneration.Name.get -> string!
 Gloaming.EventSourcing.ProjectionGeneration.ProjectionGeneration(string! name, string! generation, string! definitionId) -> void
 Gloaming.EventSourcing.ProjectionTurnResult
 Gloaming.EventSourcing.ProjectionTurnResult.<Clone>$() -> Gloaming.EventSourcing.ProjectionTurnResult!
-Gloaming.EventSourcing.ProjectionTurnResult.Deconstruct(out Gloaming.EventSourcing.ProjectionTurnStatus Status, out Gloaming.EventSourcing.FeedPage? Page, out System.Exception? Error) -> void
+Gloaming.EventSourcing.ProjectionTurnResult.Deconstruct(out Gloaming.EventSourcing.ProjectionTurnStatus Status, out Gloaming.EventSourcing.FeedPage? Page, out System.Exception? CleanupFailure) -> void
 Gloaming.EventSourcing.ProjectionTurnResult.Equals(Gloaming.EventSourcing.ProjectionTurnResult? other) -> bool
-Gloaming.EventSourcing.ProjectionTurnResult.Error.get -> System.Exception?
-Gloaming.EventSourcing.ProjectionTurnResult.Error.init -> void
+Gloaming.EventSourcing.ProjectionTurnResult.CleanupFailure.get -> System.Exception?
+Gloaming.EventSourcing.ProjectionTurnResult.CleanupFailure.init -> void
 Gloaming.EventSourcing.ProjectionTurnResult.Page.get -> Gloaming.EventSourcing.FeedPage?
 Gloaming.EventSourcing.ProjectionTurnResult.Page.init -> void
-Gloaming.EventSourcing.ProjectionTurnResult.ProjectionTurnResult(Gloaming.EventSourcing.ProjectionTurnStatus Status, Gloaming.EventSourcing.FeedPage? Page = null, System.Exception? Error = null) -> void
+Gloaming.EventSourcing.ProjectionTurnResult.ProjectionTurnResult(Gloaming.EventSourcing.ProjectionTurnStatus Status, Gloaming.EventSourcing.FeedPage? Page = null, System.Exception? CleanupFailure = null) -> void
 Gloaming.EventSourcing.ProjectionTurnResult.Status.get -> Gloaming.EventSourcing.ProjectionTurnStatus
 Gloaming.EventSourcing.ProjectionTurnResult.Status.init -> void
 Gloaming.EventSourcing.ProjectionTurnStatus
 Gloaming.EventSourcing.ProjectionTurnStatus.Applied = 1 -> Gloaming.EventSourcing.ProjectionTurnStatus
 Gloaming.EventSourcing.ProjectionTurnStatus.Busy = 3 -> Gloaming.EventSourcing.ProjectionTurnStatus
-Gloaming.EventSourcing.ProjectionTurnStatus.Cancelled = 5 -> Gloaming.EventSourcing.ProjectionTurnStatus
-Gloaming.EventSourcing.ProjectionTurnStatus.Failed = 4 -> Gloaming.EventSourcing.ProjectionTurnStatus
-Gloaming.EventSourcing.ProjectionTurnStatus.Indeterminate = 6 -> Gloaming.EventSourcing.ProjectionTurnStatus
 Gloaming.EventSourcing.ProjectionTurnStatus.NoWork = 2 -> Gloaming.EventSourcing.ProjectionTurnStatus
 override Gloaming.EventSourcing.ActivationResult.Equals(object? obj) -> bool
 override Gloaming.EventSourcing.ActivationResult.GetHashCode() -> int

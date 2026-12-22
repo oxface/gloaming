@@ -25,7 +25,23 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         this.scopes = scopes;
     }
 
-    /// <summary>Executes bounded fresh-scope replay/save/commit attempts and reports terminal success, conflict, cancellation or commit uncertainty.</summary>
+    /// <summary>Executes bounded fresh-scope replay/save/commit attempts and returns completion, absence or exhausted conflicts.</summary>
+    /// <remarks>
+    /// Any other failure is thrown as it occurred, after the attempt's transaction and scope are
+    /// disposed; a cleanup failure never replaces it. When nothing was committed and only cleanup
+    /// failed, that failure is thrown.
+    /// </remarks>
+    /// <param name="id">The stream to regenerate.</param>
+    /// <param name="options">The attempt budget, retry delay and unique-violation rule.</param>
+    /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
+    /// <returns>The outcome after transaction and scope cleanup.</returns>
+    /// <exception cref="OperationCanceledException">Cancellation stopped the operation before its
+    /// commit began.</exception>
+    /// <exception cref="CommitNotConfirmedException">The commit began and was not
+    /// acknowledged.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, or the scope's
+    /// context is not fresh.</exception>
+    /// <exception cref="InvalidDataException">The retained stream or state is corrupt.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(
         Guid id,
         AggregateRegenerationOptions options,
@@ -45,41 +61,24 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 "Use a supported nonnegative delay."
             );
 
-        int attempts = 0;
-        AggregateRebuildResult? capturedHead = null;
-
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            while (true)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
 
-                attempts++;
-                var (result, retryable) = await AttemptAsync(
-                    id,
-                    attempts,
-                    options.UniqueViolations,
-                    cancellationToken
-                );
+            var result = await AttemptAsync(
+                id,
+                attempt,
+                options.UniqueViolations,
+                cancellationToken
+            );
+            if (result.Status != AggregateRegenerationStatus.Conflict || attempt == maxAttempts)
+                return result;
 
-                capturedHead = result.CapturedHead;
-                if (!retryable || attempts == maxAttempts)
-                    return result;
-
-                await Task.Delay(retryDelay, cancellationToken);
-            }
-        }
-        catch (OperationCanceledException failure) when (cancellationToken.IsCancellationRequested)
-        {
-            return new(AggregateRegenerationStatus.Cancelled, attempts, capturedHead, failure);
-        }
-        catch (Exception failure)
-        {
-            return new(AggregateRegenerationStatus.Failed, attempts, capturedHead, failure);
+            await Task.Delay(retryDelay, cancellationToken);
         }
     }
 
-    private async Task<(AggregateRegenerationResult Result, bool Retryable)> AttemptAsync(
+    private async Task<AggregateRegenerationResult> AttemptAsync(
         Guid id,
         int attempt,
         IUniqueViolationClassifier? uniqueViolations,
@@ -89,11 +88,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         AsyncServiceScope? scope = null;
         IDbContextTransaction? transaction = null;
         TContext? database = null;
-        AggregateRebuildResult? capturedHead = null;
         AggregateRegenerationResult result;
-
-        bool retryable = false;
-        bool committing = false;
 
         try
         {
@@ -122,84 +117,48 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken
             );
 
-            capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
+            var capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
 
             if (capturedHead is null)
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                committing = true;
-                await transaction.CommitAsync(cancellationToken);
+                await OwnedTransaction.CommitAsync(transaction, cancellationToken);
 
                 result = new(AggregateRegenerationStatus.Completed, attempt, capturedHead, null);
             }
         }
-        catch (Exception failure)
+        catch (DbUpdateException failure) when (LostRace(failure, database, uniqueViolations))
         {
-            // The rebuild's own save lost to another writer of the stream.
-            retryable =
-                !committing
-                && failure is DbUpdateException save
-                && (
-                    uniqueViolations is null
-                        ? EventStreamConflicts.IsStreamConflict(save)
-                        : EventStreamConflicts.IsStreamConflict(save, uniqueViolations)
-                )
-                && save.Entries.All(entry => ReferenceEquals(entry.Context, database));
-
-            var status =
-                committing ? AggregateRegenerationStatus.Indeterminate
-                : retryable ? AggregateRegenerationStatus.Conflict
-                : failure is OperationCanceledException && cancellationToken.IsCancellationRequested
-                    ? AggregateRegenerationStatus.Cancelled
-                : AggregateRegenerationStatus.Failed;
-
-            result = new(status, attempt, capturedHead, failure);
+            result = new(AggregateRegenerationStatus.Conflict, attempt, null, null);
+        }
+        catch
+        {
+            // Keep the operation's failure primary if cleanup also fails.
+            await OwnedTransaction.DisposeAsync(transaction, scope);
+            throw;
         }
 
-        // Attempt both disposals, even if transaction disposal fails. Never erase a known commit.
-        Exception? cleanup = await DisposeAsync(transaction, null);
-
-        if (scope is { } createdScope)
-            cleanup = await DisposeAsync(createdScope, cleanup);
-
-        if (cleanup is not null)
+        return result with
         {
-            result = result with
-            {
-                Status =
-                    result.Status == AggregateRegenerationStatus.Conflict
-                        ? AggregateRegenerationStatus.Failed
-                        : result.Status,
-                Error = Combine(result.Error, cleanup),
-            };
-
-            retryable = false;
-        }
-
-        return (result, retryable);
+            CleanupFailure = await OwnedTransaction.CompleteAsync(
+                transaction,
+                scope,
+                committed: result.Status == AggregateRegenerationStatus.Completed
+            ),
+        };
     }
 
-    private static async Task<Exception?> DisposeAsync(
-        IAsyncDisposable? disposable,
-        Exception? previous
-    )
-    {
-        try
-        {
-            if (disposable is not null)
-                await disposable.DisposeAsync();
-
-            return previous;
-        }
-        catch (Exception failure)
-        {
-            return Combine(previous, failure);
-        }
-    }
-
-    private static Exception Combine(Exception? previous, Exception failure) =>
-        previous is null ? failure : new AggregateException(previous, failure);
+    // The rebuild's own save lost to another writer of the stream.
+    private static bool LostRace(
+        DbUpdateException failure,
+        TContext? database,
+        IUniqueViolationClassifier? uniqueViolations
+    ) =>
+        (
+            uniqueViolations is null
+                ? EventStreamConflicts.IsStreamConflict(failure)
+                : EventStreamConflicts.IsStreamConflict(failure, uniqueViolations)
+        ) && failure.Entries.All(entry => ReferenceEquals(entry.Context, database));
 }

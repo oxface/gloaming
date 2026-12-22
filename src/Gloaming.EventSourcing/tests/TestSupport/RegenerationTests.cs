@@ -33,7 +33,7 @@ public abstract class RegenerationTests(TestDatabase provider)
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.Equal(2, result.CapturedHead!.Version);
-        Assert.Null(result.Error);
+        Assert.Null(result.CleanupFailure);
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(provider, connection, id);
@@ -98,11 +98,17 @@ public abstract class RegenerationTests(TestDatabase provider)
         var error = new DbUpdateConcurrencyException("Unrelated initializer failure.");
         var native = new SaveObservation(Isolation);
         await using var container = Services(connection, native).BuildServiceProvider();
-        var result = await Executor(container, _ => throw error)
-            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
-        Assert.Same(error, result.Error);
+        int attempts = 0;
+        var thrown = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            Executor(container, _ =>
+                {
+                    attempts++;
+                    throw error;
+                })
+                .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token)
+        );
+        Assert.Same(error, thrown);
+        Assert.Equal(1, attempts);
         Assert.Empty(native.Contexts);
         await AssertCommittedAsync(provider, connection, id);
     }
@@ -154,27 +160,26 @@ public abstract class RegenerationTests(TestDatabase provider)
             ));
 
         await using var container = services.BuildServiceProvider();
-        var result = await Executor(container)
-            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
-        Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
+        int attempts = 0;
+        var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            Executor(container, _ => attempts++)
+                .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token)
+        );
+        Assert.Equal(1, attempts);
+        Assert.NotEmpty(failure.Entries);
         await AssertCommittedAsync(provider, connection, id);
     }
 
     [Fact]
-    public async Task CancellationBeforeScopeCreationHasZeroAttempts()
+    public async Task CancellationBeforeScopeCreationIsThrownWithoutAnAttempt()
     {
         await using var container = new ServiceCollection().BuildServiceProvider();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        var result = await Executor(container, _ =>
-                throw new InvalidOperationException("Must not run.")
-            )
-            .RegenerateAsync(Guid.NewGuid(), new(), cancellationToken: cancellation.Token);
-        Assert.Equal(AggregateRegenerationStatus.Cancelled, result.Status);
-        Assert.Equal(0, result.Attempts);
-        Assert.Null(result.CapturedHead);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Executor(container, _ => throw new InvalidOperationException("Must not run."))
+                .RegenerateAsync(Guid.NewGuid(), new(), cancellationToken: cancellation.Token)
+        );
     }
 
     [Fact]
@@ -205,9 +210,9 @@ public abstract class RegenerationTests(TestDatabase provider)
         );
         await retrying.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
         await cancellation.CancelAsync();
-        var result = await operation.WaitAsync(TimeSpan.FromSeconds(5), Token);
-        Assert.Equal(AggregateRegenerationStatus.Cancelled, result.Status);
-        Assert.Equal(1, result.Attempts);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            operation.WaitAsync(TimeSpan.FromSeconds(5), Token)
+        );
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(provider, connection, id, 16, 3);
@@ -227,70 +232,85 @@ public abstract class RegenerationTests(TestDatabase provider)
         Assert.Equal(AggregateRegenerationStatus.NotFound, result.Status);
         Assert.Equal(1, result.Attempts);
         Assert.Null(result.CapturedHead);
-        Assert.Null(result.Error);
+        Assert.Null(result.CleanupFailure);
         Assert.Empty(native.Contexts);
         Assert.Equal(0, transactions.Commits);
         await AssertCommittedAsync(provider, connection, id, 99);
     }
 
-    [Fact]
-    public async Task LostCommitAcknowledgmentIsIndeterminateAndIsNotRetried()
+    // Cancellation that interrupts the commit leaves the same uncertainty as a lost response.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LostCommitAcknowledgmentIsThrownAsUnconfirmedAndIsNotRetried(bool cancelled)
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
-        var transactions = new TransactionObservation { LoseAcknowledgment = true };
+        Exception loss = cancelled
+            ? new OperationCanceledException("Injected cancellation after the real commit.")
+            : new IOException("Injected acknowledgment loss after the real commit.");
+        var transactions = new TransactionObservation { AcknowledgmentLoss = loss };
         await using var container = Services(connection, transactions).BuildServiceProvider();
-        var result = await Executor(container)
-            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Indeterminate, result.Status);
-        Assert.Equal(1, result.Attempts);
-        Assert.Equal(2, result.CapturedHead!.Version);
-        Assert.IsType<IOException>(result.Error);
+        var uncertain = await Assert.ThrowsAsync<CommitNotConfirmedException>(() =>
+            Executor(container)
+                .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token)
+        );
+        Assert.Same(loss, uncertain.InnerException);
         Assert.Equal(1, transactions.Commits);
         // PostgreSQL really committed; only the acknowledgment was lost.
         await AssertCommittedAsync(provider, connection, id);
 
-        transactions.LoseAcknowledgment = false;
+        transactions.AcknowledgmentLoss = null;
         var replayed = await Executor(container)
             .RegenerateAsync(id, new(), cancellationToken: Token);
         Assert.Equal(AggregateRegenerationStatus.Completed, replayed.Status);
         await AssertCommittedAsync(provider, connection, id);
     }
 
+    // A cleanup failure is kept beside an acknowledged commit, never replaces the operation's own
+    // failure, and is thrown when the attempt committed nothing.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CleanupErrorPreservesKnownCommitOutcomeAndDoesNotRetry(bool commit)
+    [InlineData("commit")]
+    [InlineData("cancel")]
+    [InlineData("not-found")]
+    public async Task CleanupErrorPreservesTheKnownOutcomeAndDoesNotRetry(string outcome)
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var native = new SaveObservation(Isolation)
         {
-            AfterSave = commit ? null : cancellation.CancelAsync,
+            AfterSave = outcome == "cancel" ? cancellation.CancelAsync : null,
         };
         var services = Services(connection, native);
         services.AddScoped<CleanupFailure>();
         await using var container = services.BuildServiceProvider();
-        var result = await Executor(container, scope =>
-                _ = scope.GetRequiredService<CleanupFailure>()
-            )
-            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: cancellation.Token);
-        Assert.Equal(
-            commit ? AggregateRegenerationStatus.Completed : AggregateRegenerationStatus.Cancelled,
-            result.Status
-        );
-        Assert.Equal(1, result.Attempts);
-        Assert.NotNull(result.Error);
-        if (commit)
-            Assert.IsType<IOException>(result.Error);
-        else
-            Assert.Contains(Assert.IsType<AggregateException>(result.Error).InnerExceptions, item =>
-                item is IOException
+        int attempts = 0;
+        var operation = Executor(container, scope =>
+            {
+                attempts++;
+                _ = scope.GetRequiredService<CleanupFailure>();
+            })
+            .RegenerateAsync(
+                outcome == "not-found" ? Guid.NewGuid() : id,
+                new() { MaxAttempts = 3 },
+                cancellationToken: cancellation.Token
             );
+        if (outcome == "commit")
+        {
+            var result = await operation;
+            Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
+            Assert.Equal(2, result.CapturedHead!.Version);
+            Assert.IsType<IOException>(result.CleanupFailure);
+        }
+        else if (outcome == "cancel")
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
+        else
+            await Assert.ThrowsAsync<IOException>(() => operation);
 
+        Assert.Equal(1, attempts);
         AssertDisposed(native.Contexts);
-        await AssertCommittedAsync(provider, connection, id, commit ? 15 : 99);
+        await AssertCommittedAsync(provider, connection, id, outcome == "commit" ? 15 : 99);
     }
 
     [Fact]
@@ -299,10 +319,10 @@ public abstract class RegenerationTests(TestDatabase provider)
         var (connection, id) = await SeedAsync(provider);
         await using var container = Services(connection).BuildServiceProvider();
         using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-        var result = await Executor(container, _ => throw new IOException("Must not run."))
-            .RegenerateAsync(id, new(), cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.IsType<InvalidOperationException>(result.Error);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Executor(container, _ => throw new IOException("Must not run."))
+                .RegenerateAsync(id, new(), cancellationToken: Token)
+        );
     }
 
     [Theory]
@@ -352,11 +372,12 @@ public abstract class RegenerationTests(TestDatabase provider)
         await ExecuteAsync(provider, connection, SetStateVersionSql(provider, 4));
         var native = new SaveObservation(Isolation);
         await using var container = Services(connection, native).BuildServiceProvider();
-        var result = await Executor(container)
-            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
-        Assert.IsType<InvalidDataException>(result.Error);
+        int attempts = 0;
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            Executor(container, _ => attempts++)
+                .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token)
+        );
+        Assert.Equal(1, attempts);
         Assert.Empty(native.Contexts);
     }
 
@@ -381,7 +402,6 @@ public abstract class RegenerationTests(TestDatabase provider)
         Assert.Equal(2, result.Attempts);
         // The losing rebuild never returned, so no head was saved.
         Assert.Null(result.CapturedHead);
-        Assert.NotEmpty(Assert.IsType<DbUpdateConcurrencyException>(result.Error).Entries);
         Assert.Equal(2, native.Contexts.Distinct().Count());
         AssertDisposed(native.Contexts);
 
@@ -430,10 +450,7 @@ public abstract class RegenerationTests(TestDatabase provider)
                 cancellationToken: Token
             );
 
-        Assert.True(
-            result.Status == AggregateRegenerationStatus.Completed,
-            $"{result.Status} after {result.Attempts} attempts: {(result.Error is null ? "no error" : Chain(result.Error))}"
-        );
+        Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(2, result.Attempts);
         await AssertCommittedAsync(provider, connection, id);
     }
@@ -460,22 +477,25 @@ public abstract class RegenerationTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task FailedScopeInitializationDisposesBeforeReturningFailure()
+    public async Task FailedScopeInitializationDisposesBeforeThrowingTheFailure()
     {
         var services = new ServiceCollection();
         services.AddScoped<ScopeProbe>();
         await using var container = services.BuildServiceProvider();
         ScopeProbe? probe = null;
         var error = new InvalidOperationException("Injected scope establishment failure.");
-        var result = await Executor(container, scope =>
-            {
-                probe = scope.GetRequiredService<ScopeProbe>();
-                throw error;
-            })
-            .RegenerateAsync(Guid.NewGuid(), new() { MaxAttempts = 3 }, Token);
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
-        Assert.Same(error, result.Error);
+        int attempts = 0;
+        var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Executor(container, scope =>
+                {
+                    attempts++;
+                    probe = scope.GetRequiredService<ScopeProbe>();
+                    throw error;
+                })
+                .RegenerateAsync(Guid.NewGuid(), new() { MaxAttempts = 3 }, Token)
+        );
+        Assert.Same(error, thrown);
+        Assert.Equal(1, attempts);
         Assert.True(Assert.IsType<ScopeProbe>(probe).Disposed);
     }
 
@@ -631,7 +651,7 @@ public abstract class RegenerationTests(TestDatabase provider)
 
     private sealed class TransactionObservation : DbTransactionInterceptor
     {
-        internal bool LoseAcknowledgment { get; set; }
+        internal Exception? AcknowledgmentLoss { get; set; }
         internal int Commits { get; private set; }
 
         public override Task TransactionCommittedAsync(
@@ -641,9 +661,7 @@ public abstract class RegenerationTests(TestDatabase provider)
         )
         {
             Commits++;
-            return LoseAcknowledgment
-                ? throw new IOException("Injected acknowledgment loss after the real commit.")
-                : Task.CompletedTask;
+            return AcknowledgmentLoss is { } loss ? Task.FromException(loss) : Task.CompletedTask;
         }
     }
 }

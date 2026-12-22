@@ -39,8 +39,10 @@ context's save and reads no output back. It checks only the change tracker, whic
 so that a save left with a staged insert or update pending or detached, or a staged deletion
 pending, cannot advance the checkpoint silently. A stored read would guard only against the
 consumer's own code ([library test](../conventions/library-design.md#library-test), question 3).
-Unacknowledged commit yields Indeterminate without automatic callback retry; fresh retained state
-determines recovery. Poison input stops progress. Cleanup diagnostics preserve known commits.
+The runner returns a turn's or activation's outcome and throws failures and cancellation after
+cleanup. An unacknowledged commit throws `CommitNotConfirmedException` without automatic callback
+retry; fresh retained state determines recovery. Poison input stops progress. A cleanup failure
+never hides an acknowledged commit, whose result carries it.
 
 Activation fences writers and verifies catch-up before changing an expected active pointer.
 Already active is an idempotent observation despite subsequent lag. Consumers qualify output
