@@ -313,6 +313,102 @@ public abstract class RegenerationTests(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id, outcome == "commit" ? 15 : 99);
     }
 
+    // The same lost race with and without a cleanup failure: only a clean attempt is retried.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACleanupFailureEndsTheRetriesOfALostRace(bool cleanupFails)
+    {
+        var (connection, id) = await SeedAsync(provider);
+        if (provider.SingleWriter)
+        {
+            await AssertUnopposedAsync(connection, id);
+            return;
+        }
+
+        int writes = 0;
+        var native = new SaveObservation(Isolation)
+        {
+            BeforeSave = async () =>
+            {
+                if (writes++ == 0)
+                    await MoveAsync(connection, id);
+            },
+        };
+        var services = Services(connection, native);
+        services.AddScoped<CleanupFailure>();
+        await using var container = services.BuildServiceProvider();
+        int attempts = 0;
+        var operation = Executor(container, scope =>
+            {
+                attempts++;
+                if (cleanupFails)
+                    _ = scope.GetRequiredService<CleanupFailure>();
+            })
+            .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
+        if (cleanupFails)
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() => operation);
+            Assert.Equal("Injected scope cleanup failure.", failure.Message);
+        }
+        else
+            Assert.Equal(AggregateRegenerationStatus.Completed, (await operation).Status);
+
+        Assert.Equal(cleanupFails ? 1 : 2, attempts);
+        AssertDisposed(native.Contexts);
+        await AssertCommittedAsync(provider, connection, id, 16, 3);
+    }
+
+    // The rebuild ends without observing the token. Cancellation is still thrown, after a cleanup
+    // whose own failure stays secondary.
+    [Theory]
+    [InlineData("not-found")]
+    [InlineData("conflict")]
+    public async Task CancellationBeforeAnUncommittedOutcomeIsThrownAfterCleanup(string outcome)
+    {
+        var (connection, id) = await SeedAsync(provider);
+        bool conflict = outcome == "conflict";
+        if (conflict && provider.SingleWriter)
+        {
+            await AssertUnopposedAsync(connection, id);
+            return;
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var native = new SaveObservation(Isolation)
+        {
+            BeforeSave = () => MoveAsync(connection, id),
+            AfterFailure = cancellation.Cancel,
+        };
+        var transactions = new TransactionObservation();
+        var services = Services(connection, native, transactions);
+        services.AddScoped<CleanupFailure>();
+        if (!conflict)
+            services.AddScoped<IAggregateRebuilder<Ledger>>(_ => new DelegateRebuilder(
+                async (_, _) =>
+                {
+                    await cancellation.CancelAsync();
+                    return null;
+                }
+            ));
+
+        await using var container = services.BuildServiceProvider();
+        LedgerDatabase? captured = null;
+        var thrown = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Executor(container, scope =>
+                {
+                    _ = scope.GetRequiredService<CleanupFailure>();
+                    captured = scope.GetRequiredService<LedgerDatabase>();
+                })
+                .RegenerateAsync(id, new(), cancellationToken: cancellation.Token)
+        );
+        Assert.Equal(cancellation.Token, thrown.CancellationToken);
+        Assert.Equal(conflict ? 1 : 0, native.Contexts.Count);
+        Assert.Equal(0, transactions.Commits);
+        AssertDisposed([captured!]);
+        await AssertCommittedAsync(provider, connection, id, conflict ? 16 : 15, conflict ? 3 : 2);
+    }
+
     [Fact]
     public async Task AmbientTransactionIsRejectedBeforeConsumerInitialization()
     {
@@ -617,6 +713,7 @@ public abstract class RegenerationTests(TestDatabase provider)
     {
         public Func<Task>? BeforeSave { get; init; }
         public Func<Task>? AfterSave { get; init; }
+        public Action? AfterFailure { get; init; }
         public List<DbContext> Contexts { get; } = [];
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -626,6 +723,10 @@ public abstract class RegenerationTests(TestDatabase provider)
         )
         {
             Contexts.Add(eventData.Context!);
+            // EF raises this event, not the interceptor's SaveChangesFailed, for a lost update.
+            if (AfterFailure is not null)
+                eventData.Context!.SaveChangesFailed += (_, _) => AfterFailure();
+
             Assert.Equal(
                 isolation,
                 eventData.Context!.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel

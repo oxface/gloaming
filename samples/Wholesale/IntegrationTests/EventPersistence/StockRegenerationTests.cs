@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
@@ -186,6 +187,53 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
             Assert.Equal((3L + writes, 5m + writes), await ReadAsync(connection));
         }
+    }
+
+    // The library's RegenerationTests prove when each exception is thrown; this case proves what the
+    // command makes of it. Cancellation that interrupts the commit is not `cancelled`: the repair
+    // may be durable, and here it is.
+    [Theory]
+    [InlineData("commit-io", 4, "indeterminate", "IOException")]
+    [InlineData("commit-cancelled", 4, "indeterminate", "cancellation")]
+    [InlineData("save-cancelled", 130, "cancelled", "cancellation")]
+    public async Task UnconfirmedCommitIsReportedApartFromCancellationBeforeIt(
+        string interruption,
+        int exit,
+        string outcome,
+        string reason
+    )
+    {
+        string connection = await SeedAsync();
+        await SqlAsync(
+            connection,
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+        );
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        IInterceptor interceptor =
+            interruption == "save-cancelled"
+                ? new CancelAfterSave(cancellation)
+                : new LostCommitResponse(interruption == "commit-cancelled" ? cancellation : null);
+        await using var provider = Maintenance(connection, interceptor);
+        using var output = new StringWriter();
+        Assert.Equal(exit, await RunAsync(provider, output, cancellation.Token));
+
+        var report = Report(output);
+        Assert.Equal(outcome, report.GetProperty("outcome").GetString());
+        Assert.Equal(reason, report.GetProperty("reason").GetString());
+        Assert.Equal(JsonValueKind.Null, report.GetProperty("attempts").ValueKind);
+        Assert.Equal(JsonValueKind.Null, report.GetProperty("version").ValueKind);
+        Assert.DoesNotContain("Injected", output.ToString(), StringComparison.Ordinal);
+        Assert.Equal(
+            exit == 130,
+            await ScalarAsync(
+                connection,
+                "SELECT state::text FROM inventory.stock_position_current"
+            ) == "[]"
+        );
+
+        await using var restarted = Maintenance(connection);
+        Assert.Equal(0, await RunAsync(restarted, new StringWriter()));
+        Assert.Equal((3L, 5m), await ReadAsync(connection));
     }
 
     [Theory]
@@ -614,6 +662,39 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Disposed = true;
             if (cleanupFails)
                 throw new IOException("Injected initializer cleanup failure.");
+        }
+    }
+
+    // The commit reached the server; only its acknowledgment is lost, or interrupted when a source
+    // is given.
+    private sealed class LostCommitResponse(CancellationTokenSource? cancellation)
+        : DbTransactionInterceptor
+    {
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction,
+            TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (cancellation is null)
+                throw new IOException("Injected acknowledgment loss.");
+
+            await cancellation.CancelAsync();
+            throw new OperationCanceledException("Injected cancellation.", cancellation.Token);
+        }
+    }
+
+    private sealed class CancelAfterSave(CancellationTokenSource cancellation)
+        : SaveChangesInterceptor
+    {
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await cancellation.CancelAsync();
+            return result;
         }
     }
 

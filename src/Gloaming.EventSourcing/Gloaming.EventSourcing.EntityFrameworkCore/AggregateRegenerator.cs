@@ -36,7 +36,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
     /// <returns>The outcome after transaction and scope cleanup.</returns>
     /// <exception cref="OperationCanceledException">Cancellation stopped the operation before its
-    /// commit began.</exception>
+    /// commit began, or was requested before a rebuild that commits nothing had ended.</exception>
     /// <exception cref="CommitNotConfirmedException">The commit began and was not
     /// acknowledged.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the scope's
@@ -87,7 +87,6 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     {
         AsyncServiceScope? scope = null;
         IDbContextTransaction? transaction = null;
-        TContext? database = null;
         AggregateRegenerationResult result;
 
         try
@@ -99,7 +98,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
 
             scope = scopes.CreateAsyncScope();
 
-            database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
+            var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
             var rebuilder = scope.Value.ServiceProvider.GetRequiredService<
                 IAggregateRebuilder<TAggregate>
             >();
@@ -117,21 +116,30 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 cancellationToken
             );
 
-            var capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
+            AggregateRebuildResult? capturedHead = null;
+            bool lostRace = false;
+            try
+            {
+                capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
+            }
+            catch (DbUpdateException failure) when (LostRace(failure, database, uniqueViolations))
+            {
+                lostRace = true;
+            }
 
-            if (capturedHead is null)
+            // The rebuild can end without observing the token, whatever its outcome.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (lostRace)
+                result = new(AggregateRegenerationStatus.Conflict, attempt, null, null);
+            else if (capturedHead is null)
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 await OwnedTransaction.CommitAsync(transaction, cancellationToken);
 
                 result = new(AggregateRegenerationStatus.Completed, attempt, capturedHead, null);
             }
-        }
-        catch (DbUpdateException failure) when (LostRace(failure, database, uniqueViolations))
-        {
-            result = new(AggregateRegenerationStatus.Conflict, attempt, null, null);
         }
         catch
         {
@@ -153,7 +161,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     // The rebuild's own save lost to another writer of the stream.
     private static bool LostRace(
         DbUpdateException failure,
-        TContext? database,
+        TContext database,
         IUniqueViolationClassifier? uniqueViolations
     ) =>
         (

@@ -1,10 +1,12 @@
 using System.Data.Common;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.EventSourcing.FeedProof;
 using Gloaming.EventSourcing.Sqlite;
 using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
@@ -238,6 +240,95 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(ProjectionTurnStatus.Applied, (await turn).Status);
         await harness.LedgerAsync(connection, 2, 5);
         Assert.Equal(2, await harness.CountAsync(connection, harness.Table("ledger")));
+    }
+
+    // Cancellation requested as the last read of an idle turn or a repeated activation ends is
+    // thrown, not lost behind an ordinary outcome. The runner's check is the same on every
+    // database; SQLite's statement hook makes the moment exact.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationDuringTheLastReadOfAnUncommittedOutcomeIsThrown(bool activation)
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var services = harness.Services(connection);
+        Assert.Equal("Applied", await RunAsync(harness.Runner(services), false, Token));
+        Assert.Equal("Activated", await RunAsync(harness.Runner(services), true, Token));
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var read = new StatementEnd(
+            activation ? "projection_active" : "feed_entries",
+            cancellation.Cancel
+        );
+        await using (var observed = harness.Services(connection, read))
+        {
+            var thrown = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                RunAsync(harness.Runner(observed), activation, cancellation.Token)
+            );
+            Assert.Equal(cancellation.Token, thrown.CancellationToken);
+        }
+
+        Assert.Equal(1, read.Calls);
+        Assert.Equal(
+            activation ? "AlreadyActive" : "NoWork",
+            await RunAsync(harness.Runner(services), activation, Token)
+        );
+
+        static async Task<string> RunAsync(
+            ProjectionRunner<Views> runner,
+            bool activation,
+            CancellationToken token
+        ) =>
+            activation
+                ? (await runner.ActivateAsync("ledger", "v1", null, token)).Status.ToString()
+                : (
+                    await runner.ProjectNextAsync(Ledger(), LedgerProjection, Limits, token)
+                ).Status.ToString();
+    }
+
+    // Calls back when SQLite finishes a statement that names the table.
+    private sealed class StatementEnd(string table, Action ended) : DbConnectionInterceptor
+    {
+        internal int Calls { get; private set; }
+
+        public override Task ConnectionOpenedAsync(
+            DbConnection connection,
+            ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default
+        )
+        {
+            SQLitePCL.raw.sqlite3_profile(
+                ((SqliteConnection)connection).Handle,
+                (SQLitePCL.strdelegate_profile)(
+                    (_, statement, _) =>
+                    {
+                        if (!statement.Contains(table, StringComparison.Ordinal))
+                            return;
+
+                        Calls++;
+                        ended();
+                    }
+                ),
+                null
+            );
+            return Task.CompletedTask;
+        }
+
+        public override ValueTask<InterceptionResult> ConnectionClosingAsync(
+            DbConnection connection,
+            ConnectionEventData eventData,
+            InterceptionResult result
+        )
+        {
+            // The driver pools the native connection.
+            SQLitePCL.raw.sqlite3_profile(
+                ((SqliteConnection)connection).Handle,
+                (SQLitePCL.strdelegate_profile?)null,
+                null
+            );
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Fact]
