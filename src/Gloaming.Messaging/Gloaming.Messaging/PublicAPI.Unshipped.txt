@@ -236,6 +236,7 @@ Gloaming.Messaging.IOutboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.Outbox
 Gloaming.Messaging.MessagingFailureCodes
 Gloaming.Messaging.MessagingFailureRules
 Gloaming.Messaging.MessagingInstrumentation
+Gloaming.Messaging.MessagingServiceCollectionExtensions
 Gloaming.Messaging.MessagingStorageRules
 Gloaming.Messaging.OutboxBacklogSnapshot
 Gloaming.Messaging.OutboxBacklogSnapshot.<Clone>$() -> Gloaming.Messaging.OutboxBacklogSnapshot!
@@ -591,6 +592,9 @@ static Gloaming.Messaging.InboxProcessingOptions.operator !=(Gloaming.Messaging.
 static Gloaming.Messaging.InboxProcessingOptions.operator ==(Gloaming.Messaging.InboxProcessingOptions? left, Gloaming.Messaging.InboxProcessingOptions? right) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitsRetryDelay(System.TimeSpan delay) -> bool
 static Gloaming.Messaging.MessagingFailureRules.AdmitCode(string? code, string! paramName) -> void
+static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddInboxHandler<TStore, THandler>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! subscriptionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.MessagingServiceCollectionExtensions.AddOutboxFailurePolicy<TStore, TPolicy>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.MessagingStorageRules.AdmitDispatchOptions(Gloaming.Messaging.OutboxDispatchOptions! options) -> Gloaming.Messaging.OutboxDispatchOptions!
 static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! paramName) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingOptions(Gloaming.Messaging.InboxProcessingOptions! options) -> void

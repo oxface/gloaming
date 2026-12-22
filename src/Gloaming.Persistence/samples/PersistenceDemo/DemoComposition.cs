@@ -16,13 +16,7 @@ public static class DemoComposition
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddScoped<ITenantContextInitializer>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
+        services.AddTenantContext();
         // The save coordinator runs each context's tenant guard on every save.
         services.AddTenantOwnershipValidation<InventoryDbContext>();
         services.AddTenantOwnershipValidation<SalesDbContext>();

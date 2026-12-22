@@ -7,7 +7,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 
 | Package | Responsibility and dependencies |
 | --- | --- |
-| [Gloaming.Tenancy](Gloaming.Tenancy/README.md) | Package-free selected-tenant/tenantless values, single-assignment operation accessor and explicit tenant requirement. |
+| [Gloaming.Tenancy](Gloaming.Tenancy/README.md) | Package-free selected-tenant/tenantless values, single-assignment operation accessor with its DI registration, and explicit tenant requirement. |
 | [Gloaming.Tenancy.AspNetCore](Gloaming.Tenancy.AspNetCore/README.md) | References only the core and native ASP.NET Core; optional route/subdomain candidate utilities and post-authorization establishment. |
 
 Each package README states its setup, errors, consumer obligations and what it does not support.

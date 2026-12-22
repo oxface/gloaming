@@ -7,7 +7,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 
 | Package | Responsibility and dependencies |
 | --- | --- |
-| [Gloaming.ActorIdentity](Gloaming.ActorIdentity/README.md) | Package-free identity values, single-assignment operation accessor and explicit identified-actor check. |
+| [Gloaming.ActorIdentity](Gloaming.ActorIdentity/README.md) | Package-free identity values, single-assignment operation accessor with its DI registration, and explicit identified-actor check. |
 | [Gloaming.ActorIdentity.AspNetCore](Gloaming.ActorIdentity.AspNetCore/README.md) | References only the core and native ASP.NET Core; establishes identity after policy authentication and before consumer authorization handlers. |
 
 Each package README states its setup, errors, consumer obligations and what it does not support.

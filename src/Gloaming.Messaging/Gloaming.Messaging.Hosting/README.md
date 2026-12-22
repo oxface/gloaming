@@ -1,11 +1,12 @@
 # Optional messaging worker hosting
 
 `Gloaming.Messaging.Hosting` provides explicitly selected sequential workers around the callable
-roles in [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts), and the DI
-registration of keyed inbox handlers and of each store's failure policies. It depends on that
+roles in [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). It depends on that
 package and native DI, Hosting and Logging abstractions. It has no EF, provider, transport,
-workflow, application-module or schema-discovery dependency. Enqueue-only applications and
-callers supplying their own execution loop do not need it.
+workflow, application-module or schema-discovery dependency. Only the host that runs a worker
+references it: modules register their handlers and failure policies with
+[Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts), and enqueue-only
+applications and callers supplying their own execution loop do not need it.
 
 ## Select a worker
 
@@ -41,14 +42,11 @@ the step threw in. The worker never runs the step or the commit a second time. A
 EF begins the transaction on a connection its scope owns, ReadCommitted on PostgreSQL and SQL
 Server; see [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts).
 
-`AddInboxHandler<TStore,THandler>(subscriptionKey)`,
-`AddInboxFailurePolicy<TStore,TPolicy>()` and
-`AddOutboxFailurePolicy<TStore,TPolicy>()` register scoped consumer code; a second registration
-for the same store, or for a handler the same store and subscription, throws
-`InvalidOperationException`. The inbox worker resolves the subscription's keyed handler and
-passes it to the processing step. A processor resolves its store's one inbox failure policy,
-which branches on `InboxFailure.SubscriptionKey` when the store has several subscriptions, and a
-dispatcher its store's outbox policy.
+The inbox worker resolves the subscription's keyed handler, which
+[`AddInboxHandler<TStore,THandler>(subscriptionKey)`](../Gloaming.Messaging/README.md#role-contracts)
+registers, and passes it to the processing step. The storage package's processor registration
+resolves the store's one inbox failure policy, which branches on `InboxFailure.SubscriptionKey`
+when the store has several subscriptions, and its dispatcher registration the outbox policy.
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults. A worker
@@ -127,8 +125,8 @@ consumer host responsibilities. See [process recovery](../docs/worker-recovery.m
 
 ## Adoption and proofs
 
-The worker, options and registration types are in the `Gloaming.Messaging.Hosting` namespace,
-which native logger categories follow.
+The worker and options types are in the `Gloaming.Messaging.Hosting` namespace, which native
+logger categories follow.
 
 Executable hosts include [the worker example](../samples/Delivery/README.md) and
 [Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup

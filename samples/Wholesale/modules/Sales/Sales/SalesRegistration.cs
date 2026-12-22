@@ -1,8 +1,6 @@
-using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
@@ -101,13 +99,6 @@ public static class SalesRegistration
 
     private static void RegisterMessaging(IServiceCollection services)
     {
-        services.TryAddScoped<ActorContextAccessor>();
-        services.TryAddScoped<IActorContextAccessor>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
-        services.TryAddScoped<IActorContextInitializer>(provider =>
-            provider.GetRequiredService<ActorContextAccessor>()
-        );
         services.AddPostgresOutbox<SalesDbContext>(SalesDbContext.Outbox);
         services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
         // Reservation and stock-issue features share the module's one processor; a second
