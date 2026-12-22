@@ -1,8 +1,6 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Matching;
-using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.Options;
 
 namespace Gloaming.Tenancy.AspNetCore;
@@ -10,10 +8,6 @@ namespace Gloaming.Tenancy.AspNetCore;
 /// <summary>Fails routing when a selected endpoint would run without tenant establishment.</summary>
 internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpointSelectorPolicy
 {
-    // Native routing executes short-circuit endpoints when their metadata type is
-    // present. Learn the type(s) through the public ShortCircuit() convention. A framework that
-    // adds no recognizable marker would make short-circuiting undetectable, so fail at startup.
-    private readonly Type[] _shortCircuitMetadataTypes = DiscoverShortCircuitMetadataTypes();
     private readonly TenantRequirement _defaultRequirement;
 
     public TenantEstablishmentMatcherPolicy(IOptions<HttpTenantContextOptions> options)
@@ -77,55 +71,9 @@ internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpoin
         endpoint.Metadata.GetMetadata<TenantRequirementAttribute>()?.Requirement
         ?? _defaultRequirement;
 
-    // An endpoint short-circuits when it carries every metadata type ShortCircuit() adds; a
-    // single shared type cannot misclassify ordinary endpoints. No allocation per request.
-    private bool IsShortCircuit(Endpoint endpoint)
-    {
-        foreach (Type marker in _shortCircuitMetadataTypes)
-        {
-            bool present = false;
-            foreach (object metadata in endpoint.Metadata)
-            {
-                if (metadata.GetType() == marker)
-                {
-                    present = true;
-                    break;
-                }
-            }
-
-            if (!present)
-                return false;
-        }
-
-        return true;
-    }
-
-    private static Type[] DiscoverShortCircuitMetadataTypes()
-    {
-        var capture = new MetadataCapture();
-        capture.ShortCircuit();
-        var types = capture.Metadata.Select(metadata => metadata.GetType()).Distinct().ToArray();
-        if (types.Length == 0)
-            throw new InvalidOperationException(
-                "ShortCircuit() added no endpoint metadata, so tenancy cannot detect "
-                    + "short-circuit endpoints with this ASP.NET Core version."
-            );
-
-        return types;
-    }
-
-    private sealed class MetadataCapture : IEndpointConventionBuilder
-    {
-        private readonly RouteEndpointBuilder _builder = new(
-            requestDelegate: null,
-            RoutePatternFactory.Parse("/"),
-            order: 0
-        );
-
-        internal IList<object> Metadata => _builder.Metadata;
-
-        public void Add(Action<EndpointBuilder> convention) => convention(_builder);
-    }
+    // Routing itself executes an endpoint with this metadata, before the middleware runs.
+    private static bool IsShortCircuit(Endpoint endpoint) =>
+        endpoint.Metadata.GetMetadata<IShortCircuitMetadata>() is not null;
 }
 
 /// <summary>Request feature present while the pipeline downstream of tenant establishment runs.</summary>

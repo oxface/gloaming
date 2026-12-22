@@ -270,6 +270,20 @@ public sealed class PipelineOrderTests
         Assert.Equal(1, observations.EndpointCalls[path]);
     }
 
+    // Routing short-circuits on the interface, whichever type implements it.
+    [Fact]
+    public async Task RequiredEndpoint_WithACustomShortCircuitMetadataType_IsRejectedBeforeExecution()
+    {
+        var observations = new RequestObservations();
+        await using var app = await StartAsync(observations, Ordered);
+        using var client = app.GetTestClient();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.GetAsync("/short/own-metadata", TestContext.Current.CancellationToken)
+        );
+        Assert.Empty(observations.MappingCalls);
+        Assert.Empty(observations.EndpointCalls);
+    }
+
     [Fact]
     public async Task RequiredShortCircuitPrefixIsRejectedBeforeReturningItsStatus()
     {
@@ -298,6 +312,11 @@ public sealed class PipelineOrderTests
         );
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Empty(observations.MappingCalls);
+    }
+
+    private sealed class OwnShortCircuit : IShortCircuitMetadata
+    {
+        public int? StatusCode => null;
     }
 
     private static void Ordered(WebApplication app)
@@ -401,6 +420,7 @@ public sealed class PipelineOrderTests
         app.MapGet("/short/default/{workspace?}", Unpublished).ShortCircuit();
         app.MapGet("/short/required/{workspace?}", Unpublished).RequireTenant().ShortCircuit();
         app.MapGet("/short/tenantless", Unpublished).AllowTenantless().ShortCircuit();
+        app.MapGet("/short/own-metadata", Unpublished).WithMetadata(new OwnShortCircuit());
         app.MapShortCircuit(StatusCodes.Status204NoContent, "/short-prefix/required");
         app.MapShortCircuit(StatusCodes.Status204NoContent, "/short-prefix/tenantless")
             .AllowTenantless();

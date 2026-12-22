@@ -83,7 +83,8 @@ case tenant reads still fail because no tenant is published, but endpoint code t
 tenant runs without admission. Endpoint selection that bypasses routing, such as a direct
 `SetEndpoint()` call, is likewise outside the policy.
 
-The routing guard learns what `ShortCircuit()` adds from the native convention. The
+The routing guard recognizes a short-circuit endpoint as routing does, by its
+`IShortCircuitMetadata`, whichever type implements that interface. The
 [pipeline tests](../tests/TenancyAspNetCore.Tests/PipelineOrderTests.cs) check the behavior of both
 native short-circuit APIs; rerun them when upgrading ASP.NET Core.
 
