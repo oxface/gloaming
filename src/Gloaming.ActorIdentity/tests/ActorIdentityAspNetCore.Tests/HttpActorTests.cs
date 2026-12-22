@@ -6,7 +6,7 @@ namespace Gloaming.ActorIdentity.AspNetCore.Tests;
 public sealed class HttpActorTests
 {
     [Fact]
-    public async Task NativeCookieMapsToApplicationActorExactlyOnce()
+    public async Task CookieUser_WithAWrappedCustomEvaluator_IsMappedToTheApplicationActorOnce()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
@@ -29,7 +29,7 @@ public sealed class HttpActorTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task PolicyFreePublicRequestsRetainAuthenticatedIdentityAndDeliberateAnonymity()
+    public async Task PublicRequest_WithoutAPolicy_KeepsTheAuthenticatedActorOrExplicitAnonymity()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations, fallbackPolicy: false);
@@ -47,7 +47,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task AnonymousAndUnmatchedRequestsDoNotConstructTheResolver()
+    public async Task Resolver_ForAnonymousRequestsMatchedOrNot_IsNotConstructed()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations, fallbackPolicy: false);
@@ -68,7 +68,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task DefaultAndFallbackChallengesDoNotInvokeBusinessWorkOrTheResolver()
+    public async Task ChallengedRequest_ByTheDefaultOrFallbackPolicy_RunsNeitherResolverNorEndpoint()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -90,7 +90,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task AnonymousMetadataAndPermissiveNamedPolicyObserveExplicitAnonymity()
+    public async Task AnonymousRequest_OnAllowAnonymousOrAPermissivePolicy_SeesExplicitAnonymity()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -119,7 +119,9 @@ public sealed class HttpActorTests
     [Theory]
     [InlineData("/selected")]
     [InlineData("/selected-controller")]
-    public async Task PolicySelectedIdentityIsAvailableToAuthorizationAndTheEndpoint(string path)
+    public async Task PolicySelectedActor_OnAProtectedEndpoint_IsSeenByAuthorizationAndTheEndpoint(
+        string path
+    )
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -140,7 +142,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task FailedSelectedSchemeDoesNotRetainTheDefaultCookiesActor()
+    public async Task FailedSelectedScheme_WithAValidDefaultCookie_ChallengesWithoutTheCookieUsersActor()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -161,7 +163,7 @@ public sealed class HttpActorTests
     [InlineData("/protected", "unknown")]
     [InlineData("/public", "unknown")]
     [InlineData("/public", "anonymous-output")]
-    public async Task MappingFailuresStopExecutionAndLetTheConsumerChooseTheResponse(
+    public async Task UnmappedOrAnonymousResult_ForAnAuthenticatedUser_IsRejectedBeforeTheEndpoint(
         string path,
         string subject
     )
@@ -179,7 +181,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task MappedActorPresenceDoesNotGrantPermission()
+    public async Task MappedActor_WithoutTheRequiredClaim_IsStillForbidden()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -196,7 +198,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task OverlappingRequestsAndFollowingAnonymousWorkKeepSeparateContexts()
+    public async Task OverlappingAndLaterRequests_OnOneHost_EachGetTheirOwnActorContext()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -225,7 +227,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task CancelingAnAwaitingResolverPublishesNothingAndAFreshRequestSucceeds()
+    public async Task CancelledRequest_DuringResolution_PublishesNoActorAndRunsNoEndpoint()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);
@@ -250,7 +252,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task AChangedPrincipalCannotReuseAnEstablishedActor()
+    public async Task ReplacedPrincipal_AfterEstablishment_IsRejectedBeforeTheEndpoint()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
@@ -266,7 +268,7 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task ConsumerSuppliedSystemActorAndInitiatorArePreserved()
+    public async Task SystemActorAndInitiator_FromTheResolver_ArePreserved()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations);

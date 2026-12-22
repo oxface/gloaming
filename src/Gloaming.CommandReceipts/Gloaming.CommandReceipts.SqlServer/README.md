@@ -3,8 +3,9 @@
 Logical-command receipts on SQL Server over the caller's Microsoft.Data.SqlClient transaction.
 The [family contract](../README.md) states the operation, identity, retention, authorization and
 deployment obligations; this page adds what is specific to SQL Server. The package references
-`Gloaming.CommandReceipts`, Microsoft.Data.SqlClient and, because SqlClient 8.0.0 asks for a
-version with a known advisory, the fixed `Microsoft.Bcl.Cryptography`. It references no EF.
+only `Gloaming.CommandReceipts`: it uses the base ADO.NET types, and the caller's
+`Microsoft.Data.SqlClient` connection supplies the driver, so your project references SqlClient
+itself. It references no EF.
 
 ## Setup
 

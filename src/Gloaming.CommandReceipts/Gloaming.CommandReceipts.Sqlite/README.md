@@ -2,8 +2,9 @@
 
 Logical-command receipts on SQLite over the caller's Microsoft.Data.Sqlite transaction. The
 [family contract](../README.md) states the operation, identity, retention, authorization and
-deployment obligations; this page adds what is specific to SQLite. The package references
-`Gloaming.CommandReceipts` and Microsoft.Data.Sqlite, and no EF.
+deployment obligations; this page adds what is specific to SQLite. The package references only
+`Gloaming.CommandReceipts`: it uses the base ADO.NET types, and the caller's connection supplies
+the driver, so your project references `Microsoft.Data.Sqlite` itself. It references no EF.
 
 ## Setup
 

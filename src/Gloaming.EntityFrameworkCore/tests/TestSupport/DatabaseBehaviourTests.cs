@@ -19,9 +19,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TheCoordinatorRunsTheCapabilityOnTheSavedProposalBeforeTheWrite(
-        bool synchronous
-    )
+    public async Task Capability_OnSave_SeesTheProposedRowBeforeItIsWritten(bool synchronous)
     {
         string connection = await ProbeDatabase.CreateAsync(provider, Token);
         var guard = new ProbeGuard();
@@ -40,7 +38,9 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ARefusingCapabilityWritesNothingAndTheTransactionStaysUsable(bool synchronous)
+    public async Task Save_RejectedByACapability_WritesNothingAndKeepsTheTransactionUsable(
+        bool synchronous
+    )
     {
         string connection = await ProbeDatabase.CreateAsync(provider, Token);
         var guard = new ProbeGuard();
@@ -80,7 +80,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [InlineData(ParticipationTransaction.Pinned)]
     [InlineData(ParticipationTransaction.Native)]
     [InlineData(ParticipationTransaction.NativeReadCommitted)]
-    public async Task AnActiveNativeTransactionMeetsTheRequirementsItsIsolationAllows(
+    public async Task ActiveTransaction_BegunAtReadCommitted_MeetsTheRequirementsItsIsolationAllows(
         ParticipationTransaction requirement
     )
     {
@@ -109,7 +109,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [InlineData("rollback")]
     [InlineData("dispose")]
     [InlineData("close")]
-    public async Task ANativelyEndedTransactionMeetsNoRequirement(string ending)
+    public async Task NativelyEndedTransaction_StillCurrentInEf_MeetsNoRequirement(string ending)
     {
         string connection = await ProbeDatabase.CreateAsync(provider, Token);
         await using var database = ProbeDatabase.Plain(provider, connection);
@@ -140,7 +140,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AStoredReadMatchesASavedRowAndRejectsOneTheDatabaseNoLongerHolds(
+    public async Task StoredParticipant_OnItsStoredRead_IsAcceptedOnlyIfTheSelectedValuesAreStored(
         bool keyAndGenerated
     )
     {

@@ -18,6 +18,9 @@
     <RepositoryUrl>https://github.com/oxface/gloaming</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <!-- A shipped package answers for the packages it declares; its consumer's restore decides the
+         transitive ones. Tests and samples keep the default mode, which audits the whole graph. -->
+    <NuGetAuditMode>direct</NuGetAuditMode>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <!-- Packaged README links resolve against this version's release tag. -->

@@ -10,7 +10,7 @@ public sealed class PartitionedRecordsTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]
-    public void RequireKeyRejectsAMissingKey(string? value)
+    public void StorageKey_NullOrBlank_IsRejected(string? value)
     {
         var failure = Assert.ThrowsAny<ArgumentException>(() =>
             PartitionedRecords.RequireKey(value!, "key")
@@ -19,7 +19,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void RequireKeyAcceptsTheBoundAndRejectsOneMore()
+    public void StorageKey_AtTheLimitOrOneOver_IsAcceptedOnlyAtTheLimit()
     {
         PartitionedRecords.RequireKey(new string('k', PartitionedRecords.MaxKeyLength), "key");
 
@@ -36,7 +36,7 @@ public sealed class PartitionedRecordsTests
     [Theory]
     [InlineData(EntityState.Modified)]
     [InlineData(EntityState.Deleted)]
-    public void TrackedChangesToARetainedRecordAreRejected(EntityState state)
+    public void PartitionedRecord_ModifiedOrDeleted_IsRejected(EntityState state)
     {
         using var database = Context();
         database.Entry(new Retained { Id = 1, PartitionKey = "alpha" }).State = state;
@@ -46,7 +46,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void AnInsertIntoAnotherPartitionIsRejected()
+    public void Insert_IntoAnotherPartition_IsRejected()
     {
         using var database = Context();
         database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
@@ -57,7 +57,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void ThePartitionIsResolvedOnceAndOnlyForInserts()
+    public void PartitionSelector_OnSave_IsCalledOnceAndOnlyWhenTheSaveInserts()
     {
         using var database = Context();
         database.Attach(new Retained { Id = 1, PartitionKey = "beta" });
@@ -77,7 +77,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void TheFirstRegistrationForAContextWins()
+    public void Registration_RepeatedForAContext_KeepsTheFirstSelector()
     {
         using var database = Context();
         database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
@@ -92,7 +92,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void EveryPartitionedRecordTypeIsCheckedAndOtherEntitiesAreNot()
+    public void PartitionCheck_OverMixedEntityTypes_AppliesOnlyToPartitionedRecords()
     {
         using var database = Context();
         database.Entry(new Unpartitioned { Id = 1 }).State = EntityState.Modified;
@@ -105,7 +105,7 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void AnInvalidAdmittedPartitionIsRejected()
+    public void AdmittedPartition_WhenBlank_IsRejected()
     {
         using var database = Context();
         database.Add(new Retained { Id = 1, PartitionKey = "alpha" });

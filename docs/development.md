@@ -13,11 +13,10 @@ instead of resolving a moving latest-patch channel. Update the version in global
 change the SDK installed by CI. The SDK major matches the libraries' target framework: the
 net11.0 tests run on the runtime that the .NET 11 SDK installs, so a new SDK major comes with
 the retarget. Renovate proposes the .NET release-train packages (Microsoft.Extensions, ASP.NET
-Core, EF Core, Npgsql and `dotnet-ef`) in one group with the agent-framework and AI Evaluation
-packages. The majors of the release-train packages arrive in a separate pull request with the
-SDK major. Renovate changes no target framework or code, so that pull request is where the
-manual retarget is added: the target framework, references that the new shared framework
-contains, and the code fixes ([dependency
+Core, EF Core, Npgsql and `dotnet-ef`) in one group. Their majors arrive in a separate pull
+request with the SDK major. Renovate changes no target framework or code, so that pull request is
+where the manual retarget is added: the target framework, references that the new shared
+framework contains, and the code fixes ([dependency
 updates](../eng/repository/README.md#dependency-updates)).
 
 The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own

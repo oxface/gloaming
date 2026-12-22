@@ -24,7 +24,7 @@ public sealed class StagedParticipationTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void ARentedPooledContextStartsWithFreshStateAndRejectsTheEarlierLeaseState()
+    public void PooledContext_RentedAgain_StartsFreshAndRejectsTheEarlierParticipationScope()
     {
         var participation = Participation();
         var pool = new PooledDbContextFactory<ProbeContext>(Options());
@@ -54,7 +54,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void AFailedLeaseDoesNotFailTheNextLease()
+    public void NextContextLease_AfterAFailedOne_AcceptsStagingAndVerification()
     {
         var participation = Participation();
         var pool = new PooledDbContextFactory<ProbeContext>(Options());
@@ -70,7 +70,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ParticipationInstancesKeepSeparateState()
+    public void Participation_AfterAnotherInstanceFails_IsNotLatched()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -82,7 +82,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void AFailedOperationLatchesEveryLaterCheckInTheLease()
+    public void ContextLease_AfterAFailedStagingOperation_IsLatched()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -96,7 +96,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public async Task ARejectedSaveLatchesEveryLaterCheckInTheLease()
+    public async Task ContextLease_AfterACapabilityRuleRejectsASave_IsLatched()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -118,7 +118,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public async Task CancellationBeforeVerificationLatchesTheLease()
+    public async Task ContextLease_AfterACancelledVerification_IsLatched()
     {
         using var database = Context();
         var participation = Participation();
@@ -133,7 +133,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ATransactionThatFailsTheRequirementLatchesTheLease()
+    public void ContextLease_AfterAFailedTransactionRequirement_IsLatched()
     {
         using var database = Context();
         var participation = Participation();
@@ -151,7 +151,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void TheFirstStagingPinsTheTransactionForLaterStagingAndSaves()
+    public void ReplacedTransaction_AfterTheFirstStaging_IsRejectedOnSaveAndLatchesTheContextLease()
     {
         using var database = Context();
         var pinned = Transaction();
@@ -174,7 +174,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ASaveWithoutProposalsRunsTheCapabilityRulesWithoutATransaction()
+    public void CapabilityRules_OnASaveWithoutProposals_RunWithoutATransaction()
     {
         using var database = Context();
         int inspected = 0;
@@ -190,7 +190,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ASaveWithProposalsChecksTheTransactionBeforeTheCapabilityRules()
+    public void Transaction_OnASaveWithProposals_IsCheckedBeforeTheCapabilityRules()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -207,7 +207,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void StoredParticipantsWithoutProposalsStillNeedTheRequiredTransaction()
+    public void StoredParticipant_WithoutProposalsOrATransaction_IsRejectedOnSave()
     {
         using var database = Context();
         var entry = database.Attach(new Probe { Id = 1 });
@@ -223,7 +223,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void MissingRuleResultsAreRejected()
+    public void RuleResult_NullOrHoldingANullParticipant_IsRejected()
     {
         using var database = Context();
         Assert.Equal(
@@ -245,7 +245,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void TheCapabilityRulesReceiveTheSavingContextAndTheProposalsInStagingOrder()
+    public void CapabilityRules_OnSave_ReceiveTheContextAndReadOnlyProposalsInStagingOrder()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -274,7 +274,7 @@ public sealed class StagedParticipationTests
     [InlineData("added")]
     [InlineData("other-context")]
     [InlineData("undefined-read")]
-    public void StoredParticipantsMustBeUnchangedEntriesOfTheSavingContext(string fault)
+    public void InvalidStoredParticipant_ReturnedByTheRules_IsRejected(string fault)
     {
         using var database = Context();
         using var other = Context();
@@ -300,7 +300,9 @@ public sealed class StagedParticipationTests
     [InlineData("deleted")]
     [InlineData("missing")]
     [InlineData("undefined-read")]
-    public async Task DirectStoredReadsRejectAnInvalidParticipantBeforeReading(string fault)
+    public async Task InvalidStoredParticipant_PassedToADirectStoredRead_IsRejectedBeforeReading(
+        string fault
+    )
     {
         using var database = Context();
         // A read of the valid first participant would fail on the unreachable host instead.
@@ -332,7 +334,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public async Task DirectStoredReadsNeedANameAndHonorCancellation()
+    public async Task DirectStoredRead_WithABadArgumentOrCancellation_ThrowsAndAnEmptyListPasses()
     {
         using var database = Context();
         StoredParticipant valid = new(database.Attach(new Probe { Id = 1 }));
@@ -361,7 +363,7 @@ public sealed class StagedParticipationTests
     [InlineData("read-committed", true, true, true)]
     [InlineData("read-committed-ambient", true, false, false)]
     [InlineData("read-committed-enlisted", true, false, false)]
-    public void EachRequirementRejectsExactlyWhatTheRelationalExtensionsReject(
+    public void TransactionRequirement_ForATransactionShape_AgreesWithTheRelationalExtensions(
         string shape,
         bool pinned,
         bool native,
@@ -415,7 +417,7 @@ public sealed class StagedParticipationTests
     // rejects that transaction with its own message, at staging and at save, and latches.
     [Theory]
     [MemberData(nameof(NativelyEndedTransactions))]
-    public async Task ANativelyEndedTransactionFailsEveryRequirementAndLatches(
+    public async Task NativelyEndedTransaction_OnStagingOrSave_IsRejectedAndLatchesTheContextLease(
         ParticipationTransaction requirement,
         string ending,
         string step
@@ -473,7 +475,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void UndefinedRequirementsBlankNamesAndMissingRulesAreRejected()
+    public void ParticipationArgument_UndefinedBlankOrNull_IsRejected()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new StagedParticipation<string>("probe", 0, NoRules)
@@ -499,7 +501,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void DefaultComparisonUsesStructuralJsonExactInstantsAndValueComparers()
+    public void ParticipantValues_ByDefault_MatchReorderedJsonAndEqualBytesButNotAnotherOffset()
     {
         using var database = Context();
         var entry = database.Add(
@@ -536,7 +538,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void AnUndefinedJsonElementNeverMatches()
+    public void UndefinedJsonElement_ByDefault_DoesNotMatchItselfButAnOverrideCanAcceptIt()
     {
         using var database = Context();
         var entry = database.Add(new Probe { Id = 1 });
@@ -556,7 +558,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void AnOverrideDecidesItsPropertiesAndDefersOthersToTheDefault()
+    public void ComparisonOverride_ForSomeProperties_DecidesThemAndDefersTheRestToTheDefault()
     {
         using var database = Context();
         var entry = database.Add(
@@ -605,7 +607,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void GeneratedValuesAreIgnoredOnlyWhenRequested()
+    public void GeneratedValue_WhenItDiffers_IsIgnoredOnlyIfRequested()
     {
         using var database = Context();
         var entry = database.Add(new Probe { Id = 1, Document = Json("1") });
@@ -621,7 +623,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ValuesOfDifferentTypesAreNotCompared()
+    public void ComparedValues_OfDifferentEntityTypes_AreRejected()
     {
         using var database = Context();
         var probe = database.Add(new Probe { Id = 1 });
