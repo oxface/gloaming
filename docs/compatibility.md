@@ -7,12 +7,12 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring no driver: they
 use the caller's connection, so your project references the driver itself. They are proven with
 Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. The `.AspNetCore` packages need the
-ASP.NET Core 11 shared framework, the
-`Gloaming.Agents.*` packages Microsoft Agent Framework 1 and `Gloaming.Evaluations` Microsoft
-AI Evaluation 11. Packages such as `Gloaming.Events.History` depend on no external package.
-Each package's nuspec lists its minimum versions. Package selection, application composition
-and migration ownership remain with the consumer. Native MAF owns workflow scheduling, request
-correlation and checkpoint serialization; consumers compose their own native graphs.
+ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft Agent Framework 1
+and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
+`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its minimum
+versions. Package selection, application composition and migration ownership remain with the
+consumer. Native MAF owns workflow scheduling, request correlation and checkpoint serialization;
+consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
@@ -46,6 +46,9 @@ the exact inputs. Support for other dependency/provider combinations requires th
 proofs. A source pin or successful build alone does not certify native persisted data.
 The [package smoke](../tests/PackageSmoke/README.md) restores the selected version of every
 package from the packed archives. Hosted acceptance is a separate verification.
+
+A release requires the dependency versions it was tested with. Minimums can rise in any release,
+patch releases included, so take the .NET release-train update before the Gloaming one.
 
 Sibling dependencies use the SDK's ordinary minimum-version metadata, without exact pins or
 upper bounds. Consumers pin selected roots and retain locks. The package smoke restores every
