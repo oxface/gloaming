@@ -76,12 +76,12 @@ Dashboard issue. Security fixes come from the repository's Dependabot alerts, wh
 Renovate opens them at once. Dependabot opens no version updates.
 
 The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
-provider and telemetry, Microsoft.Extensions, ASP.NET Core and Microsoft.Bcl, together with the
-Microsoft Agent Framework and AI Evaluation packages, which this repository adds to the group.
-EF patch releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
-Evaluation release can raise the Microsoft.Extensions major (Workflows 1.29.0 needs 11.0), so
-any of them updated alone would fail restore. Agent Framework packages also cannot raise
-Workflows' Agents dependency above a consumer's central pin this way.
+provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core and
+Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages, which this
+repository adds to the group. EF patch releases raise their minimum Microsoft.Extensions versions,
+and an Agent Framework or AI Evaluation release can raise the Microsoft.Extensions major
+(Workflows 1.29.0 needs 11.0), so any of them updated alone would fail restore. Agent Framework
+packages also cannot raise Workflows' Agents dependency above a consumer's central pin this way.
 
 A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
 so minor and patch updates never wait for them. The Agent Framework and AI Evaluation packages are
