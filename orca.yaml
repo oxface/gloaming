@@ -1,0 +1,10 @@
+# Orca runs this in every new workspace before the agent starts.
+# The commands are the ones in docs/development.md#build.
+setupAgentStartupPolicy: wait-for-setup
+scripts:
+  setup: |
+    dotnet tool restore
+    npm ci --ignore-scripts
+    npm ci --prefix eng/repository --ignore-scripts
+    dotnet restore Gloaming.slnx
+    npm exec --offline --prefix eng/repository -- lefthook install

@@ -24,12 +24,33 @@ stage only task-owned changes when delivering an authorized pull request.
 
 ## Work intake and review
 
-- Before assessing a report or finding, creating a work card, or starting work, read
+- Before assessing a report or finding, writing a brief, or starting work, read
   [Work intake and delivery](docs/agents/issue-tracker.md).
 - For domain modeling or architecture decisions, read [Domain docs](docs/agents/domain.md).
 - Before asking the maintainer anything or handing over a change, read
   [Working with the maintainer](docs/agents/owner-collaboration.md): what to ask, how to batch
   requests, and the review package every change carries.
+
+## Delivery
+
+One change is one Orca workspace, one branch and one pull request, handled by one chat.
+
+1. [`orca.yaml`](orca.yaml) prepares each new workspace. Name the branch with a semantic prefix
+   (`feat/`, `fix/`, `test/`, `docs/`, `refactor/`, `chore/`) and a kebab-case description.
+2. Implement, run the checks the change needs, and open a draft pull request with `gh`. On the
+   maintainer's machine `gh` is signed in as the `oxface-agents` app; never use another login.
+3. Start a reviewer in the same workspace: `orca orchestration worker-start --worktree current
+   --agent codex --model gpt-6.2-astra --effort high --spec-file <brief>`. The brief names the
+   change, the exact head and what to check. Fix the findings, then have the same reviewer recheck
+   with `orca orchestration send --to dispatch:<id>`. When Codex has reached its usage limit, stop
+   that worker and retry the task with `--retry-of <dispatch> --agent claude --model claude-opus-5-6
+   --effort high`; say in the review package which model reviewed.
+4. When the review approves the current head, mark the pull request ready, which starts CI, and wait
+   with `gh pr checks --watch`. After two failed fixes, ask the maintainer.
+5. When CI is green, set the workspace to In review (`orca worktree set --worktree active
+   --workspace-status in-review`) and hand over the review package. The maintainer comments on the
+   diff in Orca. Fix every note, have the reviewer recheck, then push once.
+6. The maintainer merges on GitHub. Stop anything the workspace still runs, such as an AppHost.
 
 ## Documentation and handoff
 

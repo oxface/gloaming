@@ -32,7 +32,7 @@ or a recorded decision is not an ask.
 - A change ready for review: its review package is complete and the agent review passed on the
   exact head.
 - A manual operation agents can't perform: elevated commands, GitHub actions reserved for the
-  maintainer (approvals, marking ready, merging, settings, secrets), credentials or access. Give the
+  maintainer (approvals, merging, settings, secrets), credentials or access. Give the
   exact command, why an agent can't run it, and what it unblocks.
 - Stuck work: retries are exhausted, or two distinct fix attempts failed, and no agent can resolve
   it.
@@ -44,7 +44,7 @@ Unfinished agent work is a dependency between work items, not a maintainer block
 ## Batch requests
 
 - **Record at once, notify later.** Mark each ask on the work item as soon as it arises, so the
-  board stays accurate. Only the message to the maintainer waits.
+  record stays accurate. Only the message to the maintainer waits.
 - **Send one digest at a natural stop:** every tracked work item is done, waiting on the
   maintainer, or waiting for maintainer review.
 - **Send early when** an answer unblocks the critical path or three or more work items; the
@@ -91,9 +91,8 @@ exercised the change. A change without evidence isn't ready; list the missing ch
 instead of presenting it. Keep screenshots and videos in ignored local storage or on the work
 item, not in the public PR.
 
-## Hermes mapping
+## In Orca
 
-Record asks on Blocked cards whose reason starts with `Owner action:`, and hand changes to native
-Review with the PR URL and head. The orchestrating chat sends the digest and shows evidence files
-inline. Before the digest, attach evidence to the card, because Hermes scratch storage is pruned
-after 24 hours of inactivity.
+Ask in the workspace's chat. Hand over a change by setting its workspace to In review and giving the
+review package in the chat, with the pull request and its head. Keep evidence files until the pull
+request is merged.
