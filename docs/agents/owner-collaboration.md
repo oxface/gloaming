@@ -66,7 +66,7 @@ Order the digest as follows, sorting each part by how much it unblocks:
 ## Review package
 
 A slice groups related changes into one reviewable change and one PR. Keep slices independent of
-other open PRs where possible; if they must stack, state the merge order. Present a slice only after
+other open PRs. One that depends on an unmerged PR waits for its merge. Present a slice only after
 its agent review passed on the exact head. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
@@ -78,7 +78,7 @@ its agent review passed on the exact head. Each package contains:
    - merge danger: whether the change is reversible and what it can affect;
    - files that deserve a line-by-line read, including every public interface change;
    - merge order relative to other open PRs.
-2. **A draft PR** with its exact head commit.
+2. **A ready PR** with its exact head commit and `ci / required` passing on it.
 3. **Evidence** for every new or affected behavior, produced on that exact head:
    - failing-then-passing test runs for the changed behavior;
    - a consumer usage example and the public API diff: the change to each touched package's
@@ -93,6 +93,7 @@ item, not in the public PR.
 
 ## In Orca
 
-Ask in the workspace's chat. Hand over a change by setting its workspace to In review and giving the
+A workspace's chat batches its own asks and hands over its own change. A chat that coordinates
+several workspaces sends one digest for all of them, and their agents report to it. Hand over a change by setting its workspace to In review and giving the
 review package in the chat, with the pull request and its head. Keep evidence files until the pull
 request is merged.
