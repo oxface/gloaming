@@ -364,8 +364,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(original.MessageId, error.MessageId);
         Assert.Same(publication, error.PublicationFailure);
-        Assert.Same(publication, error.InnerExceptions[0]);
-        Assert.Same(error.AccountingFailure, error.InnerExceptions[1]);
+        Assert.Same(publication, error.InnerException);
         var row = await ReadAsync(connection, original.MessageId);
         Assert.Equal(1, row.Attempts);
         Assert.Equal(1, row.Revision);

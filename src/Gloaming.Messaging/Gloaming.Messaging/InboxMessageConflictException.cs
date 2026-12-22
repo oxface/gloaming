@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging;
 
 /// <summary>A retained delivery identity was reused with incompatible envelope content.</summary>
-public sealed class InboxMessageConflictException : Exception
+public sealed class InboxMessageConflictException : InvalidOperationException
 {
     /// <summary>Identifies the conflicting delivery without exposing payload or tenant data.</summary>
     public InboxMessageConflictException(string subscriptionKey, string producerKey, Guid messageId)

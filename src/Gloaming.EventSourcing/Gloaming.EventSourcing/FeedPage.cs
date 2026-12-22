@@ -219,29 +219,31 @@ public sealed record FeedPage(
 );
 
 /// <summary>The first retained event exceeds this read's byte bound; no progress was made.</summary>
-/// <param name="position">Retained feed position.</param>
-/// <param name="source">Retained source identity.</param>
-/// <param name="eventKey">Complete retained event key as the database's JSON text.</param>
-/// <param name="bytes">Stored envelope bytes the event requires.</param>
-public sealed class FeedEventTooLargeException(
-    long position,
-    string source,
-    string eventKey,
-    long bytes
-)
-    : InvalidOperationException(
-        $"Feed event at position {position} in {source} requires {bytes} JSON bytes."
-    )
+public sealed class FeedEventTooLargeException : InvalidOperationException
 {
+    /// <summary>Reports the event that does not fit the read's byte bound.</summary>
+    /// <param name="position">Retained feed position.</param>
+    /// <param name="source">Retained source identity.</param>
+    /// <param name="eventKey">Complete retained event key as the database's JSON text.</param>
+    /// <param name="bytes">Stored envelope bytes the event requires.</param>
+    public FeedEventTooLargeException(long position, string source, string eventKey, long bytes)
+        : base($"Feed event at position {position} in {source} requires {bytes} JSON bytes.")
+    {
+        Position = position;
+        SourceName = source;
+        EventKey = eventKey;
+        Bytes = bytes;
+    }
+
     /// <summary>Retained feed position.</summary>
-    public long Position { get; } = position;
+    public long Position { get; }
 
     /// <summary>Retained source identity.</summary>
-    public string SourceName { get; } = source;
+    public string SourceName { get; }
 
     /// <summary>Complete retained event key as the database's JSON text.</summary>
-    public string EventKey { get; } = eventKey;
+    public string EventKey { get; }
 
     /// <summary>Stored envelope bytes the event requires.</summary>
-    public long Bytes { get; } = bytes;
+    public long Bytes { get; }
 }

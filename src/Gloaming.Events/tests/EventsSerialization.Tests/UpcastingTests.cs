@@ -82,7 +82,7 @@ public sealed class UpcastingTests
                 .Throws<EventDecodingException>(() =>
                     codec.Deserialize(Name, 2, payload.RootElement)
                 )
-                .Failure
+                .Reason
         );
     }
 
@@ -112,7 +112,7 @@ public sealed class UpcastingTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             codec.Deserialize(Name, 1, payload.RootElement)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
         Assert.Equal(1, failure.SchemaVersion);
         Assert.IsType<JsonException>(failure.InnerException);
     }
@@ -144,7 +144,7 @@ public sealed class UpcastingTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec(new RenameAmount(1, 3)).Deserialize(name, version, default)
         );
-        Assert.Equal(EventDecodingFailure.UnknownEvent, failure.Failure);
+        Assert.Equal(EventDecodingFailure.UnknownEvent, failure.Reason);
         Assert.Equal(name, failure.EventName);
         Assert.Equal(version, failure.SchemaVersion);
     }
@@ -221,7 +221,7 @@ public sealed class UpcastingTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             codec.Deserialize(Name, 1, payload.RootElement)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
         Assert.Equal(Name, failure.EventName);
         Assert.Equal(1, failure.SchemaVersion);
     }
@@ -242,7 +242,7 @@ public sealed class UpcastingTests
             Codec(JsonEventUpcaster.PassThrough(Name, 1, 3))
                 .Deserialize(Name, 1, payload.RootElement)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
         Assert.Equal(1, failure.SchemaVersion);
         Assert.DoesNotContain("private", failure.Message);
     }
@@ -263,7 +263,7 @@ public sealed class UpcastingTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec(new FailingStep(thrown)).Deserialize(Name, 1, payload.RootElement)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
         Assert.Same(thrown, failure.InnerException);
     }
 

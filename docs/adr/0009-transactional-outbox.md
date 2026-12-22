@@ -73,8 +73,8 @@ A row that cannot be rebuilt has no envelope or publisher observation to classif
 dead-lettered with `materialization-failed` under the same fence, without the publisher or policy,
 and returns `FailureRecorded`.
 
-`OutboxFailureAccountingException`, an `AggregateException`, carries the MessageId, the publisher
-or rebuild error and the accounting error; accounting is unconfirmed, not necessarily uncommitted,
+`OutboxFailureAccountingException` carries the MessageId, the publisher or rebuild error as its
+inner exception and the accounting error; accounting is unconfirmed, not necessarily uncommitted,
 and is neither repeated nor followed by a lease release. `OutboxCompletionException` reports
 unconfirmed completion after the publisher returned, with the MessageId and the original error; it
 never invokes publication policy, consumes the budget, dead-letters or writes a compensation. The

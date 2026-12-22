@@ -82,3 +82,27 @@ and any other exception the maintainer accepts, needs an entry in the test's
 [allowed list](../../tests/Architecture.Tests/PublicApiShapeTests.Allowed.cs) with one reason.
 An entry for a member that is due to change names the work item that changes it, and that change
 removes the entry; the test fails while an entry names a member that no longer breaks a rule.
+
+## Exceptions
+
+Throw a BCL type where one fits: `ArgumentException`, `InvalidOperationException`,
+`OperationCanceledException`, `TimeoutException`.
+
+- **R9 Exceptions.** Declare an exception type only when a caller catches it to act differently or
+  reads its properties. The type:
+  1. is `sealed`, and its constructors are ordinary public constructors that take exactly what the
+     library passes, so a consumer's test can construct it;
+  2. derives from the BCL type it refines: `InvalidOperationException` for a conflict with current
+     state, or for a state the operation requires and lacks. It derives from `Exception` when no
+     BCL type fits: input or stored data that is not valid, a wrapped failure of delegated work, or
+     an outcome that was not confirmed;
+  3. never derives from `AggregateException`, whose `Flatten` and `Handle` return a plain
+     `AggregateException` without the type's own properties. Pass the original failure as the inner
+     exception, expose a second one as a property and include it in `ToString`, so a log keeps both;
+  4. exposes identifying properties, never payload, and names the property that holds its reason
+     enum `Reason`.
+
+The [architecture tests](../../tests/Architecture.Tests/PublicExceptionTests.cs) list every public
+exception of the shipping packages with its base, and check by reflection that each is sealed, has
+only public constructors, doesn't derive from `AggregateException` and names its reason enum
+`Reason`. Adding an exception or changing its base updates that list.

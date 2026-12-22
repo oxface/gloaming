@@ -3,7 +3,12 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 /// <summary>Ownership validation failed; it conveys no membership or permission verdict.</summary>
 public sealed class TenantOwnershipException : InvalidOperationException
 {
-    internal TenantOwnershipException(
+    /// <summary>Reports a rejected mapping or write.</summary>
+    /// <param name="reason">The ownership rule that failed.</param>
+    /// <param name="entityTypeName">The mapped entity type's name.</param>
+    /// <param name="propertyName">The mapped ownership property, or null when none applies.</param>
+    /// <param name="detail">The end of the message: what failed, without any owner value.</param>
+    public TenantOwnershipException(
         TenantOwnershipFailure reason,
         string entityTypeName,
         string? propertyName,

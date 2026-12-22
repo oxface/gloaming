@@ -19,6 +19,7 @@ Gloaming.Tenancy.TenantId.Equals(Gloaming.Tenancy.TenantId? other) -> bool
 Gloaming.Tenancy.TenantId.TenantId(string! value) -> void
 Gloaming.Tenancy.TenantId.Value.get -> string!
 Gloaming.Tenancy.TenantRequiredException
+Gloaming.Tenancy.TenantRequiredException.TenantRequiredException() -> void
 override Gloaming.Tenancy.TenantContext.Equals(object? obj) -> bool
 override Gloaming.Tenancy.TenantContext.GetHashCode() -> int
 override Gloaming.Tenancy.TenantContext.ToString() -> string!

@@ -356,8 +356,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<OutboxFailureAccountingException>(() =>
             Dispatcher(context, publisher).DispatchNextAsync(Token)
         );
-        Assert.Same(publication, failure.InnerExceptions[0]);
-        Assert.IsType<PostgresException>(failure.InnerExceptions[1]);
+        Assert.Same(publication, failure.InnerException);
+        Assert.IsType<PostgresException>(failure.AccountingFailure);
     }
 
     // A volatile clock can't bound an index scan, so an idle claim over delayed work used to read

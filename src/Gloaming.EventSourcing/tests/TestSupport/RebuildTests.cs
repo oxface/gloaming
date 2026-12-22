@@ -157,7 +157,7 @@ public abstract class RebuildTests(TestDatabase provider)
                     "tail" or "extra" => EventHistoryFailure.RangeMismatch,
                     _ => EventHistoryFailure.UnexpectedVersion,
                 },
-                exception.Failure
+                exception.Reason
             );
         }
         else

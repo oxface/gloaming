@@ -111,11 +111,11 @@ release a claim early or change this accounting/completion protocol.
 ## Accounting and completion faults, supervision
 
 Lock/read, policy/validation, metadata SQL or accounting-commit failure throws
-`OutboxFailureAccountingException`, derived from `AggregateException`. MessageId identifies the
-retained work; PublicationFailure preserves the original publisher or rebuild error, and
-AccountingFailure preserves the accounting error, also in that order in InnerExceptions.
-Accounting is unconfirmed, not necessarily uncommitted. The operation disposes its transaction
-without a second accounting attempt or unconditional lease release.
+`OutboxFailureAccountingException`. MessageId identifies the retained work; PublicationFailure,
+also the InnerException, preserves the original publisher or rebuild error, AccountingFailure
+preserves the accounting error, and `ToString` describes both. Accounting is unconfirmed, not
+necessarily uncommitted. The operation disposes its transaction without a second accounting attempt
+or unconditional lease release.
 
 After the publisher returns normally, failure starting, executing, committing or disposing
 the completion transaction throws `OutboxCompletionException`. MessageId identifies the retained

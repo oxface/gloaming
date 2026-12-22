@@ -327,9 +327,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(message.ProducerKey, failure.ProducerKey);
         Assert.Equal(message.MessageId, failure.MessageId);
         Assert.IsType<IOException>(failure.ProcessingFailure);
-        Assert.Same(failure.ProcessingFailure, failure.InnerExceptions[0]);
-        Assert.Same(failure.AccountingFailure, failure.InnerExceptions[1]);
-        Assert.Equal(2, failure.InnerExceptions.Count);
+        Assert.Same(failure.ProcessingFailure, failure.InnerException);
         string? rule = fault switch
         {
             "policy" => "classification failed",
@@ -796,9 +794,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(message.ProducerKey, failure.ProducerKey);
         Assert.Equal(message.MessageId, failure.MessageId);
         Assert.IsType<ArgumentException>(failure.ProcessingFailure);
-        Assert.Same(failure.ProcessingFailure, failure.InnerExceptions[0]);
-        Assert.Same(failure.AccountingFailure, failure.InnerExceptions[1]);
-        Assert.Equal(2, failure.InnerExceptions.Count);
+        Assert.Same(failure.ProcessingFailure, failure.InnerException);
         var row = await ReadAsync(connection, message.MessageId);
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(0, row.FailuresSinceRedrive);

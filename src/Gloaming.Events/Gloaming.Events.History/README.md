@@ -43,9 +43,9 @@ compares DateTimeOffset instants without requiring zero offsets. The EventSourci
 separately requires UTC metadata and checks captured stream endpoints. This standalone utility
 does not compare the first row against an excluded predecessor or inspect excluded rows.
 
-`EventHistoryException` has a fixed payload-free message and these classifications:
+`EventHistoryException` has a fixed payload-free message and a `Reason`:
 
-| Failure | Version context |
+| Reason | Version context |
 | --- | --- |
 | `UnexpectedVersion = 1` | Expected next position and observed row position. |
 | `RangeMismatch = 2` | Expected upper bound and last validated/first excess position; an empty range reports the exclusive lower bound. |

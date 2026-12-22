@@ -30,6 +30,7 @@ Gloaming.ActorIdentity.IActorContextAccessor.Current.get -> Gloaming.ActorIdenti
 Gloaming.ActorIdentity.IActorContextInitializer
 Gloaming.ActorIdentity.IActorContextInitializer.Initialize(Gloaming.ActorIdentity.ActorContext! context) -> void
 Gloaming.ActorIdentity.IdentifiedActorRequiredException
+Gloaming.ActorIdentity.IdentifiedActorRequiredException.IdentifiedActorRequiredException() -> void
 override Gloaming.ActorIdentity.Actor.Equals(object? obj) -> bool
 override Gloaming.ActorIdentity.Actor.GetHashCode() -> int
 override Gloaming.ActorIdentity.Actor.ToString() -> string!
