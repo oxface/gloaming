@@ -22,7 +22,8 @@
         "Microsoft.Extensions.AI",
         "Microsoft.Extensions.AI.*"
       ],
-      "groupName": "dotnet"
+      "groupName": "dotnet",
+      "separateMajorMinor": false
     },
     {
       "description": "Minor and patch updates of every npm manifest arrive in one PR; Nx keeps its own.",

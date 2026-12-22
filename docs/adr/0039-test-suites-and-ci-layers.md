@@ -37,7 +37,8 @@ test project in the solution is an Nx project with a `test` target in exactly on
 family suites follow the naming and namespace rules, and that no Fast project declares a fixture
 type more than once.
 
-The workflows are callers of the shared workflows of `oxface/workflows`, pinned to a commit:
+The workflows are callers of the shared workflows of `oxface/workflows`, pinned to the commit of a
+release:
 
 - [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and every `main` push: jobs
   `checks`, `build`, `test`, `integration`, `app`, `package` and `required`. Each job but
@@ -47,9 +48,6 @@ The workflows are callers of the shared workflows of `oxface/workflows`, pinned 
   job changes no ruleset.
   A draft runs nothing and never reports `ci / required`. Runs of `main` pushes are never
   cancelled, so every merge gets a result of its own.
-- [`nightly.yml`](../../.github/workflows/nightly.yml): builds `main` and runs
-  `npm run test:extended`, the slow suites that pull requests and `main` pushes skip. No such
-  suite exists, so the command reports that and exits 0; a manual run can name another command.
 - [`release.yml`](../../.github/workflows/release.yml) publishes releases; see the
   [release pipeline](0035-release-pipeline.md).
 
