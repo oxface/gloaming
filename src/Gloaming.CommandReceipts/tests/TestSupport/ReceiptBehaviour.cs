@@ -84,7 +84,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 
     [Theory]
     [MemberData(nameof(KeptText))]
-    public async Task RetainedResult_ForEqualOrChangedInput_IsReplayedExactlyOrConflicts(
+    public async Task RetainedResult_ForEqualOrChangedInput_IsReplayedIfEqualAndConflictsIfChanged(
         string name
     )
     {
@@ -185,7 +185,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Key_AfterItsReceiptIsDeleted_ExecutesAgain()
+    public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
     {
         var key = Key();
         Assert.Null(await ExecuteAsync(key, "input", new(1, "first")));
@@ -285,7 +285,7 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CommittedTransaction_AtAcquireAndRetain_IsRejected()
+    public async Task Transaction_AlreadyCommitted_IsRejectedOnAcquireAndRetain()
     {
         await using var connection = await H.OpenAsync(Token);
         var transaction = await H.BeginAsync(connection, Token);

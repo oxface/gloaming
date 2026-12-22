@@ -84,7 +84,7 @@ public abstract class TransactionTests(TestDatabase provider)
     [InlineData("commit")]
     [InlineData("rollback")]
     [InlineData("dispose")]
-    public async Task StagedAudit_AndBusinessChange_ArePersistedOnlyByAnExplicitCommit(
+    public async Task AuditAndBusinessChange_AfterCommitRollbackOrDisposal_ArePersistedOnlyByTheCommit(
         string ending
     )
     {
@@ -288,7 +288,7 @@ public abstract class TransactionTests(TestDatabase provider)
     // stored unchanged and fits the subject-timeline index. On PostgreSQL its three text columns
     // take 2,304 bytes of the 2,704-byte B-tree entry limit, so the insert itself is the proof.
     [Fact]
-    public async Task EnvelopeText_AtTheLengthLimit_RoundTripsThroughTheSubjectTimelineIndex()
+    public async Task EnvelopeText_AtTheLengthLimit_IsStoredExactly()
     {
         string connection = await SetupAsync();
         await using (var database = AuditDatabase.Open(provider, connection))

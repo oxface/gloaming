@@ -15,7 +15,7 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task HarnessDatabase_WithSnapshotOnOrOff_HasThatReadCommittedSnapshotSetting(
+    public async Task HarnessDatabase_WithReadCommittedSnapshotOnOrOff_HasThatSetting(
         bool readCommittedSnapshot
     )
     {
@@ -66,7 +66,7 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [InlineData("Results")]
     [InlineData("results")]
     [InlineData("Results ")]
-    public async Task Lock_ForAnySpellingOfOneTable_IsShared(string spelling)
+    public async Task TableSpellings_ResolvingToOneTable_TakeTheSameLock(string spelling)
     {
         var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
         await harness.CreateDatabaseAsync(Token);
@@ -183,7 +183,7 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
 
     [Theory]
     [MemberData(nameof(RejectedNames))]
-    public void Identifier_BlankWithNulOrOver128Characters_IsRejected(string name)
+    public void Identifier_BlankOver128CharactersOrWithNul_IsRejected(string name)
     {
         AssertRule("schema", () => new SqlServerCommandReceipts(name));
         AssertRule("table", () => new SqlServerCommandReceipts("dbo", name));

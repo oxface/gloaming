@@ -64,7 +64,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancelledWaiter_OnAHeldKey_IsAbortedWhileTheHolderStillCommits()
+    public async Task WaitingAttempt_WhenCancelled_IsAbortedWhileTheHolderStillCommits()
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -134,7 +134,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(RejectedNames))]
-    public void Identifier_BlankWithNulOrOver63Utf8Bytes_IsRejected(string name)
+    public void Identifier_BlankOver63Utf8BytesOrWithNul_IsRejected(string name)
     {
         AssertRule("schema", () => new PostgresCommandReceipts(name));
         AssertRule("table", () => new PostgresCommandReceipts("receipts", name));
@@ -182,7 +182,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentOutOfRangeException>(() => new CommandReceiptContent(version, "r"));
 
     [Fact]
-    public void KeyOrResult_EmptyNulOverlongOrNull_IsRejected()
+    public void EmptyNulOrOverlongKeyPartOrNullResult_OnConstruction_IsRejected()
     {
         Assert.Equal("scopeKey", KeyRejection("", "publish"));
         Assert.Equal("operation", KeyRejection("scope", ""));
