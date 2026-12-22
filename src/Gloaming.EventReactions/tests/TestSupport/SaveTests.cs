@@ -58,7 +58,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedAndNothingIsStored()
+    public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedBeforeAnyHandlerAndNothingIsStored()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection);
