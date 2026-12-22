@@ -173,12 +173,14 @@ list through native host filtering in a test web host.
 Missing/null means no candidate; present values must be nonblank strings. Accepted text is
 preserved exactly, without trimming, case conversion or slug/GUID rules.
 
-`FromSubdomain(context, baseDomain)` reads only `Request.Host.Host`, omitting the port. It
-accepts one ASCII DNS label beneath an explicitly configured ASCII DNS base domain, comparing
-DNS case insensitively and allowing a terminal dot. It returns the label in lower case, because
-host names are case-insensitive and `TenantId` is not. The apex means absence; wrong suffixes,
-nested prefixes, malformed labels and IP hosts throw the typed resolution failure. Invalid
-base-domain configuration throws an argument error.
+`FromSubdomain(context, baseDomain)` reads only the request's `Host`, omitting the port. It
+accepts one ASCII DNS label beneath an explicitly configured ASCII DNS base domain,
+comparing DNS case insensitively and allowing a terminal dot. It returns the label in lower
+case, because host names are case-insensitive and `TenantId` is not. The candidate for an
+internationalized subdomain is its ASCII (`xn--`) form in lower case; store that form as the
+tenant key. The apex means absence; wrong suffixes, nested prefixes, malformed labels and IP
+hosts throw the typed resolution failure. Invalid base-domain configuration throws an
+argument error.
 
 Neither candidate utility performs admission or chooses a strategy. Native host filtering and trusted
 forwarded-header configuration belong to the consumer before selection. Raw `X-Forwarded-Host`

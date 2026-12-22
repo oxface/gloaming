@@ -111,4 +111,70 @@ public sealed class HostSelectionTests
         Assert.ThrowsAny<ArgumentException>(() => options.UseTenantSubdomainHosts(domain));
         Assert.Equal("kept.test", Assert.Single(options.AllowedHosts));
     }
+
+    // ASP.NET Core decodes an "xn--" host to Unicode in Request.Host. None of the characters used
+    // here maps differently between ICU and NLS.
+    [Theory]
+    [InlineData("xn--mnchen-3ya.tenants.example.test")]
+    [InlineData("XN--MNCHEN-3YA.TENANTS.EXAMPLE.TEST.:8443")]
+    [InlineData("xn--MNCHEN-3YA.tenants.example.test")]
+    [InlineData("münchen.tenants.example.test")]
+    [InlineData("MÜNCHEN.tenants.example.test")]
+    public async Task SubdomainCandidate_FromAnInternationalizedHost_IsTheLowerCaseAsciiLabel(
+        string host
+    )
+    {
+        await using var app = await StartCandidateEchoAsync();
+        using var client = app.GetTestClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Host = host;
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        Assert.Equal(200, (int)response.StatusCode);
+        Assert.Equal(
+            "xn--mnchen-3ya",
+            await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+        );
+    }
+
+    // No test server here: hosting itself reads Request.Host, which throws on undecodable punycode
+    // before the application runs.
+    [Theory]
+    [InlineData("xn--a.tenants.example.test")]
+    [InlineData("XN--A.TENANTS.EXAMPLE.TEST")]
+    [InlineData("xn--abc-.tenants.example.test:8443")]
+    [InlineData("nested.xn--mnchen-3ya.tenants.example.test")]
+    [InlineData("xn--mnchen-3ya.xn--mnchen-3ya.tenants.example.test")]
+    public void UnconvertibleOrNestedPunycodeHost_OnSubdomainSelection_IsRejected(string host)
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Host = host;
+        Assert.Throws<HttpTenantResolutionException>(() =>
+            HttpTenantCandidates.FromSubdomain(context, "tenants.example.test")
+        );
+    }
+
+    private static async Task<WebApplication> StartCandidateEchoAsync()
+    {
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions { EnvironmentName = "Testing" }
+        );
+        builder.WebHost.UseTestServer();
+        var app = builder.Build();
+        app.Run(async context =>
+        {
+            try
+            {
+                await context.Response.WriteAsync(
+                    HttpTenantCandidates.FromSubdomain(context, "tenants.example.test")
+                        ?? "tenantless"
+                );
+            }
+            catch (HttpTenantResolutionException)
+            {
+                context.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+            }
+        });
+        await app.StartAsync(TestContext.Current.CancellationToken);
+        return app;
+    }
 }

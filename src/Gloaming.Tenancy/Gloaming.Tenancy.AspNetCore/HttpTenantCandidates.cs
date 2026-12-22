@@ -12,7 +12,7 @@ public static class HttpTenantCandidates
         ArgumentNullException.ThrowIfNull(context);
         string domain = ValidateBaseDomain(baseDomain);
 
-        string host = WithoutTerminalDot(context.Request.Host.Host);
+        string host = WithoutTerminalDot(AsciiHost(context.Request));
         if (IsDnsName(host) && !IPAddress.TryParse(host, out _))
         {
             if (host.Equals(domain, StringComparison.OrdinalIgnoreCase))
@@ -25,10 +25,28 @@ public static class HttpTenantCandidates
                     return candidate.ToLowerInvariant();
             }
         }
-        throw new HttpTenantResolutionException(
-            "The host must be the configured base domain or one tenant label beneath it."
-        );
+        throw InvalidHost();
     }
+
+    private static string AsciiHost(HttpRequest request)
+    {
+        // Request.Host decodes punycode to Unicode, but only a lower-case "xn--". Lower-casing the
+        // header first checks and encodes a host alike in either letter case.
+        try
+        {
+            var sent = HostString.FromUriComponent(
+                request.Headers.Host.ToString().ToLowerInvariant()
+            );
+            return new HostString(sent.Host).ToUriComponent();
+        }
+        catch (ArgumentException)
+        {
+            throw InvalidHost();
+        }
+    }
+
+    private static HttpTenantResolutionException InvalidHost() =>
+        new("The host must be the configured base domain or one tenant label beneath it.");
 
     internal static string ValidateBaseDomain(string baseDomain)
     {
