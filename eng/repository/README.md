@@ -111,6 +111,14 @@ Renovate does not update CSharpier. A formatter version bump reformats sources, 
 deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
+### Security advisories
+
+Restore fails with `NU1901` (low) to `NU1904` (critical) on a package with a known advisory. It
+stops `main` on purpose: nothing else detects a transitive one. Raise a direct package's version;
+pin a transitive one in the last group of [`Directory.Packages.props`](../../Directory.Packages.props),
+which reaches tests and samples but not the package smoke. To test a pin, delete it and run
+`dotnet restore Gloaming.slnx --force`. If that passes, leave it deleted.
+
 ### Container images
 
 One rule covers every container image that the tests and the repository commands start: it

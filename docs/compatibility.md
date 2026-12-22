@@ -8,8 +8,8 @@ with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring 
 use the caller's connection, so your project references the driver itself. They are proven with
 Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. The `.AspNetCore` packages need the
 ASP.NET Core 11 shared framework, the
-`Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
-AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
+`Gloaming.Agents.*` packages Microsoft Agent Framework 1 and `Gloaming.Evaluations` Microsoft
+AI Evaluation 11. Packages such as `Gloaming.Events.History` depend on no external package.
 Each package's nuspec lists its minimum versions. Package selection, application composition
 and migration ownership remain with the consumer. Native MAF owns workflow scheduling, request
 correlation and checkpoint serialization; consumers compose their own native graphs.
@@ -37,9 +37,9 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 | EF Core and Relational | See the `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` pins at the release tag |
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
-| PostgreSQL provider proofs | 18.6 |
-| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins (16.0.4335.5), with EF Core's SQL Server provider and Microsoft.Data.SqlClient 8.0.0 |
-| SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3.0.5, through Microsoft.Data.Sqlite.Core 11.0.1 and EF Core's SQLite provider |
+| PostgreSQL provider proofs | PostgreSQL 18 at the image digest `PostgreSqlFixture` pins |
+| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins, with EF Core's SQL Server provider and Microsoft.Data.SqlClient 8 |
+| SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3, through Microsoft.Data.Sqlite.Core 11 and EF Core's SQLite provider |
 
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
 the exact inputs. Support for other dependency/provider combinations requires their own
