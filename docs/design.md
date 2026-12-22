@@ -110,8 +110,9 @@ explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/
 adds sequential polling, fresh scopes and fault supervision over a connection or transaction
 source the consumer registers. Consumers may write native
 workers around the same operations. The optional
-[RabbitMQ session package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
-owns native acquired resources and setup/cleanup phases; transport topology, acceptance,
+[RabbitMQ package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
+owns native acquired resources and setup/cleanup phases, and maps message envelopes to AMQP
+properties and back; transport topology, acceptance,
 terminal-session recovery and external process restart remain consumer choices.
 
 Libraries expose native logging, activities and meters. Hosts own SDK/exporter configuration,
