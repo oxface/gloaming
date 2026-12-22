@@ -566,7 +566,8 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   later showed why: with a sort in the plan, or a selection of 16 or more routes, `UPDLOCK` held
   every row the claim read and `READPAST` made other workers see no work. The claim therefore
   reads the index without keeping locks and locks only the row it takes. The published DDL keeps
-  the order, so that a claim reads no further than its first message instead of sorting.
+  the order, so that a claim can stop at its first message instead of sorting the backlog; with 65
+  or more selected routes SQL Server may still sort.
 - SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
   shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
   space on every database. The key columns are `nvarchar(256)`, the length the rule admits; the
