@@ -120,15 +120,15 @@ which reaches tests and samples but not the package smoke. To test a pin, delete
 
 One rule covers every container image that the tests and the repository commands start: it
 keeps its readable tag with the image index digest, and the runtime pulls the same image even if
-the tag moves. Testcontainers builder arguments and the images of the repository commands, in
-[`images.ts`](images.ts), are written as `name:tag@sha256:digest`; an Aspire resource that sets
-`WithImageTag` follows it with `WithImageSHA256`. The check reads literal arguments only; a
-resource left on Aspire's default image would pass unchecked, so set its tag. They use one
-reference per image name. Renovate updates them: a custom manager in `.github/renovate.json`
-reads each quoted `name:tag@sha256:digest` literal in C# sources and in `images.ts`, so one pull
-request moves the tag and digest in every file that names the image. Aspire digests are updated
-by hand. The Testcontainers package pins its own Ryuk image by digest. To move an image by hand,
-choose the tag, take the `Digest` line from the following command, and replace the tag and digest
+the tag moves. Testcontainers builder arguments, the Wholesale AppHost's `WithPinnedImage`
+arguments and the images of the repository commands, in [`images.ts`](images.ts), are written as
+`name:tag@sha256:digest`. The check reads literal arguments only; a resource left on Aspire's
+default image would pass unchecked, so give it a pinned image. They use one reference per image
+name. Renovate updates them: a custom manager in `.github/renovate.json` reads each quoted
+`name:tag@sha256:digest` literal in C# sources and in `images.ts`, so one pull request moves the
+tag and digest in every file that names the image. SQL Server majors are not proposed: 2022 is the
+oldest version Gloaming supports. The Testcontainers package pins its own Ryuk image by digest. To
+move an image by hand, choose the tag, take the `Digest` line from the following command, and replace the tag and digest
 together in every file that names the image:
 
 ```sh
