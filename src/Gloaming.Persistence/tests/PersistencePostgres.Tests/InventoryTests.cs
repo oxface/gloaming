@@ -73,7 +73,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     // deployed clauses must equal it exactly. The text column's case-insensitive collation and
     // the varchar length modifier are copied too.
     [Fact]
-    public async Task PolicyPredicate_ForEachColumnType_MustMatchTheRenderedTextExactly()
+    public async Task PolicyPredicate_OfADeployedTable_PassesVerificationOnlyOnAnExactMatch()
     {
         await using var proof = await ProofDatabase.CreateAsync(
             postgres,
@@ -129,7 +129,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CollationSchema_WithoutUsage_FailsVerificationUntilUsageIsGranted()
+    public async Task CollationSchema_WithoutUsage_FailsVerificationAndLeavesNoProbeTables()
     {
         await using var proof = await ProofDatabase.CreateAsync(
             postgres,
@@ -489,9 +489,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [InlineData("partition")]
     [InlineData("inheritance parent")]
     [InlineData("inheritance child")]
-    public async Task PartitionedOrInheritanceTable_WithRelativesOutsideThePolicy_FailsVerification(
-        string shape
-    )
+    public async Task SelectedTable_InAPartitionOrInheritanceTree_FailsVerification(string shape)
     {
         const string Policy =
             "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')";
@@ -733,7 +731,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PolicyOnlyTable_ReadWithAndWithoutATransaction_IsTenantScopedOrRefused()
+    public async Task PolicyOnlyTable_OnRead_IsTenantScopedInATransactionAndRejectedOutsideOne()
     {
         await using var proof = await AuditHistoryDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AuditHistoryOperation(
@@ -766,7 +764,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ContextWithoutSelectedTables_OnVerification_IsRefusedBeforeConnecting()
+    public async Task ContextWithoutSelectedTables_OnVerification_IsRejectedBeforeConnecting()
     {
         await using var model = new UnselectedDatabase(
             new DbContextOptionsBuilder<UnselectedDatabase>()
@@ -786,7 +784,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     // Pool isolation relies on Npgsql's reset-on-close, so a runtime connection string that
     // turns it off is refused before any connection is opened: nothing listens on port 1.
     [Fact]
-    public async Task NoResetOnCloseRuntimeConnection_OnVerification_IsRefusedBeforeConnecting()
+    public async Task NoResetOnCloseRuntimeConnection_OnVerification_IsRejectedBeforeConnecting()
     {
         const string Unreachable = "Host=127.0.0.1;Port=1;Database=unused";
         await using var model = new UnqualifiedDatabase(

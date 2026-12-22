@@ -38,7 +38,7 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DetachedForeignId_WithTheCurrentWorkspace_CannotBeUpdatedOrDeleted(
+    public async Task DetachedForeignId_WithForgedCurrentWorkspace_FailsNativeConcurrency(
         bool delete
     )
     {
@@ -95,7 +95,7 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task GlobalOnlySave_WithoutAWorkspace_SucceedsWithoutReadingTheWorkspaceKey()
+    public async Task GlobalOnlySave_WithoutAWorkspace_IsSavedWithoutReadingTheWorkspaceKey()
     {
         DbContextOptions options = await SeedAsync();
         await using (var global = new GuidConsumerContext(options, null))

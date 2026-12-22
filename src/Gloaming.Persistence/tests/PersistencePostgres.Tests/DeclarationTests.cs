@@ -32,7 +32,9 @@ public sealed class DeclarationTests
     [InlineData("generated")]
     [InlineData("guid-to-string")]
     [InlineData("string-to-guid")]
-    public void GuidOwnership_SelectedForRls_MustBeRequiredUngeneratedAndUnconverted(string shape)
+    public void GuidOwnership_SelectedForRls_IsAcceptedOnlyIfRequiredUngeneratedAndUnconverted(
+        string shape
+    )
     {
         using var probe = new Probe();
         var model = new ModelBuilder();
@@ -63,7 +65,7 @@ public sealed class DeclarationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GuidOwnership_OnANonUuidColumn_FailsBeforeOpeningAConnection(bool converted)
+    public async Task GuidOwnership_OnANonUuidColumn_IsRejectedBeforeConnecting(bool converted)
     {
         await using var operation = new LedgerOperation(
             "Host=127.0.0.1;Port=1;Database=unused",
@@ -113,7 +115,7 @@ public sealed class DeclarationTests
     }
 
     [Fact]
-    public async Task BlankPaddedOwnerColumn_OnSave_FailsBeforeOpeningAConnection()
+    public async Task BlankPaddedOwnerColumn_OnSave_IsRejectedBeforeConnecting()
     {
         await using var operation = new Operation(
             "Host=127.0.0.1;Port=1;Database=unused",
@@ -162,7 +164,7 @@ public sealed class DeclarationTests
     // The context declares its one setting once, so every selected table shares it; selecting a
     // table without declaring it fails before a connection opens.
     [Fact]
-    public async Task RlsSelection_WithoutADeclaredSetting_FailsBeforeOpeningAConnection()
+    public async Task RlsSelection_WithoutADeclaredSetting_IsRejectedBeforeConnecting()
     {
         var services = new ServiceCollection();
         services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();

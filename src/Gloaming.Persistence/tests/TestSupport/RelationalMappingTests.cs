@@ -35,7 +35,7 @@ public abstract class RelationalMappingTests(TestDatabase provider)
     [InlineData(ModelChange.Split)]
     [InlineData(ModelChange.SharedTable)]
     [InlineData(ModelChange.OwnedJson)]
-    public void AlteredInlineModel_AfterOwnershipRegistration_IsRejectedBeforeWrites(
+    public void AlteredInlineModel_AfterOwnershipRegistration_IsRejectedByTheSaveGuard(
         ModelChange change
     )
     {

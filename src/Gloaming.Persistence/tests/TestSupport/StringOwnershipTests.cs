@@ -12,7 +12,7 @@ public abstract class StringOwnershipTests(TestDatabase provider)
     private const string Alpha = "alpha";
 
     [Fact]
-    public void MissingOwner_OnSaveValidation_FailsWithoutBeingFilledIn()
+    public void MissingOwner_AtTheSaveGuard_IsRejectedWithoutBeingFilledIn()
     {
         using var context = new CustomerContext(Options());
         var row = new NoteRow { Id = Guid.NewGuid(), Organization = null! };

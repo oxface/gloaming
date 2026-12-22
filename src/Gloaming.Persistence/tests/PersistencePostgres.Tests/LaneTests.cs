@@ -17,7 +17,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task CrossTenantReadsAndWrites_ThroughTheLanesOwnContextAndLogin_Succeed()
+    public async Task RowsOfEveryTenant_ThroughTheLanesOwnContextAndLogin_AreReadAndWritten()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         // The deployment check the host runs with the lane's connection string.
@@ -103,7 +103,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OrdinaryRuntimeLogin_AssumingTheLaneRoleOrLogin_IsDenied()
+    public async Task RuntimeLogin_AssumingTheLaneRoleOrLogin_IsDenied()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         await using (var connection = new NpgsqlConnection(proof.Runtime))
@@ -231,7 +231,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(ExemptFaults))]
-    public async Task ExemptPolicy_DifferingFromTheModel_FailsVerification(
+    public async Task ExemptTablePolicies_DifferingFromTheModel_FailVerification(
         string fault,
         string expected
     )
@@ -310,7 +310,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     // such a lane fails closed but quietly: it reads no rows and its writes fail the tenant
     // policy.
     [Fact]
-    public async Task OrdinaryRuntimeLogin_VerifiedAsTheLaneLogin_IsRejected()
+    public async Task RuntimeLogin_VerifiedAsTheLaneLogin_IsRejected()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>

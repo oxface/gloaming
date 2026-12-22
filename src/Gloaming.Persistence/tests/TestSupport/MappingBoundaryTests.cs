@@ -14,7 +14,9 @@ public abstract class MappingBoundaryTests(TestDatabase provider)
     [InlineData(GraphShape.Inheritance)]
     [InlineData(GraphShape.Tpt)]
     [InlineData(GraphShape.Tpc)]
-    public void ExcludedGraph_WithoutOwnership_IsAcceptedByEfAndUnsupported(GraphShape shape)
+    public void ExcludedGraph_WithoutOwnership_IsAcceptedByEfButReportedAsUnsupported(
+        GraphShape shape
+    )
     {
         using var context = new GraphContext(Options(), shape, protect: false);
         Assert.Equal(2, context.Model.GetEntityTypes().Count());
@@ -46,7 +48,7 @@ public abstract class MappingBoundaryTests(TestDatabase provider)
     [InlineData(GraphShape.Tpt, true)]
     [InlineData(GraphShape.Tpc, false)]
     [InlineData(GraphShape.Tpc, true)]
-    public void ExcludedGraph_WithAChangedDependentOrDerivedEntry_IsRejected(
+    public void ExcludedGraph_WithOwnershipInEitherRegistrationOrder_IsRejected(
         GraphShape shape,
         bool ownershipFirst
     )
