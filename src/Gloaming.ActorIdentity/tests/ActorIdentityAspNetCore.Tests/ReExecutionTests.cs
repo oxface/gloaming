@@ -56,7 +56,7 @@ public sealed class ReExecutionTests
     // the actor before the endpoint does.
     [Theory]
     [MemberData(nameof(FirstActorCases))]
-    public async Task ReExecutionKeepsTheFirstActor(
+    public async Task ReExecution_AfterEstablishment_KeepsTheFirstActorWithoutResolvingAgain(
         ReExecution reExecution,
         string? subject,
         bool observedFirstPass,
@@ -101,7 +101,9 @@ public sealed class ReExecutionTests
     [Theory]
     [InlineData(null)]
     [InlineData("external-alpha")]
-    public async Task NestedReExecutionReturnsToTheFirstScope(string? subject)
+    public async Task NestedReExecution_ReturningToTheOriginalScope_KeepsTheFirstActor(
+        string? subject
+    )
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
@@ -133,7 +135,7 @@ public sealed class ReExecutionTests
     // the first actor, replacing the principal before the middleware is rejected.
     [Theory]
     [MemberData(nameof(ReExecutionCases))]
-    public async Task ReExecutionStillRejectsAChangedPrincipal(ReExecution reExecution)
+    public async Task ReplacedPrincipal_DuringReExecution_IsRejected(ReExecution reExecution)
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
@@ -157,7 +159,7 @@ public sealed class ReExecutionTests
     // A policy that selects other schemes replaces HttpContext.User in the first pass, and the
     // same-scope re-execution authenticates the default scheme again; that is a replacement too.
     [Fact]
-    public async Task SameScopeReExecutionRejectsAPrincipalAPolicyReplaced()
+    public async Task PrincipalReplacedByAPolicy_OnSameScopeReExecution_IsRejected()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(
@@ -180,7 +182,7 @@ public sealed class ReExecutionTests
     // sees the cookie user, while attribution keeps the first pass's anonymous actor. The
     // fresh scope constructs its own evaluator, and with it the resolver, but never invokes it.
     [Fact]
-    public async Task FreshScopeReExecutionKeepsTheFirstActorWhenAuthenticationDiffers()
+    public async Task FreshScopeReExecution_WithADifferentAuthenticatedUser_KeepsTheFirstActor()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(

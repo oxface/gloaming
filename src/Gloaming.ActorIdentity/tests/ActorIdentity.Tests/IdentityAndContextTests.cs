@@ -5,13 +5,13 @@ namespace Gloaming.ActorIdentity.Tests;
 public sealed class IdentityAndContextTests
 {
     [Fact]
-    public void NullKeysAreRejected() =>
+    public void ActorKey_Null_IsRejected() =>
         Assert.Throws<ArgumentNullException>(() => new ActorId(null!));
 
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    public void BlankKeysAreRejected(string key) =>
+    public void ActorKey_Blank_IsRejected(string key) =>
         Assert.Throws<ArgumentException>(() => new ActorId(key));
 
     [Theory]
@@ -20,7 +20,10 @@ public sealed class IdentityAndContextTests
     [InlineData(" 42", "42")]
     [InlineData("42 ", "42")]
     [InlineData("00042", "42")]
-    public void KeysPreserveExactValuesAndCompareOrdinally(string first, string second)
+    public void ActorKeys_ThatLookAlike_AreKeptExactlyAndCompareOrdinally(
+        string first,
+        string second
+    )
     {
         var actor = new ActorId(first);
         Assert.Equal(first, actor.Value);
@@ -29,7 +32,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void IdentifiedActorsRequireKeysAndActorKindParticipatesInEquality()
+    public void HumanOrSystemActor_OnCreation_RequiresAKeyAndIsDistinctByKind()
     {
         Assert.Throws<ArgumentNullException>(() => Actor.Human(null!));
         Assert.Throws<ArgumentNullException>(() => Actor.System(null!));
@@ -44,11 +47,11 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void ContextRejectsMissingActor() =>
+    public void Context_WithoutAnActor_IsRejected() =>
         Assert.Throws<ArgumentNullException>(() => new ActorContext(null!));
 
     [Fact]
-    public void InitiatorIsExplicitOptionalAttributionAndDoesNotIdentifyAnonymousActor()
+    public void Initiator_SetOrOmitted_IsKeptAsGivenAndDoesNotIdentifyAnAnonymousActor()
     {
         Actor human = Actor.Human(new ActorId("user-42"));
         Actor workflow = Actor.System(new ActorId("workflow"));
@@ -75,14 +78,14 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void RequirementCheckRejectsMissingContext()
+    public void MissingContext_OnRequiringAnIdentifiedActor_IsRejected()
     {
         ActorContext absent = null!;
         Assert.Throws<ArgumentNullException>(() => absent.RequireIdentifiedActor());
     }
 
     [Fact]
-    public void ActorKindsReserveZeroAndKeepExplicitValues()
+    public void ActorKind_NumericValues_StayFixedAndLeaveZeroUndefined()
     {
         Assert.Equal(1, (int)ActorKind.Anonymous);
         Assert.Equal(2, (int)ActorKind.Human);
