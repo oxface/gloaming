@@ -66,6 +66,9 @@ public abstract class SaveTests(TestDatabase provider)
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Context.SaveChangesAsync(Token)
         );
+        // No handler ran: nothing loaded the allowance to reserve it, and nothing added a receipt.
+        Assert.Empty(operation.Context.Allowances.Local);
+        Assert.Empty(operation.Context.Receipts.Local);
         await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
