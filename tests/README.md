@@ -98,7 +98,7 @@ local/container prerequisites.
 
 ## Test rules
 
-Cite a rule by its name. Review enforces each one.
+Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
 
 ### One proof per guarantee
 
@@ -133,17 +133,19 @@ A test method is named `{Subject}_{Scenario}_{ExpectedResult}`, each block in Pa
 list of failed tests or a diff says what broke without opening the test.
 
 - The subject is the member, type or behaviour the guarantee is about. It is not tied to a method
-  name and does not repeat the test class name.
+  name and does not repeat the test class name. Where the class already names it, the subject is
+  the narrower thing the test is about, such as a key, a value or an input.
 - The scenario is always present. Where there is no special condition, it names the ordinary case.
 - The expected result states the observable outcome.
 
-In a theory, the blocks name what all cases share and the cases carry the variation.
+In a theory, the blocks name what all cases share and the cases carry the variation. Where the
+cases have different outcomes, the expected result states the rule they share.
 
 | Test | Sentence name | Name under the rule |
 | --- | --- | --- |
-| [Unit](../src/Gloaming.Json/tests/Json.Tests/AdmissionTests.cs) | `AdmissionCopiesTheValueOnce` | `Admission_AcceptedValue_CopiesItOnce` |
-| [Storage guarantee, a theory on several databases](../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs) | `RollingBackLeavesTheKeyUnclaimed` | `Receipt_RolledBackTransaction_LeavesKeyUnclaimed` |
-| [Architecture](Architecture.Tests/PackageDependencyTests.cs) | `CallableMessagingNeedsNoHostingAbstractions` | `CallableMessaging_WithoutHostingPackage_NeedsNoHostingAbstractions` |
+| [Unit](../src/Gloaming.Json/tests/Json.Tests/AdmissionTests.cs) | `AdmissionCopiesTheValueOnce` | `Value_OnAdmission_IsCopiedOnce` |
+| [Storage guarantee, a theory on several databases](../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs) | `RollingBackLeavesTheKeyUnclaimed` | `Key_AfterRollback_StaysUnclaimed` |
+| [Architecture, the ordinary case](Architecture.Tests/PackageDependencyTests.cs) | `NoPackageDependsOnDapper` | `Dapper_InAnyPackage_IsNotADependency` |
 
 Test class and file names are outside this rule. **Check:** review until
 [#444](https://github.com/oxface/gloaming/issues/444) renames the existing tests, then a named test
