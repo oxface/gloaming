@@ -1,3 +1,5 @@
+// Release notes are built from these messages: a breaking entry is one line that says what a
+// consumer changes. Rules: docs/conventions/repository.md#commit-messages.
 export default {
   extends: ["@commitlint/config-conventional"],
   rules: {
