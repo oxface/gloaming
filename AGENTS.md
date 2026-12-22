@@ -62,8 +62,8 @@ branch and one pull request, handled by one chat.
    runs a draft leaves do not count. Wait with `gh run
    watch <run> --exit-status --interval 30`. CI passed when `gh pr checks --required` shows `ci /
    required` passing on that head. When a test fails at random, rerun the failed jobs of the newest
-   run (`gh run rerun <run> --failed`) and report the test. After two failed fixes, ask the
-   maintainer.
+   run (`gh run rerun <run> --failed`) and report the test. For a failure your fix does not clear,
+   follow [when to ask](docs/agents/owner-collaboration.md#when-work-waits-for-the-maintainer).
 5. **Maintainer review.** Set the workspace to In review (`orca worktree set --worktree active
    --workspace-status in-review`) and hand over the review package in the chat. The maintainer comments
    on the diff in Orca. Fix all notes together.
