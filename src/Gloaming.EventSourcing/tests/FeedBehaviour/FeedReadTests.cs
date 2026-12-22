@@ -64,7 +64,13 @@ public abstract class FeedReadTests(FeedHarness harness)
     {
         var id = Guid.Parse("0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4");
         var stream = Guid.Parse("f0e1d2c3-b4a5-4968-8776-655443322110");
-        string connection = await harness.CreateAsync();
+        string connection = await harness.CreateAsync(install: false);
+        // A column the source does not declare, with a value in every row.
+        await harness.SqlAsync(
+            connection,
+            $"ALTER TABLE {harness.Table("ledger")} ADD COLUMN note text NOT NULL DEFAULT 'undeclared'"
+        );
+        await harness.InstallAsync(connection);
         await using (var session = await harness.OpenAsync(connection))
         await using (var transaction = await session.BeginTransactionAsync(Token))
         {
