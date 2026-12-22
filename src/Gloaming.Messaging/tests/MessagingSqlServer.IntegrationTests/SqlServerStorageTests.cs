@@ -649,28 +649,32 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         var first = await ScalarAsync<Guid>(inOrder + "0 ROWS FETCH NEXT 1 ROWS ONLY", null);
         var second = await ScalarAsync<Guid>(inOrder + "1 ROWS FETCH NEXT 1 ROWS ONLY", null);
 
-        // The second step runs inside the first one's handler, and so passes a delivery that is held.
-        var handled = new List<Guid>();
-        var held = new List<int>();
-        async Task RecordAsync(InboxDelivery delivery)
-        {
-            handled.Add(delivery.Message.MessageId);
-            held.Add(await HeldInboxLocksAsync(delivery.Transaction));
-        }
+        await AssertTwoOpenStepsAsync(first, second);
+    }
 
-        Assert.Equal(
-            InboxProcessingResult.Processed,
-            await ProcessAsync(async delivery =>
-            {
-                await RecordAsync(delivery);
-                Assert.Equal(
-                    InboxProcessingResult.Processed,
-                    await ProcessAsync(RecordAsync).WaitAsync(TimeSpan.FromSeconds(10), Token)
-                );
-            })
+    // Deliveries stored by one statement share a received_at. A step that finds its row by that time
+    // alone passes all of them and keeps an intent lock on each page, and from some thousand pages
+    // SQL Server locks the table instead. Here every delivery fills a page, and the two that are due
+    // first were stored last, behind all the others.
+    [Fact]
+    public async Task AnOpenStepHidesNoDeliveryThatArrivedAtTheSameTime()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        await DefineAsync(
+            $"""
+            DECLARE @at datetimeoffset(7) = DATEADD(hour, -1, SYSDATETIMEOFFSET());
+            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
+            SELECT TOP (7000) N'{Subscription}', N'orders', NEWID(), N'orders.placed', 1, N'"' + REPLICATE(N'a', 3000) + N'"', @at, @at
+            FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b;
+            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
+            VALUES (N'{Subscription}', N'orders', '{first}', N'orders.placed', 1, N'7', @at, DATEADD(hour, -2, @at));
+            INSERT INTO billing.inbox (subscription_key, producer_key, message_id, message_name, schema_version, payload, received_at, available_at)
+            VALUES (N'{Subscription}', N'orders', '{second}', N'orders.placed', 1, N'7', @at, DATEADD(hour, -1, @at));
+            """
         );
-        Assert.Equal([first, second], handled);
-        Assert.Equal([1, 1], held);
+
+        await AssertTwoOpenStepsAsync(first, second);
     }
 
     // The step locks a delivery only after it read the pending index, so it checks the delivery again
@@ -700,7 +704,7 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             "SET LOCK_TIMEOUT 5000; DECLARE @rows int; SELECT @rows = COUNT(payload) FROM billing.inbox WITH (XLOCK, PAGLOCK, INDEX(1))"
         );
         var handled = new List<Guid>();
-        int held = 0;
+        (int Rows, int Pages) held = default;
         var step = ProcessAsync(async delivery =>
         {
             handled.Add(delivery.Message.MessageId);
@@ -718,16 +722,17 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             await step.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(next.MessageId, Assert.Single(handled));
-        Assert.Equal(1, held);
+        Assert.Equal(1, held.Rows);
     }
 
-    // Everything else a consumer runs against the table completes while a handler is running. Intake
-    // needs the step to stay off the primary key: it locks the key range up to the next identity, so
-    // a step that locked its own there would stop a redelivery and every new identity just before it.
+    // Operations that must not wait for a running handler, on the plans SQL Server chooses for these
+    // rows. Intake needs the step to stay off the primary key: it locks the key range up to the next
+    // identity, so a step that locked its own there would stop a redelivery and a new identity just
+    // before it. The README names the cases that do wait.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AnOpenStepBlocksNoOtherOperation(bool readCommittedSnapshot)
+    public async Task OtherOperationsCompleteWhileAStepIsOpen(bool readCommittedSnapshot)
     {
         if (!readCommittedSnapshot)
         {
@@ -736,18 +741,21 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             opened.Add(reads);
         }
 
-        var processed = Incoming();
+        // The held identity's only neighbours: "order" is stored beside the open step and sorts just
+        // before it, and every other identity sorts after it.
+        const string after = "payments";
+        var processed = Incoming(producer: after);
         await ReceiveAsync(processed);
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(_ => Task.CompletedTask));
         var cutoff = await CutoffAfterCompletedWorkAsync();
-        var deadLettered = Incoming();
+        var deadLettered = Incoming(producer: after);
         await ReceiveAsync(deadLettered);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await FailAsync());
         var receipt = await ScalarAsync<Guid>(
             "SELECT receipt_id FROM billing.inbox WHERE message_id = @id",
             deadLettered.MessageId
         );
-        var other = Incoming();
+        var other = Incoming(producer: after);
         await ReceiveAsync(other);
         var held = Incoming();
         await ReceiveAsync(held);
@@ -757,7 +765,6 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         {
             Assert.Equal(held.MessageId, delivery.Message.MessageId);
             Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(held));
-            // "order" sorts before every "orders" identity, so the next key is one of theirs.
             Assert.Equal(
                 InboxReceiveResult.Queued,
                 await ReceiveAsync(Incoming(producer: "order"))
@@ -1295,21 +1302,55 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             message.MessageId
         );
 
-    // The row locks a step's transaction holds in the inbox, plus any lock on the whole table that
-    // is more than the intent to lock rows.
-    private static async Task<int> HeldInboxLocksAsync(DbTransaction transaction)
+    // Two steps are open at once, the second inside the first one's handler, so it passes a delivery
+    // that is held. Each must take the next delivery and lock only that one.
+    private async Task AssertTwoOpenStepsAsync(Guid first, Guid second)
+    {
+        var handled = new List<Guid>();
+        var held = new List<(int Rows, int Pages)>();
+        async Task RecordAsync(InboxDelivery delivery)
+        {
+            handled.Add(delivery.Message.MessageId);
+            held.Add(await HeldInboxLocksAsync(delivery.Transaction));
+        }
+
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await ProcessAsync(async delivery =>
+            {
+                await RecordAsync(delivery);
+                Assert.Equal(
+                    InboxProcessingResult.Processed,
+                    await ProcessAsync(RecordAsync).WaitAsync(TimeSpan.FromSeconds(10), Token)
+                );
+            })
+        );
+        Assert.Equal([first, second], handled);
+        Assert.Equal([1, 1], held.Select(locks => locks.Rows));
+        // The second step can keep an intent lock on the page of the delivery it passed.
+        Assert.Equal(1, held[0].Pages);
+        Assert.InRange(held[1].Pages, 1, 2);
+    }
+
+    // The locks a step's transaction holds in the inbox: its rows, plus any lock on the whole table
+    // that is more than the intent to lock rows, and the pages it holds an intent lock on.
+    private static async Task<(int Rows, int Pages)> HeldInboxLocksAsync(DbTransaction transaction)
     {
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT COUNT(*) FROM sys.dm_tran_locks AS locks
+            SELECT COUNT(CASE WHEN locks.resource_type <> 'PAGE' THEN 1 END),
+                COUNT(CASE WHEN locks.resource_type = 'PAGE' THEN 1 END)
+            FROM sys.dm_tran_locks AS locks
             LEFT JOIN sys.partitions AS part ON part.hobt_id = locks.resource_associated_entity_id
             WHERE locks.request_session_id = @@SPID AND locks.request_status = 'GRANT'
-                AND ((locks.resource_type = 'KEY' AND part.object_id = OBJECT_ID('billing.inbox'))
+                AND ((locks.resource_type IN ('KEY', 'PAGE') AND part.object_id = OBJECT_ID('billing.inbox'))
                     OR (locks.resource_type = 'OBJECT' AND locks.request_mode NOT IN ('IS', 'IX')
                         AND locks.resource_associated_entity_id = OBJECT_ID('billing.inbox')))
             """;
-        return (int)(await command.ExecuteScalarAsync(Token))!;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        Assert.True(await reader.ReadAsync(Token));
+        return (reader.GetInt32(0), reader.GetInt32(1));
     }
 
     private async Task WaitForBlockedSessionAsync()
