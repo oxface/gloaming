@@ -43,12 +43,13 @@ The pending index's keys are in the claim's `ORDER BY` order; keep that order if
 index, or every claim sorts the whole backlog. The outbox claim seeks the index by `available_at`
 with `FORCESEEK`, also when routes are selected: while the index is missing, disabled or starts
 with another key, every dispatch fails with error 8622.
-The inbox processing step names two indexes, so keep their names: it reads `ix_pending` by
-`subscription_key` and `available_at`, and locks through the clustered `ix_received` by
-`received_at`. While either is missing, disabled or starts with other keys, every step fails with
-error 308, 315 or 362. Keep the included columns of `ix_pending` too: without them the step also looks
-up every entry it reads in the table, and with thousands of pending deliveries it can then lock
-the whole table.
+The inbox processing step reads `ix_pending` by name, seeking `subscription_key` and
+`available_at`, and locks through the clustered index, whatever its name, seeking `received_at` and
+`receipt_id`. Every step fails while `ix_pending` is missing or renamed (error 308), while either
+index is disabled (error 315), while there is no clustered index (error 307), or while either
+index doesn't start with those keys (error 362 or 365). Keep the included columns of `ix_pending`
+too: without them the step also looks up every entry it reads in the table, and with thousands of
+pending deliveries it can then lock the whole table.
 The outbox's pending and dead-letter indexes include the columns of their filters, so the backlog
 read counts from them; without those columns SQL Server scans the clustered index, dispatched rows
 included. The suite proves the read uses both indexes.
@@ -61,8 +62,9 @@ are `nvarchar(256)`, the length the [shared key rule](../Gloaming.Messaging/READ
 admits, and failure codes `nvarchar(128)`, all under the binary collation
 `Latin1_General_100_BIN2`. The inbox primary key is `NONCLUSTERED`: two 256-character keys and
 the message id make a 1,040-byte entry, over the 900 bytes SQL Server allows a clustered index
-key and within the 1,700 of a nonclustered one. The inbox is clustered on `received_at` instead
-(`ix_received`), so intake appends to the table in arrival order.
+key and within the 1,700 of a nonclustered one. The inbox is clustered on `received_at` and
+`receipt_id` instead (`ix_received`), so intake appends to the table in arrival order and a
+processing step can lock one delivery without passing others that arrived at the same time.
 
 The payload check is `ISJSON(payload, VALUE) = 1`, so the tables store every payload the
 envelopes admit: a number, string or boolean as well as an object or array. Without the `VALUE`
@@ -130,17 +132,25 @@ parameter declarations.
   read every pending row and sort the selected ones for each claim: with 100,000 pending rows, a
   tenth of them selected, a claim took about 60 ms with 65 routes and 1 ms with 64.
 - **Processing steps** read the pending index and lock one eligible delivery in the same way, and
-  hold it until the caller's transaction ends; another step skips it. A step locks only the
-  delivery it processes, one row in the clustered index, however long the handler runs. It locks
-  nothing on the primary key, so while the handler runs, intake of the same or any other identity
-  doesn't wait for it, and neither do retention, `RetryAsync` or other steps' failure accounting
-  for other deliveries. The suite proves these with `READ_COMMITTED_SNAPSHOT` on and off, and the
-  single lock with 10,000 pending deliveries, with statistics that make other plans look cheaper
-  and with an index that makes every step sort. Once the step has written its result, an intake of
-  the same identity waits until the caller commits if `READ_COMMITTED_SNAPSHOT` is off.
-  Deliveries that intake stored within one step of the database clock share a `received_at`. While
-  a step looks for its own among them it locks each one for a moment, so another step can pass over
-  one of them and take it on a later call.
+  hold it until the caller's transaction ends; another step skips it. The lock is an update lock on
+  the delivery's row in the clustered index, with intent locks on its page and the table. The step
+  keeps no lock on the primary key or on another delivery's row. The suite proves it with 10,000
+  pending deliveries under statistics that make other plans look cheaper, with an index that makes
+  every step sort, and with 7,000 wide deliveries that arrived at the same time.
+- **Beside an open step,** an operation waits only if it needs the row the step holds, and its
+  plan decides which rows it reads. While a handler runs, the suite completes intake of the same
+  and of the preceding identity, another step's failure accounting, `RetryAsync` for another
+  delivery and retention, each with `READ_COMMITTED_SNAPSHOT` on and off. Two cases do wait:
+  - Retention can wait for the handler when SQL Server finds the processed rows through another
+    index than `ix_processed`, which it did in a small table with misleading statistics.
+  - `RetryAsync` waits when it names the delivery the step holds, for example when an operator
+    retries the same dead letter twice and a step has already taken it. That call then holds the
+    primary key entry the step needs to record its result, so the two deadlock and SQL Server ends
+    one with error 1205. If it ends the step, the handler's work rolls back and the delivery stays
+    eligible.
+
+  After the step has written its result, an intake of the same identity waits until the caller
+  commits if `READ_COMMITTED_SNAPSHOT` is off.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
   key-range lock makes a concurrent intake of the same identity wait for the first transaction:
   it then compares with the committed row as any duplicate intake does, or inserts after a
