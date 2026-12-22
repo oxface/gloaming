@@ -70,6 +70,6 @@ refuses a superuser or table-owner login.
 
 Wholesale projects are not packable: only libraries under `src/` opt in through
 [`src/Directory.Build.props`](../../src/Directory.Build.props), and the
-[local pack command](../../eng/release/README.md) delivers them. Independent technical examples
+[local pack command](../../docs/development.md#package-candidates-and-smoke) delivers them. Independent technical examples
 live beside their Gloaming families under `src/` and do not depend on Wholesale. See the
 [test map](../../tests/README.md) for proof ownership.

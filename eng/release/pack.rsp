@@ -1,5 +1,0 @@
-Gloaming.slnx
--p:Configuration=Release
--p:IncludeSymbols=true
--p:SymbolPackageFormat=snupkg
--p:ContinuousIntegrationBuild=true

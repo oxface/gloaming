@@ -44,12 +44,10 @@ Release Please creates the tag immediately with a draft
 GitHub Release (`draft` with `force-tag-creation` in the
 [Release Please config](../../release-please-config.json)). The same run then:
 
-1. packs the libraries from the tag with `npm run package`
-   ([package tooling](../../eng/release/README.md)), which fails
-   unless the committed version matches the tag and the pack produced exactly each shipping
-   package and its symbols;
-2. runs the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) on those archives, in
-   the same command;
+1. packs the libraries from the tag with `dotnet pack`, in `npm run package`
+   ([package candidates and smoke](../development.md#package-candidates-and-smoke));
+2. builds the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) from those archives, in
+   the same command, which fails unless every shipping package was packed at the tag's version;
 3. publishes those archives to NuGet with trusted publishing;
 4. publishes the draft GitHub Release, only after the registry upload succeeded.
 
@@ -107,14 +105,14 @@ Publication is not atomic, and symbol and registry indexing can lag acceptance. 
 leaves state to inspect against the exact version; add handling when actual failures need it.
 A temporary package folder supports prepublication testing; it is not a persistent local
 distribution service, and local packing certifies no published release
-([package tooling](../../eng/release/README.md)).
+([package candidates and smoke](../development.md#package-candidates-and-smoke)).
 
 PackageSmoke restores every shipped package at one selected version from the packed folder
-into a fresh NuGet cache, with no ProjectReferences, builds with warnings as errors and runs a
-DI composition plus one PostgreSQL round trip. Per-package dependency-closure, README-rendering,
-Source Link and symbol-content assertions are not automated; the pack check requires only that
-each symbols package exists. Capability behavior is proved by the owning library suites and
-Wholesale, and the assembly identity checks are in
+into its own emptied packages folder, with no ProjectReferences, and compiles against them with
+warnings as errors. It runs nothing. Per-package dependency-closure, README-rendering, Source Link
+and symbol-content assertions are not automated, and nothing checks that each symbols package
+exists or that no other package was packed. Capability behavior is proved by the owning library
+suites and Wholesale, and the assembly identity check is in
 [compatible library assembly identities](0033-compatible-library-assembly-identities.md).
 
 This establishes no public library mechanism, Gloaming runtime, consumer business policy or

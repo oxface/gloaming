@@ -139,6 +139,6 @@ states what pre-1.0 stored formats mean for tests and sample migrations.
 application initialization and module tasks. They define a preferred consumer layout without
 adding a mandatory library runtime or configurable source generator.
 
-The [local package workflow](../eng/release/README.md) supports ordinary NuGet consumption
+The [local package workflow](development.md#package-candidates-and-smoke) supports ordinary NuGet consumption
 during development. Package smoke, provider, process and runtime tests verify different
 boundaries; see the owning test commands and contracts.

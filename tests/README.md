@@ -56,7 +56,7 @@ second container.
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:app` | Same as Fast. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
-runs it against packed archives on every validated head, and before a release publishes. Run one
+builds it from packed archives on every validated head, and before a release publishes. Run one
 project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
 preview its xUnit cases.
 
@@ -178,9 +178,9 @@ keeps the named database drivers, EF providers and broker clients (`Npgsql`,
 references, which catches a dependency that arrives transitively or through a declared project.
 Use executable adoption tests to verify a fixture's behavior.
 
-The [package guide](../eng/release/README.md) describes `npm run package`, which packs the
-candidates with the native SDK and runs the [PackageSmoke consumer](PackageSmoke/README.md)
-against them and a disposable PostgreSQL container. The Delivery suite proves the
+The [development guide](../docs/development.md#package-candidates-and-smoke) describes `npm run package`,
+which packs the candidates with the SDK and builds the [PackageSmoke consumer](PackageSmoke/README.md)
+from them. The Delivery suite proves the
 [Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
 
 ## Reports

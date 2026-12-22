@@ -59,8 +59,7 @@ selected project's dependencies before its tests. Set `NX_BASE` to a commit, for
 since it, as CI does on a pull request.
 
 PostgreSQL-backed Fast projects and the Library suite need Docker Engine; Wholesale
-also needs the browser prerequisites below. The package smoke and the link check run their
-containers on Docker too.
+also needs the browser prerequisites below. The link check runs its container on Docker too.
 
 When the pinned SDK is unavailable from your OS package feed, Microsoft's
 [SDK installer](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-install-script)
@@ -86,7 +85,7 @@ are never cancelled, so every merge gets a result of its own.
 | `test` | `npm test` | The Fast suite |
 | `integration` | `npm run test:integration` | The Library suite |
 | `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
-| `package` | `npm run package` | Packs every library, requires exactly the shipping packages and their symbols, and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) on those archives |
+| `package` | `npm run package` | Packs every library and builds the [PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives |
 | `required` | | Passes only when every other job passed. The `main` ruleset requires this check, reported as `ci / required` |
 
 On an ordinary pull request, each test command runs the projects of its suite that Nx finds
@@ -154,12 +153,34 @@ reports to `system/` there and keeps AppHost state and recent logs beside the Pl
 
 ## Package candidates and smoke
 
-`npm run package` packs every library into `.artifacts/packages`, requires exactly each
-shipping package and its symbols at the committed version, starts a disposable PostgreSQL
-container on Docker and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md)
-against the archives: it restores every packed library at its committed version into a fresh
-NuGet cache, builds with warnings as errors and runs one PostgreSQL round trip. The
-[package guide](../eng/release/README.md) covers the pack arguments. Applications consume
+`npm run package` empties `.artifacts/packages` and runs two SDK commands:
+
+~~~bash
+dotnet pack Gloaming.slnx --output .artifacts/packages
+dotnet build tests/PackageSmoke
+~~~
+
+The first writes a `.nupkg` and a `.snupkg` for every library, in the Release configuration that
+`dotnet pack` uses by default. The second builds the
+[PackageSmoke consumer](../tests/PackageSmoke/README.md), which restores every library from those
+archives only and compiles against them. It fails when a package is missing or has another version.
+Nothing checks that each `.snupkg` exists or that no other package was packed.
+
+With `CI_RELEASE_VERSION` set, as in a release run, the smoke requires that version instead of the
+committed one. With `CI_PACKAGES_DIR` set, the archives are then copied to that directory, which is
+where the shared CI and release workflows upload them from.
+
+Projects are not packable by default ([`Directory.Build.props`](../Directory.Build.props)).
+[`src/Directory.Build.props`](../src/Directory.Build.props) opts in each project under `src/`
+whose name starts with `Gloaming.` and sets the shared package metadata and symbols. A library
+added to the solution as `src/Gloaming.<Family>/Gloaming.<Package>/Gloaming.<Package>.csproj` is
+packed with the others, and the smoke requires it. Its project file sets the package's own
+`Description` and `PackageTags`; the build fails without them. `VersionPrefix` in
+[`src/Version.props`](../src/Version.props) is the version of every package. Packaged README links
+point to the release tag, `gloaming-v<VersionPrefix>`; set `GloamingReadmeRef` to use another Git
+ref.
+
+A local pack can hold uncommitted changes and certifies no release. Applications consume
 published packages from NuGet.org; no custom local-feed service is needed.
 
 For a new consuming application, start with

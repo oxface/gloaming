@@ -17,12 +17,12 @@ checks the [local Markdown links](#local-links). The tests check that every test
 pattern, suite and namespace names,
 that a Fast suite declares each xUnit fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
-that holds no package, that every container image is [pinned](#container-images), and the
-package set that [`package.ts`](package.ts) accepts. The root `npm run verify` runs `check` after
+that holds no package, and that every container image is [pinned](#container-images). The root
+`npm run verify` runs `check` after
 the .NET formatting, style and analyzer checks; CI runs it in the `checks` job of every
 validated run ([CI](../../docs/development.md#ci)).
 
-The root commands that CI calls are scripts in this directory:
+Commands with a script in this directory:
 
 - [`test-suite.ts`](test-suite.ts) (`npm test`, `npm run test:integration`, `npm run test:app`)
   runs one suite with Nx: the suite's projects that Nx finds affected between `NX_BASE` and
@@ -31,13 +31,11 @@ The root commands that CI calls are scripts in this directory:
   Wholesale suite first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the
   `build` job's AppHost build recorded it, trusts the development certificate and installs
   Chromium. With `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
-- [`package.ts`](package.ts) (`npm run package`) packs into `.artifacts/packages`, requires
-  exactly each `src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the
-  committed version (and the release's version when `CI_RELEASE_VERSION` is set), runs the
-  [PackageSmoke consumer](../../tests/PackageSmoke/README.md) against a PostgreSQL container,
-  and copies the archives to `CI_PACKAGES_DIR` when that is set.
 - [`links.ts`](links.ts) (`npm --prefix eng/repository run links`) is the
   [local link check](#local-links).
+
+`npm run package` has no script: it runs the SDK's commands
+([package candidates and smoke](../../docs/development.md#package-candidates-and-smoke)).
 
 ## Local commit checks
 
