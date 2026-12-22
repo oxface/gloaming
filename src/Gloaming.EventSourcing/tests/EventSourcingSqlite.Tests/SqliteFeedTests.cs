@@ -223,15 +223,12 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             // A second turn waits for the same lock and fails with the driver's busy error; it
             // never returns Busy.
             await using var others = harness.Services(impatient);
-            var second = await harness
-                .Runner(others)
-                .ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token);
-            Assert.Equal(ProjectionTurnStatus.Failed, second.Status);
-            Assert.True(
-                harness.Database.IsWriterExcluded(
-                    Assert.IsAssignableFrom<DbException>(second.Error)
-                )
+            var second = await Assert.ThrowsAnyAsync<DbException>(() =>
+                harness
+                    .Runner(others)
+                    .ProjectNextAsync(Ledger("v2"), LedgerProjection, Limits, Token)
             );
+            Assert.True(harness.Database.IsWriterExcluded(second));
         }
         finally
         {

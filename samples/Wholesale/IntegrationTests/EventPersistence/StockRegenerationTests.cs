@@ -314,11 +314,14 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal(writerAdvanced ? 0 : 1, await RunAsync(provider, output));
         Assert.Equal(writerAdvanced ? "completed" : "failed", Outcome(output));
         // Header and state are one statement snapshot: a writer committed before it is captured.
-        Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
         if (writerAdvanced)
+        {
+            Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
             Assert.Equal(4, Report(output).GetProperty("version").GetInt64());
-        if (!writerAdvanced)
+        }
+        else
             Assert.Equal("InvalidDataException", Report(output).GetProperty("reason").GetString());
+
         string facts = await FactsAsync(connection);
         string stamp = await ScalarAsync(
             connection,
@@ -364,7 +367,8 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         using var output = new StringWriter();
         Assert.Equal(1, await RunAsync(provider, output));
         Assert.Equal("failed", Outcome(output));
-        Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
+        // A thrown failure carries no attempt count.
+        Assert.Equal(JsonValueKind.Null, Report(output).GetProperty("attempts").ValueKind);
         Assert.Equal(
             cleanupFails ? "AggregateException" : "InvalidOperationException",
             Report(output).GetProperty("reason").GetString()
@@ -372,26 +376,25 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         var failed = Assert.Single(created);
         Assert.True(failed.Disposed);
         Assert.Equal(Owner, failed.Context!.RequireTenant().Value);
-        var result = await StockPositionMaintenance.RegenerateAsync(
-            provider.GetRequiredService<IServiceScopeFactory>(),
-            Owner,
-            Id,
-            new() { MaxAttempts = 3 },
-            Token
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() =>
+            StockPositionMaintenance.RegenerateAsync(
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                Owner,
+                Id,
+                new() { MaxAttempts = 3 },
+                Token
+            )
         );
-        Assert.Equal(AggregateRegenerationStatus.Failed, result.Status);
-        Assert.Equal(1, result.Attempts);
         if (cleanupFails)
         {
-            var errors = Assert.IsType<AggregateException>(result.Error).InnerExceptions;
             Assert.Collection(
-                errors,
+                Assert.IsType<AggregateException>(failure).InnerExceptions,
                 error => Assert.IsType<InvalidOperationException>(error),
                 error => Assert.IsType<IOException>(error)
             );
         }
         else
-            Assert.IsType<InvalidOperationException>(result.Error);
+            Assert.IsType<InvalidOperationException>(failure);
 
         Assert.Equal(2, created.Count);
         Assert.All(created, item => Assert.True(item.Disposed));

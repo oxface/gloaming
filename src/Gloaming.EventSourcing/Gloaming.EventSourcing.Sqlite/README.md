@@ -95,9 +95,10 @@ Turns and activation require an open Microsoft.Data.Sqlite transaction; another 
 
 ## Inspect state after an indeterminate commit
 
-After a turn or activation through the EF runner returns `Indeterminate`, open a fresh connection
-and read the active pointer and the candidate's checkpoint in one statement, binding the exact
-projection name and candidate generation as parameters:
+After the EF runner throws `CommitNotConfirmedException`, or the caller's own commit of a turn or
+activation is not acknowledged, open a fresh connection and read the active pointer and the
+candidate's checkpoint in one statement, binding the exact projection name and candidate generation
+as parameters:
 
 ```sql
 SELECT a.generation AS active_generation, c.definition AS definition_id, c.cursor

@@ -154,7 +154,8 @@ generation-qualified output in one statement, or one stable snapshot.
 
 The [EF projection runner](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
 owns the scope, context, transaction, save and commit of a turn or activation for EF reducers,
-and reports `Failed`, `Cancelled` and `Indeterminate`; without EF, the caller owns them.
+and throws `CommitNotConfirmedException` when its commit is not acknowledged; without EF, the caller
+owns them.
 
 | Guarantee | PostgreSQL | SQLite |
 | --- | --- | --- |

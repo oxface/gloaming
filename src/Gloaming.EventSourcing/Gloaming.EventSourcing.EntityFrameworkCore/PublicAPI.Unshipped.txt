@@ -19,27 +19,26 @@ Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions.RetryDel
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions.RetryDelay.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.<Clone>$() -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult!
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.AggregateRegenerationResult(Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus Status, int Attempts, Gloaming.EventSourcing.AggregateRebuildResult? CapturedHead, System.Exception? Error) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.AggregateRegenerationResult(Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus Status, int Attempts, Gloaming.EventSourcing.AggregateRebuildResult? CapturedHead, System.Exception? CleanupFailure) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Attempts.get -> int
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Attempts.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.CapturedHead.get -> Gloaming.EventSourcing.AggregateRebuildResult?
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.CapturedHead.init -> void
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Deconstruct(out Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus Status, out int Attempts, out Gloaming.EventSourcing.AggregateRebuildResult? CapturedHead, out System.Exception? Error) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Deconstruct(out Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus Status, out int Attempts, out Gloaming.EventSourcing.AggregateRebuildResult? CapturedHead, out System.Exception? CleanupFailure) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Equals(Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult? other) -> bool
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Error.get -> System.Exception?
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Error.init -> void
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.CleanupFailure.get -> System.Exception?
+Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.CleanupFailure.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Status.get -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult.Status.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.Cancelled = 4 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.Completed = 1 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.Conflict = 3 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.Failed = 5 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
-Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.Indeterminate = 6 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus.NotFound = 2 -> Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationStatus
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TContext>
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TContext>.AggregateRegenerator(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopes) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TContext>.RegenerateAsync(System.Guid id, Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult!>!
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.CommitNotConfirmedException(System.Exception! commitFailure) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TInlineStateRecord>
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TInlineStateRecord>.AggregateStateMapping() -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>

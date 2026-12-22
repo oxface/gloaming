@@ -19,10 +19,11 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// ReadCommitted transaction through the context (SQLite runs every transaction serializable),
 /// passes the native transaction to the feed, and commits only an
 /// <see cref="ProjectionTurnStatus.Applied"/> turn or an <see cref="ActivationStatus.Activated"/>
-/// activation. A failure, cancellation or unacknowledged commit is returned as
-/// <see cref="ProjectionTurnStatus.Failed"/>, <see cref="ProjectionTurnStatus.Cancelled"/> or
-/// <see cref="ProjectionTurnStatus.Indeterminate"/> once the transaction and scope are disposed;
-/// a cleanup failure never erases an acknowledged commit.
+/// activation. A failure or cancellation is thrown as it occurred once the transaction and scope
+/// are disposed, and a commit that began without acknowledgment as
+/// <see cref="CommitNotConfirmedException"/>. A cleanup failure never replaces the operation's own
+/// failure or an acknowledged commit, whose result carries it; when nothing was committed and
+/// only cleanup failed, that failure is thrown.
 /// </remarks>
 /// <typeparam name="TContext">The context the runner resolves from each fresh scope.</typeparam>
 public sealed class ProjectionRunner<TContext>
@@ -56,7 +57,16 @@ public sealed class ProjectionRunner<TContext>
     /// <param name="projection">The reducer that writes a page's output.</param>
     /// <param name="limits">The page's event and byte bounds.</param>
     /// <param name="cancellationToken">Cancels the turn before its commit begins.</param>
-    /// <returns>The terminal outcome after transaction and scope cleanup.</returns>
+    /// <returns><see cref="ProjectionTurnStatus.Applied"/>, <see cref="ProjectionTurnStatus.NoWork"/>
+    /// or <see cref="ProjectionTurnStatus.Busy"/>, after transaction and scope cleanup.</returns>
+    /// <exception cref="OperationCanceledException">Cancellation stopped the turn before its commit
+    /// began.</exception>
+    /// <exception cref="CommitNotConfirmedException">The commit began and was not
+    /// acknowledged.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
+    /// context is not fresh, the reducer replaced or completed the transaction, the save left
+    /// staged writes unsaved, or the feed refused the turn
+    /// (<see cref="EventFeed.ProjectNextAsync"/>).</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         ProjectionGeneration generation,
         IProjection<TContext> projection,
@@ -68,34 +78,21 @@ public sealed class ProjectionRunner<TContext>
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(limits);
 
-        var ending = await ExecuteAsync(
+        var (result, cleanupFailure) = await ExecuteAsync(
             async (database, transaction, token) =>
             {
-                var result = await feed.ProjectNextAsync(
+                var turn = await feed.ProjectNextAsync(
                     transaction.GetDbTransaction(),
                     generation,
                     new Saving(database, transaction, projection),
                     limits,
                     token
                 );
-                return (result, result.Status == ProjectionTurnStatus.Applied);
+                return (turn, turn.Status == ProjectionTurnStatus.Applied);
             },
             cancellationToken
         );
-        return ending.Result is { } completed
-            ? completed with
-            {
-                Error = ending.Error,
-            }
-            : new(
-                ending.Kind switch
-                {
-                    Failure.Indeterminate => ProjectionTurnStatus.Indeterminate,
-                    Failure.Cancelled => ProjectionTurnStatus.Cancelled,
-                    _ => ProjectionTurnStatus.Failed,
-                },
-                Error: ending.Error
-            );
+        return result with { CleanupFailure = cleanupFailure };
     }
 
     /// <summary>Fences source writers and changes the active pointer only when the candidate is
@@ -105,7 +102,16 @@ public sealed class ProjectionRunner<TContext>
     /// <param name="expectedActiveGeneration">The generation the pointer must name now, or null
     /// when it must name none.</param>
     /// <param name="cancellationToken">Cancels the activation before its commit begins.</param>
-    /// <returns>The terminal outcome after transaction and scope cleanup.</returns>
+    /// <returns>The activation outcome after transaction and scope cleanup.</returns>
+    /// <exception cref="ArgumentException">A name or generation is blank, longer than 256
+    /// characters or contains NUL.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation stopped the activation before its
+    /// commit began.</exception>
+    /// <exception cref="CommitNotConfirmedException">The commit began and was not
+    /// acknowledged.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
+    /// context is not fresh, or the feed refused the activation
+    /// (<see cref="EventFeed.ActivateAsync"/>).</exception>
     public async Task<ActivationResult> ActivateAsync(
         string name,
         string generation,
@@ -113,49 +119,24 @@ public sealed class ProjectionRunner<TContext>
         CancellationToken cancellationToken = default
     )
     {
-        var ending = await ExecuteAsync(
+        var (result, cleanupFailure) = await ExecuteAsync(
             async (_, transaction, token) =>
             {
-                var result = await feed.ActivateAsync(
+                var activation = await feed.ActivateAsync(
                     transaction.GetDbTransaction(),
                     name,
                     generation,
                     expectedActiveGeneration,
                     token
                 );
-                return (result, result.Status == ActivationStatus.Activated);
+                return (activation, activation.Status == ActivationStatus.Activated);
             },
             cancellationToken
         );
-        return ending.Result is { } completed
-            ? completed with
-            {
-                Error = ending.Error,
-            }
-            : new(
-                ending.Kind switch
-                {
-                    Failure.Indeterminate => ActivationStatus.Indeterminate,
-                    Failure.Cancelled => ActivationStatus.Cancelled,
-                    _ => ActivationStatus.Failed,
-                },
-                ending.Error
-            );
+        return result with { CleanupFailure = cleanupFailure };
     }
 
-    private enum Failure
-    {
-        Failed = 1,
-        Cancelled = 2,
-        Indeterminate = 3,
-    }
-
-    // A completed result with any cleanup failure, or a failure combined with any cleanup
-    // failure.
-    private sealed record Ending<TResult>(TResult? Result, Failure Kind, Exception? Error)
-        where TResult : class;
-
-    private async Task<Ending<TResult>> ExecuteAsync<TResult>(
+    private async Task<(TResult Result, Exception? CleanupFailure)> ExecuteAsync<TResult>(
         Func<
             TContext,
             IDbContextTransaction,
@@ -164,14 +145,11 @@ public sealed class ProjectionRunner<TContext>
         > action,
         CancellationToken token
     )
-        where TResult : class
     {
         AsyncServiceScope? scope = null;
         IDbContextTransaction? transaction = null;
-        TResult? result = null;
-        Failure kind = Failure.Failed;
-        Exception? error = null;
-        bool committing = false;
+        TResult result;
+        bool commit;
         try
         {
             if (Transaction.Current is not null)
@@ -187,48 +165,22 @@ public sealed class ProjectionRunner<TContext>
                 IsolationLevel.ReadCommitted,
                 token
             );
-            (var completed, bool commit) = await action(database, transaction, token);
+            (result, commit) = await action(database, transaction, token);
             RequireTransaction(database, transaction);
             if (commit)
             {
                 token.ThrowIfCancellationRequested();
-                committing = true;
-                await transaction.CommitAsync(token);
+                await OwnedTransaction.CommitAsync(transaction, token);
             }
-
-            result = completed;
         }
-        catch (Exception failure)
+        catch
         {
-            kind =
-                committing ? Failure.Indeterminate
-                : failure is OperationCanceledException && token.IsCancellationRequested
-                    ? Failure.Cancelled
-                : Failure.Failed;
-            error = failure;
+            // Keep the operation's failure primary if cleanup also fails.
+            await OwnedTransaction.DisposeAsync(transaction, scope);
+            throw;
         }
 
-        // Each resource gets its disposal attempt; cleanup never erases an acknowledged commit.
-        error = await DisposeAsync(transaction, error);
-        if (scope is { } created)
-            error = await DisposeAsync(created, error);
-
-        return new(result, kind, error);
-    }
-
-    private static async Task<Exception?> DisposeAsync(IAsyncDisposable? resource, Exception? prior)
-    {
-        try
-        {
-            if (resource is not null)
-                await resource.DisposeAsync();
-
-            return prior;
-        }
-        catch (Exception error)
-        {
-            return prior is null ? error : new AggregateException(prior, error);
-        }
+        return (result, await OwnedTransaction.CompleteAsync(transaction, scope, commit));
     }
 
     private static void RequireFresh(TContext database)

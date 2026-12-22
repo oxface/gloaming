@@ -152,7 +152,7 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         if (cancel)
         {
             await cancellation.CancelAsync();
-            Assert.Equal(ActivationStatus.Cancelled, (await activating).Status);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => activating);
         }
 
         await transaction.CommitAsync(Token);
@@ -332,14 +332,10 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             })
             .BuildServiceProvider();
         Assert.Null(Transaction.Current);
-        var refused = await harness
-            .Runner(services)
-            .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
-        Assert.Equal(ProjectionTurnStatus.Failed, refused.Status);
-        Assert.Equal(
-            "Feed operations require a fresh native context.",
-            Assert.IsType<InvalidOperationException>(refused.Error).Message
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Runner(services).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
         );
+        Assert.Equal("Feed operations require a fresh native context.", refused.Message);
         enlisted.Rollback();
         Assert.Empty((await harness.ReadAsync(connection, harness.Start, Limits)).Events);
     }

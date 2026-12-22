@@ -125,13 +125,15 @@ through `AggregateRegenerationOptions.UniqueViolations`, the database's unique-v
 Left unset, only SQLSTATE `23505` counts, so on SQL Server, whose SqlClient reports no SQLSTATE,
 such an attempt fails unretried.
 
-The terminal result (Completed, NotFound, Conflict, Cancelled, Failed or Indeterminate, with
-attempts, optional captured head and error) is reported after cleanup and is the only progress
-report; consumers format it. Acknowledged completion stays Completed when cleanup fails, with
-the diagnostic kept; any cleanup failure ends retries. Once commit begins, an acknowledgment
-failure or cancellation is Indeterminate and never retried. Restart replays retained history,
-with no external effects or resumable checkpoint. No provider, hosted service, scheduler,
-queue, lease or transaction adoption is added.
+The outcome (Completed, NotFound or Conflict, with attempts and, once completed, the captured
+head) is returned after cleanup and is the only progress report; consumers format it. Every other
+failure and cancellation is thrown after cleanup, as other asynchronous .NET operations do, so a
+caller that checks only for Completed cannot lose one. Once commit begins, an acknowledgment
+failure or cancellation throws `CommitNotConfirmedException` and is never retried. A cleanup
+failure ends retries: beside an acknowledged commit the Completed result carries it, it never
+replaces the operation's own failure, and it is thrown when nothing was committed. Restart replays
+retained history, with no external effects or resumable checkpoint. No provider, hosted service,
+scheduler, queue, lease or transaction adoption is added.
 
 ## Consequences and limits
 

@@ -35,42 +35,64 @@ public static class StockRegeneration
     {
         ArgumentNullException.ThrowIfNull(output);
 
-        var result = await StockPositionMaintenance.RegenerateAsync(
-            scopes,
-            organizationKey,
-            id,
-            new AggregateRegenerationOptions
-            {
-                MaxAttempts = 3,
-                RetryDelay = TimeSpan.FromMilliseconds(100),
-            },
-            cancellationToken
-        );
-
-        var (outcome, exit) = result.Status switch
-        {
-            AggregateRegenerationStatus.Completed => ("completed", 0),
-            AggregateRegenerationStatus.NotFound => ("not-found", 2),
-            AggregateRegenerationStatus.Conflict => ("failed", 1),
-            AggregateRegenerationStatus.Cancelled => ("cancelled", 130),
-            AggregateRegenerationStatus.Failed => ("failed", 1),
-            AggregateRegenerationStatus.Indeterminate => ("indeterminate", 4),
-            _ => throw new InvalidDataException("Unknown regeneration outcome."),
-        };
         // Presentation deliberately excludes provider messages and payload/connection details.
-        string? reason =
-            result.Status == AggregateRegenerationStatus.Conflict ? "writer-conflict"
-            : result.Error is OperationCanceledException ? "cancellation"
-            : result.Error?.GetType().Name;
+        AggregateRegenerationResult? result = null;
+        string outcome;
+        int exit;
+        string? reason;
+        try
+        {
+            result = await StockPositionMaintenance.RegenerateAsync(
+                scopes,
+                organizationKey,
+                id,
+                new AggregateRegenerationOptions
+                {
+                    MaxAttempts = 3,
+                    RetryDelay = TimeSpan.FromMilliseconds(100),
+                },
+                cancellationToken
+            );
+            (outcome, exit, reason) = result.Status switch
+            {
+                AggregateRegenerationStatus.Completed => (
+                    "completed",
+                    0,
+                    result.CleanupFailure?.GetType().Name
+                ),
+                AggregateRegenerationStatus.NotFound => ("not-found", 2, null),
+                AggregateRegenerationStatus.Conflict => ("failed", 1, "writer-conflict"),
+                _ => throw new InvalidDataException("Unknown regeneration outcome."),
+            };
+        }
+        catch (CommitNotConfirmedException failure)
+        {
+            (outcome, exit, reason) = (
+                "indeterminate",
+                4,
+                failure.InnerException is OperationCanceledException
+                    ? "cancellation"
+                    : failure.InnerException?.GetType().Name
+            );
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            (outcome, exit, reason) = ("cancelled", 130, "cancellation");
+        }
+        catch (Exception failure)
+        {
+            (outcome, exit, reason) = ("failed", 1, failure.GetType().Name);
+        }
+
         output.WriteLine(
             JsonSerializer.Serialize(
                 new
                 {
                     organizationKey,
                     stockPositionId = id,
-                    attempts = result.Attempts,
+                    attempts = result?.Attempts,
                     outcome,
-                    version = result.CapturedHead?.Version,
+                    version = result?.CapturedHead?.Version,
                     reason,
                 }
             )

@@ -39,16 +39,12 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         var database = scope.ServiceProvider.GetRequiredService<Views>();
         Assert.Equal(15, (await database.Set<LedgerView>().SingleAsync(Token)).Amount);
         Assert.Equal(1, (await database.Set<ReviewView>().SingleAsync(Token)).Amount);
-        var changed = await runner.ProjectNextAsync(
-            Ledger(definition: "changed"),
-            LedgerProjection,
-            Limits,
-            Token
+        var changed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runner.ProjectNextAsync(Ledger(definition: "changed"), LedgerProjection, Limits, Token)
         );
-        Assert.Equal(ProjectionTurnStatus.Failed, changed.Status);
         Assert.Equal(
             "This generation retains another reducer definition. Use a new generation.",
-            Assert.IsType<InvalidOperationException>(changed.Error).Message
+            changed.Message
         );
     }
 
@@ -62,6 +58,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         await harness.LedgerAsync(connection, 1, 10);
         await using var services = harness.Services(connection);
         var runner = harness.Runner(services);
+        var refusal = new InvalidOperationException("refused by the reducer");
         var bad = new Inline(
             async (database, generation, _, token) =>
             {
@@ -74,13 +71,13 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                     }
                 );
                 if (failure == "poison")
-                    throw new InvalidOperationException("unknown payload");
+                    throw refusal;
 
                 if (failure == "save")
                 {
                     // A callback may save in the turn's transaction; a later failure rolls it back.
                     await database.SaveChangesAsync(token);
-                    throw new InvalidOperationException("after the callback's save");
+                    throw refusal;
                 }
 
                 database.Add(
@@ -101,16 +98,19 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                 )
             );
 
-        var result = await runner.ProjectNextAsync(Ledger(), bad, Limits, Token);
-        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() =>
+            runner.ProjectNextAsync(Ledger(), bad, Limits, Token)
+        );
         if (failure == "constraint")
             Assert.True(
                 harness.Database.IsCheckViolation(
                     Assert.IsAssignableFrom<DbException>(
-                        Assert.IsType<DbUpdateException>(result.Error).InnerException
+                        Assert.IsType<DbUpdateException>(thrown).InnerException
                     )
                 )
             );
+        else
+            Assert.Same(refusal, thrown);
 
         Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
         Assert.Equal(
@@ -163,13 +163,11 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             }
         );
 
-        var result = await runner.ProjectNextAsync(Ledger(), bad, Limits, Token);
-
-        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
-        Assert.Equal(
-            "The callback replaced or completed the owning transaction.",
-            Assert.IsType<InvalidOperationException>(result.Error).Message
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            runner.ProjectNextAsync(Ledger(), bad, Limits, Token)
         );
+
+        Assert.Equal("The callback replaced or completed the owning transaction.", failure.Message);
         Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
         // A commit persists the starting checkpoint row the turn inserted before the callback.
         Assert.Equal(
@@ -180,7 +178,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task CancellationRollsBackItsOwnTurn()
+    public async Task CancellationIsThrownAndRollsBackItsOwnTurn()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -206,7 +204,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         var first = runner.ProjectNextAsync(Ledger(), holding, Limits, cancellation.Token);
         await entered.Task.WaitAsync(Token);
         await cancellation.CancelAsync();
-        Assert.Equal(ProjectionTurnStatus.Cancelled, (await first).Status);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            runner.ActivateAsync("ledger", "v1", null, cancellation.Token)
+        );
         Assert.Equal(ProjectionTurnStatus.Applied, (await LedgerTurnAsync(runner)).Status);
         await using var scope = services.CreateAsyncScope();
         Assert.Equal(
@@ -245,18 +246,16 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         Assert.Equal("v2:22", await ActiveLedgerAsync(connection));
     }
 
-    // The runner reports an invalid name or generation as a failed activation, like every other
-    // exception inside its owned transaction.
     [Theory]
     [InlineData(" ", "v1")]
     [InlineData("ledger", "")]
-    public async Task AnInvalidActivationIdentityFailsTheActivation(string name, string generation)
+    public async Task AnInvalidActivationIdentityIsRefused(string name, string generation)
     {
         string connection = await harness.CreateAsync();
         await using var services = harness.Services(connection);
-        var result = await harness.Runner(services).ActivateAsync(name, generation, null, Token);
-        Assert.Equal(ActivationStatus.Failed, result.Status);
-        Assert.IsType<ArgumentException>(result.Error);
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            harness.Runner(services).ActivateAsync(name, generation, null, Token)
+        );
     }
 
     // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
@@ -344,12 +343,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
 
         await using (var services = harness.Services(connection, new CommitFault(committed)))
         {
-            var result = await harness
-                .Runner(services)
-                .ProjectNextAsync(candidate, counting, Limits, Token);
-            Assert.Equal(ProjectionTurnStatus.Indeterminate, result.Status);
-            Assert.IsType<IOException>(result.Error);
-            Assert.Null(result.Page);
+            var uncertain = await Assert.ThrowsAsync<CommitNotConfirmedException>(() =>
+                harness.Runner(services).ProjectNextAsync(candidate, counting, Limits, Token)
+            );
+            Assert.IsType<IOException>(uncertain.InnerException);
         }
 
         Assert.Equal(1, reducerCalls);
@@ -412,11 +409,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             )
         );
         await using var services = harness.Services(connection);
-        var result = await LedgerTurnAsync(harness.Runner(services));
-        Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
-        Assert.True(
-            harness.Database.IsCheckViolation(Assert.IsAssignableFrom<DbException>(result.Error))
+        var failure = await Assert.ThrowsAnyAsync<DbException>(() =>
+            LedgerTurnAsync(harness.Runner(services))
         );
+        Assert.True(harness.Database.IsCheckViolation(failure));
         Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
 
         await harness.SqlAsync(
@@ -448,12 +444,13 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             harness.Feed
         );
         Views? captured = null;
+        var poison = new InvalidOperationException("owned poison reader");
         var reducer = new Inline(
             (database, generation, _, _) =>
             {
                 captured = database;
                 if (!apply)
-                    throw new InvalidOperationException("owned poison reader");
+                    throw poison;
 
                 database.Add(
                     new LedgerView
@@ -466,15 +463,23 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                 return Task.CompletedTask;
             }
         );
-        var result = await runner.ProjectNextAsync(Ledger(), reducer, Limits, Token);
-        Assert.Equal(
-            apply ? ProjectionTurnStatus.Applied : ProjectionTurnStatus.Failed,
-            result.Status
-        );
         if (apply)
-            Assert.IsType<IOException>(result.Error);
+        {
+            var result = await runner.ProjectNextAsync(Ledger(), reducer, Limits, Token);
+            Assert.Equal(ProjectionTurnStatus.Applied, result.Status);
+            Assert.IsType<IOException>(result.CleanupFailure);
+            // An idle turn commits nothing, so its cleanup failure is the turn's failure.
+            await Assert.ThrowsAsync<IOException>(() =>
+                runner.ProjectNextAsync(Ledger(), reducer, Limits, Token)
+            );
+        }
         else
-            Assert.Equal(2, Assert.IsType<AggregateException>(result.Error).InnerExceptions.Count);
+            Assert.Same(
+                poison,
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    runner.ProjectNextAsync(Ledger(), reducer, Limits, Token)
+                )
+            );
 
         Assert.NotNull(captured);
         Assert.Throws<ObjectDisposedException>(() => captured.ChangeTracker.Entries().ToArray());
@@ -505,11 +510,12 @@ public abstract class FeedProjectionTests(FeedHarness harness)
 
         await using (var failing = harness.Services(connection, new CommitFault(committed)))
         {
-            var result = await harness
-                .Runner(failing)
-                .ActivateAsync(candidate.Name, candidate.Generation, "v1", Token);
-            Assert.Equal(ActivationStatus.Indeterminate, result.Status);
-            Assert.IsType<IOException>(result.Error);
+            var uncertain = await Assert.ThrowsAsync<CommitNotConfirmedException>(() =>
+                harness
+                    .Runner(failing)
+                    .ActivateAsync(candidate.Name, candidate.Generation, "v1", Token)
+            );
+            Assert.IsType<IOException>(uncertain.InnerException);
         }
 
         await using var writer = await harness.OpenAsync(connection);
@@ -579,7 +585,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         await using (var faulted = harness.Services(connection, new CommitFault(false)))
         {
             var idle = await LedgerTurnAsync(harness.Runner(faulted));
-            Assert.Null(idle.Error);
+            Assert.Null(idle.CleanupFailure);
             Assert.Equal(ProjectionTurnStatus.NoWork, idle.Status);
         }
 
@@ -601,11 +607,12 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             var suppressed = harness.Services(connection, new SuppressProjectionSave(omission))
         )
         {
-            var result = await LedgerTurnAsync(harness.Runner(suppressed));
-            Assert.Equal(ProjectionTurnStatus.Failed, result.Status);
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                LedgerTurnAsync(harness.Runner(suppressed))
+            );
             Assert.Equal(
                 "The projection save left staged writes unsaved or detached.",
-                Assert.IsType<InvalidOperationException>(result.Error).Message
+                failure.Message
             );
         }
 
@@ -641,13 +648,8 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         await using (
             var suppressed = harness.Services(connection, new SuppressProjectionSave("suppress"))
         )
-            Assert.Equal(
-                ProjectionTurnStatus.Failed,
-                (
-                    await harness
-                        .Runner(suppressed)
-                        .ProjectNextAsync(Ledger(), remove, Limits, Token)
-                ).Status
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                harness.Runner(suppressed).ProjectNextAsync(Ledger(), remove, Limits, Token)
             );
 
         var runner = harness.Runner(services);
@@ -686,7 +688,6 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         {
             var result = await harness.Feed.ActivateAsync(transaction, "ledger", "v1", null, Token);
             Assert.Equal(ActivationStatus.Activated, result.Status);
-            Assert.Null(result.Error);
             await transaction.RollbackAsync(Token);
         }
 
@@ -709,7 +710,6 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                 Limits,
                 Token
             );
-            Assert.Null(result.Error);
             if (commit)
                 await transaction.CommitAsync(Token);
             else

@@ -38,6 +38,8 @@ public sealed class PublicExceptionTests
         ["Gloaming.Tenancy.AspNetCore.HttpTenantResolutionException"] = typeof(Exception),
         // A wrapped failure of delegated work, or an outcome that was not confirmed.
         ["Gloaming.Agents.Workflows.WorkflowTurnFailedException"] = typeof(Exception),
+        ["Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException"] =
+            typeof(Exception),
         ["Gloaming.Messaging.InboxFailureAccountingException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxCompletionException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxFailureAccountingException"] = typeof(Exception),
