@@ -12,7 +12,7 @@ namespace Gloaming.ActorIdentity.Tests;
 public sealed class AccessorTests
 {
     [Fact]
-    public void UnestablishedContextNeverFallsBackToAnonymous()
+    public void Context_ReadBeforeInitialization_IsRejectedRatherThanAnonymous()
     {
         using var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;
@@ -28,7 +28,7 @@ public sealed class AccessorTests
     }
 
     [Fact]
-    public void SameOrDifferentContextCannotReplaceTheEstablishedValue()
+    public void Initialization_Repeated_IsRejectedAndKeepsTheFirstContext()
     {
         using var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;
@@ -115,7 +115,7 @@ public sealed class AccessorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DisposalIsIdempotentAndPreventsReadsOrReinitialization(bool initialize)
+    public void Accessor_AfterRepeatedDisposal_RejectsReadsAndInitialization(bool initialize)
     {
         var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;
