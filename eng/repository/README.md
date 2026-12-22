@@ -77,22 +77,19 @@ Renovate opens them at once. Dependabot opens no version updates.
 
 The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
 provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core and
-Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages, which this
-repository adds to the group. EF patch releases raise their minimum Microsoft.Extensions versions,
-and an Agent Framework or AI Evaluation release can raise the Microsoft.Extensions major
-(Workflows 1.29.0 needs 11.0), so any of them updated alone would fail restore. Agent Framework
-packages also cannot raise Workflows' Agents dependency above a consumer's central pin this way.
+Microsoft.Bcl. EF patch releases raise their minimum Microsoft.Extensions versions, so any of them
+updated alone would fail restore. The Microsoft Agent Framework and AI Evaluation packages have the
+preset's `agent-framework` group.
 
 A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
-so minor and patch updates never wait for them. The Agent Framework and AI Evaluation packages are
-the exception: their majors arrive in the `dotnet` pull request itself, because an Agent Framework
-minor can require an AI Evaluation major. A new .NET major arrives in the `dotnet` major pull
-request with the SDK major in `global.json`, because the net11.0 tests run on the runtime the SDK
-installs. Renovate changes no target framework or code, so that pull request is where the manual
-retarget is added: `TargetFramework` in `Directory.Build.props` and
-`tests/PackageSmoke/PackageSmoke.csproj`, references that the new shared framework contains, and
-the code changes the new majors need. SDK feature-band and patch updates arrive in their own pull
-request; Aspire, OpenTelemetry and Testcontainers have their own groups.
+so minor and patch updates never wait for them; `agent-framework` is the exception. A new .NET
+major arrives in the `dotnet` major pull request with the SDK major in `global.json`, because the
+net11.0 tests run on the runtime the SDK installs. Renovate changes no target framework or code, so
+that pull request is where the manual retarget is added: `TargetFramework` in
+`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, references that the new
+shared framework contains, and the code changes the new majors need. SDK feature-band and patch
+updates arrive in their own pull request; Aspire, OpenTelemetry and Testcontainers have their own
+groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support

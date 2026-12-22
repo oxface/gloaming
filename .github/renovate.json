@@ -21,17 +21,6 @@
       "enabled": false
     },
     {
-      "description": "An Agent Framework or AI evaluation release can raise the Microsoft.Extensions major, so they move with the .NET release train.",
-      "matchPackageNames": [
-        "Microsoft.Agents.AI",
-        "Microsoft.Agents.AI.*",
-        "Microsoft.Extensions.AI",
-        "Microsoft.Extensions.AI.*"
-      ],
-      "groupName": "dotnet",
-      "separateMajorMinor": false
-    },
-    {
       "description": "Minor and patch updates of every npm manifest arrive in one PR; Nx keeps its own.",
       "matchManagers": ["npm"],
       "matchPackageNames": ["!nx", "!@nx/*"],
