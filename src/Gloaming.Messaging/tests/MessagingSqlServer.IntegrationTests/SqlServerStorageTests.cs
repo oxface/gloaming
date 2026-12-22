@@ -274,6 +274,47 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(0L, await CountAsync("billing.invoices"));
     }
 
+    // SqlClient runs a command on an ended transaction in autocommit, so the step itself must
+    // refuse a handler that ends the transaction and returns.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AHandlerThatEndsTheTransactionLeavesTheDeliveryPending(bool commit)
+    {
+        var message = Incoming();
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(message));
+
+        var step = await BeginAsync();
+        var handler = new HoldingHandler(async delivery =>
+        {
+            await ExecuteOnAsync(
+                delivery.Transaction,
+                "INSERT INTO billing.invoices (id) VALUES (NEWID())"
+            );
+            if (commit)
+                await delivery.Transaction.CommitAsync(Token);
+            else
+                await delivery.Transaction.RollbackAsync(Token);
+        });
+        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+            new SqlServerInboxProcessor<Billing>(
+                SqlServerBilling.Inbox,
+                new(TimeSpan.Zero)
+            ).ProcessNextAsync(step, Subscription, handler, Token)
+        );
+        Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        await step.DisposeAsync();
+
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                "billing.inbox",
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0"
+            )
+        );
+        Assert.Equal(commit ? 1L : 0L, await CountAsync("billing.invoices"));
+    }
+
     [Fact]
     public async Task ASelectedRouteClaimsOnlyItsOwnMessages()
     {
