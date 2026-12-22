@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
@@ -12,6 +11,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
@@ -100,7 +100,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             IInboxTransactionSource<InboxConsumer>,
             EfInboxTransactionSource<InboxConsumer>
         >();
-        var failureDelay = TimeSpan.FromMilliseconds(300);
+        var failureDelay = TimeSpan.FromHours(1);
+        var clock = new TimerSignallingTimeProvider();
+        services.AddSingleton<TimeProvider>(clock);
         services.AddInboxWorker<InboxConsumer>(
             "render",
             new(TimeSpan.FromMilliseconds(10), failureDelay)
@@ -115,6 +117,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         LogEntry[] critical;
         try
         {
+            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Single(await logs.CriticalAsync(1, Token));
+            clock.Advance(failureDelay);
             critical = await logs.CriticalAsync(2, Token);
             Assert.False(worker.ExecuteTask!.IsCompleted);
         }
@@ -124,9 +129,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         }
 
         Assert.False(worker.ExecuteTask!.IsFaulted);
-        Assert.True(
-            Stopwatch.GetElapsedTime(critical[0].Timestamp, critical[1].Timestamp) >= failureDelay
-        );
         foreach (var entry in critical)
         {
             var failure = Assert.IsType<InboxFailureAccountingException>(entry.Exception);
@@ -526,6 +528,28 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     // A second module's store, with its own inbox on its own database.
+    // Advancing before the delay's timer exists would leave it waiting.
+    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource started = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        public Task TimerStarted => started.Task;
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        )
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            started.TrySetResult();
+            return timer;
+        }
+    }
+
     public sealed class ReportsConsumer(DbContextOptions<ReportsConsumer> options)
         : DbContext(options);
 

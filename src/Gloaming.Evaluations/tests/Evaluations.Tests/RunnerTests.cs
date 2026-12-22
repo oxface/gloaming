@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Evaluations;
 using Microsoft.Extensions.AI.Evaluation;
+using Microsoft.Extensions.Time.Testing;
 using WorkflowEvaluationDemo;
 
 namespace Gloaming.Evaluations.Tests;
@@ -353,21 +354,39 @@ public sealed partial class RunnerTests
     [Fact]
     public async Task Timeout_UsesAttemptToken_AndAwaitsCallbackDisposal()
     {
+        var clock = new FakeTimeProvider();
+        var start = clock.GetUtcNow();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var disposed = false;
-        var report = await EvaluationRunner.RunAsync(Suite(), [Target("slow", async (_, _, token) =>
-                {
-                    try
-                    {
-                        await Task.Delay(Timeout.Infinite, token);
-                        return 1;
-                    }
-                    finally
-                    {
-                        disposed = true;
-                    }
-                })], new() { AttemptTimeout = TimeSpan.FromMilliseconds(50) }, cancellationToken: Token);
+        var target = Target("slow", async (_, _, token) =>
+        {
+            try
+            {
+                entered.SetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                return 1;
+            }
+            finally
+            {
+                disposed = true;
+            }
+        });
+
+        var run = EvaluationRunner.RunAsync(
+            Suite(),
+            [target],
+            new() { AttemptTimeout = TimeSpan.FromHours(1) },
+            timeProvider: clock,
+            cancellationToken: Token
+        );
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        clock.Advance(TimeSpan.FromHours(1));
+        var report = await run.WaitAsync(TimeSpan.FromSeconds(5), Token);
+
         Assert.True(disposed);
         Assert.Equal(EvaluationStatus.TimedOut, Assert.Single(report.Attempts).Status);
+        Assert.Equal(start, report.StartedAt);
+        Assert.Equal(start.AddHours(1), report.CompletedAt);
     }
 
     [Fact]

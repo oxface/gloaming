@@ -8,6 +8,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />

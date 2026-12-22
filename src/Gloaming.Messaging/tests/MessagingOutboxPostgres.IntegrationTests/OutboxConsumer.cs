@@ -206,7 +206,8 @@ internal static class RegisteredDispatcher
         TPublisher publisher,
         OutboxDispatchOptions options,
         IOutboxFailurePolicy<TDbContext>? failurePolicy = null,
-        ILogger? logger = null
+        ILogger? logger = null,
+        TimeProvider? timeProvider = null
     )
         where TDbContext : DbContext
         where TPublisher : class, IMessagePublisher
@@ -220,6 +221,9 @@ internal static class RegisteredDispatcher
                 .AddSingleton<ILoggerFactory>(new SingleLoggerFactory(logger))
                 .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
         }
+
+        if (timeProvider is not null)
+            services.AddSingleton(timeProvider);
 
         services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(OutboxProof.Table, options);
         using var provider = services.BuildServiceProvider();
