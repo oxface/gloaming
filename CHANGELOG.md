@@ -30,7 +30,7 @@
 ## [0.1.2](https://github.com/oxface/gloaming/compare/gloaming-v0.1.1...gloaming-v0.1.2) (2026-12-03)
 
 
-No library changes.
+Dependency updates only: Npgsql and Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4, and Microsoft.Extensions.AI.Evaluation 10.11.1.
 
 ## [0.1.1](https://github.com/oxface/gloaming/compare/gloaming-v0.1.0...gloaming-v0.1.1) (2026-11-29)
 

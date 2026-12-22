@@ -164,6 +164,9 @@ paths and a group. Body and footer lines keep `@commitlint/config-conventional`'
 limit, and its other rules remain enabled. CI and the commit hook use the same configuration;
 dependency bots receive no validation bypass.
 
+Which type to use and what a breaking entry says are review rules in the
+[repository workflow](../../docs/conventions/repository.md#commit-messages).
+
 The CI `checks` job lints a pull request's commits, or the commits of a push to `main`, with
 [`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), and a pull
 request's title with
