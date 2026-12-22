@@ -23,7 +23,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         [new string('a', 64), new string('é', 32), "receipts\0shadow", "", "   ", "\t\u00A0"];
 
     [Fact]
-    public async Task CurrentV1LockVectorCoordinatesTheStore()
+    public async Task V1LockValue_HeldByAnotherTransaction_BlocksAcquireUntilCommit()
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -64,7 +64,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellingAWaiterFaultsOnlyThatAttemptAndTheHolderStillCommits()
+    public async Task CancelledWaiter_OnAHeldKey_IsAbortedWhileTheHolderStillCommits()
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -104,7 +104,9 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task AcquireRequiresAReadCommittedTransaction(IsolationLevel isolation)
+    public async Task Transaction_AtRepeatableReadOrSerializable_IsRejectedOnAcquire(
+        IsolationLevel isolation
+    )
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -119,7 +121,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(AcceptedNames))]
-    public void StoreAcceptsNamesOfAtMost63Utf8Bytes(string name)
+    public void Identifier_Of63Utf8Bytes_IsAccepted(string name)
     {
         Assert.Equal(63, Encoding.UTF8.GetByteCount(name));
 
@@ -132,14 +134,14 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(RejectedNames))]
-    public void StoreRejectsInvalidNamesWithTheRuleForThatParameter(string name)
+    public void Identifier_BlankWithNulOrOver63Utf8Bytes_IsRejected(string name)
     {
         AssertRule("schema", () => new PostgresCommandReceipts(name));
         AssertRule("table", () => new PostgresCommandReceipts("receipts", name));
     }
 
     [Fact]
-    public async Task AnEfCallerCommitsAndRollsBackTheReceiptWithItsSavedChanges()
+    public async Task Receipt_FromAnEfCaller_CommitsAndRollsBackWithTheSavedChanges()
     {
         var harness = new PostgresHarness(postgres);
         await harness.CreateDatabaseAsync(Token);
@@ -176,11 +178,11 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void ResultReadersMustHavePositiveFormatIdentities(int version) =>
+    public void FormatVersion_ZeroOrNegative_IsRejected(int version) =>
         Assert.Throws<ArgumentOutOfRangeException>(() => new CommandReceiptContent(version, "r"));
 
     [Fact]
-    public void KeysAndResultsRejectUnsupportedBoundaryValues()
+    public void KeyOrResult_EmptyNulOverlongOrNull_IsRejected()
     {
         Assert.Equal("scopeKey", KeyRejection("", "publish"));
         Assert.Equal("operation", KeyRejection("scope", ""));
@@ -210,7 +212,7 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(UnstorableKeyText))]
-    public void KeyTextMustCompareTheSameOnEveryDatabase(string name)
+    public void KeyText_WithATrailingSpaceOrUnpairedSurrogate_IsRejected(string name)
     {
         string text = name switch
         {

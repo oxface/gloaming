@@ -15,7 +15,7 @@ public abstract class TransactionTests(TestDatabase provider)
     protected TestDatabase Provider => provider;
 
     [Fact]
-    public async Task NullableSubjectIsRetainedAndItemTimelineExcludesOtherItemsAndGlobalEntries()
+    public async Task SubjectTimeline_OfOneItem_ExcludesOtherItemsAndGlobalEntries()
     {
         string connection = await SetupAsync();
         Guid earlier = Guid.Parse("00000000-0000-0000-0000-000000000001");
@@ -84,7 +84,9 @@ public abstract class TransactionTests(TestDatabase provider)
     [InlineData("commit")]
     [InlineData("rollback")]
     [InlineData("dispose")]
-    public async Task StageDoesNotSaveAndOnlyExplicitCommitPersistsBusinessAndAudit(string ending)
+    public async Task StagedAudit_AndBusinessChange_ArePersistedOnlyByAnExplicitCommit(
+        string ending
+    )
     {
         string connection = await SetupAsync();
         await using (var database = AuditDatabase.Open(provider, connection))
@@ -123,7 +125,7 @@ public abstract class TransactionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task EqualActorKeysKeepKindsDistinctAndRetainOptionalInitiator()
+    public async Task Attribution_WithEqualActorKeys_IsStoredWithDistinctKindsAndItsInitiator()
     {
         string connection = await SetupAsync();
         await using (var database = AuditDatabase.Open(provider, connection))
@@ -167,7 +169,9 @@ public abstract class TransactionTests(TestDatabase provider)
     [InlineData("audit")]
     [InlineData("business")]
     [InlineData("cancel")]
-    public async Task FaultAfterEarlierSaveRollsBackAndFreshContextRecovers(string fault)
+    public async Task EarlierSave_AfterALaterSaveFails_RollsBackWithTheCallerTransaction(
+        string fault
+    )
     {
         string connection = await SetupAsync();
         if (fault == "audit")
@@ -222,7 +226,7 @@ public abstract class TransactionTests(TestDatabase provider)
     [Theory]
     [InlineData("depth")]
     [InlineData("size")]
-    public async Task DetailsAtTheAdmissionLimitsRoundTrip(string limit)
+    public async Task Details_AtTheAdmissionLimits_AreStoredAndReadBack(string limit)
     {
         string connection = await SetupAsync();
         var details =
@@ -250,7 +254,7 @@ public abstract class TransactionTests(TestDatabase provider)
     [Theory]
     [InlineData(null)]
     [InlineData(64)]
-    public async Task StagingRefusesDetailsOneByteBeyondTheStoreBudget(int? configured)
+    public async Task Details_AtTheSizeBudgetOrOneByteOver_AreStagedOnlyAtTheBudget(int? configured)
     {
         string connection = await SetupAsync();
         int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
@@ -284,7 +288,7 @@ public abstract class TransactionTests(TestDatabase provider)
     // stored unchanged and fits the subject-timeline index. On PostgreSQL its three text columns
     // take 2,304 bytes of the 2,704-byte B-tree entry limit, so the insert itself is the proof.
     [Fact]
-    public async Task TextAtTheLengthBoundRoundTripsThroughTheSubjectTimelineIndex()
+    public async Task EnvelopeText_AtTheLengthLimit_RoundTripsThroughTheSubjectTimelineIndex()
     {
         string connection = await SetupAsync();
         await using (var database = AuditDatabase.Open(provider, connection))
@@ -328,7 +332,7 @@ public abstract class TransactionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task DuplicateAuditIdentityFailsNativeUniquenessAndIsNotAnIdempotentStage()
+    public async Task AuditId_AlreadyStored_FailsTheDatabaseUniqueConstraintOnSave()
     {
         string connection = await SetupAsync();
         Guid id = Guid.NewGuid();

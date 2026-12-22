@@ -14,7 +14,7 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task TheSubjectTimelineIndexCoversTenantSubjectTimeAndIdentity()
+    public async Task SubjectTimelineIndex_OnPostgres_CoversTenantSubjectTimeAndId()
     {
         string connection = await SetupAsync();
         await using var read = AuditDatabase.Open(_provider, connection);
@@ -31,7 +31,7 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DetailsAtTheDepthLimitAreStoredAsJsonb()
+    public async Task Details_AtTheDepthLimit_AreStoredWholeInPostgres()
     {
         string connection = await SetupAsync();
         var details = AuditConsumer.NestedArrays(64);
