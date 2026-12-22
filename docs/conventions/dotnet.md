@@ -96,16 +96,20 @@ Throw a BCL type where one fits: `ArgumentException`, `InvalidOperationException
      state, or for a state the operation requires and lacks. It derives from `Exception` when no
      BCL type fits: input or stored data that is not valid, a wrapped failure of delegated work, or
      an outcome that was not confirmed;
-  3. never derives from `AggregateException`, whose `Flatten` and `Handle` return a plain
-     `AggregateException` without the type's own properties. Pass the original failure as the inner
-     exception, expose a second one as a property and include it in `ToString`, so a log keeps both;
+  3. never derives from `AggregateException`: `Flatten` returns, and `Handle` throws for what its
+     predicate leaves unhandled, a plain `AggregateException` without the type's own properties.
+     Pass the original failure as the inner exception, expose a second one as a property and
+     include it in `ToString`, so a log keeps both;
   4. exposes identifying properties, never payload, and names the property that holds its reason
      enum `Reason`.
 
-An operation that owns its transaction returns its outcomes as result values and throws failures
-and cancellation, after cleanup. A commit that began without acknowledgment gets its own exception
-type, because the caller must not repeat the operation blindly. A cleanup failure never replaces
-the operation's own failure; beside an acknowledged commit, the result carries it.
+The event-sourcing operations that own their transaction, `ProjectionRunner` and
+`AggregateRegenerator`, return their outcomes as result values and throw failures and cancellation,
+after cleanup. A commit that began without acknowledgment throws `CommitNotConfirmedException`,
+because the caller must not repeat the operation blindly. A cleanup failure never replaces the
+operation's own failure; beside an acknowledged commit, the result carries it. Messaging's
+operations have their own failure and cancellation rules, in
+[ADR 0009](../adr/0009-transactional-outbox.md) and [ADR 0010](../adr/0010-durable-inbox.md).
 
 The [architecture tests](../../tests/Architecture.Tests/PublicExceptionTests.cs) list every public
 exception of the shipping packages with its base, and check by reflection that each is sealed, has
