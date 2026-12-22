@@ -8,9 +8,9 @@ namespace Gloaming.Messaging.SqlServer;
 /// the operations rely on: pending claims in claim order, dead-letter reads and retention. Key
 /// columns hold the 256 characters that <see cref="MessagingStorageRules.AdmitKey"/> admits and
 /// compare under a binary collation. The inbox primary key is nonclustered, so its index entry
-/// holds two such keys, and the inbox is clustered on its arrival time. Constraints take SQL
-/// Server's generated names and the indexes names that are unique per table, so several tables can
-/// share a schema. Grants stay the consumer's.
+/// holds two such keys, and the inbox is clustered on its arrival time and receipt, which locate one
+/// delivery. Constraints take SQL Server's generated names and the indexes names that are unique per
+/// table, so several tables can share a schema. Grants stay the consumer's.
 /// </remarks>
 public static class SqlServerMessagingSchema
 {
@@ -61,8 +61,8 @@ public static class SqlServerMessagingSchema
 
     /// <summary>The DDL of one inbox table.</summary>
     /// <param name="table">The inbox table.</param>
-    /// <returns>A CREATE TABLE statement with a nonclustered primary key, a clustered index on the
-    /// arrival time and three CREATE INDEX statements.</returns>
+    /// <returns>A CREATE TABLE statement with a nonclustered primary key, a unique clustered index on
+    /// the arrival time and receipt, and three CREATE INDEX statements.</returns>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public static string CreateInboxTableSql(StorageTable table)
     {
@@ -98,8 +98,8 @@ public static class SqlServerMessagingSchema
                 CHECK (processed_at IS NULL OR dead_lettered_at IS NULL),
                 CHECK ((redrive_count = 0 AND last_redriven_at IS NULL) OR (redrive_count > 0 AND last_redriven_at IS NOT NULL))
             );
-            CREATE CLUSTERED INDEX [ix_received] ON {quoted} (received_at);
-            CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
+            CREATE UNIQUE CLUSTERED INDEX [ix_received] ON {quoted} (received_at, receipt_id);
+            CREATE INDEX [ix_pending] ON {quoted} (subscription_key, available_at, received_at, producer_key, message_id) INCLUDE (processed_at, dead_lettered_at) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX [ix_dead_letters] ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
             """;

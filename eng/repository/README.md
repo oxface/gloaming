@@ -31,7 +31,6 @@ The root commands that CI calls are scripts in this directory:
   Wholesale suite first installs the Aspire CLI and extracts its bundle to `~/.aspire`, where the
   `build` job's AppHost build recorded it, trusts the development certificate and installs
   Chromium. With `CI_REPORTS_DIR` set it writes test reports and Wholesale diagnostics there.
-  `npm run test:extended`, which the nightly run calls, has no suite to run yet and exits 0.
 - [`package.ts`](package.ts) (`npm run package`) packs into `.artifacts/packages`, requires
   exactly each `src/Gloaming.<Family>/Gloaming.<Package>` package and its symbols at the
   committed version (and the release's version when `CI_RELEASE_VERSION` is set), runs the
@@ -71,27 +70,29 @@ Renovate proposes dependency updates and the maintainer merges every one of them
 automatically. [`.github/renovate.json`](../../.github/renovate.json) extends the shared
 [oxface preset](https://github.com/oxface/workflows/blob/main/docs/renovate.md), which sets the
 policy: latest stable versions, new branches on Mondays, a release age of 7 days (30 for majors,
-actions and reusable workflows), three open pull requests at a time and `chore(deps):` commit
-messages. Updates that wait are listed in Renovate's Dependency Dashboard issue. Security fixes
-come from the repository's Dependabot alerts, which stay on; Renovate opens them at once.
-Dependabot opens no version updates.
+actions and reusable workflows, none for `oxface/workflows`), three open pull requests at a time
+and `chore(deps):` commit messages. Updates that wait are listed in Renovate's Dependency
+Dashboard issue. Security fixes come from the repository's Dependabot alerts, which stay on;
+Renovate opens them at once. Dependabot opens no version updates.
 
 The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
-provider and telemetry, Microsoft.Extensions, ASP.NET Core and Microsoft.Bcl, together with the
-Microsoft Agent Framework and AI Evaluation packages, which this repository adds to the group.
-EF patch releases raise their minimum Microsoft.Extensions versions, and an Agent Framework or AI
-Evaluation release can raise the Microsoft.Extensions major (Workflows 1.29.0 needs 11.0), so
-any of them updated alone would fail restore. Agent Framework packages also cannot raise
-Workflows' Agents dependency above a consumer's central pin this way.
+provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core and
+Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages, which this
+repository adds to the group. EF patch releases raise their minimum Microsoft.Extensions versions,
+and an Agent Framework or AI Evaluation release can raise the Microsoft.Extensions major
+(Workflows 1.29.0 needs 11.0), so any of them updated alone would fail restore. Agent Framework
+packages also cannot raise Workflows' Agents dependency above a consumer's central pin this way.
 
 A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
-so minor and patch updates never wait for them. A new .NET major arrives in the `dotnet` major
-pull request with the SDK major in `global.json`, because the net11.0 tests run on the runtime
-the SDK installs. Renovate changes no target framework or code, so that pull request is where
-the manual retarget is added: `TargetFramework` in `Directory.Build.props` and
+so minor and patch updates never wait for them. The Agent Framework and AI Evaluation packages are
+the exception: their majors arrive in the `dotnet` pull request itself, because an Agent Framework
+minor can require an AI Evaluation major. A new .NET major arrives in the `dotnet` major pull
+request with the SDK major in `global.json`, because the net11.0 tests run on the runtime the SDK
+installs. Renovate changes no target framework or code, so that pull request is where the manual
+retarget is added: `TargetFramework` in `Directory.Build.props` and
 `tests/PackageSmoke/PackageSmoke.csproj`, references that the new shared framework contains, and
-the code changes the new majors need. SDK feature-band and patch updates arrive in their own
-pull request; Aspire, OpenTelemetry and Testcontainers have their own groups.
+the code changes the new majors need. SDK feature-band and patch updates arrive in their own pull
+request; Aspire, OpenTelemetry and Testcontainers have their own groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
@@ -101,8 +102,10 @@ Nx packages update together. Minor and patch updates of the other npm packages, 
 manifest and the repository tool package, share one `npm tools` pull request; majors arrive
 individually. Renovate also proposes the Node.js version in `.node-version` and the `engines`
 ranges, while `@types/node` majors are not proposed: they move with a deliberate Node.js runtime
-upgrade. Actions and the shared workflows of `oxface/workflows` move in one `github-actions`
-pull request for minor, patch and digest updates, pinned to full commit SHAs.
+upgrade. Actions move in one `github-actions` pull request for minor, patch and digest updates,
+pinned to full commit SHAs. The shared workflows and the publish action of `oxface/workflows` move
+together in an `oxface-workflows` pull request. Their pins need the version comment
+(`@<sha> # vX.Y.Z`), because Renovate does not update a bare SHA.
 
 Renovate does not update CSharpier. A formatter version bump reformats sources, so upgrade it
 deliberately with the reformat in the same PR. CI checks
@@ -166,8 +169,9 @@ The CI `checks` job lints a pull request's commits, or the commits of a push to 
 request's title with
 [`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request), which
 reads the current title, so rerunning the job after a retitle checks the new one. The title
-becomes the subject on `main` when a multi-commit PR is squash-merged. A `main` push lints its
-commits again, which is the only check of a subject edited in the merge dialog.
+becomes the subject on `main` when a multi-commit PR is squash-merged. Changing a title starts no
+run, so rerun `checks` after changing one that had passed. A `main` push lints its commits again,
+which is the only check of a subject edited in the merge dialog.
 
 ## Nx task graph and test selection
 

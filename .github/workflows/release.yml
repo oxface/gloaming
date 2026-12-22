@@ -24,7 +24,7 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    uses: oxface/workflows/.github/workflows/release.yml@c408583cf93380a90c9be8960a767bb33e72dfa5
+    uses: oxface/workflows/.github/workflows/release.yml@c8b1f75e67e23f1c6d7cd0d7e1563e2ce70a45d6 # v1.0.0
     with:
       package: true
       tag: ${{ inputs.tag }}
@@ -42,7 +42,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: oxface/workflows/.github/actions/nuget-publish@c408583cf93380a90c9be8960a767bb33e72dfa5
+      - uses: oxface/workflows/.github/actions/nuget-publish@c8b1f75e67e23f1c6d7cd0d7e1563e2ce70a45d6 # v1.0.0
         with:
           artifact-id: ${{ needs.release.outputs.packages-artifact-id }}
           user: ${{ vars.NUGET_USER }}

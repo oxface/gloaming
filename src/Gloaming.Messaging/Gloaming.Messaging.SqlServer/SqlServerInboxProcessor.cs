@@ -53,17 +53,43 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         CancellationToken cancellationToken
     )
     {
-        // UPDLOCK holds the delivery until the caller's transaction ends and READPAST skips the
-        // deliveries other steps hold. The pending index has the ORDER BY's key order after the
-        // subscription, so the scan stops at the first row it can lock.
+        // In place of FOR UPDATE SKIP LOCKED, in the shape of the outbox claim: "pending" lists the
+        // eligible deliveries in order and keeps no lock on them, then "claimed" locks one, or skips
+        // it when another step holds it, and checks it again in case it changed since it was read.
+        // The inner TOP admits every row; it keeps a sort and the first check below the lock.
+        //
+        // The step holds its locks for as long as the handler runs, so the hints exclude the plans
+        // that were seen to lock more. They don't exclude a sort, which another key order in the
+        // pending index causes: if thousands of sorted candidates are processed before the step
+        // reaches them, its locks can still end in a table lock. The pending index is named because the primary key starts with
+        // the subscription too: read through that key, a backlog of thousands ended in a lock on the
+        // whole table. The lock is taken through the clustered index, which always has ID 1, because
+        // a lock on the primary key would make intake, which locks key ranges there, wait for the
+        // handler. The seek needs both clustered keys, so that it visits one row: deliveries can
+        // share a received_at, and passing thousands of them also ended in a table lock. MAXDOP 1 is
+        // there because each thread of a parallel plan locks a delivery of its own.
         await using var command = SqlServerSql.Command(
             connection,
             transaction,
             $"""
-            SELECT TOP (1) {InboxRows.RetainedColumns}
-            FROM {table} WITH (UPDLOCK, READPAST, ROWLOCK)
-            WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
-            ORDER BY available_at, received_at, producer_key, message_id
+            SELECT TOP (1) claimed.*
+            FROM (
+                SELECT TOP ({long.MaxValue}) producer_key, message_id, available_at, received_at, receipt_id
+                FROM {table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK(ix_pending(subscription_key, available_at)))
+                WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL
+                  AND available_at <= {SqlServerSql.Now}
+                ORDER BY available_at, received_at, producer_key, message_id
+            ) AS pending
+            CROSS APPLY (
+                SELECT {InboxRows.RetainedColumns}
+                FROM {table} WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK(1(received_at, receipt_id)))
+                WHERE received_at = pending.received_at AND receipt_id = pending.receipt_id
+                  AND subscription_key = @subscription AND producer_key = pending.producer_key
+                  AND message_id = pending.message_id
+                  AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
+            ) AS claimed
+            ORDER BY pending.available_at, pending.received_at, pending.producer_key, pending.message_id
+            OPTION (MAXDOP 1)
             """
         );
         SqlServerSql.Parameter(command, "subscription", subscriptionKey);

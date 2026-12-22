@@ -563,10 +563,25 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   exception reaches it only through the dispatcher's logger, and the stored row keeps only the
   failure code.
 - The SQL Server claim needs an index in the claim's `ORDER BY` order. In the prototype a
-  mismatched index spread 200 messages as [0, 0, 198, 2] over 2503 ms. The likely cause, not
-  confirmed with a captured plan, is that with a sort in the plan `UPDLOCK` locks every row read
-  and `READPAST` makes other workers see no work. The published DDL keeps the order, and
-  reordering its keys fails the shared proof that four workers share a backlog.
+  mismatched index spread 200 messages as [0, 0, 198, 2] over 2503 ms. Captured plans and locks
+  later showed why: with a sort in the plan, or a selection of 16 or more routes, `UPDLOCK` held
+  every row the claim read and `READPAST` made other workers see no work. The claim therefore
+  reads the index without keeping locks and locks only the row it takes. The published DDL keeps
+  the order, so that a claim can stop at its first message instead of sorting the backlog; with 65
+  or more selected routes SQL Server may still sort.
+- The SQL Server inbox processing step has the claim's shape, but it holds its lock while the
+  handler runs, so it is stricter about where it locks. It locks through the clustered index: a lock
+  on the primary key, where the claim's shape would put it, blocks the key ranges that intake locks,
+  so a redelivery and a new identity just before the held one would wait for the handler. The
+  clustered index is unique on the arrival time and the receipt, because a seek by time alone passes
+  every delivery that arrived in the same instant, and thousands of them escalated to a lock on the
+  whole table. This adds the 16 bytes of the receipt to each entry of the other indexes. The step
+  names the pending index, whose included columns answer the whole predicate, because a read through
+  the primary key, or one that looks up each entry in the table, can escalate in the same way. It
+  runs without parallelism, because each thread would lock a delivery. The hints don't exclude a
+  sort: with another key order in the pending index, a step can still lock the whole table when
+  thousands of its candidates are processed before it reaches them. The cost is that a step fails
+  when the pending index is missing or renamed, or when either index has other leading keys.
 - SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
   shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
   space on every database. The key columns are `nvarchar(256)`, the length the rule admits; the

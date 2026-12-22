@@ -59,11 +59,18 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         CancellationToken cancellationToken
     )
     {
-        // UPDLOCK holds the selected row and READPAST skips rows other claims hold, in place of
-        // FOR UPDATE SKIP LOCKED. The pending index has the ORDER BY's key order, so the scan
-        // stops at the first row it can lock. With the keys reordered, workers stopped sharing the
-        // backlog, most likely because a sort makes UPDLOCK hold every row read. The statement clock is one
-        // instant, so eligibility and the new lease use the same time.
+        // In place of FOR UPDATE SKIP LOCKED. UPDLOCK holds every row it reads, not only the row
+        // taken, when the plan tests a condition or sorts above the read, and the other workers
+        // then find no work. So "pending" lists the eligible rows from the pending index in the
+        // claim's order and keeps no lock on them. "claimed" then locks one row by its key, or skips
+        // it when another transaction holds it, and checks it again: another claim may have
+        // committed since the index was read, and without the check this one would take the same
+        // message under a live lease. The inner TOP admits every row; it is there because SQL
+        // Server moves no condition across a TOP, so none is left to test after the lock. Without
+        // it, a selection of 200 routes was tested there. READCOMMITTEDLOCK lets READPAST skip
+        // locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning
+        // the table. The statement clock is one instant, so eligibility and the new lease use the
+        // same time.
         await using var command = SqlServerSql.Command(connection, transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
@@ -85,11 +92,21 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
         command.CommandText = $"""
             WITH candidate AS (
-                SELECT TOP (1) * FROM {table} WITH (UPDLOCK, READPAST, ROWLOCK)
-                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
-                  AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
-                  {routes}
-                ORDER BY available_at, queued_at, message_id
+                SELECT TOP (1) claimed.*
+                FROM (
+                    SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
+                    FROM {table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                    WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
+                      AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
+                      {routes}
+                    ORDER BY available_at, queued_at, message_id
+                ) AS pending
+                JOIN {table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                    ON claimed.message_id = pending.message_id
+                WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
+                  AND claimed.available_at <= {SqlServerSql.Now}
+                  AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
+                ORDER BY pending.available_at, pending.queued_at, pending.message_id
             )
             UPDATE candidate
             SET lease_token = @token, lease_until = {leaseUntil},

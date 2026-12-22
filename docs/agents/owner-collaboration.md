@@ -30,9 +30,9 @@ or a recorded decision is not an ask.
 
 - An ask from the list above.
 - A change ready for review: its review package is complete and the agent review passed on the
-  exact head.
+  exact head, or the [Delivery steps](../../AGENTS.md#delivery) let it skip that review.
 - A manual operation agents can't perform: elevated commands, GitHub actions reserved for the
-  maintainer (approvals, marking ready, merging, settings, secrets), credentials or access. Give the
+  maintainer (approvals, merging, settings, secrets), credentials or access. Give the
   exact command, why an agent can't run it, and what it unblocks.
 - Stuck work: retries are exhausted, or two distinct fix attempts failed, and no agent can resolve
   it.
@@ -44,7 +44,7 @@ Unfinished agent work is a dependency between work items, not a maintainer block
 ## Batch requests
 
 - **Record at once, notify later.** Mark each ask on the work item as soon as it arises, so the
-  board stays accurate. Only the message to the maintainer waits.
+  record stays accurate. Only the message to the maintainer waits.
 - **Send one digest at a natural stop:** every tracked work item is done, waiting on the
   maintainer, or waiting for maintainer review.
 - **Send early when** an answer unblocks the critical path or three or more work items; the
@@ -66,8 +66,11 @@ Order the digest as follows, sorting each part by how much it unblocks:
 ## Review package
 
 A slice groups related changes into one reviewable change and one PR. Keep slices independent of
-other open PRs where possible; if they must stack, state the merge order. Present a slice only after
-its agent review passed on the exact head. Each package contains:
+other open PRs. One that depends on an unmerged PR waits for its merge. Present a slice only after
+its agent review passed on the exact head, unless the
+[Delivery steps](../../AGENTS.md#delivery) let it skip that review. An approval and its evidence
+also cover a later head that only merges `main` without conflicts; when `main` changed something
+the change relies on, the reviewer rechecks. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
    - affected behaviors: new, changed and removed, in consumer terms;
@@ -78,7 +81,7 @@ its agent review passed on the exact head. Each package contains:
    - merge danger: whether the change is reversible and what it can affect;
    - files that deserve a line-by-line read, including every public interface change;
    - merge order relative to other open PRs.
-2. **A draft PR** with its exact head commit.
+2. **A ready PR** with its exact head commit and `ci / required` passing on it.
 3. **Evidence** for every new or affected behavior, produced on that exact head:
    - failing-then-passing test runs for the changed behavior;
    - a consumer usage example and the public API diff: the change to each touched package's
@@ -91,9 +94,9 @@ exercised the change. A change without evidence isn't ready; list the missing ch
 instead of presenting it. Keep screenshots and videos in ignored local storage or on the work
 item, not in the public PR.
 
-## Hermes mapping
+## In Orca
 
-Record asks on Blocked cards whose reason starts with `Owner action:`, and hand changes to native
-Review with the PR URL and head. The orchestrating chat sends the digest and shows evidence files
-inline. Before the digest, attach evidence to the card, because Hermes scratch storage is pruned
-after 24 hours of inactivity.
+A workspace's chat batches its own asks and hands over its own change. A chat that coordinates
+several workspaces sends one digest for all of them, and their agents report to it. Hand over a
+change by setting its workspace to In review and giving the review package in the chat, with the
+pull request and its head. Keep evidence files until the pull request is merged.

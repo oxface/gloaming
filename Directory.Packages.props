@@ -47,6 +47,9 @@
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Keycloak" Version="17.0.2-preview.1.26615.6" />
+    <!-- Transitive through Aspire.Hosting 17.0.2, which asks for 18.1.0; GHSA-r5w3-c3gf-w53h is
+         fixed in 18.1.2. The Wholesale AppHost and its system tests only. -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Microsoft.Playwright.Xunit.v3" Version="1.66.1" />
     <PackageVersion Include="Npgsql.OpenTelemetry" Version="11.0.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
