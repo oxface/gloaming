@@ -75,7 +75,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void EqualFacts_FromASourceListedTwice_AreEachHandledOnce()
+    public void EqualEvents_FromASourceListedTwice_AreEachHandledOnce()
     {
         int calls = 0;
         var source = new PendingEvents();
@@ -93,7 +93,7 @@ public sealed class DispatcherTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RaiseOrder_WithSourcesCollectedInReverse_IsKept(bool asynchronous)
+    public async Task CaptureOrder_WithSourcesCollectedInReverse_IsKept(bool asynchronous)
     {
         var trace = new List<int>();
         var sink = new PendingEvents();
@@ -176,7 +176,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void SharedFact_RaisedInOneModule_ReachesOnlyThatModulesHandlers()
+    public void SharedEvent_RaisedInOneModule_ReachesOnlyThatModulesHandlers()
     {
         int firstCalls = 0,
             secondCalls = 0;
@@ -196,7 +196,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void Registry_UsedByADispatcherWithoutTheHandler_RefusesItAndFailsDispatch()
+    public void Handler_AddedAfterTheDispatcherIsBuilt_IsRejectedAndItsEventFailsDispatch()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
@@ -239,7 +239,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void CascadingCycle_AtTheInvocationCeiling_IsStopped()
+    public void CascadingCycle_BeyondTheInvocationCeiling_FailsTheDispatch()
     {
         int calls = 0;
         var sink = new PendingEvents();
@@ -258,7 +258,7 @@ public sealed class DispatcherTests
     }
 
     [Fact]
-    public void InvocationCount_ExactlyAtTheCeiling_Completes()
+    public void InvocationCount_ExactlyAtTheCeiling_LetsTheDispatchComplete()
     {
         var registry = new EventReactionRegistry<SalesModule>();
         int calls = 0;
@@ -289,7 +289,7 @@ public sealed class DispatcherTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task NestedDispatch_SwallowedDuringCollection_FailsBeforeAnyHandler(
+    public async Task NestedDispatch_SwallowedDuringCollection_FailsTheOuterDispatchBeforeAnyHandler(
         bool asynchronous,
         bool hasPendingEvents
     )

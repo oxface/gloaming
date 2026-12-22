@@ -32,7 +32,7 @@ public sealed class PropertyNameTests
     [InlineData("""{}""")]
     [InlineData("1")]
     [InlineData("null")]
-    public void Name_RepeatedAcrossObjectsOrDifferingInCase_IsAdmitted(string json)
+    public void Names_UniqueWithinEachObject_AreAdmitted(string json)
     {
         using var document = JsonDocument.Parse(json);
 

@@ -53,7 +53,7 @@ public sealed class BudgetTests
     [InlineData(2)]
     [InlineData(64)]
     [InlineData(4 * Budget)]
-    public void CallerSuppliedBudget_AtOrOneByteOver_IsAdmittedOnlyAtTheBudget(int budget)
+    public void Text_AtACallerSuppliedBudgetOrOneByteOver_IsAdmittedOnlyAtTheBudget(int budget)
     {
         AssertWithin(Text(budget), budget);
         AssertRefused(Text(budget + 1), budget);
@@ -73,7 +73,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void Refusal_OverTheBudget_NamesTheSubjectAndTheBudget()
+    public void Rejection_OverTheBudget_NamesTheSubjectAndTheBudget()
     {
         using var document = JsonDocument.Parse("[\"secret\"]");
 
@@ -102,7 +102,7 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void SizeCheckArguments_UndefinedBlankOrNotPositive_AreRejected()
+    public void SizeCheckArguments_UndefinedBlankOrNotPositive_AreArgumentErrors()
     {
         using var document = JsonDocument.Parse("{}");
 
