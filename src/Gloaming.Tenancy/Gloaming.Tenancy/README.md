@@ -40,6 +40,11 @@ admission. A worker, console command or test host calls it; an HTTP host calls
 [`AddHttpTenantContext` or one of its presets](../Gloaming.Tenancy.AspNetCore/README.md) instead,
 and each includes it.
 
+Calling `AddTenantContext()` again changes nothing a scope resolves. A host whose scopes must start
+initialized, such as a worker that begins a row-security transaction before any handler runs,
+registers its own scoped `TenantContextAccessor` after this call. A later call replaces that
+registration.
+
 Business code injects the read accessor. The host finishes required establishment before
 business work and disposes after awaiting all branches. Early reads, repeat initialization
 and access after disposal fail. Concurrent reads of the established value are supported;

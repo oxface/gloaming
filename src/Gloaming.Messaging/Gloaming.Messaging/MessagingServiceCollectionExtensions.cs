@@ -8,11 +8,11 @@ namespace Gloaming.Messaging;
 /// worker or the consumer's own loop resolves the keyed handler.</remarks>
 public static class MessagingServiceCollectionExtensions
 {
-    /// <summary>Registers one scoped policy for every subscription of the store; omission retries
-    /// handler and completion failures after the configured delay. Unreadable deliveries are
-    /// dead-lettered either way.</summary>
-    /// <remarks>The policy receives the subscription key in <see cref="InboxFailure.SubscriptionKey"/>;
-    /// a store with several subscriptions branches on it.</remarks>
+    /// <summary>Registers one scoped inbox failure policy for every subscription of the store.</summary>
+    /// <remarks>Without a policy, handler and completion failures are retried after the configured
+    /// delay. Unreadable deliveries are dead-lettered either way. The policy receives the
+    /// subscription key in <see cref="InboxFailure.SubscriptionKey"/>; a store with several
+    /// subscriptions branches on it.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <typeparam name="TPolicy">The consumer policy.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -36,10 +36,11 @@ public static class MessagingServiceCollectionExtensions
         return services.AddScoped<IInboxFailurePolicy<TStore>, TPolicy>();
     }
 
-    /// <summary>Registers one scoped handler; conflicting registrations reject rather than select arbitrarily.</summary>
-    /// <remarks>Registered under the subscription key with native keyed DI. The inbox worker
-    /// resolves it for its subscription and passes it to the processing step. The handler must
-    /// establish admitted context before business queries.</remarks>
+    /// <summary>Registers one scoped inbox handler for a subscription of the store.</summary>
+    /// <remarks>Registered under the subscription key with native keyed DI. A second handler for the
+    /// same store and subscription is rejected rather than selected arbitrarily. The inbox worker
+    /// resolves the handler for its subscription and passes it to the processing step. The handler
+    /// must establish admitted context before business queries.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <typeparam name="THandler">The consumer handler.</typeparam>
     /// <param name="services">The service collection.</param>
@@ -69,7 +70,9 @@ public static class MessagingServiceCollectionExtensions
         return services.AddKeyedScoped<IInboxHandler<TStore>, THandler>(subscriptionKey);
     }
 
-    /// <summary>Registers one scoped policy; omission retains indefinite delayed retry with durable observations.</summary>
+    /// <summary>Registers one scoped outbox failure policy for the store.</summary>
+    /// <remarks>Without a policy, delayed retry continues indefinitely with durable
+    /// observations.</remarks>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <typeparam name="TPolicy">The consumer policy.</typeparam>
     /// <param name="services">The service collection.</param>

@@ -11,7 +11,11 @@ public static class TenantContextServiceCollectionExtensions
     /// context a host initializes in a scope is the one business code reads there.
     /// </summary>
     /// <remarks>Registers no tenant selection or admission; the host initializes each scope. HTTP
-    /// hosts call the ASP.NET Core package's registration instead, which includes this one.</remarks>
+    /// hosts call the ASP.NET Core package's registration instead, which includes this one.
+    /// <para>Calling this again changes nothing a scope resolves. A host whose scopes must start
+    /// initialized, such as a worker that begins a row-security transaction before any handler runs,
+    /// registers its own scoped <see cref="TenantContextAccessor"/> after this call. A later call
+    /// replaces that registration.</para></remarks>
     /// <param name="services">The service collection.</param>
     /// <returns>The same service collection.</returns>
     public static IServiceCollection AddTenantContext(this IServiceCollection services)

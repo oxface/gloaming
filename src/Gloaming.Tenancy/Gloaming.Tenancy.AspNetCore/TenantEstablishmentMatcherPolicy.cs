@@ -10,7 +10,7 @@ namespace Gloaming.Tenancy.AspNetCore;
 /// <summary>Fails routing when a selected endpoint would run without tenant establishment.</summary>
 internal sealed class TenantEstablishmentMatcherPolicy : MatcherPolicy, IEndpointSelectorPolicy
 {
-    // Native routing executes short-circuit endpoints when their internal metadata type is
+    // Native routing executes short-circuit endpoints when their metadata type is
     // present. Learn the type(s) through the public ShortCircuit() convention. A framework that
     // adds no recognizable marker would make short-circuiting undetectable, so fail at startup.
     private readonly Type[] _shortCircuitMetadataTypes = DiscoverShortCircuitMetadataTypes();
