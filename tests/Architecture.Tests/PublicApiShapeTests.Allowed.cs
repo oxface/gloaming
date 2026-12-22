@@ -7,6 +7,12 @@ public sealed partial class PublicApiShapeTests
     private const string Selector =
         "kept, kind 4: a pure selector of at most one argument that Gloaming calls synchronously";
 
+    private const string InputFactory =
+        "kept: a factory, so each repetition gets a fresh input instead of sharing a mutable one";
+
+    private const string OccurrenceEnvelope =
+        "kept: builds the consumer's envelope for one occurrence";
+
     private const string WorkflowHandler =
         "kept by the maintainer: builder handlers follow the minimal-API idiom, and "
         + "consumers pass method groups";
@@ -26,9 +32,9 @@ public sealed partial class PublicApiShapeTests
         // Gloaming.Evaluations
         [
             "Delegates: Gloaming.Evaluations.EvaluationCase<TInput,TOutput>..ctor(Id, CreateInput, Expected, Tags) parameter CreateInput: delegate"
-        ] = Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
+        ] = InputFactory,
         ["Delegates: Gloaming.Evaluations.EvaluationCase<TInput,TOutput>.CreateInput: delegate"] =
-            Selector + "; each repetition gets a fresh input instead of sharing a mutable one",
+            InputFactory,
         // Gloaming.EventReactions.*
         [
             "Delegates: Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext,TModule>.CollectFrom<TEntity>(selectEvents) parameter selectEvents: delegate"
@@ -36,7 +42,7 @@ public sealed partial class PublicApiShapeTests
         // Gloaming.Messaging.*
         [
             "Delegates: Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TContext>.PlanAsync(key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
-        ] = Selector,
+        ] = OccurrenceEnvelope,
         [
             "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
         ] = WorkflowHandler,
