@@ -15,7 +15,9 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SnapshotSettingIsTheOneTheBehaviourRunsUnder(bool readCommittedSnapshot)
+    public async Task HarnessDatabase_WithSnapshotOnOrOff_HasThatReadCommittedSnapshotSetting(
+        bool readCommittedSnapshot
+    )
     {
         var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot);
         await harness.CreateDatabaseAsync(Token);
@@ -30,7 +32,9 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
     [InlineData(IsolationLevel.Snapshot)]
-    public async Task AcquireRequiresAReadCommittedTransaction(IsolationLevel isolation)
+    public async Task Transaction_AtRepeatableReadSerializableOrSnapshot_IsRejectedOnAcquire(
+        IsolationLevel isolation
+    )
     {
         var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
         await harness.CreateDatabaseAsync(Token);
@@ -62,7 +66,7 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [InlineData("Results")]
     [InlineData("results")]
     [InlineData("Results ")]
-    public async Task EverySpellingOfOneTableTakesTheSameLock(string spelling)
+    public async Task Lock_ForAnySpellingOfOneTable_IsShared(string spelling)
     {
         var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
         await harness.CreateDatabaseAsync(Token);
@@ -118,7 +122,7 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     // with the value's own length, so keys, inputs and results of different lengths share the
     // read's and the insert's cached plans.
     [Fact]
-    public async Task ReceiptsOfDifferentLengthsShareOneCachedPlanPerStatementUpTo4000Characters()
+    public async Task CachedPlans_ForReceiptsOfDifferentLengths_AreSharedUpTo4000Characters()
     {
         var harness = new SqlServerHarness(sqlServer, readCommittedSnapshot: false);
         await harness.CreateDatabaseAsync(Token);
@@ -179,14 +183,14 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
 
     [Theory]
     [MemberData(nameof(RejectedNames))]
-    public void StoreRejectsInvalidNamesWithTheRuleForThatParameter(string name)
+    public void Identifier_BlankWithNulOrOver128Characters_IsRejected(string name)
     {
         AssertRule("schema", () => new SqlServerCommandReceipts(name));
         AssertRule("table", () => new SqlServerCommandReceipts("dbo", name));
     }
 
     [Fact]
-    public void StoreAcceptsNamesOf128Characters()
+    public void Identifier_Of128Characters_IsAccepted()
     {
         string name = new('a', 128);
 
