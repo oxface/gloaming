@@ -70,6 +70,11 @@ directories. The repository checks fail until every tracked directory in a
 the exclusion list, and until every listed path exists. A commit that changes only the
 application patterns therefore appears in no changelog; compare the folder between release tags.
 
+Release Please reads only the newest `commit-search-depth` commits of `main`, 1000 in the
+[config](../release-please-config.json). When the last release lies further back, the oldest
+entries drop out of the notes with only a warning in the run log, so raise the value before a
+release gathers that many commits.
+
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
 a central dependency pin, or the [pack arguments](../eng/release/pack.rsp). Keep

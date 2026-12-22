@@ -6,6 +6,7 @@
   "draft": true,
   "force-tag-creation": true,
   "always-update": true,
+  "commit-search-depth": 1000,
   "pull-request-header": "Merging this PR publishes the release. Its full validation runs on this PR; after the merge, the Release workflow tags the merge commit, publishes the packages from that tag and then publishes the draft GitHub Release.",
   "packages": {
     ".": {
