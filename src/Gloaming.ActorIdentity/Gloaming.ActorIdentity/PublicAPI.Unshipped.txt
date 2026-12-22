@@ -30,6 +30,11 @@ Gloaming.ActorIdentity.IActorContextAccessor
 Gloaming.ActorIdentity.IActorContextAccessor.Current.get -> Gloaming.ActorIdentity.ActorContext!
 Gloaming.ActorIdentity.IActorContextInitializer
 Gloaming.ActorIdentity.IActorContextInitializer.Initialize(Gloaming.ActorIdentity.ActorContext! context) -> void
+Gloaming.ActorIdentity.IdentifiedActor
+Gloaming.ActorIdentity.IdentifiedActor.<Clone>$() -> Gloaming.ActorIdentity.IdentifiedActor!
+Gloaming.ActorIdentity.IdentifiedActor.Equals(Gloaming.ActorIdentity.IdentifiedActor? other) -> bool
+Gloaming.ActorIdentity.IdentifiedActor.Id.get -> Gloaming.ActorIdentity.ActorId!
+Gloaming.ActorIdentity.IdentifiedActor.Kind.get -> Gloaming.ActorIdentity.ActorKind
 Gloaming.ActorIdentity.IdentifiedActorRequiredException
 Gloaming.ActorIdentity.IdentifiedActorRequiredException.IdentifiedActorRequiredException() -> void
 override Gloaming.ActorIdentity.Actor.Equals(object? obj) -> bool
@@ -41,6 +46,9 @@ override Gloaming.ActorIdentity.ActorContext.ToString() -> string!
 override Gloaming.ActorIdentity.ActorId.Equals(object? obj) -> bool
 override Gloaming.ActorIdentity.ActorId.GetHashCode() -> int
 override Gloaming.ActorIdentity.ActorId.ToString() -> string!
+override Gloaming.ActorIdentity.IdentifiedActor.Equals(object? obj) -> bool
+override Gloaming.ActorIdentity.IdentifiedActor.GetHashCode() -> int
+override Gloaming.ActorIdentity.IdentifiedActor.ToString() -> string!
 static Gloaming.ActorIdentity.Actor.Anonymous.get -> Gloaming.ActorIdentity.Actor!
 static Gloaming.ActorIdentity.Actor.Human(Gloaming.ActorIdentity.ActorId! id) -> Gloaming.ActorIdentity.Actor!
 static Gloaming.ActorIdentity.Actor.operator !=(Gloaming.ActorIdentity.Actor? left, Gloaming.ActorIdentity.Actor? right) -> bool
@@ -48,7 +56,9 @@ static Gloaming.ActorIdentity.Actor.operator ==(Gloaming.ActorIdentity.Actor? le
 static Gloaming.ActorIdentity.Actor.System(Gloaming.ActorIdentity.ActorId! id) -> Gloaming.ActorIdentity.Actor!
 static Gloaming.ActorIdentity.ActorContext.operator !=(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
 static Gloaming.ActorIdentity.ActorContext.operator ==(Gloaming.ActorIdentity.ActorContext? left, Gloaming.ActorIdentity.ActorContext? right) -> bool
-static Gloaming.ActorIdentity.ActorContextRequirements.RequireIdentifiedActor(this Gloaming.ActorIdentity.ActorContext! context) -> Gloaming.ActorIdentity.Actor!
+static Gloaming.ActorIdentity.ActorContextRequirements.RequireIdentifiedActor(this Gloaming.ActorIdentity.ActorContext! context) -> Gloaming.ActorIdentity.IdentifiedActor!
 static Gloaming.ActorIdentity.ActorContextServiceCollectionExtensions.AddActorContext(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.ActorIdentity.ActorId.operator !=(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool
 static Gloaming.ActorIdentity.ActorId.operator ==(Gloaming.ActorIdentity.ActorId? left, Gloaming.ActorIdentity.ActorId? right) -> bool
+static Gloaming.ActorIdentity.IdentifiedActor.operator !=(Gloaming.ActorIdentity.IdentifiedActor? left, Gloaming.ActorIdentity.IdentifiedActor? right) -> bool
+static Gloaming.ActorIdentity.IdentifiedActor.operator ==(Gloaming.ActorIdentity.IdentifiedActor? left, Gloaming.ActorIdentity.IdentifiedActor? right) -> bool

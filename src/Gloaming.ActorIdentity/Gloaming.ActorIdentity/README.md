@@ -18,8 +18,9 @@ concurrency model. Consumers authenticate identities and authorize work.
 - `IActorContextInitializer.Initialize`: host-facing, single-assignment establishment.
 - `ActorContextAccessor`: scope-owned holder implementing both interfaces and `IDisposable`.
 - `AddActorContext()`: registers one scoped holder and resolves both interfaces to it.
-- `RequireIdentifiedActor()`: explicitly checks presence, throwing
-  `IdentifiedActorRequiredException` for anonymity. It does not check trust or permission.
+- `RequireIdentifiedActor()`: returns the executing actor as an `IdentifiedActor`, whose `Kind`
+  is human or system and whose `Id` is never null, and throws `IdentifiedActorRequiredException`
+  for anonymity. It does not check trust or permission.
 
 The host owns the scope and finishes establishment before business work begins. Early reads,
 repeat initialization and access after disposal fail. Concurrent reads after initialization
