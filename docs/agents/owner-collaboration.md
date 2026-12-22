@@ -67,7 +67,9 @@ Order the digest as follows, sorting each part by how much it unblocks:
 
 A slice groups related changes into one reviewable change and one PR. Keep slices independent of
 other open PRs. One that depends on an unmerged PR waits for its merge. Present a slice only after
-its agent review passed on the exact head. Each package contains:
+its agent review passed on the exact head. An approval and its evidence also cover a later head
+that only merges `main` without conflicts; when `main` changed something the change relies on, the
+reviewer rechecks. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
    - affected behaviors: new, changed and removed, in consumer terms;
