@@ -113,7 +113,10 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [NpgsqlEf]
         ),
-        ["Gloaming.Messaging.RabbitMQ"] = Declares(packages: ["RabbitMQ.Client"]),
+        ["Gloaming.Messaging.RabbitMQ"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["RabbitMQ.Client"]
+        ),
         ["Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres"] = Declares(
             projects:
             [
@@ -240,8 +243,8 @@ public sealed class PackageDependencyTests
         ["Gloaming.Json"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
-        // The broker lifecycle uses no dependency injection or hosting.
-        ["Gloaming.Messaging.RabbitMQ"] = [Logging, "RabbitMQ.Client"],
+        // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
+        ["Gloaming.Messaging.RabbitMQ"] = [Logging, Messaging, "RabbitMQ.Client"],
         // The context cores ship one registration method each, on the shared framework's DI
         // abstractions, and nothing else.
         [ActorIdentity] = [DependencyInjection],

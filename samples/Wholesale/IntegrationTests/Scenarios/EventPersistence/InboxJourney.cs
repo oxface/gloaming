@@ -91,7 +91,7 @@ public static class InboxJourney
             {
                 ["producer-module"] = StockIssueMessageAdmission.Producer,
                 ["schema-version"] = 1,
-                ["owner-key"] = "wholesale-alpha",
+                ["tenant-key"] = "wholesale-alpha",
             },
         };
         await channel.BasicPublishAsync(

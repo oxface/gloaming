@@ -1,7 +1,19 @@
 #nullable enable
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelope
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeException
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeException.RabbitMqEnvelopeException(Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure reason, System.Exception? innerException = null) -> void
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeException.Reason.get -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure.InvalidMessageId = 1 -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure.InvalidPayload = 5 -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure.InvalidSchemaVersion = 3 -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure.InvalidText = 4 -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
+Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure.UnexpectedProducer = 2 -> Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeFailure
 Gloaming.Messaging.RabbitMQ.RabbitMqSession
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.Connection.get -> RabbitMQ.Client.IConnection!
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.CreateChannelAsync(RabbitMQ.Client.CreateChannelOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RabbitMQ.Client.IChannel!>!
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.WaitForTerminalShutdownAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RabbitMQ.Client.Events.ShutdownEventArgs!>!
+static Gloaming.Messaging.RabbitMQ.RabbitMqEnvelope.Read(RabbitMQ.Client.IReadOnlyBasicProperties! properties, System.ReadOnlyMemory<byte> body, string! producerKey) -> Gloaming.Messaging.IncomingMessage!
+static Gloaming.Messaging.RabbitMQ.RabbitMqEnvelope.ToProperties(Gloaming.Messaging.OutgoingMessage! message, string! producerKey, System.Diagnostics.Activity? activity) -> RabbitMQ.Client.BasicProperties!
 static Gloaming.Messaging.RabbitMQ.RabbitMqSession.OpenAsync(RabbitMQ.Client.ConnectionFactory! factory, System.TimeSpan connectionCloseTimeout, Microsoft.Extensions.Logging.ILogger? logger = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RabbitMQ.RabbitMqSession!>!
