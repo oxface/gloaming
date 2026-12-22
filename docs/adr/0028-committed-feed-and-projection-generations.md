@@ -21,7 +21,7 @@ Capture is a trigger on every database, so no writer bypasses the feed by omitti
 Consumer-reviewed migration SQL checks a fixed source set, copies a synthetic baseline and installs
 the capture triggers. Each source declares its captured columns and their types, and every
 database renders them into one canonical JSON envelope, so a reducer is portable between
-databases. On PostgreSQL the owner selected strict feed ordering with its transaction writer-lock
+databases. On PostgreSQL this record selects strict feed ordering with its transaction writer-lock
 cost: a transactional head row serializes capturing transactions until commit or rollback, native
 transaction identity groups one transaction's rows at one position, and persisted complete key
 text uses `C` collation, avoiding locale-dependent JSONB comparison. SQLite gets a weaker,
@@ -61,12 +61,13 @@ do not own feed objects; fixed security-definer capture runs as a restricted mig
 SQLite has no roles, so any connection that writes the file can change the feed. No startup DDL,
 projection fleet, message runtime, automatic source expansion or history deletion is selected.
 
-The deletion test would redistribute the same commit-safety and recovery protocol across each
-database and each reducer style. The neutral base therefore adds depth; generic provider or
-handler registries would add interface cost. A slow source transaction deliberately blocks the
-complete selected feed on PostgreSQL, and a slow reducer blocks every writer on SQLite. This is
-measured technical publication order, not domain causality, FIFO delivery or external exactly-once
-effects. Required inline command aggregates keep the exact-head contract of
+Without the shared base, each database and each reducer style would carry its own copy of the
+commit-safety and recovery steps, so the base stays. A registry of providers or handlers would
+add interface without removing code, so there is none. The cost is blocking: on PostgreSQL a slow
+source transaction holds back the whole feed, and on SQLite a slow reducer blocks every writer.
+The feed's order is the order in which commits became visible. It is not business causality,
+FIFO delivery or exactly-once effects outside the database. Required inline command aggregates
+keep the exact-head contract of
 [0005](0005-aggregate-writes-and-rebuilding.md).
 
 The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),

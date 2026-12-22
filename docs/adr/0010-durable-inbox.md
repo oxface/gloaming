@@ -31,7 +31,7 @@ acceptance. The key is subscription, producer and MessageId. A redelivery is com
 retained row, whether pending, dead-lettered or processed: equal name, schema version, payload,
 tenant, correlation and causation return `AlreadyReceived`; anything else throws
 `InboxMessageConflictException`, never an accepted duplicate. Trace context is not compared.
-Payloads compare as JSON values on PostgreSQL and SQL Server and as minified text on SQLite.
+Payloads compare as JSON values on every database.
 Producer and tenant metadata grant no access; trusted transport mapping, admission and decoding are
 consumer policy. MessageId identifies a delivery, correlation groups related work and causation
 names the immediate cause; delivery deduplication and logical business-action identity
