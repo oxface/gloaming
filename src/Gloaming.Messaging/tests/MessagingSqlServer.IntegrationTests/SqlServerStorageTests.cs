@@ -430,6 +430,69 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(taken.MessageId, Assert.Single(first.Published).MessageId);
     }
 
+    // A claim locks its row only after it read the pending index, so the row can change in between:
+    // most importantly, another worker can claim it. The claim must check the row again once it
+    // holds the lock, and take the next one. Each case changes one of the conditions it checks.
+    [Theory]
+    [InlineData("lease_token = NEWID(), lease_until = '2999-01-01', attempts = 1")]
+    [InlineData("dispatched_at = SYSDATETIMEOFFSET(), attempts = 1")]
+    [InlineData("available_at = '2999-01-01'")]
+    [InlineData(
+        "dead_lettered_at = SYSDATETIMEOFFSET(), attempts = 1, failure_count = 1, failures_since_redrive = 1, last_failed_at = SYSDATETIMEOFFSET(), last_failure_code = N'failed'"
+    )]
+    public async Task AClaimSkipsARowThatChangedAfterItReadTheIndex(string change)
+    {
+        // With 200 routes, a tenth of 3,000 rows selected and current statistics, SQL Server reads
+        // the whole index before it locks a row. If it ever read row by row instead, the change
+        // below would wait for the claim and fail on its lock timeout.
+        await DefineAsync(
+            $"""
+            INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, available_at)
+            SELECT NEWID(), CASE WHEN n % 10 = 1 THEN N'{Route}' ELSE N'billing.refunded' END, N'{Route}', 1, N'7', 0,
+                DATEADD(second, n - 4000, SYSDATETIMEOFFSET())
+            FROM (SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS n FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS rows;
+            UPDATE STATISTICS billing.[outbox]]messages] WITH FULLSCAN;
+            """
+        );
+        const string inOrder =
+            $"SELECT message_id FROM billing.[outbox]]messages] WHERE route_key = N'{Route}' ORDER BY available_at OFFSET ";
+        var changed = await ScalarAsync<Guid>(inOrder + "0 ROWS FETCH NEXT 1 ROWS ONLY", null);
+        var next = await ScalarAsync<Guid>(inOrder + "1 ROWS FETCH NEXT 1 ROWS ONLY", null);
+
+        // Page locks on the clustered index leave the pending index readable and stop the claim at
+        // its row lock: with ROWLOCK, READPAST skips locked rows but waits for locked pages.
+        await using var gate = await BeginAsync();
+        await ExecuteOnAsync(
+            gate,
+            "SET LOCK_TIMEOUT 5000; DECLARE @rows int; SELECT @rows = COUNT(payload) FROM billing.[outbox]]messages] WITH (XLOCK, PAGLOCK, INDEX(1))"
+        );
+        var publisher = new Publisher();
+        var claiming = new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            publisher,
+            Dispatch with
+            {
+                RouteKeys =
+                [
+                    Route,
+                    .. Enumerable.Range(1, 199).Select(index => $"billing.unused.{index}"),
+                ],
+            }
+        ).DispatchNextAsync(await OpenAsync(), Token);
+        await WaitForBlockedSessionAsync();
+        await ExecuteOnAsync(
+            gate,
+            $"UPDATE billing.[outbox]]messages] SET {change} WHERE message_id = '{changed}'"
+        );
+        await gate.CommitAsync(Token);
+
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await claiming.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Equal(next, Assert.Single(publisher.Published).MessageId);
+    }
+
     [Fact]
     public async Task BacklogCountsEachStateAtOneClockTimeAndRetryDelaysAreExact()
     {
@@ -1050,6 +1113,14 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
 
             await Task.Delay(50, timeout.Token);
         }
+    }
+
+    private static async Task ExecuteOnAsync(DbTransaction transaction, string sql)
+    {
+        await using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
     }
 
     // Only fixed table names and predicates from this file are concatenated.

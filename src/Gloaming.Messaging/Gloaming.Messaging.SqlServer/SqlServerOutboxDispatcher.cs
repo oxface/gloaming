@@ -61,15 +61,16 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     {
         // In place of FOR UPDATE SKIP LOCKED. UPDLOCK holds every row it reads, not only the row
         // taken, when the plan tests a condition or sorts above the read, and the other workers
-        // then find no work. So "pending" reads the pending index in the claim's order and keeps
-        // no lock on the rows it passes. "claimed" then locks one row by its key, or skips it when
-        // another transaction holds it, and checks it again, because another claim may have
-        // committed since the index was read. The inner TOP admits every row; it is there because
-        // SQL Server moves no condition across a TOP, so none is left to test after the lock.
-        // Without it, a selection of 200 routes was tested there. READCOMMITTEDLOCK lets READPAST
-        // skip locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from
-        // scanning the table. The statement clock is one instant, so eligibility and the new lease
-        // use the same time.
+        // then find no work. So "pending" lists the eligible rows from the pending index in the
+        // claim's order and keeps no lock on them. "claimed" then locks one row by its key, or skips
+        // it when another transaction holds it, and checks it again: another claim may have
+        // committed since the index was read, and without the check this one would take the same
+        // message under a live lease. The inner TOP admits every row; it is there because SQL
+        // Server moves no condition across a TOP, so none is left to test after the lock. Without
+        // it, a selection of 200 routes was tested there. READCOMMITTEDLOCK lets READPAST skip
+        // locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning
+        // the table. The statement clock is one instant, so eligibility and the new lease use the
+        // same time.
         await using var command = SqlServerSql.Command(connection, transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
