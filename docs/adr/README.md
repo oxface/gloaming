@@ -40,7 +40,7 @@ reuses it.
 | [0012 Diagnostic context](0012-durable-diagnostic-context-and-native-telemetry.md) | Retained W3C context, attempt instrumentation in the Messaging dispatch and processing bases, native host telemetry subscriptions. |
 | [0014 Durable continuations](0014-bounded-durable-continuations.md) | Saved methods plus atomic request progress, in one optional EF package. |
 | [0016 Local reactions](0016-local-domain-event-dispatch.md) | Composable capture, explicit source selection and bounded waves. |
-| [0021 Native RabbitMQ session](0021-optional-rabbitmq-session-lifecycle.md) | Optional resource/setup/cleanup ownership; consumer transport/restart policy. |
+| [0021 Native RabbitMQ session and envelope mapping](0021-optional-rabbitmq-session-lifecycle.md) | Optional resource/setup/cleanup ownership; one mapping between envelopes and AMQP properties; consumer transport/restart policy. |
 | [0023 Logical command receipts](0023-logical-command-receipts.md) | Explicit full-key serialization and retained results on the caller's transaction, on PostgreSQL, SQL Server and SQLite; module-lifetime evidence. |
 | [0024 Finite due intents](0024-finite-due-intent-handoff.md) | Retained occurrence identity, locked suppression and atomic bounded outbox handoff on PostgreSQL; unreadable occurrences are skipped, suppressible by key; consumer clock and business policy. |
 | [0025 Bounded recurring intents](0025-bounded-recurring-intents.md) | Optional retained generation/progress and forward calendar evaluation; explicit missed choices and atomic finite staging; unreadable progress fails planning, stop still works. |
