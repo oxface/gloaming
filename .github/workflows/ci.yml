@@ -5,7 +5,9 @@ name: CI
 # `ci / required`. docs/development.md#ci describes what runs when.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # Not `edited`: GitHub reads required checks from the newest run only, so a run that an edit
+    # starts and the job skips would hide a passed `ci / required` and block the merge.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -15,12 +17,8 @@ permissions:
 
 jobs:
   ci:
-    # Drafts and closed pull requests (which still receive `edited`) run nothing; an edit reruns
-    # only when it changed the title.
-    if: >-
-      github.event_name == 'push' || (github.event.pull_request.state == 'open' &&
-      !github.event.pull_request.draft &&
-      (github.event.action != 'edited' || github.event.changes.title != null))
+    # Drafts run nothing.
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     # Per job, so that a skipped event never cancels a run. Pushes to main always finish.
     concurrency:
       group: ci-${{ github.event.pull_request.number || github.sha }}

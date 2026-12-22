@@ -71,12 +71,13 @@ can install the version selected by global.json. Keep SDK selection explicit.
 [CI](../.github/workflows/ci.yml) calls the shared validation workflow of
 [`oxface/workflows`](https://github.com/oxface/workflows/blob/main/docs/adoption.md), pinned to a
 commit, which runs the repository commands above. It runs on pull requests that are ready
-for review and on every push to `main`. A draft or closed pull request runs nothing: its run
-reports one skipped `ci` check, never the required check, so a pull request's head has no
-result until it is ready.
-Editing a ready pull request reruns CI only when the title changed. A newer push to a pull
-request cancels its older run; runs of `main` pushes are never cancelled, so every merge gets a
-result of its own.
+for review and on every push to `main`. A draft runs nothing: its run reports one skipped `ci`
+check, never the required check, so a pull request's head has no result until it is ready.
+GitHub reads the required check from the newest run of the head and shows "Expected — Waiting
+for status to be reported" until that run's last job, `required`, starts. Editing a pull request
+starts no run: after correcting a title that failed `checks`, rerun the failed jobs, which read
+the current title. A newer push to a pull request cancels its older run; runs of `main` pushes
+are never cancelled, so every merge gets a result of its own.
 
 | Job | Runs | Checks |
 | --- | --- | --- |
