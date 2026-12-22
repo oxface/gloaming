@@ -359,6 +359,22 @@ public sealed class DispatcherTests
         Assert.Equal(1, sink.Count);
     }
 
+    [Fact]
+    public async Task Cancellation_InTheFirstOfTwoReactions_StopsTheSecondFromRunning()
+    {
+        using var cancellation = new CancellationTokenSource();
+        int secondCalls = 0;
+        var registry = new EventReactionRegistry<SalesModule>();
+        registry.Add<Submitted>(new Handler<Submitted>(_ => cancellation.Cancel()));
+        registry.Add<Submitted>(new Handler<Submitted>(_ => secondCalls++));
+        var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
+        dispatcher.Sink.Raise(new Submitted(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            dispatcher.DispatchAsync(Sources.None, cancellation.Token)
+        );
+        Assert.Equal(0, secondCalls);
+    }
+
     private sealed class Handler<T>(Action<T> handle)
         : IEventReaction<T>,
             ISynchronousEventReaction<T>
