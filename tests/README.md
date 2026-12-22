@@ -96,6 +96,37 @@ Wholesale suites in full on `main` and the release PR, and PackageSmoke on every
 The [development guide](../docs/development.md) documents native
 local/container prerequisites.
 
+## Test rules
+
+Cite a rule by its name. All three are enforced in review.
+
+### One proof per guarantee
+
+Each guarantee has one proof, at the lowest level that can fail for the stated reason. A second
+proof of the same guarantee costs time on every run and finds nothing new. Add a provider,
+process, browser or package case only when that boundary can fail in its own way.
+
+### Shared test bodies
+
+A guarantee that holds on several databases has one shared test body, which each database's suite
+runs. Copies in each suite drift apart. The shared body never asks which database it runs on,
+because a body that branches proves a different contract on each one; asking for an ability, such
+as `provider.SingleWriter`, is the same question. Where databases differ, the harness supplies a
+value or a step that every run uses, or the case belongs to that database's own suite.
+
+Some shared bodies still branch, and some guarantees still have a copy per database.
+[#420](https://github.com/oxface/gloaming/issues/420) corrects the event sourcing suites and
+[#374](https://github.com/oxface/gloaming/pull/374) the Messaging suites. The agent and auditing
+suites also branch in a few places.
+
+### Assert the type and the state
+
+Where a caller acts differently on a condition, the exception
+[carries a reason enum](../docs/conventions/dotnet.md#exception-reasons) and the test asserts it.
+Otherwise a test asserts the exception's type and the state left behind. It never asserts the
+message text, which may be reworded at any time. Existing assertions on message text are corrected
+in [#402](https://github.com/oxface/gloaming/issues/402).
+
 ## Test boundaries
 
 | Level | Failure it should catch | Examples |
@@ -107,9 +138,7 @@ local/container prerequisites.
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
 | Package adoption | Packaged contents, dependency closure, source mapping or external consumer behavior break. | [PackageSmoke](PackageSmoke/README.md). |
 
-Assert each behavior at the cheapest level that can detect its regression. Add a provider,
-process, browser or package case when that boundary creates a distinct failure. Use literal
-consumer payloads and migration inputs with independently stated expected outcomes.
+Use literal consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.
 Architecture checks enforce the module and package dependency boundaries. They read each
 shipping package's project file in place and check its compiled references, so a new package

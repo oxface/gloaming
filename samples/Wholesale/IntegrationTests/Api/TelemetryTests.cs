@@ -12,7 +12,7 @@ using OpenTelemetry.Trace;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
-// Composes: ActorIdentity and Tenancy in the host's native telemetry.
+// Protects: the sample host's native telemetry for a catalog request and its database calls.
 public sealed partial class CompositionTests
 {
     [Theory]

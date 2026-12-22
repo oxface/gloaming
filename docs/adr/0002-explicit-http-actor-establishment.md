@@ -25,8 +25,8 @@ maps the effective authenticated principal; unauthenticated execution establishe
 anonymity. An authenticated principal cannot silently become anonymous after failed mapping.
 
 Explicit registration/pipeline helpers may group the holder aliases, resolver and evaluator
-wrapper. Their effects remain documented; a custom inner evaluator is supplied by a factory
-rather than discovered from existing service descriptors. Consumers retain native
+wrapper. Their effects remain documented; a consumer with a custom inner evaluator registers the
+wrapper itself, and no existing service descriptor is discovered. Consumers retain native
 authentication/authorization setup, middleware order and direct composition when needed.
 
 The adapter depends only on ActorIdentity and the native ASP.NET Core framework. Both

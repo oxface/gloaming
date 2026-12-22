@@ -41,8 +41,8 @@ workspace. Later edits to an issue are evidence, not scope. No public spec or ti
 required for internal work.
 
 Use one workspace per reviewable change. If it needs splitting, propose
-independently verifiable slices and name only prerequisites that genuinely block a
-slice. Check for an existing workspace, branch or pull request before starting a second
+independently verifiable changes and name only prerequisites that genuinely block
+one. Check for an existing workspace, branch or pull request before starting a second
 one. For GitHub-sourced work, re-read the live issue and discussion; confirm it is open,
 is not a parent brief, and has no unresolved prerequisites.
 
@@ -60,11 +60,7 @@ candidate and include the findings or explain why the scan did not run. Send fix
 to the implementer, then verify the revised candidate.
 
 Hand over the pull request as a [review package](owner-collaboration.md#review-package) and
-link the source issue if there is one. The change is ready for the maintainer when the
-agent review approved the current head, or the Delivery steps let it skip that review, and
-the required check passed on that head; it is done when the maintainer merged it. For
-local-only work, hand off the tested, uncommitted diff. Merging follows the [repository
-workflow](../conventions/repository.md#pull-request-handoff).
+link the source issue if there is one. A change is done when the maintainer has merged it.
 
 ## Tool mappings
 

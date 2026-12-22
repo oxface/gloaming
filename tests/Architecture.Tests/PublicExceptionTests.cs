@@ -2,8 +2,8 @@ using System.Reflection;
 
 namespace Gloaming.ArchitectureTests;
 
-// Enforces rule R9 of docs/conventions/dotnet.md on every public exception of every shipping
-// package.
+// Enforces the Exception types rule of docs/conventions/dotnet.md on every public exception of
+// every shipping package.
 public sealed class PublicExceptionTests
 {
     // Every public exception and the BCL type it refines, so that adding one or changing its base
@@ -60,7 +60,7 @@ public sealed class PublicExceptionTests
 
         Assert.True(
             differences.Length == 0,
-            "Public exceptions differ from the reviewed list (docs/conventions/dotnet.md, rule R9):"
+            "Public exceptions differ from the reviewed list (docs/conventions/dotnet.md, Exception types):"
                 + Environment.NewLine
                 + string.Join(Environment.NewLine, differences)
         );
@@ -73,7 +73,7 @@ public sealed class PublicExceptionTests
 
         Assert.True(
             violations.Length == 0,
-            "Public exception violations (docs/conventions/dotnet.md, rule R9):"
+            "Public exception violations (docs/conventions/dotnet.md, Exception types):"
                 + Environment.NewLine
                 + string.Join(Environment.NewLine, violations)
         );

@@ -4,8 +4,8 @@ using System.Runtime.CompilerServices;
 
 namespace Gloaming.ArchitectureTests;
 
-// Enforces rules R1 to R3 of docs/conventions/dotnet.md on the public and protected surface of
-// every shipping package. The exceptions, each with its reason, are in
+// Enforces the Delegates, Tuples and Attributes rules of docs/conventions/dotnet.md on the public
+// and protected surface of every shipping package. The exceptions, each with its reason, are in
 // PublicApiShapeTests.Allowed.cs.
 public sealed partial class PublicApiShapeTests
 {
@@ -16,7 +16,7 @@ public sealed partial class PublicApiShapeTests
         | BindingFlags.Static
         | BindingFlags.DeclaredOnly;
 
-    // Kind (c) delegates: the next step an ASP.NET Core middleware constructor must take.
+    // Kind 3 delegates: the next step an ASP.NET Core middleware constructor must take.
     private static readonly HashSet<string?> FrameworkDelegates =
     [
         "Microsoft.AspNetCore.Http.RequestDelegate",
@@ -32,7 +32,7 @@ public sealed partial class PublicApiShapeTests
 
         Assert.True(
             unexpected.Length == 0,
-            "Public API shape violations (docs/conventions/dotnet.md, rules R1 to R3):"
+            "Public API shape violations (docs/conventions/dotnet.md, Delegates, Tuples and Attributes):"
                 + Environment.NewLine
                 + string.Join(Environment.NewLine, unexpected)
         );
@@ -66,12 +66,12 @@ public sealed partial class PublicApiShapeTests
         string name = Format(type);
         if (typeof(Delegate).IsAssignableFrom(type))
         {
-            yield return $"R1 {name}: custom delegate type";
+            yield return $"Delegates: {name}: custom delegate type";
             yield break;
         }
 
         if (typeof(Attribute).IsAssignableFrom(type))
-            yield return $"R3 {name}: custom attribute";
+            yield return $"Attributes: {name}: custom attribute";
 
         foreach (var inherited in type.GetInterfaces().Append(type.BaseType))
         {
@@ -145,10 +145,10 @@ public sealed partial class PublicApiShapeTests
     {
         var parts = Parts(type).ToArray();
         if (parts.Any(IsTuple))
-            yield return $"R2 {slot}: tuple";
+            yield return $"Tuples: {slot}: tuple";
 
         if (parts.Any(part => IsDelegate(part) && !AllowedDelegate(part, type, parameter)))
-            yield return $"R1 {slot}: delegate";
+            yield return $"Delegates: {slot}: delegate";
     }
 
     // The type and every type in its generic arguments, arrays and references, except the
@@ -188,12 +188,12 @@ public sealed partial class PublicApiShapeTests
 
     private static bool AllowedDelegate(Type part, Type slotType, ParameterInfo? parameter)
     {
-        // (c) A delegate the host framework mandates. Only the named ones count: other framework
-        // delegates, such as ObjectFactory, can take IServiceProvider or return a task.
+        // Kind 3: a delegate the host framework mandates. Only the named ones count: other
+        // framework delegates, such as ObjectFactory, can take IServiceProvider or return a task.
         if (part == slotType && FrameworkDelegates.Contains(part.FullName))
             return true;
 
-        // (a) A configure callback: a parameter named configure* that takes one options or
+        // Kind 1: a configure callback: a parameter named configure* that takes one options or
         // builder object.
         return part == slotType
             && parameter?.Name?.StartsWith("configure", StringComparison.Ordinal) == true
@@ -202,7 +202,7 @@ public sealed partial class PublicApiShapeTests
             && part.GetGenericArguments()[0] != typeof(IServiceProvider);
     }
 
-    // (c) A member whose signature a framework type declares: an override of a framework
+    // Kind 3: a member whose signature a framework type declares: an override of a framework
     // member or the implementation of a framework interface.
     private static bool Mandated(Type type, MethodInfo method)
     {

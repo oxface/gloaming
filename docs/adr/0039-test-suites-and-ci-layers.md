@@ -11,9 +11,7 @@ selection proofs, performance report verifiers and tests of the workflow shell i
 mode needed its own regression cases, and contributors had to learn which mode a change
 selected.
 
-Gloaming, Umbrine and FullParty then took one CI shape, kept as reusable workflows in
-`oxface/workflows`, so that a fix to the shape lands once and each repository keeps only its
-commands.
+Gloaming then took one CI shape, kept as reusable workflows in `oxface/workflows`.
 
 ## Decision
 

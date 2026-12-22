@@ -3,6 +3,15 @@
 These records explain accepted architectural choices. Family-local contracts define current
 public interfaces, setup and supported limits.
 
+## What a record holds
+
+A record holds the context, the decision, the rejected alternatives and the consequences, so that
+a reader learns why the choice was made. How the mechanism works, its setup and its limits live
+in the package's guide, which the record links. Some older records still hold such detail; new
+and changed records follow the rule. It is enforced in review.
+
+## Dates and statuses
+
 Each record opens with `Date: YYYY-MM-DD. Status: <status>.`, where the date is when the
 decision was accepted and the status is one of:
 
@@ -17,6 +26,8 @@ body in place, and its status line when that changes; Git keeps the earlier text
 carries no dated amendments. When a decision is merged into another record or replaced as a
 whole, delete its record and update every link to it. Its number is retired: no later record
 reuses it.
+
+## Records
 
 | Decision | Owning boundary |
 | --- | --- |
