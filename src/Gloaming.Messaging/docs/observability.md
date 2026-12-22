@@ -150,8 +150,9 @@ listener, no attempt activity may be allocated; messages still execute. Unsample
 context can still be linked. Gloaming does not require a recorded flag or successful export.
 ServiceDefaults is editable host source, not a Gloaming requirement or a mandatory Aspire
 AppHost. Other hosts can subscribe with their own native OTel setup. The sample executables
-reuse the sample ServiceDefaults project and add only role resources and messaging
-source/meter subscriptions in their Program files.
+reuse the sample ServiceDefaults project and add role resources and messaging source/meter
+subscriptions in their Program files; the producer, the only web host, also adds ASP.NET Core
+instrumentation there.
 
 The sample RabbitMQ adapters choose the active local publication context as one coherent
 parent/state pair, falling back to retained context when no activity exists. The pinned client's

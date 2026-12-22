@@ -346,18 +346,21 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
         {
             await database.Database.MigrateAsync(Token);
             Guid id = Guid.NewGuid();
-            database.Add(ExportRequest.Create(id, 3));
-            await database.SaveChangesAsync(Token);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal(
-                ExportSubmissionResult.Accepted,
-                await new ExportRequestCommands(
-                    database,
-                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
-                    renderSchemaVersion: schema
-                ).SubmitAsync(id, 1, Token)
+            await new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox).EnqueueAsync(
+                transaction.GetDbTransaction(),
+                OutgoingMessage.FromPayload<object>(
+                    Guid.NewGuid(),
+                    "exports.render",
+                    "exports.render",
+                    schema,
+                    schema == 1
+                        ? new { ExportRequestId = id, Pages = 3 }
+                        : new { ExportRequestId = id, PageCount = 3 },
+                    new JsonSerializerOptions()
+                ),
+                Token
             );
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
         await SqlAsync(

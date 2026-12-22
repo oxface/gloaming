@@ -17,8 +17,16 @@ builder
             serviceInstanceId: Guid.NewGuid().ToString()
         )
     )
-    .WithTracing(tracing => tracing.AddSource(MessagingInstrumentation.ActivitySourceName))
-    .WithMetrics(metrics => metrics.AddMeter(MessagingInstrumentation.MeterName));
+    .WithTracing(tracing =>
+        tracing
+            .AddSource(MessagingInstrumentation.ActivitySourceName)
+            .AddAspNetCoreInstrumentation(options =>
+                options.Filter = context => !context.Request.Path.StartsWithSegments("/health")
+            )
+    )
+    .WithMetrics(metrics =>
+        metrics.AddMeter(MessagingInstrumentation.MeterName).AddAspNetCoreInstrumentation()
+    );
 
 string connection = builder.Configuration.GetConnectionString("Exports")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Exports.");
