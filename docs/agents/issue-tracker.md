@@ -2,10 +2,10 @@
 
 GitHub Issues in `oxface/gloaming` hold public reports, reporter conversations,
 and resolution links. Agreed work that has not started is an issue labelled
-`ready-for-agent` when it can be public; otherwise the maintainer keeps it. On the
-maintainer's machine, an Orca workspace holds the ownership and progress of one active
-change. Repository docs hold durable decisions and contracts. Reporting an issue or
-contributing needs neither Orca nor an agent.
+`ready-for-agent` or `ready-for-human` when it can be public; otherwise the maintainer
+keeps it. On the maintainer's machine, an Orca workspace holds the ownership and progress
+of one active change. Repository docs hold durable decisions and contracts. Reporting an
+issue or contributing needs neither Orca nor an agent.
 
 ## Assess intake
 
@@ -37,7 +37,8 @@ A brief records the problem, intended behavior, observable acceptance criteria,
 and non-goals. Include agreed test seams when relevant, the source issue or finding
 ID when one exists, real prerequisites, and the delivery target. It is what
 the maintainer approved: a specific revision of the issue, or the prompt that starts the
-workspace. Later edits to an issue are evidence, not scope. No public spec or ticket is required for internal work.
+workspace. Later edits to an issue are evidence, not scope. No public spec or ticket is
+required for internal work.
 
 Use one workspace per reviewable change. If it needs splitting, propose
 independently verifiable slices and name only prerequisites that genuinely block a

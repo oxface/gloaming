@@ -94,6 +94,6 @@ item, not in the public PR.
 ## In Orca
 
 A workspace's chat batches its own asks and hands over its own change. A chat that coordinates
-several workspaces sends one digest for all of them, and their agents report to it. Hand over a change by setting its workspace to In review and giving the
-review package in the chat, with the pull request and its head. Keep evidence files until the pull
-request is merged.
+several workspaces sends one digest for all of them, and their agents report to it. Hand over a
+change by setting its workspace to In review and giving the review package in the chat, with the
+pull request and its head. Keep evidence files until the pull request is merged.
