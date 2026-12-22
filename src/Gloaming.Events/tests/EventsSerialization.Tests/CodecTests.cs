@@ -73,7 +73,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void StoredPayload_WithoutAnOptionalField_ReadsAsTheRenamedTypeWithItsDefault()
+    public void StoredPayload_WithoutAnOptionalField_ReadsAsTheRegisteredTypeWithTheDefault()
     {
         using var payload = JsonDocument.Parse("""{"amountValue":10.125}""");
         var receipt = Assert.IsType<RenamedReceipt>(
@@ -162,7 +162,7 @@ public sealed class CodecTests
     }
 
     [Fact]
-    public void DerivedType_WithOnlyItsBaseRegistered_IsNotWritten()
+    public void DerivedType_WithOnlyItsBaseRegistered_IsRejectedOnWrite()
     {
         var codec = new JsonEventCodec<IEvent>(
             Options(),

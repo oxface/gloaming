@@ -8,7 +8,7 @@ public sealed class AdmissionTests
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
-    public void Depth_AtOrPastTheReaderLimit_IsAdmittedOnlyUpToTheLimit(int depth)
+    public void Depth_AtTheReaderLimitOrOneOver_IsAdmittedOnlyAtTheLimit(int depth)
     {
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });

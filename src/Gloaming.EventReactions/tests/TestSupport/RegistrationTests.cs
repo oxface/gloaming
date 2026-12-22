@@ -176,7 +176,7 @@ public abstract class RegistrationTests(TestDatabase database)
     }
 
     [Fact]
-    public void RaisedFact_WhenTheModelOmitsEventReactions_IsRejected()
+    public void RaisedEvent_WhenTheModelOmitsEventReactions_IsRejected()
     {
         var services = new ServiceCollection();
         AddContext<UnconfiguredContext>(services);

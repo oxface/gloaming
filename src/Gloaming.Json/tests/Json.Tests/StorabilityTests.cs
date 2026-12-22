@@ -41,7 +41,7 @@ public sealed class StorabilityTests
     // Each limit is reached with an exponent of at most 32 more digits than are written, and
     // one more digit is outside numeric's range.
     [Fact]
-    public void Digits_ReachingTheNumericLimitByExponent_AreAdmittedOnlyUpToIt()
+    public void Digits_ExtendedByAnExponent_AreAdmittedOnlyUpToTheNumericLimit()
     {
         string integer = "1" + new string('0', 131_040);
         AssertAccepted(integer + "e31");
@@ -135,7 +135,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void ExpansionRefusal_ForANamedSubject_NamesItButNotTheValue()
+    public void ExpansionRejection_ForANamedSubject_NamesItButNotTheValue()
     {
         using var document = JsonDocument.Parse("{\"amount\":1e131000}");
 
@@ -190,7 +190,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void Digits_WrittenInFullUpToTheNumericLimit_AreAdmittedOnlyUpToIt()
+    public void Digits_WrittenInFull_AreAdmittedOnlyUpToTheNumericLimit()
     {
         AssertAccepted("1" + new string('0', 131_071));
         AssertOutsideNumeric("1" + new string('0', 131_072));
@@ -199,7 +199,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void NumericRangeRefusal_ForANamedSubject_NamesItAndTheLimits()
+    public void NumericRangeRejection_ForANamedSubject_NamesItAndTheLimits()
     {
         using var document = JsonDocument.Parse("{\"amount\":1e131072}");
 
@@ -240,7 +240,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void StringRefusal_ForANamedSubject_NamesItButNotTheValue()
+    public void StringRejection_ForANamedSubject_NamesItButNotTheValue()
     {
         using var document = JsonDocument.Parse("{\"secret\":\"a\\u0000b\"}");
 

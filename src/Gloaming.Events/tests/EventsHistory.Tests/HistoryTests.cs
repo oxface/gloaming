@@ -85,7 +85,7 @@ public sealed class HistoryTests
     [Theory]
     [InlineData(0)]
     [InlineData(42)]
-    public void EmptyRange_AtAnyBoundary_NeedsNoPositions(long boundary)
+    public void EmptyRange_AtAnyVersion_IsAccepted(long boundary)
     {
         EventHistory.ValidateRange([], boundary, boundary);
     }
@@ -104,7 +104,7 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void MaximumVersion_WithAnExcessRow_IsRejectedWithoutOverflow()
+    public void ExcessRow_AfterTheMaximumVersion_IsRejectedWithoutOverflow()
     {
         EventHistory.ValidateRange(
             [new(long.MaxValue, StartedAt)],

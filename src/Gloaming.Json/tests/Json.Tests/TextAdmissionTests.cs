@@ -15,7 +15,7 @@ public sealed class TextAdmissionTests
     }
 
     [Fact]
-    public void NullOrBlankText_OnAdmission_IsLeftToTheCaller()
+    public void Text_NullOrBlank_IsAdmitted()
     {
         TextAdmission.Admit(null, "key");
         TextAdmission.Admit("", "key");

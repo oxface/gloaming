@@ -18,7 +18,7 @@ public abstract class SaveTests(TestDatabase provider)
     [InlineData("sync-false")]
     [InlineData("async")]
     [InlineData("async-false")]
-    public async Task DeletedRoot_AfterItsSaveIsAccepted_HasReleasedItsAllowanceAndFacts(
+    public async Task DeletedRoot_AfterItsSaveIsAccepted_HasReleasedItsAllowanceAndLeftNoEventsPending(
         string save
     )
     {
@@ -58,7 +58,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Save_WithoutACallerTransaction_IsRejectedBeforeAnyEffect()
+    public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedAndNothingIsStored()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection);
@@ -82,7 +82,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task AsyncOnlyHandler_OnAsyncSave_IsRun()
+    public async Task AsyncOnlyHandler_OnAsyncSave_IsAccepted()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection, asyncOnly: true);
@@ -94,7 +94,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task RaisedFacts_AfterTheirChangesAreAcceptedUnsaved_AreStillDispatched()
+    public async Task RaisedEvents_AfterTheirChangesAreAcceptedUnsaved_AreStillDispatched()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection);
@@ -109,7 +109,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task EmptySave_AcceptedByTheCaller_AllowsALaterDecision()
+    public async Task EmptySave_AcceptedByTheCaller_LetsALaterSaveHandleItsEvents()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection);
@@ -164,7 +164,7 @@ public abstract class SaveTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CompletionCallbackFailure_AfterTheWrite_LeavesTheCallerFreeToRollBack(
+    public async Task CompletionCallbackFailure_AfterTheWrite_RollsBackWithTheCallerTransaction(
         bool synchronous
     )
     {
@@ -184,7 +184,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Cascade_OverTheInvocationCeiling_IsRejectedAndRollsBack()
+    public async Task Cascade_OverTheInvocationCeiling_IsRejectedAndRollsBackWithTheCallerTransaction()
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(provider, connection, ceiling: 2);
@@ -198,7 +198,7 @@ public abstract class SaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Fact_RaisedByALaterSavingInterceptor_StaysPending()
+    public async Task Event_RaisedByALaterSavingInterceptor_StaysPending()
     {
         string connection = await SetupAsync();
         var probe = new LateFact();

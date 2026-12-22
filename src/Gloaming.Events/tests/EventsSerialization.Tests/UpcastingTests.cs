@@ -34,7 +34,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void JsonOptions_ChangedAfterConstruction_StillGovernUpcastReadsAndWrites()
+    public void JsonOptions_ChangedAfterConstruction_DoNotAffectAnUpcastingCodec()
     {
         var options = Options();
         options.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
@@ -54,7 +54,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void StoredVersion_AnywhereInAChain_ReadsAsTheCurrentTypeAndKeepsItsWriteIdentity()
+    public void StoredVersion_AnywhereInAChain_ReadsAsTheCurrentTypeAndIsWrittenAsTheCurrentVersion()
     {
         var codec = Codec(JsonEventUpcaster.PassThrough(Name, 2, 3), new RenameAmount());
         using var old = JsonDocument.Parse("""{"amount":10.125}""");
@@ -87,7 +87,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void PassThroughStep_WithAMissingOptionalField_UsesItsDefault()
+    public void OptionalField_MissingBehindAPassThroughStep_ReadsAsItsDefault()
     {
         var codec = Codec(JsonEventUpcaster.PassThrough(Name, 1, 3));
         using var payload = JsonDocument.Parse("""{"quantity":2.5}""");
@@ -101,7 +101,9 @@ public sealed class UpcastingTests
     [InlineData("{}")]
     [InlineData("{\"quantity\":1}")]
     [InlineData("{\"quantity\":1,\"deliveryReference\":null}")]
-    public void PassThroughStep_WithAMissingOrNullRequiredField_IsAnInvalidPayload(string json)
+    public void RequiredField_MissingOrNullBehindAPassThroughStep_MakesThePayloadInvalid(
+        string json
+    )
     {
         var codec = new JsonEventCodec<IEvent>(
             Options(),
@@ -139,10 +141,7 @@ public sealed class UpcastingTests
     [InlineData("stock.received", 4)]
     [InlineData("Stock.Received", 1)]
     [InlineData("unknown", 1)]
-    public void UndeclaredIdentity_BesideAnUpcastPath_FailsBeforeThePayloadIsRead(
-        string name,
-        int version
-    )
+    public void UndeclaredIdentity_BesideAnUpcastPath_IsAnUnknownEvent(string name, int version)
     {
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec(new RenameAmount(1, 3)).Deserialize(name, version, default)
@@ -158,11 +157,14 @@ public sealed class UpcastingTests
     [InlineData("stock.received", 0, 2)]
     [InlineData("stock.received", 2, 2)]
     [InlineData("stock.received", 2, 1)]
-    public void StepMetadata_BlankNameOrNotForward_IsRejected(string name, int from, int to) =>
-        Assert.ThrowsAny<ArgumentException>(() => JsonEventUpcaster.PassThrough(name, from, to));
+    public void StepMetadata_WithABlankNameOrInvalidVersions_IsRejected(
+        string name,
+        int from,
+        int to
+    ) => Assert.ThrowsAny<ArgumentException>(() => JsonEventUpcaster.PassThrough(name, from, to));
 
     [Fact]
-    public void NullNameOrStep_OnConstruction_IsAnArgumentError()
+    public void NullNameOrStep_OnConstruction_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => JsonEventUpcaster.PassThrough(null!, 1, 2));
         Assert.Throws<ArgumentNullException>(() => Codec([null!]));
@@ -199,7 +201,7 @@ public sealed class UpcastingTests
         );
 
     [Fact]
-    public void UpcastPaths_AfterReorderingOrClearingTheSteps_AreUnchanged()
+    public void UpcastPath_WithStepsListedInReverseOrClearedLater_StillReachesTheCurrentType()
     {
         List<JsonEventUpcaster> steps =
         [
@@ -277,7 +279,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void StepException_FromJsonOrFromACodeFault_IsClassifiedOnlyForJson()
+    public void StepException_JsonExceptionOrProgrammingFault_PropagatesOnlyForTheFault()
     {
         using var payload = JsonDocument.Parse("{}");
         var malformed = new JsonException("Invalid old shape.");
@@ -341,7 +343,7 @@ public sealed class UpcastingTests
     }
 
     [Fact]
-    public void DisposedStepResult_OnRead_PropagatesUnclassified()
+    public void StepResult_OfADisposedDocument_IsRejectedAsDisposed()
     {
         using var payload = JsonDocument.Parse("{}");
         Assert.Throws<ObjectDisposedException>(() =>
