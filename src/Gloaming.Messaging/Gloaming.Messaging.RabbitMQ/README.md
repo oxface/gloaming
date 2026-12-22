@@ -64,6 +64,27 @@ while relying on the selected cleanup policy. No queue creation/check/deletion, 
 is hidden here. Native automatic topology recovery, if enabled by native configuration,
 still performs its own recovery of previously declared topology.
 
+`Connection` is the session's native connection, for what the session does not wrap, such as
+`UpdateSecretAsync`, `IsOpen`, server properties and your own event handlers. The session owns it:
+closing or disposing it is session loss. A channel you create on it is yours. Dispose it yourself;
+the session does not observe it, so it can close without being session loss. Use one for a
+short-lived task, such as a passive declare, after which the broker closes the channel with 404 when
+the queue is missing:
+
+```csharp
+await using IChannel probe = await session.Connection.CreateChannelAsync(cancellationToken: token);
+try
+{
+    await probe.QueueDeclarePassiveAsync(queue, token);
+}
+catch (OperationInterruptedException missing) when (missing.ShutdownReason?.ReplyCode == 404)
+{
+    // The queue does not exist. The session and its own channels stay open.
+}
+```
+
+Disposing the session closes the connection and with it every channel, yours included.
+
 Acquisition and disposal share a lifecycle guard. New acquisition after disposal starts fails
 with ObjectDisposedException; an already admitted native creation is included in cleanup.
 Repeated/concurrent disposal observes one cleanup outcome. Publication/intake is not serialized

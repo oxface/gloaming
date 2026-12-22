@@ -97,7 +97,20 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         );
     }
 
+    /// <summary>The session's native connection, for native features the session does not wrap.</summary>
+    /// <remarks>
+    /// The session owns the connection: closing or disposing it is session loss. A channel created
+    /// directly on it belongs to the caller, who disposes it. The session does not observe such a
+    /// channel, so closing it, or the broker closing it, is not session loss. Disposing the session
+    /// closes the connection and every channel on it.
+    /// </remarks>
+    public IConnection Connection => connection;
+
     /// <summary>Creates an owned native channel. Callers retain native publishing and intake APIs.</summary>
+    /// <remarks>
+    /// The session keeps the channel until its own disposal, and on a nonrecovering session closing
+    /// it is session loss. Create a short-lived channel on <see cref="Connection"/> instead.
+    /// </remarks>
     public async Task<IChannel> CreateChannelAsync(
         CreateChannelOptions? options = null,
         CancellationToken cancellationToken = default

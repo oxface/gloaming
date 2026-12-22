@@ -1,5 +1,6 @@
 #nullable enable
 Gloaming.Messaging.RabbitMQ.RabbitMqSession
+Gloaming.Messaging.RabbitMQ.RabbitMqSession.Connection.get -> RabbitMQ.Client.IConnection!
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.CreateChannelAsync(RabbitMQ.Client.CreateChannelOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RabbitMQ.Client.IChannel!>!
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.DisposeAsync() -> System.Threading.Tasks.ValueTask
 Gloaming.Messaging.RabbitMQ.RabbitMqSession.WaitForTerminalShutdownAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<RabbitMQ.Client.Events.ShutdownEventArgs!>!

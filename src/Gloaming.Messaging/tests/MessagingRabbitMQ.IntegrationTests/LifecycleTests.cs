@@ -53,6 +53,37 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
+    public async Task ChannelCreatedOnTheConnection_ClosedByTheBroker_IsNotSessionLoss()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var token = deadline.Token;
+        await using var session = await OpenAsync(token);
+        var owned = await session.CreateChannelAsync(cancellationToken: token);
+        var terminal = session.WaitForTerminalShutdownAsync(token);
+        await using (
+            var probe = await session.Connection.CreateChannelAsync(cancellationToken: token)
+        )
+        {
+            var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+                probe.QueueDeclarePassiveAsync("missing-" + Guid.NewGuid().ToString("N"), token)
+            );
+            Assert.NotNull(missing.ShutdownReason);
+            Assert.Equal(404, missing.ShutdownReason.ReplyCode);
+            Assert.False(probe.IsOpen);
+        }
+
+        Assert.True(session.Connection.IsOpen);
+        Assert.True(owned.IsOpen);
+        Assert.False(terminal.IsCompleted);
+
+        // The session keeps the first loss it sees, so reporting this one proves it saw none before.
+        var failure = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+            owned.QueueDeclarePassiveAsync("missing-" + Guid.NewGuid().ToString("N"), token)
+        );
+        Assert.Same(failure.ShutdownReason, await terminal.WaitAsync(token));
+    }
+
+    [Fact]
     public async Task IntentionalStopEndsTheWaitBeforeALaterNativeClose()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
