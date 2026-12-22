@@ -55,7 +55,8 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     {
         // UPDLOCK holds the delivery until the caller's transaction ends and READPAST skips the
         // deliveries other steps hold. The pending index has the ORDER BY's key order after the
-        // subscription, so the scan stops at the first row it can lock.
+        // subscription, so a plan that reads in that order stops at the first row it can lock. A
+        // plan that sorts instead holds every eligible delivery, and nothing here rules it out.
         await using var command = SqlServerSql.Command(
             connection,
             transaction,

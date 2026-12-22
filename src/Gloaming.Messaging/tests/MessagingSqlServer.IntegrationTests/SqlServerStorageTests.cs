@@ -303,6 +303,51 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(selected.MessageId, Assert.Single(publisher.Published).MessageId);
     }
 
+    // A claim whose plan sorts holds an update lock on every eligible row, so competing workers
+    // find no work. SQL Server chose such a plan at random while it created a new table's
+    // statistics. Here the statistics make reading the pending index in order look expensive every
+    // time: they say that all rows are leased and that the index is far larger than the table.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AClaimLocksOnlyTheRowItTakesWhenASortLooksCheaper(bool selectsRoutes)
+    {
+        const int rows = 200;
+        await DefineAsync(
+            $"""
+            ALTER DATABASE CURRENT SET AUTO_UPDATE_STATISTICS OFF;
+            INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, lease_token, lease_until)
+            SELECT NEWID(), N'{Route}', N'{Route}', 1, N'7', 0, NEWID(), '2999-01-01'
+            FROM (SELECT TOP ({rows}) 1 AS n FROM sys.all_objects) AS rows;
+            CREATE STATISTICS leases ON billing.[outbox]]messages] (lease_until) WITH FULLSCAN;
+            UPDATE STATISTICS billing.[outbox]]messages] WITH FULLSCAN;
+            UPDATE STATISTICS billing.[outbox]]messages] [ix_pending] WITH ROWCOUNT = {rows}, PAGECOUNT = 10000;
+            UPDATE billing.[outbox]]messages] SET lease_token = NULL, lease_until = NULL;
+            """
+        );
+        // The row locks ever taken on the clustered index, which holds one row per message.
+        const string rowLocks = """
+            SELECT SUM(row_lock_count) FROM sys.dm_db_index_operational_stats(
+                DB_ID(), OBJECT_ID(N'billing.[outbox]]messages]'), 1, NULL)
+            """;
+        long before = await ScalarAsync<long>(rowLocks, null);
+
+        Assert.Equal(
+            OutboxDispatchResult.Published,
+            await new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                new Publisher(),
+                Dispatch with
+                {
+                    RouteKeys = selectsRoutes ? [Route, "billing.other"] : null,
+                }
+            ).DispatchNextAsync(await OpenAsync(), Token)
+        );
+
+        // The claim and the completion each lock their one row a few times.
+        Assert.InRange(await ScalarAsync<long>(rowLocks, null) - before, 1, 10);
+    }
+
     [Fact]
     public async Task BacklogCountsEachStateAtOneClockTimeAndRetryDelaysAreExact()
     {

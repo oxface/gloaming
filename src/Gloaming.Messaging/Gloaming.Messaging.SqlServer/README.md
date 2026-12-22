@@ -40,9 +40,10 @@ Check and default constraints and the primary key take SQL Server's generated na
 indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`,
 or `ix_received` and `ix_processed`), so several outbox and inbox tables can share a schema.
 The pending index's keys are in the claim's `ORDER BY` order; keep that order if you change the
-index. With the keys reordered, competing workers can stop sharing the backlog, one claiming
-while the others find no work. The likely cause is a sort in the claim's plan, under which
-`UPDLOCK` holds every row the claim reads and `READPAST` hides them from the other workers.
+index. The outbox claim seeks the index with `FORCESEEK`, by `available_at`, or by the route key
+when routes are selected. Without an index that allows the seek, every dispatch fails with error
+8622. With the keys reordered, the claim must sort, and a sort makes `UPDLOCK` hold every eligible
+row until the claim commits: `READPAST` hides them from the other workers, which find no work.
 The outbox's pending and dead-letter indexes include the columns of their filters, so the backlog
 read counts from them; without those columns SQL Server scans the clustered index, dispatched rows
 included. The suite proves the read uses both indexes.
@@ -109,14 +110,18 @@ parameter declarations.
 
 ## Locking
 
-- **Claims** select the next eligible row `WITH (UPDLOCK, READPAST, ROWLOCK)` through the
-  pending index and lease it in the same `UPDATE … OUTPUT` statement, in place of PostgreSQL's
+- **Claims** find the next eligible row in the pending index, seek that row by its key, both
+  `WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)`, and lease it in the same `UPDATE … OUTPUT`
+  statement, so a claim locks only the row it takes. The suite proves it with statistics that
+  make a sort look cheaper. This takes the place of PostgreSQL's
   `FOR UPDATE SKIP LOCKED … RETURNING`. Completion is one `UPDATE` on the message ID and lease
   token; failure accounting locks the row by the same pair with `UPDLOCK`, then writes under it, as
   on PostgreSQL. An `UPDATE` reads its target rows under update locks even with
   `READ_COMMITTED_SNAPSHOT` on, so completion that waits on a successor's claim sees its token.
 - **Processing steps** lock one eligible delivery `WITH (UPDLOCK, READPAST, ROWLOCK)` and hold it
-  until the caller's transaction ends; another step skips it.
+  until the caller's transaction ends; another step skips it. SQL Server can choose a plan that
+  sorts for this statement. Such a step holds every eligible delivery until its transaction ends,
+  and other steps return `NoWork` meanwhile.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
   key-range lock makes a concurrent intake of the same identity wait for the first transaction:
   it then compares with the committed row as any duplicate intake does, or inserts after a
