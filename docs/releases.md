@@ -53,6 +53,8 @@ Release Please updates the [manifest](../.release-please-manifest.json), `Versio
 [patterns README](../modular-monolith-patterns/README.md).
 The PR title names the release branch (`chore: release main`); the PR body lists
 the selected version.
+Keep `separate-pull-requests` in the config: without it the release PR's title and branch name
+change, and an open release PR is orphaned.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
 Packaged README links resolve against the release tag, `gloaming-v<version>`.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
