@@ -59,7 +59,7 @@ actor only from the scoped accessor. Features are a type-keyed HTTP extension me
 by servers and middleware, rather than general application storage. The two integration points
 use this marker to coordinate one successful resolution per request and one publication per
 request scope's holder, without adding HTTP state to the core.
-See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-10.0).
+See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/request-features?view=aspnetcore-11.0).
 
 ## Guarantees and consumer obligations
 
