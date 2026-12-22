@@ -1,13 +1,9 @@
-using System.Data.Common;
 using System.Transactions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EventSourcing.TestSupport;
 
