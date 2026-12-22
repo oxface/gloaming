@@ -11,7 +11,7 @@ public abstract class RelationalMappingTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void NestedOnlyForeignWriteIsDetectedForEitherRegistrationOrder(bool ownershipFirst)
+    public void NestedOnlyForeignWrite_InEitherRegistrationOrder_IsRejected(bool ownershipFirst)
     {
         using RelationalDocumentsContext context = ownershipFirst
             ? new EarlyOwnershipContext(Options(), "alpha")
@@ -35,7 +35,9 @@ public abstract class RelationalMappingTests(TestDatabase provider)
     [InlineData(ModelChange.Split)]
     [InlineData(ModelChange.SharedTable)]
     [InlineData(ModelChange.OwnedJson)]
-    public void AlteredInlineModelIsRejectedBeforeProtectedWrites(ModelChange change)
+    public void AlteredInlineModel_AfterOwnershipRegistration_IsRejectedByTheSaveGuard(
+        ModelChange change
+    )
     {
         // Each variant owns a model source; no mutable test parameter enters a shared model cache.
         using var context = new AlteredContext(Options(), change);
@@ -47,7 +49,7 @@ public abstract class RelationalMappingTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OwnershipCannotMoveIntoAComplexMember()
+    public void OwnerProperty_InsideAComplexMember_IsRejected()
     {
         using var context = new NestedOwnerContext(Options());
         var failure = Assert.Throws<TenantOwnershipException>(() => context.Model);

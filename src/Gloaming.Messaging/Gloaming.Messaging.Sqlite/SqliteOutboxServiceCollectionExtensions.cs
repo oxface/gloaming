@@ -61,7 +61,8 @@ public static class SqliteOutboxServiceCollectionExtensions
     /// every dispatch step takes the database write lock. A container holds one dispatcher per store:
     /// a second registration for the same store throws rather than dropping its publisher and routes.
     /// An existing <typeparamref name="TPublisher"/> registration is kept. The dispatcher resolves an
-    /// <see cref="IOutboxFailurePolicy{TStore}"/> and a logger when registered.
+    /// <see cref="IOutboxFailurePolicy{TStore}"/>, a logger and a <see cref="TimeProvider"/> when
+    /// registered; without one the system provider times the publication deadline.
     /// </remarks>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <typeparam name="TPublisher">Consumer publisher interpreting routing keys and defining transport
@@ -104,7 +105,8 @@ public static class SqliteOutboxServiceCollectionExtensions
                 provider.GetRequiredService<TPublisher>(),
                 options,
                 provider.GetService<IOutboxFailurePolicy<TStore>>(),
-                provider.GetService<ILogger<SqliteOutboxDispatcher<TStore>>>()
+                provider.GetService<ILogger<SqliteOutboxDispatcher<TStore>>>(),
+                provider.GetService<TimeProvider>()
             )
         );
         return services;

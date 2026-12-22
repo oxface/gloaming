@@ -22,7 +22,7 @@ Gloaming.Messaging.Sqlite.SqliteOutboxDeadLetters<TStore>.RetryAsync(System.Data
 Gloaming.Messaging.Sqlite.SqliteOutboxDeadLetters<TStore>.SqliteOutboxDeadLetters(Gloaming.Messaging.StorageTable! table) -> void
 Gloaming.Messaging.Sqlite.SqliteOutboxDiagnostics
 Gloaming.Messaging.Sqlite.SqliteOutboxDispatcher<TStore>
-Gloaming.Messaging.Sqlite.SqliteOutboxDispatcher<TStore>.SqliteOutboxDispatcher(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null) -> void
+Gloaming.Messaging.Sqlite.SqliteOutboxDispatcher<TStore>.SqliteOutboxDispatcher(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null, System.TimeProvider? timeProvider = null) -> void
 Gloaming.Messaging.Sqlite.SqliteOutboxRetention
 Gloaming.Messaging.Sqlite.SqliteOutboxServiceCollectionExtensions
 static Gloaming.Messaging.Sqlite.SqliteInboxRetention.DeleteProcessedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! subscriptionKey, string! producerKey, System.DateTimeOffset processedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!

@@ -4,6 +4,7 @@ using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Time.Testing;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
@@ -273,8 +274,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
 
     // The dispatcher cancels a publisher at three quarters of the lease and records the
     // failure while the claim still holds, so no successor can claim the row before the charge.
-    // The lease leaves a second between the deadline and lease_until for the accounting
-    // statement.
+    // The fake clock reaches the deadline at once, so lease_until is still ahead on the
+    // database clock.
     [Fact]
     public async Task PublisherSlowerThanTheLeaseIsCancelledChargedAndNoLongerBlocksItsRoute()
     {
@@ -288,6 +289,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             charged = failure;
             return new OutboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
         });
+        var clock = new FakeTimeProvider();
         var publisher = new RecordingPublisher
         {
             OnPublish = async (message, token) =>
@@ -297,6 +299,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
                 leaseUntil = (
                     await OutboxRecoveryProof.ReadAsync(connection, slow.MessageId)
                 ).LeaseUntil;
+                clock.Advance(TimeSpan.FromSeconds(45));
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
             },
         };
@@ -304,8 +307,9 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         var dispatcher = RegisteredDispatcher.Create(
             context,
             publisher,
-            new(TimeSpan.FromSeconds(4), TimeSpan.Zero),
-            policy
+            new(TimeSpan.FromMinutes(1), TimeSpan.Zero),
+            policy,
+            timeProvider: clock
         );
 
         Assert.Equal(

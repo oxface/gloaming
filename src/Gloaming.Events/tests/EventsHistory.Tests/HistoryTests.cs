@@ -11,7 +11,7 @@ public sealed class HistoryTests
     [InlineData(1, 1, 2, 1)]
     [InlineData(2, 1, 1, 2)]
     [InlineData(1, 0, 2, 0)]
-    public void DamagedSequenceIsRejectedRatherThanSortedOrSkipped(
+    public void Versions_GappedRepeatedOrReordered_AreRejected(
         long first,
         long second,
         long expected,
@@ -31,7 +31,7 @@ public sealed class HistoryTests
     [InlineData(1, 2, 2)]
     [InlineData(2, 0, 0)]
     [InlineData(long.MaxValue, 2, 2)]
-    public void MissingTailOrExcessRowsFailAgainstTheRequestedRange(
+    public void RowCount_DifferentFromTheRequestedRange_IsRejected(
         long throughVersion,
         int count,
         long observed
@@ -49,13 +49,13 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void ValidationSupportsANonzeroStartAndEqualRecordedTimes()
+    public void Range_AfterNonzeroVersionWithEqualRecordedTimes_IsAccepted()
     {
         EventHistory.ValidateRange([new(43, StartedAt), new(44, StartedAt)], 42, 44);
     }
 
     [Fact]
-    public void RecordedTimesCompareInstantsWithoutRequiringZeroOffsets()
+    public void RecordedTimes_WithDifferentOffsets_CompareAsInstants()
     {
         EventHistory.ValidateRange(
             [
@@ -68,7 +68,7 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void RegressionWithinTheReturnedRangeIdentifiesTheOffendingPosition()
+    public void RecordedTime_EarlierThanThePreviousOne_IsRejectedAtItsVersion()
     {
         var failure = Assert.Throws<EventHistoryException>(() =>
             EventHistory.ValidateRange(
@@ -85,7 +85,7 @@ public sealed class HistoryTests
     [Theory]
     [InlineData(0)]
     [InlineData(42)]
-    public void AnEmptyRangeRequiresNoInventedEventPosition(long boundary)
+    public void EmptyRange_AtAnyVersion_IsAccepted(long boundary)
     {
         EventHistory.ValidateRange([], boundary, boundary);
     }
@@ -93,7 +93,10 @@ public sealed class HistoryTests
     [Theory]
     [InlineData(-1, 2)]
     [InlineData(2, 1)]
-    public void InvalidRangeBoundsAreCallerErrors(long afterVersion, long throughVersion)
+    public void RangeBounds_NegativeOrInverted_AreArgumentErrors(
+        long afterVersion,
+        long throughVersion
+    )
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             EventHistory.ValidateRange([], afterVersion, throughVersion)
@@ -101,7 +104,7 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void MaximumVersionDoesNotOverflowWhenAnExcessRowArrives()
+    public void ExcessRow_AfterTheMaximumVersion_IsRejectedWithoutOverflow()
     {
         EventHistory.ValidateRange(
             [new(long.MaxValue, StartedAt)],
@@ -121,7 +124,7 @@ public sealed class HistoryTests
     }
 
     [Fact]
-    public void ASelectedRangeIsEnumeratedOnce()
+    public void Positions_DuringValidation_AreEnumeratedOnce()
     {
         int enumerations = 0;
         IEnumerable<HistoryPosition> Positions()

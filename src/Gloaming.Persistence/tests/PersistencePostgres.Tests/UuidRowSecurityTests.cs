@@ -20,7 +20,7 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OneSettingServesUuidOwnedAndTextPolicyTablesInOneContext(bool asynchronous)
+    public async Task OneSetting_ForUuidOwnedAndTextPolicyTables_ScopesBoth(bool asynchronous)
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         var entryId = Guid.NewGuid();
@@ -76,7 +76,7 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task WithCheckRejectsForeignTrackedAndRawInsertsAndOwnershipChanges()
+    public async Task ForeignInsertOrTransfer_OnUuidAndTextTables_IsRejectedByThePolicy()
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await using (var faulty = new LedgerOperation(proof.Runtime, Alpha, validateWrites: false))
@@ -134,7 +134,7 @@ public sealed class UuidRowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ANonGuidTenantFailsClosedOnTheFirstUuidProtectedStatement(bool write)
+    public async Task NonGuidTenant_OnTheFirstUuidProtectedStatement_FailsClosed(bool write)
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await using (var operation = new LedgerOperation(proof.Runtime, "not-a-guid"))

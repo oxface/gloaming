@@ -31,7 +31,8 @@ implementation class is not nested in a static extension class. **Check:** revie
 ### Private fields
 
 Private instance fields are `_camelCase`, so a field is never mistaken for a parameter. Constants
-and static readonly fields are `PascalCase`. **Check:** review.
+and static readonly fields are `PascalCase`. **Check:** review; IDE1006 reports it at suggestion,
+which the build does not report.
 
 ### Constructors
 
@@ -103,12 +104,13 @@ which have no synchronization context. **Check:** review; CA2007 stays off.
 
 Library code takes the current time, delays and timeouts from `TimeProvider`, so a test can
 control them. `Stopwatch` is fine for elapsed time. SQL that needs the current time takes it from
-the database ([Raw SQL](library-design.md#raw-sql)). **Check:** review.
+the database ([Raw SQL](library-design.md#raw-sql)). **Check:** RS0030 for the calls listed in
+[`BannedSymbols.txt`](../../src/BannedSymbols.txt); review for the rest.
 
 ### Locks
 
 A lock is a `System.Threading.Lock`, not an `object`: the type states the purpose, and the
-compiler warns when it is converted to another type. **Check:** review.
+compiler warns when it is converted to another type. **Check:** IDE0330, a build failure.
 
 ## Public API
 

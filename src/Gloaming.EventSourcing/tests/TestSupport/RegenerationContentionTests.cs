@@ -2,6 +2,7 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.TestSupport;
@@ -133,6 +134,34 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(Provider, connection, id, 16, 3);
+    }
+
+    [Fact]
+    public async Task Regeneration_FirstAttemptLosesRace_WaitsTheRetryDelay()
+    {
+        var (connection, id) = await SeedAsync(Provider);
+        var native = new SaveObservation(Isolation)
+        {
+            BeforeSave = () => MoveAsync(connection, id),
+        };
+        await using var container = Services(connection, native).BuildServiceProvider();
+        var clock = new TimerSignallingTimeProvider();
+        var retryDelay = TimeSpan.FromHours(1);
+        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
+            container.GetRequiredService<IServiceScopeFactory>(),
+            clock
+        ).RegenerateAsync(id, new() { MaxAttempts = 2, RetryDelay = retryDelay }, Token);
+        Assert.Equal(
+            retryDelay,
+            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Single(native.Contexts);
+
+        clock.Advance(retryDelay);
+
+        var result = await operation.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
+        Assert.Equal(2, result.Attempts);
     }
 
     // The same lost race with and without a cleanup failure: only a clean attempt is retried.
@@ -267,6 +296,29 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         Assert.Equal(AggregateRegenerationStatus.Completed, result.Status);
         Assert.Equal(2, result.Attempts);
         await AssertCommittedAsync(Provider, connection, id);
+    }
+
+    // Advancing before the delay's timer exists would leave it waiting.
+    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource<TimeSpan> started = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        // The due time of the first timer.
+        public Task<TimeSpan> TimerStarted => started.Task;
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        )
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            started.TrySetResult(dueTime);
+            return timer;
+        }
     }
 
     private sealed class SignalledScopes(IServiceScopeFactory scopes, Action disposed)

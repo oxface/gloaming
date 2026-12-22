@@ -33,7 +33,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DocumentsKeepTheirColumnsAndNamedFiltersComposeWithOwnership(
+    public async Task OwnedDocuments_WithValuesAndNamedFilters_KeepTheirColumnsAndComposeFilters(
         bool ownershipFirst
     )
     {
@@ -87,7 +87,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task InlineAndJsonValueEditsRoundTripOnTheOwnedRow(
+    public async Task InlineAndJsonValueEdits_OnTheOwnedRow_RoundTrip(
         bool ownershipFirst,
         bool asynchronous
     )
@@ -182,7 +182,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ForeignAndForgedInlineWritesAreRefusedWithoutTouchingTheForeignRow(
+    public async Task ForeignOrForgedInlineWrite_AgainstAnotherTenantsRow_IsRejectedAndLeavesItUnchanged(
         bool ownershipFirst,
         bool asynchronous
     )
@@ -283,7 +283,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OwnershipLeavesTheNativeValueStorageUnchanged(bool ownershipFirst)
+    public async Task NativeValueStorage_WithOwnershipRegistered_IsUnchanged(bool ownershipFirst)
     {
         var options = provider
             .Use(new DbContextOptionsBuilder(), await provider.CreateDatabaseAsync(Token))
@@ -304,7 +304,10 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ValueShapeEditsRoundTripOnTheOwnedRow(bool ownershipFirst, bool asynchronous)
+    public async Task ValueShapeEdits_OnTheOwnedRow_RoundTrip(
+        bool ownershipFirst,
+        bool asynchronous
+    )
     {
         var (_, rows) = await SeedValueShapesAsync(ownershipFirst);
         await using (var context = rows("alpha"))
@@ -360,7 +363,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ForeignAndForgedPrimitiveCollectionEditsAreRefused(
+    public async Task ForeignOrForgedPrimitiveCollectionEdit_AgainstAnotherTenantsRow_IsRejected(
         bool ownershipFirst,
         bool asynchronous
     )

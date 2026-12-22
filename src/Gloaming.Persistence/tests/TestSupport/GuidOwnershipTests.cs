@@ -13,7 +13,7 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     private static readonly Guid BetaRow = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
 
     [Fact]
-    public async Task GuidConsumerSharesAModelWithoutSharingTheWorkspaceAndComposesFilters()
+    public async Task SharedModel_AcrossTwoWorkspaces_FiltersEachContextAndComposesFilters()
     {
         DbContextOptions options = await SeedAsync();
         await using var alpha = new GuidConsumerContext(options, Alpha);
@@ -38,7 +38,9 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CurrentWorkspaceOnADetachedForeignIdCannotUpdateOrDeleteIt(bool delete)
+    public async Task DetachedForeignId_WithForgedCurrentWorkspace_FailsNativeConcurrency(
+        bool delete
+    )
     {
         DbContextOptions options = await SeedAsync();
         await using (var alpha = new GuidConsumerContext(options, Alpha))
@@ -64,7 +66,7 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SameWorkspaceDetachedUpdatesAndDeletesRemainNativeOperations(bool delete)
+    public async Task DetachedRow_OfTheSameWorkspace_IsUpdatedOrDeletedNatively(bool delete)
     {
         DbContextOptions options = await SeedAsync();
         await using (var alpha = new GuidConsumerContext(options, Alpha))
@@ -93,7 +95,7 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task GlobalOnlySaveDoesNotRequireAWorkspaceOrAnyContextLibrary()
+    public async Task GlobalOnlySave_WithoutAWorkspace_IsSavedWithoutReadingTheWorkspaceKey()
     {
         DbContextOptions options = await SeedAsync();
         await using (var global = new GuidConsumerContext(options, null))

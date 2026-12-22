@@ -8,7 +8,7 @@ namespace Gloaming.Messaging.RabbitMQ;
 /// <summary>Owns a native connection and its channels without owning transport or host policy.</summary>
 public sealed partial class RabbitMqSession : IAsyncDisposable
 {
-    private readonly object gate = new();
+    private readonly Lock gate = new();
 
     // Only WaitAsync is used; no wait handle is allocated. Keep it alive for admitted waiters.
     private readonly SemaphoreSlim acquisition = new(1, 1);

@@ -13,7 +13,7 @@ public sealed class StorabilityTests
     [InlineData("0e131073")]
     [InlineData("0e1073741822")]
     [InlineData("-0.0E+1073741822")]
-    public void NumbersAtPostgresNumericLimitsAreAdmitted(string json)
+    public void Zero_WithALargeExponentWithinNumericRange_IsAdmitted(string json)
     {
         AssertAccepted(json);
     }
@@ -33,7 +33,7 @@ public sealed class StorabilityTests
     [InlineData("0e1073741824")]
     [InlineData("-0.0E+1073741823")]
     [InlineData("0e99999999999999999999999999999999")]
-    public void NumbersBeyondPostgresNumericLimitsAreRejected(string json)
+    public void Number_BeyondThePostgresNumericRange_IsRejected(string json)
     {
         AssertOutsideNumeric(json);
     }
@@ -41,7 +41,7 @@ public sealed class StorabilityTests
     // Each limit is reached with an exponent of at most 32 more digits than are written, and
     // one more digit is outside numeric's range.
     [Fact]
-    public void DigitsAtTheNumericLimitsWithinTheExpansionBoundAreAdmitted()
+    public void Digits_ExtendedByAnExponent_AreAdmittedOnlyUpToTheNumericLimit()
     {
         string integer = "1" + new string('0', 131_040);
         AssertAccepted(integer + "e31");
@@ -71,7 +71,7 @@ public sealed class StorabilityTests
     [InlineData("1E+35")]
     [InlineData("1E+36")]
     [InlineData("0.0e-36")]
-    public void NumbersThatRenderAtMost32CharactersLongerAreAdmitted(string json)
+    public void Number_RenderingAtMost32CharactersLonger_IsAdmitted(string json)
     {
         AssertAccepted(json);
     }
@@ -96,7 +96,7 @@ public sealed class StorabilityTests
     [InlineData("-1e-16383")]
     [InlineData("1.5e-16382")]
     [InlineData("0e-16383")]
-    public void NumbersThatRenderMoreThan32CharactersLongerAreRejected(string json)
+    public void Number_RenderingOver32CharactersLonger_IsRejected(string json)
     {
         using var document = JsonDocument.Parse(json);
 
@@ -121,7 +121,10 @@ public sealed class StorabilityTests
     [InlineData(1e-36, false)]
     [InlineData(double.MaxValue, false)]
     [InlineData(double.Epsilon, false)]
-    public void SerializedDoublesAreAdmittedWithinTheExpansionBound(double number, bool admitted)
+    public void SerializedDouble_InOrOutOfTheExpansionBound_IsAdmittedOnlyInside(
+        double number,
+        bool admitted
+    )
     {
         var value = JsonSerializer.SerializeToElement(number);
 
@@ -132,7 +135,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void ExpansionRejectionNamesTheCallersSubjectWithoutTheValue()
+    public void ExpansionRejection_ForANamedSubject_NamesItButNotTheValue()
     {
         using var document = JsonDocument.Parse("{\"amount\":1e131000}");
 
@@ -153,7 +156,7 @@ public sealed class StorabilityTests
     [InlineData("truncated sequence")]
     [InlineData("overlong encoding")]
     [InlineData("encoded surrogate")]
-    public void InvalidUtf8IsRejectedAsJson(string defect)
+    public void InvalidUtf8_InAString_IsRejectedAsInvalidJson(string defect)
     {
         byte[] json = defect switch
         {
@@ -187,7 +190,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void LiteralDigitsAtTheNumericLimitsAreAdmittedAndOneMoreIsRejected()
+    public void Digits_WrittenInFull_AreAdmittedOnlyUpToTheNumericLimit()
     {
         AssertAccepted("1" + new string('0', 131_071));
         AssertOutsideNumeric("1" + new string('0', 131_072));
@@ -196,7 +199,7 @@ public sealed class StorabilityTests
     }
 
     [Fact]
-    public void NumericRejectionNamesTheCallersSubjectAndTheLimits()
+    public void NumericRangeRejection_ForANamedSubject_NamesItAndTheLimits()
     {
         using var document = JsonDocument.Parse("{\"amount\":1e131072}");
 
@@ -220,7 +223,7 @@ public sealed class StorabilityTests
     [InlineData("\"\\ud800x\"")]
     [InlineData("\"\\ud800\\ud800\"")]
     [InlineData("{\"\\udbff\":1}")]
-    public void EscapedCharactersThatPostgresTextCannotStoreAreRejected(string json)
+    public void EscapedCharacter_PostgresTextCannotStore_IsRejected(string json)
     {
         AssertRejected(json);
     }
@@ -231,13 +234,13 @@ public sealed class StorabilityTests
     [InlineData("\"\\uD83D\\uDE00\"")]
     [InlineData("{\"\\udbff\\udfff\":\"\\ud800\\udc00\"}")]
     [InlineData("\"\\uffff\"")]
-    public void EscapedCharactersThatPostgresTextStoresAreAdmitted(string json)
+    public void EscapedCharacter_PostgresTextCanStore_IsAdmitted(string json)
     {
         AssertAccepted(json);
     }
 
     [Fact]
-    public void StringRejectionNamesTheCallersSubjectWithoutTheValue()
+    public void StringRejection_ForANamedSubject_NamesItButNotTheValue()
     {
         using var document = JsonDocument.Parse("{\"secret\":\"a\\u0000b\"}");
 

@@ -16,13 +16,17 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     where TContext : DbContext
 {
     private readonly IServiceScopeFactory scopes;
+    private readonly TimeProvider timeProvider;
 
     /// <summary>Uses native scope creation for independent regeneration attempts with consumer-established context.</summary>
-    public AggregateRegenerator(IServiceScopeFactory scopes)
+    /// <param name="scopes">Creates one scope for each attempt.</param>
+    /// <param name="timeProvider">Times the delay between attempts; the system provider when null.</param>
+    public AggregateRegenerator(IServiceScopeFactory scopes, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scopes);
 
         this.scopes = scopes;
+        this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>Executes bounded fresh-scope replay/save/commit attempts and returns completion, absence or exhausted conflicts.</summary>
@@ -74,7 +78,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
             if (result.Status != AggregateRegenerationStatus.Conflict || attempt == maxAttempts)
                 return result;
 
-            await Task.Delay(retryDelay, cancellationToken);
+            await Task.Delay(retryDelay, timeProvider, cancellationToken);
         }
     }
 
