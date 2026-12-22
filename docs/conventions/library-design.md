@@ -70,7 +70,8 @@ references EF Core. The vendor comes last and is spelled `Postgres`, `SqlServer`
 ### Namespaces
 
 A package's root namespace is its package ID, and each namespace is declared in one assembly. A
-`using` then tells which package is needed. **Check:**
+`using` then tells which package is needed. A public type is in the package's root namespace or
+in an `*Authoring` one. **Check:**
 [`PackageDependencyTests`](../../tests/Architecture.Tests/PackageDependencyTests.cs) for the
 namespaces of public types; review for the rest.
 
