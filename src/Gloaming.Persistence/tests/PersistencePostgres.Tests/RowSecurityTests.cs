@@ -6,6 +6,7 @@ using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -285,6 +286,42 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         Assert.Null(database.Database.CurrentTransaction);
     }
 
+    [Fact]
+    public async Task ProtectedCommand_AfterTheOperationScopeIsDisposed_IsRejectedAsDisposed()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
+        // The caller constructed this context, so disposing the scope leaves it usable.
+        await using var database = new ConsumerDatabase(
+            (DbContextOptions<ConsumerDatabase>)operation.Database.GetService<IDbContextOptions>(),
+            operation.Tenancy
+        );
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await operation.DisposeAsync();
+
+        var read = await Record.ExceptionAsync(() =>
+            database.Notes.IgnoreQueryFilters().SingleAsync(Token)
+        );
+        var write = await Record.ExceptionAsync(() =>
+            database.Database.ExecuteSqlRawAsync(
+                "UPDATE workspace.\"Owned Notes\" SET body = 'Changed'",
+                Token
+            )
+        );
+        // Commits natively, past the interceptor, so a write that ran would be visible.
+        await transaction.GetDbTransaction().CommitAsync(Token);
+
+        Assert.Equal(
+            "Alpha",
+            await proof.AdminScalarAsync<string>(
+                $"SELECT body FROM workspace.\"Owned Notes\" WHERE id = '{proof.AlphaId}'",
+                Token
+            )
+        );
+        Assert.IsType<ObjectDisposedException>(read);
+        Assert.IsType<ObjectDisposedException>(write);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("tenantless")]
@@ -303,6 +340,22 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             (NpgsqlConnection)operation.Database.Database.GetDbConnection()
         ).BeginTransactionAsync(Token);
         await native.RollbackAsync(Token);
+    }
+
+    [Fact]
+    public async Task TenantlessSave_WithoutATransaction_IsRejectedForTheMissingTenant()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var operation = new Operation(
+            proof.Runtime,
+            "tenantless",
+            validateWrites: false
+        );
+        operation.Database.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
+
+        await Assert.ThrowsAsync<TenantRequiredException>(() =>
+            operation.Database.SaveChangesAsync(Token)
+        );
     }
 
     [Fact]
