@@ -80,3 +80,6 @@ Open, review and hand over the pull request in the
 ready. For an external fork, the maintainer reviews the diff, including any workflow and build
 changes, before approving a run. Run fork validation only on standard GitHub-hosted runners with
 read-only credentials and no repository secrets.
+
+Choose any wider validation by the risk of the change, not by its author. Report checks that did
+not run or did not pass.
