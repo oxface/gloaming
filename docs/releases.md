@@ -21,7 +21,9 @@ the tag, with the package smoke. There is no per-release deployment approval.
    builds the notes from the conventional commit subjects and breaking-change footers on
    `main` ([curating the notes](#curating-the-notes)). The repository checks
    lint each PR commit and the PR title, which becomes the subject when a multi-commit PR is
-   squash-merged; see [commit messages](../eng/repository/README.md#commit-messages). Keep
+   squash-merged; see [commit messages](../eng/repository/README.md#commit-messages) for their
+   form and the [commit message rules](conventions/repository.md#commit-messages) for their
+   type and breaking entries. Keep
    that subject when squash-merging; an edited one is linted only after it reaches `main`.
 2. Review the release PR and its proposed versions. If GitHub holds the bot's CI, select
    **Approve workflows to run** on the PR. Approve only when you intend to release: for a
@@ -81,10 +83,14 @@ the exclusions, such as updating the owning package's README to describe the rem
 squash-merging, verify that this change and the move will land in the same release-facing
 commit.
 
-The filter matches directories, not individual files or commit scopes. For repository-only
-changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
-such as `chore`, `ci`, `docs`, or `test`. For package changes, write release-facing subjects
-that describe what consumers need to know.
+The path filter matches directories, not individual files or commit scopes. Non-library commits
+stay out of the notes through the excluded paths, through the hidden types (only `feat`, `fix`,
+`perf` and `revert` are listed) and through the
+[commit message rules](conventions/repository.md#commit-messages), which keep `feat`, `fix` and
+`perf` for changes to a shipped package. A breaking commit and a `revert` are listed whatever
+their type or scope. The version is computed from all commits that pass the path filter, hidden
+ones included. To correct a wrong entry from a merged pull request, add a commit override to its
+body ([curating the notes](#curating-the-notes)).
 
 ### Curating the notes
 

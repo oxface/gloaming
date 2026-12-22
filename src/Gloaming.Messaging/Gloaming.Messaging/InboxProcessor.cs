@@ -130,6 +130,13 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     new InboxDelivery(delivery, transaction),
                     cancellationToken
                 );
+                // SqlClient runs a command whose transaction has ended in autocommit instead of
+                // refusing it, so completion would commit although the handler's work may not have.
+                if (transaction.Connection is null)
+                    throw new InvalidOperationException(
+                        "Inbox handlers must retain the processing step's transaction."
+                    );
+
                 if (!await CompleteAsync(connection, transaction, subscriptionKey, locked))
                     throw new DBConcurrencyException(
                         "The locked inbox delivery disappeared or completed outside its supported lifecycle."

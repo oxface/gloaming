@@ -17,6 +17,19 @@ Work on topic branches and integrate through pull requests. Preserve a user's st
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
 worktree and publish the topic branch to its own remote branch.
 
+## Commit messages
+
+The release notes are built from commit messages and are meant to list only library changes. A
+breaking commit and a `revert` are listed whatever their type or scope
+([changelog selection](../releases.md#changelog-selection)). Commitlint checks the
+[form of a message](../../eng/repository/README.md#commit-messages); these rules are for review.
+
+- Never use `feat`, `fix` or `perf` for work that does not change a shipped package.
+- Mark a commit breaking, with `!` or a `BREAKING CHANGE:` footer, only when a consumer of a
+  package must act.
+- A breaking entry is one line that says what a consumer changes; the detail belongs in the
+  pull request.
+
 ## Validation and compatibility
 
 Run checks appropriate to the change and complete required repository checks. Explain what
