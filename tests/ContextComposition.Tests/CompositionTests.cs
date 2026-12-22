@@ -10,7 +10,7 @@ namespace Gloaming.ContextCompositionTests;
 public sealed class CompositionTests
 {
     [Fact]
-    public async Task TheDocumentedRecipeEstablishesBothSegmentsForOneOperation()
+    public async Task ActorAndTenant_ThroughTheDocumentedRecipe_AreReadBackInOneOperationScope()
     {
         using var provider = Build();
         await using var operation = provider.CreateAsyncScope();
@@ -40,7 +40,7 @@ public sealed class CompositionTests
     [InlineData("missing-tenant")]
     [InlineData("anonymous")]
     [InlineData("tenantless")]
-    public void ConsumerChecksEachRequiredSegmentBeforeWork(string mode)
+    public void ConsumerRead_LackingAnIdentifiedActorOrASelectedTenant_IsRejected(string mode)
     {
         using var provider = Build();
         using var scope = provider.CreateScope();
