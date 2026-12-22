@@ -9,7 +9,7 @@ public sealed class PublicDocumentationTests
     // The compiler reports a missing <param> (CS1573) only when another parameter of the same
     // member is documented, so a positional record with a summary alone builds without warning.
     [Fact]
-    public void EveryPublicPositionalRecordDocumentsEachParameter()
+    public void PublicPositionalRecords_InShippingPackages_DocumentEveryParameter()
     {
         string[] undocumented = RepositoryProjects
             .Packages.Keys.Order(StringComparer.Ordinal)

@@ -171,8 +171,8 @@ public sealed class PackageDependencyTests
 
     // Each package keeps the listed families, packages and third-party prefixes (declared
     // packages and compiled references) out of its closure. Vendor prefixes are listed only where
-    // a vendor package excludes another vendor; NeutralPackageClosuresExcludeEveryVendor covers
-    // the neutral packages.
+    // a vendor package excludes another vendor;
+    // NeutralPackage_InItsClosure_HasNoListedVendorDependency covers the neutral packages.
     private static readonly Dictionary<string, Boundary> PackageBoundaries = new(
         StringComparer.Ordinal
     )
@@ -318,7 +318,7 @@ public sealed class PackageDependencyTests
     public static TheoryData<string> Optional => new(OptionalPackages);
 
     [Fact]
-    public void EveryShippingPackageHasOneReviewedDeclaration()
+    public void DependencyTableRows_AgainstTheShippingPackages_MatchOneForOne()
     {
         Assert.Contains("Gloaming.Json", RepositoryProjects.Packages.Keys);
         Assert.Equal(
@@ -379,7 +379,9 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackageDeclaresOnlyItsReviewedDependencies(string package)
+    public void ShippingPackage_InItsProjectFile_DeclaresExactlyItsReviewedDependencies(
+        string package
+    )
     {
         Assert.True(
             Expected.TryGetValue(package, out var expected),
@@ -394,7 +396,9 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackageProjectContainsOnlyPropertiesAndDependencyItems(string package)
+    public void PackageProjectFile_OfAShippingPackage_HasOnlyTheNetSdkPropertiesAndDependencyItems(
+        string package
+    )
     {
         var project = RepositoryProjects.Packages[package].Document.Root!;
         Assert.Equal("Microsoft.NET.Sdk", (string?)project.Attribute("Sdk"));
@@ -422,7 +426,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackageReferencesOnlyOtherShippingPackages(string package)
+    public void ProjectReferences_OfAShippingPackage_PointOnlyAtShippingPackages(string package)
     {
         var packagePaths = RepositoryProjects
             .Packages.Values.Select(other => other.FilePath)
@@ -437,7 +441,9 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackageAssemblyUsesOnlyItsDeclaredGloamingClosure(string package)
+    public void CompiledRepositoryReferences_OfAShippingPackage_StayInItsDeclaredClosure(
+        string package
+    )
     {
         var closure = RepositoryProjects.Closure(package);
         Assert.All(
@@ -452,7 +458,9 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(AllowlistedPackages))]
-    public void PackageAssemblyReferencesOnlyTheRuntimeAndItsAllowlist(string package)
+    public void CompiledReferences_OfAnAllowlistedPackage_NameOnlyTheRuntimeAndItsAllowlist(
+        string package
+    )
     {
         string[] allowed = ReferenceAllowlists[package];
         string[] unexpected = Compiled(package)
@@ -471,7 +479,7 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
-    public void ActorIdentityAndTenancyCoresDeclareNoDependencies()
+    public void ActorIdentityAndTenancyCores_InTheirProjectFiles_DeclareNoDependencies()
     {
         foreach (string core in new[] { ActorIdentity, Tenancy })
         {
@@ -484,7 +492,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(BoundedFamilies))]
-    public void FamilyClosuresExcludeTheirForbiddenFamilies(string family)
+    public void PackageClosures_InABoundedFamily_ExcludeItsForbiddenFamilies(string family)
     {
         foreach (string package in InFamily(family))
         foreach (string forbidden in FamilyBoundaries[family])
@@ -493,7 +501,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(BoundedPackages))]
-    public void PackageClosuresExcludeTheirForbiddenDependencies(string package)
+    public void PackageClosure_OfABoundedPackage_ExcludesItsForbiddenDependencies(string package)
     {
         Assert.Contains(package, RepositoryProjects.Packages.Keys);
         var boundary = PackageBoundaries[package];
@@ -509,7 +517,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(Optional))]
-    public void NoOtherPackageDependsOnAnOptionalPackage(string optional)
+    public void OptionalPackage_InEveryOtherPackage_IsNotADependency(string optional)
     {
         foreach (string package in RepositoryProjects.Packages.Keys.Where(name => name != optional))
             AssertNoPackageInClosure(package, optional);
@@ -520,14 +528,14 @@ public sealed class PackageDependencyTests
     // editing a neutral package's project file together with its reviewed row still fails.
     [Theory]
     [MemberData(nameof(NeutralPackages))]
-    public void NeutralPackageClosuresExcludeEveryVendor(string package)
+    public void NeutralPackage_InItsClosure_HasNoListedVendorDependency(string package)
     {
         foreach (string prefix in VendorDependencyPrefixes)
             AssertNoDependencyInClosure(package, prefix);
     }
 
     [Fact]
-    public void CallableMessagingNeedsNoHostingAbstractions()
+    public void MessagingPackages_OtherThanTheWorkerPackage_DoNotDependOnMicrosoftHosting()
     {
         foreach (string package in InFamily(Messaging).Where(name => name != Hosting))
             AssertNoDependencyInClosure(package, "Microsoft.Extensions.Hosting");
@@ -537,14 +545,14 @@ public sealed class PackageDependencyTests
     // Dapper caller needs no Gloaming package for it (ADR 0050). Only the Messaging Dapper sample
     // and its test reference it.
     [Fact]
-    public void NoPackageDependsOnDapper()
+    public void Dapper_InAnyPackage_IsNotADependency()
     {
         foreach (string package in RepositoryProjects.Packages.Keys)
             AssertNoDependencyInClosure(package, "Dapper");
     }
 
     [Fact]
-    public void AiDependenciesStayInsideTheAgentAndEvaluationFamilies()
+    public void AiDependencies_InPackageClosures_StayWithinTheAgentAndEvaluationFamilies()
     {
         foreach (string package in RepositoryProjects.Packages.Keys)
         {
@@ -562,7 +570,7 @@ public sealed class PackageDependencyTests
     // the project file and from the compiled assembly, which also carries source attributes and
     // grants added by imports.
     [Fact]
-    public void InternalsVisibleToNamesOnlyTestAssemblies()
+    public void InternalsVisibleTo_InEveryShippingPackage_NamesOnlyItsFamilysTestAssemblies()
     {
         Grant[] grants = RepositoryProjects
             .Packages.Keys.SelectMany(package =>

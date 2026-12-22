@@ -58,14 +58,18 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Sales", "Inventory")]
     [InlineData("Access", "Inventory")]
     [InlineData("Inventory", "Access")]
-    public void ModuleImplementationsDoNotDependOnPeers(string module, string forbidden) =>
-        NoDependency(ReflectionAssembly.Load(module), ReflectionAssembly.Load(forbidden));
+    public void ModuleImplementations_BetweenPeers_DoNotDependOnEachOther(
+        string module,
+        string forbidden
+    ) => NoDependency(ReflectionAssembly.Load(module), ReflectionAssembly.Load(forbidden));
 
     [Theory]
     [InlineData("Access.Contracts")]
     [InlineData("Inventory.Contracts")]
     [InlineData("Sales.Contracts")]
-    public void ContractsDoNotExposePersistenceHttpOrExecutionContexts(string contract)
+    public void ModuleContracts_OfEveryModule_DependOnNoEfHttpBrokerGloamingOrImplementation(
+        string contract
+    )
     {
         foreach (
             ReflectionAssembly forbidden in new[]
@@ -83,7 +87,7 @@ public sealed class SampleModuleBoundaryTests
 
     // Module project files are not pinned, so check that the broker stays in the hosts.
     [Fact]
-    public void ModuleImplementationsDoNotUseTheBrokerAdapter()
+    public void ModuleImplementations_InTheSample_DoNotDependOnRabbitMq()
     {
         foreach (ReflectionAssembly module in Modules)
         foreach (
@@ -102,7 +106,7 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Access.Contracts")]
     [InlineData("Sales")]
     [InlineData("Sales.Contracts")]
-    public void StateStoredModulesUseNoEventSourcingTypes(string module)
+    public void StateStoredModules_WithTheirContracts_DependOnNoEventSourcingPackage(string module)
     {
         var eventSourcing = Libraries
             .Where(library =>
@@ -118,7 +122,7 @@ public sealed class SampleModuleBoundaryTests
 
     // Library packages cannot reference a sample at all (PackageDependencyTests).
     [Fact]
-    public void ModulesAndContractsDoNotDependOnTheHosts()
+    public void ModulesAndContracts_InTheSample_DoNotDependOnTheHosts()
     {
         ReflectionAssembly[] hosts =
         [
@@ -131,7 +135,7 @@ public sealed class SampleModuleBoundaryTests
     }
 
     [Fact]
-    public void BusinessEndpointsCallContractsWithoutModuleImplementationDependencies()
+    public void BusinessEndpoints_InTheApiHost_DependOnNoModuleImplementation()
     {
         var endpoints = Types()
             .That()
@@ -145,7 +149,7 @@ public sealed class SampleModuleBoundaryTests
     }
 
     [Fact]
-    public void RelaysUseContractsWithoutModulePersistenceOrBrokerDependencies()
+    public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationEfOrRabbitMq()
     {
         var relays = Types()
             .That()
@@ -173,7 +177,9 @@ public sealed class SampleModuleBoundaryTests
     [Theory]
     [InlineData("Gloaming.Samples.Wholesale.Worker.Local")]
     [InlineData("Gloaming.Samples.Wholesale.Worker.Local.Delivery")]
-    public void EveryLocalTransportComponentRemainsIndependentOfBrokerApis(string namespaceName)
+    public void LocalTransportComponents_InEachLocalNamespace_DependOnNoRabbitMqAssembly(
+        string namespaceName
+    )
     {
         var components = Types().That().ResideInNamespace(namespaceName);
         Assert.NotEmpty(components.GetObjects(Architecture));
