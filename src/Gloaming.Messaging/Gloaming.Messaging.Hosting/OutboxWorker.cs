@@ -6,8 +6,9 @@ namespace Gloaming.Messaging.Hosting;
 internal sealed partial class OutboxWorker<TStore>(
     IServiceScopeFactory scopes,
     ILogger<OutboxWorker<TStore>> logger,
-    PollingDelays delays
-) : SequentialWorker<OutboxWorker<TStore>.Attempt>(scopes, delays)
+    PollingDelays delays,
+    TimeProvider timeProvider
+) : SequentialWorker<OutboxWorker<TStore>.Attempt>(scopes, delays, timeProvider)
 {
     protected override Attempt Resolve(IServiceProvider services) =>
         new(

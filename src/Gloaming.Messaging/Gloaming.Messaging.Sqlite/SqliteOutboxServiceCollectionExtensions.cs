@@ -104,7 +104,8 @@ public static class SqliteOutboxServiceCollectionExtensions
                 provider.GetRequiredService<TPublisher>(),
                 options,
                 provider.GetService<IOutboxFailurePolicy<TStore>>(),
-                provider.GetService<ILogger<SqliteOutboxDispatcher<TStore>>>()
+                provider.GetService<ILogger<SqliteOutboxDispatcher<TStore>>>(),
+                provider.GetService<TimeProvider>()
             )
         );
         return services;

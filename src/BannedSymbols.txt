@@ -1,0 +1,13 @@
+P:System.DateTime.Now;Take the current time from TimeProvider
+P:System.DateTime.Today;Take the current time from TimeProvider
+P:System.DateTime.UtcNow;Take the current time from TimeProvider
+P:System.DateTimeOffset.Now;Take the current time from TimeProvider
+P:System.DateTimeOffset.UtcNow;Take the current time from TimeProvider
+M:System.Threading.Tasks.Task.Delay(System.Int32);Pass a TimeProvider to Task.Delay
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Pass a TimeProvider to Task.Delay
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Pass a TimeProvider to Task.Delay
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Pass a TimeProvider to Task.Delay
+M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Pass a TimeProvider to the constructor
+M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan);Pass a TimeProvider to the constructor
+M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Construct the source with a delay and a TimeProvider
+M:System.Threading.CancellationTokenSource.CancelAfter(System.TimeSpan);Construct the source with a delay and a TimeProvider

@@ -29,6 +29,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// <param name="failurePolicy">The consumer's policy for publication failures, or null to retry
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
+    /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes, or the route
     /// selection is empty or holds a key that <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
@@ -38,9 +39,10 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         IMessagePublisher publisher,
         OutboxDispatchOptions options,
         IOutboxFailurePolicy<TStore>? failurePolicy = null,
-        ILogger? logger = null
+        ILogger? logger = null,
+        TimeProvider? timeProvider = null
     )
-        : base(publisher, options, failurePolicy, logger)
+        : base(publisher, options, failurePolicy, logger, timeProvider)
     {
         routeKeys = Options.RouteKeys?.ToArray();
         this.table = PostgresSql.Quote(table);

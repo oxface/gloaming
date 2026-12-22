@@ -7,8 +7,9 @@ internal sealed partial class InboxWorker<TStore>(
     IServiceScopeFactory scopes,
     ILogger<InboxWorker<TStore>> logger,
     string subscriptionKey,
-    PollingDelays delays
-) : SequentialWorker<InboxWorker<TStore>.Attempt>(scopes, delays)
+    PollingDelays delays,
+    TimeProvider timeProvider
+) : SequentialWorker<InboxWorker<TStore>.Attempt>(scopes, delays, timeProvider)
 {
     // Startup validates the processor, the subscription's handler and the transaction source;
     // every attempt resolves them in its own scope, outside the retry catch.
