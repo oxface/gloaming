@@ -12,7 +12,7 @@ triage state is eligible for intake even if it has other labels.
 | `ready-for-human` | The work requires human judgment or implementation |
 | `wontfix` | No work is planned |
 
-These labels describe the public issue, not the internal board. Report new replies
+These labels describe the public issue, not the state of its workspace. Report new replies
 on `needs-info` issues for reassessment. Recommend disposition and label changes
 before applying them on the maintainer's behalf. No label authorizes a start,
 publication, or merge; follow [work intake and delivery](issue-tracker.md).

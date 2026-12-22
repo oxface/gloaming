@@ -56,11 +56,13 @@ pushing its topic branch, and opening or updating a draft PR. No separate mainta
 approval of the diff is required before commit or push. For explicitly local-only work,
 leave the tested diff uncommitted and include the staged and unstaged state in the handoff.
 
-Use the draft PR to hand off the change, review findings, and local evidence. Hosted CI does
-not allocate runners for drafts. The maintainer marks a reviewed candidate ready to start CI
-without another push. For an external fork, the maintainer reviews the diff, including any
-workflow and build changes, before approving a run. Run fork validation only on standard
-GitHub-hosted runners with read-only credentials and no repository secrets.
+Use a draft PR while the change and its agent review are in progress. Hosted CI does not allocate
+runners for drafts. After the agent review approves the exact head, the implementing agent marks
+the pull request ready, which starts CI, and hands it to the maintainer when CI passed. The authors
+of invited pull requests mark their own ready. For an external fork, the maintainer reviews the
+diff, including any workflow and build changes, before approving a run.
+Run fork validation only on standard GitHub-hosted runners with read-only credentials and no
+repository secrets.
 
 `ci / required` must actually pass for the current PR head before completing PR delivery.
 Use the same required check for maintainer and invited PRs. Choose any wider validation by
