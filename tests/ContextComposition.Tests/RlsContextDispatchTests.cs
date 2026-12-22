@@ -21,7 +21,7 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(null)]
     [InlineData(LaneOutbox.Alpha)]
-    public async Task UnderTheDefaultScopeTheDispatcherRunsWithAnEmptySettingAndFindsNoWork(
+    public async Task Dispatcher_UnderTheDefaultRlsScope_GetsNoTenantSettingAndFindsNoWork(
         string? tenant
     )
     {
@@ -66,7 +66,7 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnderConnectionScopeATenantlessOpenFailsBeforeTheDispatcherReceivesIt()
+    public async Task TenantlessDispatchConnection_UnderConnectionScope_IsRejectedOnOpenAndLeftClosed()
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await using var operation = new TenantScope(
@@ -83,7 +83,7 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnderConnectionScopeAnOpenWithATenantDispatchesOnlyThatTenantsRows()
+    public async Task Dispatcher_UnderConnectionScopeWithATenant_PublishesOnlyThatTenantsRows()
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
