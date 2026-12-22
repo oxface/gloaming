@@ -3,8 +3,8 @@
 Actor identity and tenancy are independent cores. Select either one, or compose both in
 consumer code. Neither needs EF, HTTP, a host, a business module or a template.
 
-Call `AddActorContext()` and `AddTenantContext()` once per service collection; each resolves its
-family's reader and initializer to the scope's one holder. This example selects both:
+Call `AddActorContext()`, `AddTenantContext()` or both; each resolves its family's reader and
+initializer to the scope's one holder. This example selects both:
 
 ```csharp
 var services = new ServiceCollection();

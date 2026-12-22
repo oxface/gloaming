@@ -10,6 +10,7 @@ public sealed class RegistrationTests
     {
         var services = new ServiceCollection();
         Assert.Same(services, services.AddTenantContext());
+        services.AddTenantContext();
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );

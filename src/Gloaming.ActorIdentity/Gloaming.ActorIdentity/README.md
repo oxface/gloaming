@@ -46,6 +46,10 @@ worker, console command or test host calls it; an HTTP host calls
 [`AddHttpActorContext`](../Gloaming.ActorIdentity.AspNetCore/README.md) instead, which includes
 it.
 
+Calling `AddActorContext()` again changes nothing a scope resolves. A host whose scopes must start
+initialized, such as a worker that runs every operation as one system actor, registers its own
+scoped `ActorContextAccessor` after this call. A later call replaces that registration.
+
 Business code injects the read accessor. The consumer supplies trusted canonical keys,
 optional attribution and authorization. For OIDC, the sample's
 [actor resolver](../../../samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs)
