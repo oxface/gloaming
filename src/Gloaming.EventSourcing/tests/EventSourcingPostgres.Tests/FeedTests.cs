@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Diagnostics;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -386,6 +388,62 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         await transaction.CommitAsync(Token);
 
         Assert.Equal(ProjectionTurnStatus.Applied, (await turn).Status);
+    }
+
+    // Npgsql's tracing hands each command it executes on this data source to the callback, so the
+    // timeout is observed without waiting for one. No command here is the test's own.
+    [Fact]
+    public async Task FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        var timeouts = new ConcurrentQueue<int>();
+        var builder = new NpgsqlDataSourceBuilder(
+            new NpgsqlConnectionStringBuilder(connection) { CommandTimeout = 77 }.ConnectionString
+        );
+        builder.ConfigureTracing(tracing =>
+            tracing.ConfigureCommandEnrichmentCallback(
+                (_, command) => timeouts.Enqueue(command.CommandTimeout)
+            )
+        );
+        await using var source = builder.Build();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = activities => activities.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllData,
+        };
+        ActivitySource.AddActivityListener(listener);
+        await using var session = await source.OpenConnectionAsync(Token);
+        await using (
+            var transaction = await session.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                Token
+            )
+        )
+        {
+            var turn = await harness.Feed.ProjectNextAsync(
+                transaction,
+                Ledger(),
+                new NoOutput(),
+                Limits,
+                Token
+            );
+            Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
+            var activation = await harness.Feed.ActivateAsync(
+                transaction,
+                "ledger",
+                "v1",
+                null,
+                Token
+            );
+            Assert.Equal(ActivationStatus.Activated, activation.Status);
+            await transaction.CommitAsync(Token);
+        }
+
+        await harness.Feed.ReadAsync(session, null, harness.Start, Limits, Token);
+
+        Assert.Equal([77], timeouts.Distinct());
     }
 
     // A turn or activation needs PostgreSQL's ReadCommitted snapshot per statement.
