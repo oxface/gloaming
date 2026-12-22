@@ -184,6 +184,8 @@ public abstract class RebuildTests(TestDatabase provider)
         var (connection, id) = await SeedAsync(provider);
         string events = LedgerTable(provider, "events");
         string streams = LedgerTable(provider, "event_streams");
+        // A state a rebuild would change, so that a saved repair shows.
+        await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
         if (fault == "schema")
             await ExecuteAsync(
                 provider,
@@ -208,6 +210,7 @@ public abstract class RebuildTests(TestDatabase provider)
 
         await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var stored = await StoredAsync();
         if (fault == "candidate")
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 new LedgerRebuilder(database, failCandidate: true).RebuildAsync(id, Token)
@@ -221,8 +224,15 @@ public abstract class RebuildTests(TestDatabase provider)
                 new LedgerRebuilder(database).RebuildAsync(id, Token)
             );
         Assert.Empty(database.ChangeTracker.Entries());
-        var row = await database.Set<BalanceRow>().AsNoTracking().SingleAsync(Token);
-        Assert.Equal(15, row.State.Deserialize<Balance>()!.Amount);
+        Assert.Equal(stored, await StoredAsync());
+
+        // What a rebuild writes: the header's stamp and the state row, read in the transaction.
+        async Task<(Guid Stamp, long Version, int Amount)> StoredAsync()
+        {
+            var header = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
+            var row = await database.Set<BalanceRow>().AsNoTracking().SingleAsync(Token);
+            return (header.ConcurrencyStamp, row.Version, row.State.Deserialize<Balance>()!.Amount);
+        }
     }
 
     [Fact]
