@@ -111,8 +111,6 @@ StyleCopReport.xml
 *.rsp
 # but not Directory.Build.rsp, as it configures directory-level build defaults
 !Directory.Build.rsp
-# NuGet packaging flags shared by local, smoke and release builds.
-!/eng/release/pack.rsp
 *.sbr
 *.tlb
 *.tli
@@ -435,9 +433,6 @@ FodyWeavers.xsd
 
 # Aspire local state
 .aspire/
-
-# Repository package tooling is source, not a build output directory.
-!eng/release/
 
 # Local research, plans, audit reports and working notes
 /docs/internal/

@@ -6,7 +6,7 @@ repository root.
 | Tooling | Responsibility | Entry points |
 | --- | --- | --- |
 | [Repository tooling](repository/README.md) | The commands CI calls, Markdown links, Git hooks, image pins and test-suite membership. | `npm ci --prefix eng/repository --ignore-scripts`, `npm --prefix eng/repository run check` |
-| [Package tooling](release/README.md) | The shared pack arguments for the package smoke and the release. | `npm run package` |
+| [Packing](../docs/development.md#package-candidates-and-smoke) | The SDK's own commands: pack every library, then build the package smoke consumer. | `npm run package` |
 | [Nx](repository/README.md#nx-task-graph-and-test-selection) | Discover and run test projects and repository targets. | `npm ci --ignore-scripts`, `npm test` |
 
 Library and application scenarios run through their native test projects. The

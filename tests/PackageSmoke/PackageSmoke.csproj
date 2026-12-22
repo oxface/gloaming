@@ -1,12 +1,17 @@
-<Project Sdk="Microsoft.NET.Sdk" InitialTargets="RequireGloamingPackageVersion">
+<Project Sdk="Microsoft.NET.Sdk">
   <!-- A package-only consumer: no ProjectReferences and no repository build or package props.
        Restores every shipped library from the local feed selected by nuget.config. -->
+  <Import Project="../../src/Version.props" />
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
     <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The committed version, unless a release passes the version its tag names. -->
+    <GloamingPackageVersion Condition="'$(GloamingPackageVersion)' == ''"
+      >$(VersionPrefix)</GloamingPackageVersion>
+    <!-- Its own packages folder, so that the machine's cache cannot stand in for a packed archive. -->
+    <RestorePackagesPath>$(MSBuildThisFileDirectory)../../.artifacts/package-smoke</RestorePackagesPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,14 +23,8 @@
     />
   </ItemGroup>
 
-  <Target Name="RequireGloamingPackageVersion">
-    <Error
-      Condition="'$(GloamingPackageVersion)' == ''"
-      Text="Select the packed version: -p:GloamingPackageVersion=VERSION."
-    />
-    <Error
-      Condition="'@(GloamingLibrary)' == ''"
-      Text="No Gloaming library projects found under src/."
-    />
+  <!-- NuGet does not read an archive again when the folder already holds its ID and version. -->
+  <Target Name="EmptyPackagesFolder" BeforeTargets="Restore">
+    <RemoveDir Directories="$(RestorePackagesPath)" />
   </Target>
 </Project>

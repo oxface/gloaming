@@ -72,7 +72,7 @@ application patterns therefore appears in no changelog; compare the folder betwe
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
-a central dependency pin, or the [pack arguments](../eng/release/pack.rsp). Keep
+a central dependency pin, or the [package properties](../src/Directory.Build.props). Keep
 artifact-defining settings in these shared package inputs, not in the workflow that calls
 the pack command.
 
@@ -143,10 +143,12 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
 ## Package smoke
 
-`npm run package` ([package tooling](../eng/release/README.md)) packs the libraries and symbols
-once and runs the [PackageSmoke consumer](../tests/PackageSmoke/README.md) against those
-archives: on every validated head, and in the release run on the archives packed from the tag,
-before any of them is published. A failed smoke pushes no NuGet package and leaves the tag and
+`npm run package` ([package candidates and smoke](development.md#package-candidates-and-smoke))
+packs the libraries and symbols once and builds the
+[PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives: on every validated
+head, and in the release run on the archives packed from the tag, before any of them is published.
+The release run asks for the version its tag names, so a tag whose committed version differs fails
+the smoke. A failed smoke pushes no NuGet package and leaves the tag and
 its draft GitHub Release. Release runs retain the package artifacts for 30 days.
 
 ## Failures and retries

@@ -29,8 +29,8 @@ namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Who
 and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family.
 
 On every validated head, and in the release run before publishing, every library is packed once
-and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives from a
-fresh package cache. The [suite tests](../../eng/repository/test-suites.test.ts) check that every
+and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives into
+its own emptied packages folder. The [suite tests](../../eng/repository/test-suites.test.ts) check that every
 test project in the solution is an Nx project with a `test` target in exactly one suite, that
 family suites follow the naming and namespace rules, and that no Fast project declares a fixture
 type more than once.
@@ -58,7 +58,7 @@ Nx counts the root build properties, central package versions and SDK pin as inp
 project, and Architecture.Tests, which reads every project file, depends on every project.
 
 Configuration replaces scripts. The repository provides the commands the shared workflows call
-(`eng/repository/test-suite.ts`, `eng/repository/package.ts`); pull request titles and commit
+(the root `package.json` scripts); pull request titles and commit
 messages are checked by Marketplace actions, and action SHA pins by the repository's Actions
 setting.
 
