@@ -11,8 +11,7 @@ selection proofs, performance report verifiers and tests of the workflow shell i
 mode needed its own regression cases, and contributors had to learn which mode a change
 selected.
 
-Gloaming then took the CI shape kept as reusable workflows in `oxface/workflows`, so that a fix to
-the shape lands once and a repository that calls them keeps only its commands.
+Gloaming then took one CI shape, kept as reusable workflows in `oxface/workflows`.
 
 ## Decision
 
