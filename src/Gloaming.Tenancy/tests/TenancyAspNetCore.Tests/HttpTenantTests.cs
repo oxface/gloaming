@@ -19,7 +19,9 @@ public sealed class HttpTenantTests
     [InlineData("/optional/unknown")]
     [InlineData("/optional/%20")]
     [InlineData("/scope/unknown")]
-    public async Task FailedCandidate_OnAnEndpoint_IsRejectedRatherThanServedTenantless(string path)
+    public async Task UnknownOrBlankCandidate_OnATenantlessOrRequiredEndpoint_IsRejectedRatherThanTenantless(
+        string path
+    )
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(observations: observations);
@@ -39,7 +41,7 @@ public sealed class HttpTenantTests
     [InlineData("/last", 200, "tenantless")]
     [InlineData("/controller/optional", 200, "tenantless")]
     [InlineData("/controller/required", 400, "")]
-    public async Task TenantRequirement_FromNestedMetadata_FollowsTheInnermostAndLatestDeclaration(
+    public async Task TenantRequirement_FromEndpointMetadata_FollowsTheInnermostDeclaration(
         string path,
         int status,
         string tenant
@@ -56,7 +58,7 @@ public sealed class HttpTenantTests
     }
 
     [Fact]
-    public async Task MissingSelection_UnderTheRequiredDefault_IsRejected()
+    public async Task MissingCandidate_UnderTheRequiredDefault_IsRejected()
     {
         await using var app = await TestApplication.StartAsync();
         using var client = app.GetTestClient();

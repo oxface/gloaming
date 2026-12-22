@@ -45,7 +45,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void TenantlessContext_WhenATenantIsRequired_IsRejected()
+    public void TenantlessContext_OnRequiringATenant_IsRejected()
     {
         TenantContext context = TenantContext.Tenantless();
         Assert.Null(context.Tenant);

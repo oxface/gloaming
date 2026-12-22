@@ -24,7 +24,7 @@ public sealed class StagedParticipationTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void PooledContext_RentedAgain_StartsFreshAndRejectsTheEarlierLeaseScope()
+    public void PooledContext_RentedAgain_StartsFreshAndRejectsTheEarlierParticipationScope()
     {
         var participation = Participation();
         var pool = new PooledDbContextFactory<ProbeContext>(Options());
@@ -54,7 +54,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void NextContextLease_AfterAFailedLease_AcceptsStagingAndVerification()
+    public void NextContextLease_AfterAFailedOne_AcceptsStagingAndVerification()
     {
         var participation = Participation();
         var pool = new PooledDbContextFactory<ProbeContext>(Options());
@@ -82,7 +82,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void Lease_AfterAFailedStagingOperation_IsLatched()
+    public void ContextLease_AfterAFailedStagingOperation_IsLatched()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -96,7 +96,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public async Task Lease_AfterACapabilityRuleRejectsASave_IsLatched()
+    public async Task ContextLease_AfterACapabilityRuleRejectsASave_IsLatched()
     {
         using var database = Context();
         Transactions(database).CurrentTransaction = Transaction();
@@ -118,7 +118,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public async Task Lease_AfterACancelledVerification_IsLatched()
+    public async Task ContextLease_AfterACancelledVerification_IsLatched()
     {
         using var database = Context();
         var participation = Participation();
@@ -133,7 +133,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void Lease_AfterAFailedTransactionRequirement_IsLatched()
+    public void ContextLease_AfterAFailedTransactionRequirement_IsLatched()
     {
         using var database = Context();
         var participation = Participation();
@@ -151,7 +151,7 @@ public sealed class StagedParticipationTests
     }
 
     [Fact]
-    public void ReplacedTransaction_AfterTheFirstStaging_IsRejectedOnSaveAndLatchesTheLease()
+    public void ReplacedTransaction_AfterTheFirstStaging_IsRejectedOnSaveAndLatchesTheContextLease()
     {
         using var database = Context();
         var pinned = Transaction();
@@ -417,7 +417,7 @@ public sealed class StagedParticipationTests
     // rejects that transaction with its own message, at staging and at save, and latches.
     [Theory]
     [MemberData(nameof(NativelyEndedTransactions))]
-    public async Task NativelyEndedTransaction_OnStagingOrSave_IsRejectedAndLatchesTheLease(
+    public async Task NativelyEndedTransaction_OnStagingOrSave_IsRejectedAndLatchesTheContextLease(
         ParticipationTransaction requirement,
         string ending,
         string step

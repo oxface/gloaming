@@ -56,7 +56,7 @@ public sealed class ReExecutionTests
     // the actor before the endpoint does.
     [Theory]
     [MemberData(nameof(FirstActorCases))]
-    public async Task ReExecution_AfterEstablishment_KeepsTheFirstActorWithoutResolvingAgain(
+    public async Task FirstActor_OnReExecutionAfterEstablishment_IsKeptWithoutResolvingAgain(
         ReExecution reExecution,
         string? subject,
         bool observedFirstPass,
@@ -159,7 +159,7 @@ public sealed class ReExecutionTests
     // A policy that selects other schemes replaces HttpContext.User in the first pass, and the
     // same-scope re-execution authenticates the default scheme again; that is a replacement too.
     [Fact]
-    public async Task PrincipalReplacedByAPolicy_OnSameScopeReExecution_IsRejected()
+    public async Task DefaultSchemePrincipal_RestoredBySameScopeReExecution_IsRejected()
     {
         var observations = new RequestObservations();
         await using var app = await TestApplication.StartAsync(

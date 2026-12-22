@@ -113,7 +113,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeclaredCapability_WithNoRegistration_IsRejectedBeforeAnyPreparation(
+    public async Task Save_WithoutADeclaredCapabilitysRegistration_IsRejectedBeforeAnyPreparation(
         bool synchronous
     )
     {
@@ -352,7 +352,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeclaredCapability_RegisteredOnlyForAnotherContext_IsRejected(
+    public async Task Save_WithTheDeclaredCapabilityRegisteredOnlyForAnotherContext_IsRejected(
         bool synchronous
     )
     {

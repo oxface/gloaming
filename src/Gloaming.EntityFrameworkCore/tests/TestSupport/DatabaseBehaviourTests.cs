@@ -140,7 +140,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StoredRead_OfAParticipant_IsAcceptedOnlyIfTheDatabaseHoldsItsRow(
+    public async Task StoredParticipant_OnItsStoredRead_IsAcceptedOnlyIfTheSelectedValuesAreStored(
         bool keyAndGenerated
     )
     {

@@ -68,7 +68,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void IdentifiedActor_HumanOrSystemActor_HasTheActorsKindAndId()
+    public void IdentifiedActor_FromAHumanOrSystemActor_HasThatActorsKindAndId()
     {
         var id = new ActorId("42");
         IdentifiedActor human = new ActorContext(Actor.Human(id)).RequireIdentifiedActor();
@@ -85,7 +85,7 @@ public sealed class IdentityAndContextTests
     }
 
     [Fact]
-    public void ActorKind_NumericValues_StayFixedAndLeaveZeroUndefined()
+    public void ActorKindValues_AsNumbers_StayFixedAndLeaveZeroUndefined()
     {
         Assert.Equal(1, (int)ActorKind.Anonymous);
         Assert.Equal(2, (int)ActorKind.Human);
