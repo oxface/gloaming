@@ -8,7 +8,7 @@ public sealed class AdmissionTests
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
-    public void DepthMatchesRetainedReadersEvenWhenTheProducerAllowedMore(int depth)
+    public void Depth_AtOrPastTheReaderLimit_IsAdmittedOnlyUpToTheLimit(int depth)
     {
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
@@ -26,7 +26,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void AdmittedValueKeepsItsTextAndOutlivesTheSourceDocument()
+    public void Value_AfterItsSourceDocumentIsDisposed_KeepsItsText()
     {
         const string json = "{\"quantity\":2.5,\"items\":[1,-2,3.0e1],\"name\":\"résumé\"}";
         var document = JsonDocument.Parse(json);
@@ -39,7 +39,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void AdmissionCopiesTheValueOnce()
+    public void Value_OnAdmission_IsCopiedOnce()
     {
         const int Size = 512 * 1024;
         byte[] json = Encoding.UTF8.GetBytes("{\"a\":\"" + new string('x', Size) + "\"}");
@@ -55,7 +55,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void ValueOfADisposedDocumentIsRejectedAsDisposed()
+    public void Value_OfADisposedDocument_IsRejectedAsDisposed()
     {
         var document = JsonDocument.Parse("""{"a":1}""");
         var value = document.RootElement;
@@ -65,7 +65,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void JsonNullIsAdmittedForCallersThatAllowIt()
+    public void JsonNull_AsTheWholeValue_IsAdmitted()
     {
         using var document = JsonDocument.Parse("null");
 
@@ -76,7 +76,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void UndefinedValueOrBlankSubjectIsRejectedAsAnArgument()
+    public void UndefinedValueOrBlankSubject_OnAdmission_IsAnArgumentError()
     {
         using var document = JsonDocument.Parse("{}");
 

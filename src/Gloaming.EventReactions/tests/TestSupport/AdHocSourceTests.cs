@@ -15,7 +15,7 @@ public abstract class AdHocSourceTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ScopedRequestBufferAndOperationSinkParticipateWithoutTrackedEventSources(
+    public async Task RequestBufferAndSinkEvents_WithoutTrackedSources_AreSavedByTheOperation(
         bool synchronous
     )
     {
