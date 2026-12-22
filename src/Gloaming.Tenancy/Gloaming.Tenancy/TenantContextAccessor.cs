@@ -9,7 +9,7 @@ public sealed class TenantContextAccessor
         ITenantContextInitializer,
         IDisposable
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private TenantContext? _context;
     private bool _disposed;
 
