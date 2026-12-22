@@ -7,10 +7,12 @@ using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Messaging.Worker;
 
+// A storage or broker failure is neither acknowledged nor discarded: it faults this worker, and
+// Program stops the process with exit code 1. Closing the channel requeues the delivery; a
+// supervisor owns restart policy.
 internal sealed partial class RabbitMqIntakeWorker(
     BrokerSession broker,
     IServiceScopeFactory scopes,
-    IHostApplicationLifetime lifetime,
     ILogger<RabbitMqIntakeWorker> logger
 ) : BackgroundService
 {
@@ -42,14 +44,6 @@ internal sealed partial class RabbitMqIntakeWorker(
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
-        catch (Exception failure)
-        {
-            // Storage and broker failures are not acknowledged or discarded. Closing this
-            // process's channel requeues the delivery; a supervisor owns restart policy.
-            IntakeFailed(logger, failure);
-            Environment.ExitCode = 1;
-            lifetime.StopApplication();
-        }
     }
 
     [LoggerMessage(
@@ -71,10 +65,4 @@ internal sealed partial class RabbitMqIntakeWorker(
         Message = "Delivery {MessageId} rejected without requeue: permanent admission failure."
     )]
     private static partial void DeliveryRejected(ILogger logger, Guid? messageId);
-
-    [LoggerMessage(
-        Level = LogLevel.Error,
-        Message = "Intake stopped. Unacknowledged work remains recoverable after channel closure."
-    )]
-    private static partial void IntakeFailed(ILogger logger, Exception failure);
 }

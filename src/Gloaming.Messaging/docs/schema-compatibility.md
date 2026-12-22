@@ -22,18 +22,11 @@ proofs exercise them:
 Producer exports, route/name exports.render and receiving subscription rendering.jobs stay fixed.
 The receiver's RenderJob still stores Pages. Wire DTOs remain local to each consumer.
 
-```csharp
-// Existing callers keep writing schema 1. Select schema 2 only after upgrading consumers.
-var commands = new ExportRequestCommands(database,
-    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox), renderSchemaVersion: 2);
-await using var transaction = await database.Database.BeginTransactionAsync(cancellation);
-await commands.SubmitAsync(exportId, expectedVersion: 1, cancellationToken: cancellation);
-await database.SaveChangesAsync(cancellation);
-await transaction.CommitAsync(cancellation);
-```
-
-This is sample application policy. The constructor accepts exactly 1 or 2 before touching storage;
-IOutbox, dispatch/processing options and the lifecycle protocol gain no version-selection API.
+The sample is in the middle of that evolution:
+[`ExportRequestCommands`](../samples/Delivery/Exports/ExportRequestCommands.cs) still writes
+schema 1, while the publishers and Rendering already accept both. Writing schema 2 is the last step,
+after every consumer is upgraded. This is sample application policy: IOutbox, dispatch/processing
+options and the lifecycle protocol gain no version-selection API.
 Exports uses ordinary native JSON and has no codec/event-store dependency.
 
 Rendering independently opts into existing Gloaming.Events.Serialization:
@@ -109,7 +102,7 @@ receiver deduplication remains necessary. See [outbox recovery](outbox-recovery.
 ## Proof scope and remaining limits
 
 The [Rendering proofs](../tests/MessagingDelivery.IntegrationTests/Rendering/SchemaCompatibilityTests.cs)
-exercise retained V1 work, V2 writes, old-reader rejection and compatible replacement; the
+exercise retained V1 work, V2 messages, old-reader rejection and compatible replacement; the
 [broker proofs](../tests/MessagingDelivery.IntegrationTests/Rendering/BrokerTests.cs) repeat
 both schemas after sender completion failure. There is no completed-message replay or
 maintenance worker.

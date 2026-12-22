@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../Exports/Messaging.Exports.csproj" />
     <ProjectReference Include="../ServiceDefaults/Messaging.ServiceDefaults.csproj" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
   </ItemGroup>
 </Project>

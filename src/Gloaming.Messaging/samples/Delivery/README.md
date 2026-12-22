@@ -81,8 +81,9 @@ closure makes the delivery available again after restart.
 
 A crash after publication can repeat a delivery. Retained inbox identity suppresses repeated
 local handling; Rendering's business key independently prevents duplicate jobs. There is no
-external exactly-once guarantee. Upgrade readers before selecting schema v2 in producer
-wiring; the default HTTP producer writes v1. The library never rewrites retained payloads.
+external exactly-once guarantee. The producer writes schema v1, and the readers accept v1 and
+v2: upgrade every reader before a producer writes v2. The library never rewrites retained
+payloads.
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_SERVICE_NAME` to select native OTLP export.
 The hosts subscribe directly to `Gloaming.Messaging` sources/meters and native RabbitMQ/Npgsql

@@ -25,6 +25,7 @@ internal static class WorkerSetup
         await using var broker = await BrokerSession.OpenAsync(
             configuration,
             createQueue: true,
+            logger: null,
             cancellation
         );
         Console.WriteLine(
