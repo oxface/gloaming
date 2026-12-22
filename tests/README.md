@@ -14,7 +14,7 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 | Project | Contents | Consumers |
 | --- | --- | --- |
 | [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabase.cs) | `TestDatabase` and its PostgreSQL, SQL Server and SQLite implementations: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. | Shared behaviour suites and the database suites that derive them. |
-| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18.6 container with a fresh database per call. | PostgreSQL provider suites. |
+| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18 container with a fresh database per call. | PostgreSQL provider suites. |
 | [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites. |
 | [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
 | [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | Process and deployment suites. |

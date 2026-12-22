@@ -15,6 +15,12 @@
   ],
   "packageRules": [
     {
+      "description": "A transitive security pin (Directory.Packages.props) takes patches only: Aspire.Hosting, its one user, is built against this minor.",
+      "matchPackageNames": ["YamlDotNet"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
       "description": "An Agent Framework or AI evaluation release can raise the Microsoft.Extensions major, so they move with the .NET release train.",
       "matchPackageNames": [
         "Microsoft.Agents.AI",
