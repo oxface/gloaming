@@ -117,7 +117,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         LogEntry[] critical;
         try
         {
-            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token);
+            Assert.Equal(
+                failureDelay,
+                await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
             Assert.Single(await logs.CriticalAsync(1, Token));
             clock.Advance(failureDelay);
             critical = await logs.CriticalAsync(2, Token);
@@ -527,15 +530,15 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         return (long)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    // A second module's store, with its own inbox on its own database.
     // Advancing before the delay's timer exists would leave it waiting.
     private sealed class TimerSignallingTimeProvider : FakeTimeProvider
     {
-        private readonly TaskCompletionSource started = new(
+        private readonly TaskCompletionSource<TimeSpan> started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
-        public Task TimerStarted => started.Task;
+        // The due time of the first timer.
+        public Task<TimeSpan> TimerStarted => started.Task;
 
         public override ITimer CreateTimer(
             TimerCallback callback,
@@ -545,11 +548,12 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         )
         {
             var timer = base.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult();
+            started.TrySetResult(dueTime);
             return timer;
         }
     }
 
+    // A second module's store, with its own inbox on its own database.
     public sealed class ReportsConsumer(DbContextOptions<ReportsConsumer> options)
         : DbContext(options);
 

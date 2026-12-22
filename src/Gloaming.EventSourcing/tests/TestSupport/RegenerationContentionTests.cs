@@ -137,7 +137,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task RetryDelayIsTimedByTheProvider()
+    public async Task Regeneration_FirstAttemptLosesRace_WaitsTheRetryDelay()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)
@@ -146,14 +146,18 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         };
         await using var container = Services(connection, native).BuildServiceProvider();
         var clock = new TimerSignallingTimeProvider();
+        var retryDelay = TimeSpan.FromHours(1);
         var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
             container.GetRequiredService<IServiceScopeFactory>(),
             clock
-        ).RegenerateAsync(id, new() { MaxAttempts = 2, RetryDelay = TimeSpan.FromHours(1) }, Token);
-        await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        ).RegenerateAsync(id, new() { MaxAttempts = 2, RetryDelay = retryDelay }, Token);
+        Assert.Equal(
+            retryDelay,
+            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
         Assert.Single(native.Contexts);
 
-        clock.Advance(TimeSpan.FromHours(1));
+        clock.Advance(retryDelay);
 
         var result = await operation.WaitAsync(TimeSpan.FromSeconds(10), Token);
         Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
@@ -297,11 +301,12 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     // Advancing before the delay's timer exists would leave it waiting.
     private sealed class TimerSignallingTimeProvider : FakeTimeProvider
     {
-        private readonly TaskCompletionSource started = new(
+        private readonly TaskCompletionSource<TimeSpan> started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
-        public Task TimerStarted => started.Task;
+        // The due time of the first timer.
+        public Task<TimeSpan> TimerStarted => started.Task;
 
         public override ITimer CreateTimer(
             TimerCallback callback,
@@ -311,7 +316,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         )
         {
             var timer = base.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult();
+            started.TrySetResult(dueTime);
             return timer;
         }
     }
