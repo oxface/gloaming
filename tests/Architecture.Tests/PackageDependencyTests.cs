@@ -57,21 +57,15 @@ public sealed class PackageDependencyTests
             packages: [EfRelational]
         ),
         // The receipt stores share the key, result and conflict types and reference no EF
-        // (ADR 0050). SqlClient 8.0.0 asks for a vulnerable Microsoft.Bcl.Cryptography, so the
-        // SQL Server store references the fixed version directly.
+        // (ADR 0050). The SQL Server and SQLite stores use the base ADO.NET types; the caller's
+        // connection supplies the driver.
         ["Gloaming.CommandReceipts"] = Declares(),
         ["Gloaming.CommandReceipts.Postgres"] = Declares(
             projects: ["Gloaming.CommandReceipts"],
             packages: ["Npgsql"]
         ),
-        ["Gloaming.CommandReceipts.Sqlite"] = Declares(
-            projects: ["Gloaming.CommandReceipts"],
-            packages: ["Microsoft.Data.Sqlite"]
-        ),
-        ["Gloaming.CommandReceipts.SqlServer"] = Declares(
-            projects: ["Gloaming.CommandReceipts"],
-            packages: ["Microsoft.Bcl.Cryptography", "Microsoft.Data.SqlClient"]
-        ),
+        ["Gloaming.CommandReceipts.Sqlite"] = Declares(projects: ["Gloaming.CommandReceipts"]),
+        ["Gloaming.CommandReceipts.SqlServer"] = Declares(projects: ["Gloaming.CommandReceipts"]),
         ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [EfRelational]
@@ -118,11 +112,9 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Npgsql"]
         ),
-        ["Gloaming.Messaging.Sqlite"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["Microsoft.Data.Sqlite"]
-        ),
-        // SQL Server storage on the base ADO.NET types; the caller's connection supplies the driver.
+        // SQLite and SQL Server storage on the base ADO.NET types; the caller's connection supplies
+        // the driver.
+        ["Gloaming.Messaging.Sqlite"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
@@ -200,8 +192,10 @@ public sealed class PackageDependencyTests
         ),
         // Receipt stores take the caller's ADO.NET transaction and serve EF and non-EF callers.
         ["Gloaming.CommandReceipts.Postgres"] = Excludes(prefixes: [Ef]),
-        ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef]),
-        ["Gloaming.CommandReceipts.SqlServer"] = Excludes(prefixes: [Ef]),
+        ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef, "Microsoft.Data.Sqlite"]),
+        ["Gloaming.CommandReceipts.SqlServer"] = Excludes(
+            prefixes: [Ef, "Microsoft.Data.SqlClient"]
+        ),
         // The evaluation runner needs no EF.
         ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef]),
         ["Gloaming.Events.History"] = Excludes(packages: ["Gloaming.Events.Serialization"]),
@@ -222,7 +216,9 @@ public sealed class PackageDependencyTests
         [Hosting] = Excludes(prefixes: [Ef]),
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
-        ["Gloaming.Messaging.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql", "RabbitMQ"]),
+        ["Gloaming.Messaging.Sqlite"] = Excludes(
+            prefixes: [Ef, "Microsoft.Data.Sqlite", "Npgsql", "RabbitMQ"]
+        ),
         ["Gloaming.Messaging.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
         ),

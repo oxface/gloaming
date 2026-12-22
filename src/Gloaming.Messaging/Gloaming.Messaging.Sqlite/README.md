@@ -3,8 +3,10 @@
 SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
 over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, processing steps, dead letters, retention, backlog diagnostics and the tables' DDL. The
-package references `Gloaming.Messaging` and Microsoft.Data.Sqlite, and no EF, transport, hosting
-or business contract. Plain Microsoft.Data.Sqlite, Dapper and EF callers use the same types.
+package references only `Gloaming.Messaging`: it uses the base ADO.NET types, and the caller's
+connection supplies the driver, so your project references `Microsoft.Data.Sqlite` itself. It
+references no EF, transport, hosting or business contract. Plain Microsoft.Data.Sqlite, Dapper
+and EF callers use the same types.
 
 The shared contracts are in the guides the [family README](../README.md#guides) lists, and the
 setup steps follow the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md). This page

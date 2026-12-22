@@ -3,14 +3,11 @@
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
 application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 `.EntityFrameworkCore.Postgres` packages also Npgsql's EF Core provider 11 (and with it Npgsql
-11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
-`Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
-Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
-no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11, and
-`Gloaming.Messaging.Sqlite` only Microsoft.Data.Sqlite 11, while
-`Gloaming.Messaging.SqlServer` needs no driver package of its own: it uses the caller's
-connection, proven with Microsoft.Data.SqlClient 8. The `.AspNetCore` packages
-need the ASP.NET Core 11 shared framework, the
+11), and `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
+with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring no driver: they
+use the caller's connection, so your project references the driver itself. They are proven with
+Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. The `.AspNetCore` packages need the
+ASP.NET Core 11 shared framework, the
 `Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
 AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
 Each package's nuspec lists its minimum versions. Package selection, application composition

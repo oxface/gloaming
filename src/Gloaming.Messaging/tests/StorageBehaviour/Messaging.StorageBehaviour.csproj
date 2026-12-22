@@ -12,5 +12,6 @@
   <!-- The SQLite stores' part of the harness. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 </Project>
