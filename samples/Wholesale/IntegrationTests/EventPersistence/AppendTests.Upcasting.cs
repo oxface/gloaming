@@ -133,7 +133,7 @@ public sealed partial class AppendTests
             var failure = await Assert.ThrowsAsync<EventDecodingException>(() =>
                 RebuildAsync(repair)
             );
-            Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+            Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
             Assert.Equal("inventory.stock-position.received", failure.EventName);
             Assert.Equal(1, failure.SchemaVersion);
             Assert.IsType<JsonException>(failure.InnerException);

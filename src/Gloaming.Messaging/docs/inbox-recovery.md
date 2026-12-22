@@ -64,10 +64,10 @@ A recorded failure is an outcome: the processor returns `FailureRecorded` and lo
 the original handler or completion exception. Dead-letter state is not Processed. An exception
 from `ProcessNextAsync` means no outcome is known; the caller rolls back.
 
-Rollback, policy or metadata SQL failure throws `InboxFailureAccountingException`, derived from
-`AggregateException`. Its SubscriptionKey/ProducerKey/MessageId identify the retained delivery;
-ProcessingFailure and AccountingFailure preserve the original errors, also retained in that order
-by InnerExceptions; [inbox handler obligations](inbox.md#separate-local-processing) cover a handler that ends the step's
+Rollback, policy or metadata SQL failure throws `InboxFailureAccountingException`. Its
+SubscriptionKey/ProducerKey/MessageId identify the retained delivery; ProcessingFailure, also the
+InnerException, and AccountingFailure preserve the original errors, and `ToString` describes both;
+[inbox handler obligations](inbox.md#separate-local-processing) cover a handler that ends the step's
 transaction. The failure was not recorded: accounting runs in the
 caller's uncommitted transaction, so roll it back, as disposal does. A failure of the caller's
 commit is an ordinary exception, not this one: a lost commit response may still leave the outcome

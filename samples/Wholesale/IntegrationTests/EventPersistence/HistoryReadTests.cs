@@ -171,7 +171,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
                         "tail" => EventHistoryFailure.RangeMismatch,
                         _ => EventHistoryFailure.RecordedTimeRegression,
                     },
-                    integrity.Failure
+                    integrity.Reason
                 );
                 break;
             case "unknown":

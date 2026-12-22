@@ -5,7 +5,7 @@ namespace Gloaming.EventSourcing;
 /// version is stale stays stale after a reload: decide again from the current version or report a
 /// conflict to the caller that supplied it.
 /// </summary>
-public sealed class StreamVersionMismatchException : Exception
+public sealed class StreamVersionMismatchException : InvalidOperationException
 {
     /// <summary>Reports the expected version and the version found.</summary>
     /// <param name="expected">The version the caller expected.</param>

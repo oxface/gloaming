@@ -498,6 +498,7 @@ override Gloaming.Messaging.InboxDelivery.ToString() -> string!
 override Gloaming.Messaging.InboxFailure.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxFailure.GetHashCode() -> int
 override Gloaming.Messaging.InboxFailure.ToString() -> string!
+override Gloaming.Messaging.InboxFailureAccountingException.ToString() -> string!
 override Gloaming.Messaging.InboxFailureDecision.DeadLetter.<Clone>$() -> Gloaming.Messaging.InboxFailureDecision.DeadLetter!
 override Gloaming.Messaging.InboxFailureDecision.DeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.InboxFailureDecision.DeadLetter.GetHashCode() -> int
@@ -530,6 +531,7 @@ override Gloaming.Messaging.OutboxDispatchOptions.ToString() -> string!
 override Gloaming.Messaging.OutboxFailure.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxFailure.GetHashCode() -> int
 override Gloaming.Messaging.OutboxFailure.ToString() -> string!
+override Gloaming.Messaging.OutboxFailureAccountingException.ToString() -> string!
 override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.<Clone>$() -> Gloaming.Messaging.OutboxFailureDecision.DeadLetter!
 override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxFailureDecision.DeadLetter.GetHashCode() -> int

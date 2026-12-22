@@ -93,7 +93,7 @@ public sealed class CodecTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec().Deserialize(name, version, default)
         );
-        Assert.Equal(EventDecodingFailure.UnknownEvent, failure.Failure);
+        Assert.Equal(EventDecodingFailure.UnknownEvent, failure.Reason);
         Assert.Equal(name, failure.EventName);
         Assert.Equal(version, failure.SchemaVersion);
         Assert.Null(failure.InnerException);
@@ -109,7 +109,7 @@ public sealed class CodecTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec().Deserialize("stock.received", 1, payload.RootElement)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
         Assert.Equal("stock.received", failure.EventName);
         Assert.Equal(1, failure.SchemaVersion);
         Assert.DoesNotContain("private-payload-data", failure.Message);
@@ -123,7 +123,7 @@ public sealed class CodecTests
         var failure = Assert.Throws<EventDecodingException>(() =>
             Codec().Deserialize("stock.received", 1, default)
         );
-        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Failure);
+        Assert.Equal(EventDecodingFailure.InvalidPayload, failure.Reason);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class CodecTests
                 .Throws<EventDecodingException>(() =>
                     codec.Deserialize("stock.received", 1, missing.RootElement)
                 )
-                .Failure
+                .Reason
         );
         Assert.Throws<InvalidOperationException>(() => codec.Serialize(new AnotherReceipt(1)));
     }

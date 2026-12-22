@@ -45,9 +45,8 @@ contains its registered name/version and native `JsonElement`. `SerializedEvent`
 data record, not a validator for envelopes manually constructed by a consumer.
 
 Deserialization selects an exact registered pair or an explicitly configured upcasting path.
-Unknown names and unsupported versions
-raise `EventDecodingException` with `UnknownEvent = 1`; null results, undefined payloads and
-native `JsonException` failures use `InvalidPayload = 2`. The requested name/version are
+Unknown names and unsupported versions raise `EventDecodingException` with the `Reason`
+`UnknownEvent = 1`; null results, undefined payloads and native `JsonException` failures use `InvalidPayload = 2`. The requested name/version are
 available on the exception. The outer message does not include the payload; native inner
 JSON exceptions are retained and can carry converter diagnostics. Consumers choose logging
 and attach stream/event position or product error context. No event is skipped or implicitly upgraded.

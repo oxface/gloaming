@@ -21,7 +21,7 @@ public sealed class HistoryTests
         var failure = Assert.Throws<EventHistoryException>(() =>
             EventHistory.ValidateRange([new(first, StartedAt), new(second, StartedAt)], 0, 2)
         );
-        Assert.Equal(EventHistoryFailure.UnexpectedVersion, failure.Failure);
+        Assert.Equal(EventHistoryFailure.UnexpectedVersion, failure.Reason);
         Assert.Equal(expected, failure.ExpectedVersion);
         Assert.Equal(observed, failure.ObservedVersion);
     }
@@ -43,7 +43,7 @@ public sealed class HistoryTests
         var failure = Assert.Throws<EventHistoryException>(() =>
             EventHistory.ValidateRange(positions, 0, throughVersion)
         );
-        Assert.Equal(EventHistoryFailure.RangeMismatch, failure.Failure);
+        Assert.Equal(EventHistoryFailure.RangeMismatch, failure.Reason);
         Assert.Equal(throughVersion, failure.ExpectedVersion);
         Assert.Equal(observed, failure.ObservedVersion);
     }
@@ -77,7 +77,7 @@ public sealed class HistoryTests
                 44
             )
         );
-        Assert.Equal(EventHistoryFailure.RecordedTimeRegression, failure.Failure);
+        Assert.Equal(EventHistoryFailure.RecordedTimeRegression, failure.Reason);
         Assert.Null(failure.ExpectedVersion);
         Assert.Equal(44, failure.ObservedVersion);
     }
@@ -115,7 +115,7 @@ public sealed class HistoryTests
                 long.MaxValue
             )
         );
-        Assert.Equal(EventHistoryFailure.RangeMismatch, failure.Failure);
+        Assert.Equal(EventHistoryFailure.RangeMismatch, failure.Reason);
         Assert.Equal(long.MaxValue, failure.ExpectedVersion);
         Assert.Equal(long.MaxValue, failure.ObservedVersion);
     }

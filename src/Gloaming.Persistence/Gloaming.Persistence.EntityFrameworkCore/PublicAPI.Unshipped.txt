@@ -4,6 +4,7 @@ Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException.EntityTypeName.get -> string!
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException.PropertyName.get -> string?
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException.Reason.get -> Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException.TenantOwnershipException(Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipFailure reason, string! entityTypeName, string? propertyName, string! detail) -> void
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipExtensions
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipFailure
 Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipFailure.ForeignOwner = 2 -> Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipFailure

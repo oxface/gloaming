@@ -2,7 +2,8 @@
 Gloaming.Events.History.EventHistory
 Gloaming.Events.History.EventHistoryException
 Gloaming.Events.History.EventHistoryException.ExpectedVersion.get -> long?
-Gloaming.Events.History.EventHistoryException.Failure.get -> Gloaming.Events.History.EventHistoryFailure
+Gloaming.Events.History.EventHistoryException.EventHistoryException(Gloaming.Events.History.EventHistoryFailure reason, long? expectedVersion, long? observedVersion) -> void
+Gloaming.Events.History.EventHistoryException.Reason.get -> Gloaming.Events.History.EventHistoryFailure
 Gloaming.Events.History.EventHistoryException.ObservedVersion.get -> long?
 Gloaming.Events.History.EventHistoryFailure
 Gloaming.Events.History.EventHistoryFailure.RangeMismatch = 2 -> Gloaming.Events.History.EventHistoryFailure

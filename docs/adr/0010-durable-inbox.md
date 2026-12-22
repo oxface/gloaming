@@ -77,8 +77,9 @@ nothing.
 A recorded failure is a result: the step returns `FailureRecorded`, which the caller's commit
 makes durable, and logs it once. An exception means no outcome is known. Rollback, policy or
 accounting failure throws
-`InboxFailureAccountingException`, an `AggregateException` with the delivery identity and both
-errors, as does a handler that commits or rolls back the transaction and so ends the savepoint.
+`InboxFailureAccountingException` with the delivery identity, the original error as its inner
+exception and the accounting error, as does a handler that commits or rolls back the transaction
+and so ends the savepoint.
 Cancellation of the handler or its save, transaction loss and process death can leave no recorded
 failure. Once the handler's outcome is known, savepoint rollback, accounting and completion ignore
 the caller's token, and so does the EF adapter's commit of the step: cancelling them would only make
