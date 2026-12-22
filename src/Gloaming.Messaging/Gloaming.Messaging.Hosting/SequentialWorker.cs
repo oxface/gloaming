@@ -12,7 +12,8 @@ namespace Gloaming.Messaging.Hosting;
 // escape the loop to native host supervision; requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker<TAttempt>(
     IServiceScopeFactory scopes,
-    PollingDelays delays
+    PollingDelays delays,
+    TimeProvider timeProvider
 ) : BackgroundService
     where TAttempt : notnull
 {
@@ -53,7 +54,7 @@ internal abstract class SequentialWorker<TAttempt>(
             }
 
             if (delay > TimeSpan.Zero)
-                await Task.Delay(delay, stoppingToken);
+                await Task.Delay(delay, timeProvider, stoppingToken);
         }
     }
 

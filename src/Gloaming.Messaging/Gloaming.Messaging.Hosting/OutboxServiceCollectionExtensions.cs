@@ -32,7 +32,8 @@ public static class OutboxServiceCollectionExtensions
         services.AddSingleton<IHostedService>(provider => new OutboxWorker<TStore>(
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<OutboxWorker<TStore>>>(),
-            delays
+            delays,
+            provider.GetService<TimeProvider>() ?? TimeProvider.System
         ));
 
         return services;

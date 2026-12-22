@@ -102,7 +102,8 @@ public static class PostgresOutboxServiceCollectionExtensions
                 provider.GetRequiredService<TPublisher>(),
                 options,
                 provider.GetService<IOutboxFailurePolicy<TStore>>(),
-                provider.GetService<ILogger<PostgresOutboxDispatcher<TStore>>>()
+                provider.GetService<ILogger<PostgresOutboxDispatcher<TStore>>>(),
+                provider.GetService<TimeProvider>()
             )
         );
         return services;

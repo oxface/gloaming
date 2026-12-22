@@ -26,12 +26,13 @@ namespace Gloaming.Messaging;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStore>
 {
-    // The longest delay CancellationTokenSource.CancelAfter accepts.
+    // The longest delay a CancellationTokenSource accepts.
     private static readonly TimeSpan TimerLimit = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     private readonly IMessagePublisher publisher;
     private readonly IOutboxFailurePolicy<TStore>? failurePolicy;
     private readonly ILogger? logger;
+    private readonly TimeProvider timeProvider;
 
     /// <summary>Called by a database package's dispatcher; see the class remarks.</summary>
     /// <param name="publisher">The consumer's publisher, which interprets route keys and defines
@@ -41,6 +42,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <param name="failurePolicy">The consumer's policy for publication failures, or null to retry
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
+    /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
     /// <exception cref="ArgumentException">The route selection is empty or holds a blank
     /// key.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The lease is not positive or the retry delay is
@@ -49,7 +51,8 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         IMessagePublisher publisher,
         OutboxDispatchOptions options,
         IOutboxFailurePolicy<TStore>? failurePolicy,
-        ILogger? logger
+        ILogger? logger,
+        TimeProvider? timeProvider = null
     )
     {
         ArgumentNullException.ThrowIfNull(publisher);
@@ -59,6 +62,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         this.publisher = publisher;
         this.failurePolicy = failurePolicy;
         this.logger = logger;
+        this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>The admitted options, with the route keys copied at construction.</summary>
@@ -103,7 +107,11 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         }
 
         using var attempt = MessagingInstrumentation.StartDispatch(message);
-        using var deadline = PublicationDeadline(claimStarted, cancellationToken);
+        using var expiry = PublicationExpiry(claimStarted);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            expiry.Token
+        );
         try
         {
             Exception? publicationFailure = null;
@@ -291,19 +299,15 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
     // Publication may use three quarters of the lease. The rest leaves time to record the outcome
     // before the row can be claimed again, so a slow publisher is charged instead of republished.
-    private CancellationTokenSource PublicationDeadline(
-        long claimStarted,
-        CancellationToken cancellationToken
-    )
+    private CancellationTokenSource PublicationExpiry(long claimStarted)
     {
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var budget = Options.LeaseDuration * 0.75 - Stopwatch.GetElapsedTime(claimStarted);
-        if (budget <= TimeSpan.Zero)
-            deadline.Cancel();
-        else if (budget <= TimerLimit)
-            deadline.CancelAfter(budget);
+        var delay =
+            budget <= TimeSpan.Zero ? TimeSpan.Zero
+            : budget <= TimerLimit ? budget
+            : Timeout.InfiniteTimeSpan;
 
-        return deadline;
+        return new CancellationTokenSource(delay, timeProvider);
     }
 
     private async Task<RetainedOutgoing?> ClaimNextAsync(

@@ -104,7 +104,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
                 provider.GetRequiredService<TPublisher>(),
                 options,
                 provider.GetService<IOutboxFailurePolicy<TStore>>(),
-                provider.GetService<ILogger<SqlServerOutboxDispatcher<TStore>>>()
+                provider.GetService<ILogger<SqlServerOutboxDispatcher<TStore>>>(),
+                provider.GetService<TimeProvider>()
             )
         );
         return services;

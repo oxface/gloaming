@@ -40,7 +40,8 @@ public static class InboxServiceCollectionExtensions
             provider.GetRequiredService<IServiceScopeFactory>(),
             provider.GetRequiredService<ILogger<InboxWorker<TStore>>>(),
             subscriptionKey,
-            delays
+            delays,
+            provider.GetService<TimeProvider>() ?? TimeProvider.System
         ));
 
         return services;

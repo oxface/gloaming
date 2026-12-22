@@ -103,7 +103,8 @@ which have no synchronization context. **Check:** review; CA2007 stays off.
 
 Library code takes the current time, delays and timeouts from `TimeProvider`, so a test can
 control them. `Stopwatch` is fine for elapsed time. SQL that needs the current time takes it from
-the database ([Raw SQL](library-design.md#raw-sql)). **Check:** review.
+the database ([Raw SQL](library-design.md#raw-sql)). **Check:** RS0030 for the calls listed in
+[`BannedSymbols.txt`](../../src/BannedSymbols.txt); review for the rest.
 
 ### Locks
 
