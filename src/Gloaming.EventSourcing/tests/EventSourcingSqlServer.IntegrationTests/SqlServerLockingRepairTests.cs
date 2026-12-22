@@ -1,4 +1,3 @@
-using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
