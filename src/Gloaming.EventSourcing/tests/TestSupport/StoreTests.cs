@@ -8,8 +8,9 @@ using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.TestSupport;
 
-// What one load, append or repair reads, writes and refuses without a second writer; each database
-// suite derives it once. CompetingWriterTests has the proofs that need another writer.
+// What one load, append or repair reads, writes and refuses without a second writer. SQLite and
+// PostgreSQL derive it once, SQL Server with READ_COMMITTED_SNAPSHOT on and off.
+// CompetingWriterTests has the proofs that need another writer.
 public abstract class StoreTests(TestDatabase provider)
 {
     [Fact]

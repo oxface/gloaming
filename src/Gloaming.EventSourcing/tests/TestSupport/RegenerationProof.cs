@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Transactions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
