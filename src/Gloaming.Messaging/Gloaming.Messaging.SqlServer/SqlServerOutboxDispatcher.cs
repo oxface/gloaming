@@ -59,15 +59,17 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         CancellationToken cancellationToken
     )
     {
-        // UPDLOCK holds the selected row and READPAST skips rows other claims hold, in place of
-        // FOR UPDATE SKIP LOCKED. The claim must read in the pending index's order and stop at the
-        // first row it can lock: a plan that sorts holds an update lock on every eligible row until
-        // the claim commits, and the other workers find no work. So the pending index alone
-        // answers the predicate and the order, and only then is the row sought by its key. With
-        // both in one table reference, SQL Server at times chose a sort while it was still
-        // creating the table's statistics, even with FORCESEEK. FORCESEEK keeps a plan from
-        // scanning and sorting the table instead. The statement clock is one instant, so
-        // eligibility and the new lease use the same time.
+        // In place of FOR UPDATE SKIP LOCKED. UPDLOCK holds every row it reads, not only the row
+        // taken, when the plan tests a condition or sorts above the read, and the other workers
+        // then find no work. So "pending" reads the pending index in the claim's order and keeps
+        // no lock on the rows it passes. "claimed" then locks one row by its key, or skips it when
+        // another transaction holds it, and checks it again, because another claim may have
+        // committed since the index was read. The inner TOP admits every row; it is there because
+        // SQL Server moves no condition across a TOP, so none is left to test after the lock.
+        // Without it, a selection of 200 routes was tested there. READCOMMITTEDLOCK lets READPAST
+        // skip locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from
+        // scanning the table. The statement clock is one instant, so eligibility and the new lease
+        // use the same time.
         await using var command = SqlServerSql.Command(connection, transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
@@ -82,7 +84,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             for (int index = 0; index < routeKeys.Length; index++)
                 SqlServerSql.Parameter(command, "route" + index, routeKeys[index]);
             routes =
-                "AND pending.route_key IN ("
+                "AND route_key IN ("
                 + string.Join(", ", routeKeys.Select((_, index) => "@route" + index))
                 + ")";
         }
@@ -90,13 +92,19 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         command.CommandText = $"""
             WITH candidate AS (
                 SELECT TOP (1) claimed.*
-                FROM {table} AS pending WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                FROM (
+                    SELECT TOP ({long.MaxValue}) message_id, available_at, queued_at
+                    FROM {table} WITH (READCOMMITTEDLOCK, READPAST, ROWLOCK, FORCESEEK)
+                    WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND available_at <= {SqlServerSql.Now}
+                      AND (lease_until IS NULL OR lease_until <= {SqlServerSql.Now})
+                      {routes}
+                    ORDER BY available_at, queued_at, message_id
+                ) AS pending
                 JOIN {table} AS claimed WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)
                     ON claimed.message_id = pending.message_id
-                WHERE pending.dispatched_at IS NULL AND pending.dead_lettered_at IS NULL
-                  AND pending.available_at <= {SqlServerSql.Now}
-                  AND (pending.lease_until IS NULL OR pending.lease_until <= {SqlServerSql.Now})
-                  {routes}
+                WHERE claimed.dispatched_at IS NULL AND claimed.dead_lettered_at IS NULL
+                  AND claimed.available_at <= {SqlServerSql.Now}
+                  AND (claimed.lease_until IS NULL OR claimed.lease_until <= {SqlServerSql.Now})
                 ORDER BY pending.available_at, pending.queued_at, pending.message_id
             )
             UPDATE candidate

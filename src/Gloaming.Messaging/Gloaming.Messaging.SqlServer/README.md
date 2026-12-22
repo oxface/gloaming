@@ -40,10 +40,9 @@ Check and default constraints and the primary key take SQL Server's generated na
 indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`,
 or `ix_received` and `ix_processed`), so several outbox and inbox tables can share a schema.
 The pending index's keys are in the claim's `ORDER BY` order; keep that order if you change the
-index. The outbox claim seeks the index with `FORCESEEK`, by `available_at`, or by the route key
-when routes are selected. Without an index that allows the seek, every dispatch fails with error
-8622. With the keys reordered, the claim must sort, and a sort makes `UPDLOCK` hold every eligible
-row until the claim commits: `READPAST` hides them from the other workers, which find no work.
+index, or each claim sorts the whole backlog. The outbox claim seeks the index by `available_at`
+with `FORCESEEK`, also when routes are selected: while the index is missing, disabled or starts
+with another key, every dispatch fails with error 8622.
 The outbox's pending and dead-letter indexes include the columns of their filters, so the backlog
 read counts from them; without those columns SQL Server scans the clustered index, dispatched rows
 included. The suite proves the read uses both indexes.
@@ -110,10 +109,12 @@ parameter declarations.
 
 ## Locking
 
-- **Claims** find the next eligible row in the pending index, seek that row by its key, both
-  `WITH (UPDLOCK, READPAST, ROWLOCK, FORCESEEK)`, and lease it in the same `UPDATE … OUTPUT`
-  statement, so a claim locks only the row it takes. The suite proves it with statistics that
-  make a sort look cheaper. This takes the place of PostgreSQL's
+- **Claims** read the pending index in order without keeping locks on the rows they pass
+  (`READCOMMITTEDLOCK, READPAST, ROWLOCK`), then lock one row by its key and check it again
+  (`UPDLOCK, READPAST, ROWLOCK`), and lease it in the same `UPDATE … OUTPUT` statement. Until it
+  commits, a claim locks only the message it takes, whatever the size of the route selection. The
+  suite proves it for up to 200 routes, with statistics that make a sort look cheaper. A row that
+  another transaction holds is skipped. This takes the place of PostgreSQL's
   `FOR UPDATE SKIP LOCKED … RETURNING`. Completion is one `UPDATE` on the message ID and lease
   token; failure accounting locks the row by the same pair with `UPDLOCK`, then writes under it, as
   on PostgreSQL. An `UPDATE` reads its target rows under update locks even with

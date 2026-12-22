@@ -303,21 +303,27 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
         Assert.Equal(selected.MessageId, Assert.Single(publisher.Published).MessageId);
     }
 
-    // A claim whose plan sorts holds an update lock on every eligible row, so competing workers
-    // find no work. SQL Server chose such a plan at random while it created a new table's
-    // statistics. Here the statistics make reading the pending index in order look expensive every
-    // time: they say that all rows are leased and that the index is far larger than the table.
+    // A claim that keeps update locks on rows it only read hides them from the other workers, which
+    // then find no work. Two plans did that: one that sorts, which SQL Server chose at random while
+    // it created a new table's statistics, and one that tests a selection of 16 or more routes
+    // above the index read. Here a claim is held open in each case and another dispatcher, for the
+    // backlog's own route, must still claim the next message.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AClaimLocksOnlyTheRowItTakesWhenASortLooksCheaper(bool selectsRoutes)
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(16)]
+    [InlineData(200)]
+    public async Task AnOpenClaimHidesNoOtherMessage(int selectedRoutes)
     {
+        const string backlogRoute = "billing.refunded";
         const int rows = 200;
+        // The statistics make reading the pending index in order look expensive every time: they
+        // say that all rows are leased and that the index is far larger than the table.
         await DefineAsync(
             $"""
             ALTER DATABASE CURRENT SET AUTO_UPDATE_STATISTICS OFF;
             INSERT INTO billing.[outbox]]messages] (message_id, route_key, message_name, schema_version, payload, attempts, lease_token, lease_until)
-            SELECT NEWID(), N'{Route}', N'{Route}', 1, N'7', 0, NEWID(), '2999-01-01'
+            SELECT NEWID(), N'{backlogRoute}', N'{backlogRoute}', 1, N'7', 0, NEWID(), '2999-01-01'
             FROM (SELECT TOP ({rows}) 1 AS n FROM sys.all_objects) AS rows;
             CREATE STATISTICS leases ON billing.[outbox]]messages] (lease_until) WITH FULLSCAN;
             UPDATE STATISTICS billing.[outbox]]messages] WITH FULLSCAN;
@@ -325,27 +331,103 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer) : IAsyncLi
             UPDATE billing.[outbox]]messages] SET lease_token = NULL, lease_until = NULL;
             """
         );
-        // The row locks ever taken on the clustered index, which holds one row per message.
-        const string rowLocks = """
-            SELECT SUM(row_lock_count) FROM sys.dm_db_index_operational_stats(
-                DB_ID(), OBJECT_ID(N'billing.[outbox]]messages]'), 1, NULL)
-            """;
-        long before = await ScalarAsync<long>(rowLocks, null);
+        // The held claim takes this message: the only one of its routes, behind the whole backlog,
+        // or without a selection the first in the queue.
+        var taken = Message();
+        await EnqueueAsync(taken);
+        if (selectedRoutes == 0)
+            await ExecuteAsync(
+                "UPDATE billing.[outbox]]messages] SET available_at = DATEADD(hour, -1, available_at) WHERE message_id = @id",
+                taken.MessageId
+            );
+
+        // A shared lock on the message's pending index entry lets the claim read it and stops the
+        // claim when it writes, with every lock it keeps still held.
+        await using var gate = await BeginAsync();
+        await using (var command = gate.Connection!.CreateCommand())
+        {
+            command.Transaction = gate;
+            command.CommandText = """
+                SELECT message_id FROM billing.[outbox]]messages] WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK(ix_pending(available_at)))
+                WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND message_id = @id
+                    AND available_at = @available
+                """;
+            command.Parameters.Add(new SqlParameter("id", taken.MessageId));
+            command.Parameters.Add(
+                new SqlParameter(
+                    "available",
+                    await ScalarAsync<DateTimeOffset>(
+                        "SELECT available_at FROM billing.[outbox]]messages] WHERE message_id = @id",
+                        taken.MessageId
+                    )
+                )
+            );
+            Assert.Equal(taken.MessageId, await command.ExecuteScalarAsync(Token));
+        }
+
+        var first = new Publisher();
+        var claiming = await OpenAsync();
+        var held = new SqlServerOutboxDispatcher<Billing>(
+            SqlServerBilling.Outbox,
+            first,
+            Dispatch with
+            {
+                RouteKeys =
+                    selectedRoutes == 0
+                        ? null
+                        :
+                        [
+                            .. Enumerable
+                                .Range(1, selectedRoutes - 1)
+                                .Select(index => $"billing.unused.{index}"),
+                            Route,
+                        ],
+            }
+        ).DispatchNextAsync(claiming, Token);
+        try
+        {
+            await WaitForBlockedSessionAsync();
+            // The keys the claim holds in either index; the one it waits for is not granted.
+            Assert.InRange(
+                await ScalarAsync<int>(
+                    $"""
+                    SELECT COUNT(*) FROM sys.dm_tran_locks
+                    WHERE request_session_id = {claiming.ServerProcessId}
+                        AND resource_type = 'KEY' AND request_status = 'GRANT'
+                    """,
+                    null
+                ),
+                1,
+                3
+            );
+
+            var second = new Publisher();
+            var another = new SqlServerOutboxDispatcher<Billing>(
+                SqlServerBilling.Outbox,
+                second,
+                Dispatch with
+                {
+                    RouteKeys = [backlogRoute],
+                }
+            );
+            Assert.Equal(
+                OutboxDispatchResult.Published,
+                await another
+                    .DispatchNextAsync(await OpenAsync(), Token)
+                    .WaitAsync(TimeSpan.FromSeconds(10), Token)
+            );
+            Assert.Equal(backlogRoute, Assert.Single(second.Published).RouteKey);
+        }
+        finally
+        {
+            await gate.RollbackAsync(Token);
+        }
 
         Assert.Equal(
             OutboxDispatchResult.Published,
-            await new SqlServerOutboxDispatcher<Billing>(
-                SqlServerBilling.Outbox,
-                new Publisher(),
-                Dispatch with
-                {
-                    RouteKeys = selectsRoutes ? [Route, "billing.other"] : null,
-                }
-            ).DispatchNextAsync(await OpenAsync(), Token)
+            await held.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
-
-        // The claim and the completion each lock their one row a few times.
-        Assert.InRange(await ScalarAsync<long>(rowLocks, null) - before, 1, 10);
+        Assert.Equal(taken.MessageId, Assert.Single(first.Published).MessageId);
     }
 
     [Fact]
