@@ -60,7 +60,7 @@ candidate and include the findings or explain why the scan did not run. Send fix
 to the implementer, then verify the revised candidate.
 
 Hand over the pull request as a [review package](owner-collaboration.md#review-package) and
-link the source issue if there is one.
+link the source issue if there is one. A change is done when the maintainer has merged it.
 
 ## Tool mappings
 
@@ -68,4 +68,5 @@ link the source issue if there is one.
 commands, pass `--repo oxface/gloaming`. Read back changes to the public issue or
 PR after writing. A failed dependency lookup is not proof of no blockers.
 
-**Orca:** The Workspace Board shows every active change by status.
+**Orca:** The Workspace Board shows every active change by status. Set a workspace to In
+review when it waits for the maintainer.

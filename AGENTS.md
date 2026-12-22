@@ -23,6 +23,8 @@ repository-wide review.
   [Working with the maintainer](docs/agents/owner-collaboration.md): what to ask, how to batch
   requests, and the review package every change carries.
 
+<!-- shared-delivery:start. Keep this part identical in every repository; additions go outside the markers. -->
+
 ## Delivery
 
 These steps are for agents on the maintainer's machine, which runs [Orca](https://onorca.dev).
@@ -73,6 +75,8 @@ Every new head, whether it fixes a finding, CI or a maintainer's note, needs `ci
 before the next handover. It also needs the agent review again, except after a merge of `main`
 without conflicts or while the whole pull request still meets the conditions in step 3 for skipping
 it. Push once per round, after any recheck.
+
+<!-- shared-delivery:end -->
 
 ## Documentation and handoff
 
