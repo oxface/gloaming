@@ -17,7 +17,7 @@ public abstract partial class PersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task History_OverBudgetTurn_RefusesBeforeStagingAndKeepsTheSelectedHead(
+    public async Task OverBudgetSnapshot_OnStore_IsRejectedBeforeStagingAndKeepsTheSelectedSnapshot(
         bool reduced
     )
     {
@@ -73,7 +73,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task History_OverBudgetAgentRun_SurfacesTheTypedRefusalWithoutAHistoryRow()
+    public async Task OverBudgetSnapshot_InAnAgentRun_IsRejectedAndLeavesNoHistoryRow()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -97,7 +97,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task History_WithinBudgetTurn_StoresAndRestoresTheNativeJsonExactly()
+    public async Task Snapshot_WithinTheBudget_IsStoredAndRestoredAsTheSameNativeJson()
     {
         var connection = await DatabaseAsync();
         var agent = new ChatClientAgent(new RecordingClient());
@@ -171,9 +171,7 @@ public abstract partial class PersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task History_SnapshotAtTheBudget_IsAdmittedAndOneUtf8ByteBeyondIsRefused(
-        bool reduced
-    )
+    public async Task Snapshot_AtTheBudgetOrOneUtf8ByteOver_IsAdmittedOnlyAtTheBudget(bool reduced)
     {
         var connection = await DatabaseAsync();
         ChatMessage[] earlier = [new(ChatRole.User, "earlier"), new(ChatRole.Assistant, "seen")];
@@ -226,7 +224,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task History_DefaultBudget_AdmitsEightMiBAndRefusesOneByteMore()
+    public async Task DefaultSnapshotBudget_AtEightMiBOrOneByteOver_IsAdmittedOnlyAtEightMiB()
     {
         var connection = await DatabaseAsync();
         var empty = SnapshotBytes([new(ChatRole.User, "")]);
@@ -272,7 +270,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task History_RestorationLoadsALargerSnapshot_AndTheNextStoreIsMeasured()
+    public async Task LargerSnapshot_UnderASmallerBudget_IsRestoredAndTheNextStoreIsRejected()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -297,7 +295,7 @@ public abstract partial class PersistenceTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public async Task History_NonPositiveBudget_IsRejectedWithItsParameterName(int maxBytes)
+    public async Task SnapshotBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
     {
         await using var database = Open(provider.UnreachableConnection);
 

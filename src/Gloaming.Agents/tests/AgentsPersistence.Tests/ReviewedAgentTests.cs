@@ -16,7 +16,7 @@ public sealed class ReviewedAgentTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ReconstructedReview_PreservesSelectedHistoryAndTerminalDecisions()
+    public async Task ReviewCheckpoint_WhenResumed_CarriesOnlyItsBranchAndDecidesWithoutAModelCall()
     {
         var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);
@@ -83,7 +83,9 @@ public sealed class ReviewedAgentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StoredCheckpoint_UsesNativeCamelCasePropertyNames(bool callerNamingPolicy)
+    public async Task StoredCheckpoint_WithOrWithoutACallerNamingPolicy_UsesCamelCasePropertyNames(
+        bool callerNamingPolicy
+    )
     {
         var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-naming-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);
@@ -122,7 +124,7 @@ public sealed class ReviewedAgentTests
     }
 
     [Fact]
-    public async Task RetainedCheckpoint_RestoresReorderedMetadataOnlyWhenAllowed()
+    public async Task ReorderedCheckpointMetadata_OnResume_IsAcceptedOnlyIfOutOfOrderMetadataIsAllowed()
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
@@ -183,7 +185,7 @@ public sealed class ReviewedAgentTests
     }
 
     [Fact]
-    public async Task ProviderFailure_PropagatesWithoutSuccessfulReview()
+    public async Task ModelFailure_InAReviewTurn_IsWrappedAndProducesNoRequestOrOutput()
     {
         var directory = Path.Combine(
             Path.GetTempPath(),
@@ -229,7 +231,7 @@ public sealed class ReviewedAgentTests
     }
 
     [Fact]
-    public async Task Cancellation_StopsNativeProviderWork()
+    public async Task ModelCall_OnCallerCancellation_IsStoppedAndTheTurnEndsCancelled()
     {
         var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-cancel-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);

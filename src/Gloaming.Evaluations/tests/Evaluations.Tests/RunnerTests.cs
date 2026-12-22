@@ -9,7 +9,7 @@ namespace Gloaming.Evaluations.Tests;
 public sealed partial class RunnerTests
 {
     [Fact]
-    public async Task NativeWorkflows_SameCases_WithAgentWithoutAgentAndRecorded_ProduceTypedReports()
+    public async Task SampleTargets_OnTheSameCases_PassAndProduceATypedReport()
     {
         var report = await DocumentEvaluations.RunAsync(
             new()
@@ -69,7 +69,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Selection_RepetitionsAndBaseline_KeepStableMatrixAndMetricDeltas()
+    public async Task Report_WithSelectionRepetitionsAndBaseline_HoldsSelectedAttemptsAndMetricDeltas()
     {
         var suite = Suite() with
         {
@@ -108,7 +108,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FreshInputs_EachAttemptGetsIndependentMutableInput()
+    public async Task MutableInput_AcrossConcurrentAttempts_IsCreatedAfreshForEach()
     {
         var creates = 0;
         var suite = new EvaluationSuite<List<int>, int>(
@@ -165,7 +165,9 @@ public sealed partial class RunnerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Runner_JudgesEveryDeclaredMetricOfEveryCheck(bool secondCheckReturns)
+    public async Task Attempt_WithTwoChecks_PassesOnlyIfEveryDeclaredMetricIsReturned(
+        bool secondCheckReturns
+    )
     {
         var suite = Suite() with
         {
@@ -193,7 +195,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Preflight_InvalidSelectionAndOversizedMatrix_ExecuteNoCallbacks()
+    public async Task RunSetup_Invalid_IsRejectedWithoutExecutingATarget()
     {
         var calls = 0;
         var target = Target("one", (value, _, _) =>
@@ -231,7 +233,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task CallbackFailure_IsReportedWithoutSensitiveExceptionText_AndOtherAttemptsContinue()
+    public async Task TargetException_InOneAttempt_IsReportedWithoutItsMessageAndOthersStillPass()
     {
         var report = await EvaluationRunner.RunAsync(
             Suite(),
@@ -258,7 +260,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FailureObserver_ReceivesTheAttemptException_WhileTheLedgerKeepsOnlyItsType()
+    public async Task AttemptException_WithAFailureObserver_ReachesItWhileTheReportKeepsOnlyItsType()
     {
         var failure = new InvalidOperationException("private prompt and credentials");
         var observed = new RecordingObserver();
@@ -286,7 +288,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task FailureObserver_ExceptionFailsTheRun()
+    public async Task ObserverException_OnAnAttemptFailure_FailsTheRun()
     {
         var thrown = new InvalidOperationException("observer failure");
 
@@ -315,7 +317,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Cancellation_StopsAdmission_WaitsForCleanup_AndRetainsCompleteLedger()
+    public async Task Run_CancelledByTheCaller_AwaitsCleanupAndReportsEveryPlannedAttemptAsCancelled()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -352,7 +354,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Timeout_UsesAttemptToken_AndAwaitsCallbackDisposal()
+    public async Task Attempt_PastItsTimeout_IsCancelledAwaitedAndReportedAsTimedOut()
     {
         var clock = new FakeTimeProvider();
         var start = clock.GetUtcNow();
@@ -390,7 +392,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task UndeclaredMetric_IsExecutionError_NotPartialSuccess()
+    public async Task Metric_NotDeclaredByItsCheck_MakesTheAttemptAnError()
     {
         var suite = Suite() with
         {

@@ -16,7 +16,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task RuntimeRole_AppendReadAllowed_UpdateDeleteAndSchemaAlterDenied()
+    public async Task RuntimeLogin_WithOnlySelectAndInsert_AppendsAndReadsAndIsDeniedUpdateDeleteAndAlter()
     {
         var connection = await postgres.CreateDatabaseAsync(Token);
         await using (var created = DemoContext.Open(connection))
