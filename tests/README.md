@@ -140,9 +140,9 @@ diagnostics in `system/`. For a single project, append `--results-directory=<abs
 runtime diagnostics, also set `WHOLESALE_RUNTIME_RESULTS` to the same path.
 
 CI keeps each job's `CI_REPORTS_DIR` as a run artifact for seven days, in the run's
-**Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…` from the
-test jobs (the Wholesale artifact also holds the browser startup milestones, AppHost diagnostics
-and Playwright traces), and `reports-extended-…` from the nightly run.
+**Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…`. The
+Wholesale artifact also holds the browser startup milestones, AppHost diagnostics and Playwright
+traces.
 
 ## Repository tooling
 
