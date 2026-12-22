@@ -50,20 +50,27 @@ branch and one pull request, handled by one chat.
    When Codex has reached its usage limit, let Opus review and say so in the review package:
    `orca orchestration worker-stop --dispatch <id>`, then `orca orchestration worker-start --task
    <task> --retry-of <id> --worktree current --agent claude --model claude-opus-5-6 --effort high`.
-4. **CI.** When the reviewer approved the current head, mark the pull request ready. Find the run it
-   started with `gh run list --workflow CI --commit <head>`; it can take a few seconds to appear, and
-   the skipped runs a draft leaves do not count. Wait with `gh run watch <run> --exit-status
-   --interval 30`. CI passed when `gh pr checks --required` shows `ci / required` passing on that
-   head. When a test fails at random, rerun the failed jobs of the newest run (`gh run rerun <run>
-   --failed`) and report the test. After two failed fixes, ask the maintainer.
+4. **CI.** When the reviewer approved the current head, check that it contains the current `main`:
+   CI can otherwise test the change merged with an older one. If `main` has moved, merge
+   `origin/main` into the branch and push; the approval covers a [merge without
+   conflicts](docs/agents/owner-collaboration.md#review-package). Then mark the pull request ready.
+   Find the run it started with `gh run list --workflow CI --commit <head>`; it can take a few
+   seconds to appear, and the skipped runs a draft leaves do not count. Wait with
+   `gh run watch <run> --exit-status --interval 30`. CI passed when `gh pr checks --required` shows
+   `ci / required` passing on that head. When a test fails at random, rerun the failed jobs of the
+   newest run (`gh run rerun <run> --failed`) and report the test. After two failed fixes, ask the
+   maintainer.
 5. **Maintainer review.** Set the workspace to In review (`orca worktree set --worktree active
    --workspace-status in-review`) and hand over the review package. The maintainer comments on the
    diff in Orca. Fix all notes together.
-6. **Merge.** The maintainer approves and merges on GitHub. Stop anything the workspace still runs,
-   such as an AppHost.
+6. **Merge.** The maintainer approves and merges on GitHub. Watch for the merge in the background
+   with `gh pr view <number> --json state` once a minute, then continue with the work that waited
+   for it. If it was closed instead, ask. Stop anything the workspace still runs, such as an
+   AppHost.
 
 Every new head, whether it fixes a finding, CI or a maintainer's note, needs the agent review and
-`ci / required` again before the next handover. Push once per round, after the recheck.
+`ci / required` again before the next handover; a merge of `main` without conflicts needs only
+`ci / required`. Push once per round, after the recheck.
 
 ## Documentation and handoff
 

@@ -166,8 +166,9 @@ The CI `checks` job lints a pull request's commits, or the commits of a push to 
 request's title with
 [`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request), which
 reads the current title, so rerunning the job after a retitle checks the new one. The title
-becomes the subject on `main` when a multi-commit PR is squash-merged. A `main` push lints its
-commits again, which is the only check of a subject edited in the merge dialog.
+becomes the subject on `main` when a multi-commit PR is squash-merged. Changing a title starts no
+run, so rerun `checks` after changing one that had passed. A `main` push lints its commits again,
+which is the only check of a subject edited in the merge dialog.
 
 ## Nx task graph and test selection
 
