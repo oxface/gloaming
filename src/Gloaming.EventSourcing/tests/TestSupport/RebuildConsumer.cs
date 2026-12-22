@@ -304,21 +304,6 @@ public static class RebuildConsumer
         );
     }
 
-    // On a single-writer database an open transaction holds the write lock from BEGIN, so a
-    // competing writer cannot even begin: its BEGIN times out on the lock.
-    public static async Task AssertCompetitorCannotBeginAsync(
-        TestDatabase provider,
-        string connection
-    )
-    {
-        Assert.True(provider.SingleWriter);
-        await using var competitor = Open(provider, provider.WithWriterWait(connection, 1));
-        var refused = await Assert.ThrowsAnyAsync<DbException>(() =>
-            competitor.Database.BeginTransactionAsync(Token)
-        );
-        Assert.True(provider.IsWriterExcluded(refused), refused.ToString());
-    }
-
     // An identifier as the context's EF provider renders it in the SQL it generates.
     public static string Generated(DbContext database, string identifier, string? schema = null) =>
         database.GetService<ISqlGenerationHelper>().DelimitIdentifier(identifier, schema);

@@ -43,8 +43,6 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
     public override bool IsUniqueViolation(DbException exception) =>
         exception.SqlState == PostgresErrorCodes.UniqueViolation;
 
-    public override bool ReportsSqlState => true;
-
     public override IServiceCollection AddEntityFramework(IServiceCollection services) =>
         services.AddEntityFrameworkNpgsql();
 

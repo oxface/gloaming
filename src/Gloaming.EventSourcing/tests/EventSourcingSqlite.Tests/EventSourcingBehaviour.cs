@@ -7,13 +7,13 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
 
-// A single writer cannot run the competitor that holds the rebuild's row lock, so the rebuild
-// cancellation proof is not derived here; see RebuildCancellationTests.
+// SQLite admits one writer, so the classes whose proofs need a second one beside the first are not
+// derived here: CompetingWriterTests, VersionedReadRepairTests, RegenerationContentionTests and
+// RebuildCancellationTests. SqliteSingleWriterTests proves what happens instead.
 public sealed class SqliteAppendTests(SqliteFixture sqlite)
     : AppendTests(new SqliteDatabase(sqlite));
 
-public sealed class SqliteConcurrencyTests(SqliteFixture sqlite)
-    : ConcurrencyTests(new SqliteDatabase(sqlite));
+public sealed class SqliteStoreTests(SqliteFixture sqlite) : StoreTests(new SqliteDatabase(sqlite));
 
 public sealed class SqliteEventHistoryReaderTests(SqliteFixture sqlite)
     : EventHistoryReaderTests(new SqliteDatabase(sqlite));
