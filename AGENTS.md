@@ -47,22 +47,23 @@ branch and one pull request, handled by one chat.
    When Codex is at its usage limit, start an Opus reviewer at once instead of waiting, even if
    Opus implemented the change:
    `orca orchestration worker-stop --dispatch <id>`, then `orca orchestration worker-start --task
-   <task> --retry-of <id> --worktree current --agent claude --model claude-opus-5-6 --effort high`.
+   <task> --retry-of <id> --agent claude --model claude-opus-5-6 --effort high`.
    The review package names the model that reviewed. When one chat coordinates several workspaces,
-   [it starts the reviewers](docs/agents/owner-collaboration.md#in-orca).
+   read [how that changes these steps](docs/agents/owner-collaboration.md#in-orca).
    Skip this step only when the pull request changes nothing but the wording of documentation or
    agent instructions, and the maintainer has already approved that wording or rule. Say in the
    review package that the review was skipped. Everything else needs it.
 4. **CI.** When the reviewer approved the current head, or step 3 lets you skip the review, check
    that the head contains the current `main`: CI can otherwise test the change merged with an older
-   one. If `main` has moved, merge `origin/main` into the branch and push; an approval covers a
-   [merge without conflicts](docs/agents/owner-collaboration.md#review-package). Then mark the pull
-   request ready. Find the run it started with `gh run list --workflow CI --commit <head>`; it can
-   take a few seconds to appear, and the skipped runs a draft leaves do not count. Wait with `gh run
+   one. If `main` has moved, merge `origin/main` into the branch and push, and check
+   [whether the approval still covers the head](docs/agents/owner-collaboration.md#review-package).
+   Then mark the pull request ready. Find the run it started with
+   `gh run list --workflow CI --commit <head>`; it can take a few seconds to appear, and the skipped
+   runs a draft leaves do not count. Wait with `gh run
    watch <run> --exit-status --interval 30`. CI passed when `gh pr checks --required` shows `ci /
    required` passing on that head. When a test fails at random, rerun the failed jobs of the newest
-   run (`gh run rerun <run> --failed`) and report the test. A failure you cannot fix is
-   [stuck work](docs/agents/owner-collaboration.md#when-work-waits-for-the-maintainer).
+   run (`gh run rerun <run> --failed`) and report the test. After two failed fixes, ask the
+   maintainer.
 5. **Maintainer review.** Set the workspace to In review (`orca worktree set --worktree active
    --workspace-status in-review`) and hand over the review package in the chat. The maintainer comments
    on the diff in Orca. Fix all notes together.
@@ -72,9 +73,9 @@ branch and one pull request, handled by one chat.
    AppHost.
 
 Every new head, whether it fixes a finding, CI or a maintainer's note, needs `ci / required` again
-before the next handover. It also needs the agent review again, except after a merge of `main`
-without conflicts or while the whole pull request still meets the conditions in step 3 for skipping
-it. Push once per round, after any recheck.
+before the next handover. It also needs the agent review again, unless an
+[approval covers it](docs/agents/owner-collaboration.md#review-package) or the whole pull request
+still meets the conditions in step 3 for skipping it. Push once per round, after any recheck.
 
 <!-- shared-delivery:end -->
 

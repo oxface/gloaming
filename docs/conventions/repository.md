@@ -2,14 +2,14 @@
 
 ## Reviewable changes
 
-Deliver one coherent outcome with implementation, consumer usage, relevant tests in the owning
-suite and documentation. Keep the repository valid and the change understandable in one review.
+Deliver one coherent outcome with implementation, executable consumer usage, relevant tests in the
+owning suite and documentation. Keep the repository valid and the change understandable in one review.
 Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 Use [library design conventions](library-design.md) when changing a capability boundary.
 
 A change that touches every package (public API files, a rename, formatting) is handed over
-alone, with no other pull request ready. While several pull requests are open, a code pull request
-edits its package README and XML documentation only; ADRs,
+alone, with no other pull request ready. While several pull requests are open, the only
+documentation a code pull request edits is its package README and XML documentation; ADRs,
 [package compatibility](../compatibility.md) and the changelog are changed by a documentation
 pull request.
 
@@ -53,9 +53,10 @@ and invocation, and verify types and formatting. Preserve unrelated existing scr
 ## Documentation
 
 Public documentation covers current setup, accepted decisions, architecture, conventions,
-guarantees and limitations. Library contracts live beside their source. The
-[application patterns](../../modular-monolith-patterns/README.md) describe consumer structure
-and implementation tasks. Link to current source and proof owners when examples help.
+guarantees and limitations. Library contracts live beside their source. Application patterns,
+which describe consumer structure and implementation tasks, belong in
+[their own folder](../../modular-monolith-patterns/README.md). Link to current source and proof
+owners when examples help.
 
 Store research, comparisons, proposals, plans, execution logs and local work queues in ignored
 docs/internal/. Consult that directory only when it exists and the current task needs its
@@ -77,9 +78,11 @@ leave the tested diff uncommitted and include the staged and unstaged state in t
 
 Open, review and hand over the pull request in the
 [Delivery steps](../../AGENTS.md#delivery). The authors of invited pull requests mark their own
-ready. For an external fork, the maintainer reviews the diff, including any workflow and build
-changes, before approving a run. Run fork validation only on standard GitHub-hosted runners with
-read-only credentials and no repository secrets.
+ready, and those pull requests pass the
+[same required check](../../CONTRIBUTING.md) as the maintainer's. For an external fork, the
+maintainer reviews the diff, including any workflow and build changes, before approving a run. Run
+fork validation only on standard GitHub-hosted runners with read-only credentials and no
+repository secrets.
 
 Choose any wider validation by the risk of the change, not by its author. Report checks that did
 not run or did not pass.
