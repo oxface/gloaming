@@ -681,6 +681,12 @@ public sealed class PackageDependencyTests
         }
     }
 
+    // ADR 0033: stored payloads can name a Gloaming type with its assembly version.
+    [Theory]
+    [MemberData(nameof(ShippingPackages))]
+    public void AssemblyVersion_ShippingPackage_IsTheRetainedIdentity(string package) =>
+        Assert.Equal(new Version(1, 0, 0, 0), Compiled(package).GetName().Version);
+
     private sealed record Dependencies(string[] Projects, string[] Packages, string[] Frameworks);
 
     private sealed record Boundary(string[] Families, string[] Packages, string[] Prefixes);

@@ -8,12 +8,12 @@ while the NuGet and informational versions identify releases. The file version i
 follows `AssemblyVersion` (1.0.0.0), so it identifies no release. This prevents an SDK-derived
 package-version change from accidentally changing persisted type identity.
 
-The [package smoke consumer](../../tests/PackageSmoke/README.md) checks that every restored
-Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. Symbol matching, Source Link and
+An [architecture test](../../tests/Architecture.Tests/PackageDependencyTests.cs) checks that every
+shipped Gloaming assembly keeps `AssemblyVersion` 1.0.0.0. Symbol matching, Source Link and
 informational-version checks are not automated; the SDK pack settings own them.
 
 This supplies no assembly resolver or native checkpoint converter. MAF version compatibility,
 application executor/message identities and consumer payload readers remain separate proof
 obligations. A future CLR identity change requires its own compatibility review. See the
 [compatibility contract](../compatibility.md) and
-[release workflow](../../eng/release/README.md).
+[release pipeline](0035-release-pipeline.md).
