@@ -343,6 +343,18 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
+    public async Task TenantlessSave_WithoutATransaction_IsRejectedForTheMissingTenant()
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var operation = new Operation(proof.Runtime, "tenantless");
+        operation.Database.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
+
+        await Assert.ThrowsAsync<TenantRequiredException>(() =>
+            operation.Database.SaveChangesAsync(Token)
+        );
+    }
+
+    [Fact]
     public async Task RlsSetup_WithoutUseRlsOrItsRegistration_IsRejectedOnSaveOrConfiguration()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
