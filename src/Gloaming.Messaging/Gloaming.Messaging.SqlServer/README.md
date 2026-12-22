@@ -132,15 +132,21 @@ parameter declarations.
   read every pending row and sort the selected ones for each claim: with 100,000 pending rows, a
   tenth of them selected, a claim took about 60 ms with 65 routes and 1 ms with 64.
 - **Processing steps** read the pending index and lock one eligible delivery in the same way, and
-  hold it until the caller's transaction ends; another step skips it. The lock is an update lock on
-  the delivery's row in the clustered index, with intent locks on its page and the table. The step
-  keeps no lock on the primary key or on another delivery's row. The suite proves it with 10,000
-  pending deliveries under statistics that make other plans look cheaper, with an index that makes
-  every step sort, and with 7,000 wide deliveries that arrived at the same time.
-- **Beside an open step,** an operation waits only if it needs the row the step holds, and its
-  plan decides which rows it reads. While a handler runs, the suite completes intake of the same
-  and of the preceding identity, another step's failure accounting, `RetryAsync` for another
-  delivery and retention, each with `READ_COMMITTED_SNAPSHOT` on and off. Two cases do wait:
+  hold it until the caller's transaction ends; another step skips it. With the published indexes,
+  the step reads candidates one at a time in index order and keeps an update lock on one row, its
+  delivery's in the clustered index. It also keeps intent locks on the table, on that row's page
+  and on the pages of deliveries it skipped because another transaction held them. The suite
+  proves the single row lock with 10,000 pending deliveries under statistics that make other plans
+  look cheaper, with an index that makes every step sort, and with 7,000 wide deliveries that
+  arrived at the same time.
+- **Keep the published key order of `ix_pending`.** With another order the step sorts all its
+  candidates before it locks one. If thousands of them are then processed or dead-lettered before
+  the step reaches them, its locks can escalate to an exclusive lock on the whole table until the
+  handler's transaction ends. A test outside the suite did this with 9,000 deliveries.
+- **Beside an open step,** each operation's plan decides which rows it reads, and so whether it
+  waits for the handler. The suite completes intake of the same and of the preceding identity,
+  another step's failure accounting, `RetryAsync` for another delivery and retention while a
+  handler runs, each with `READ_COMMITTED_SNAPSHOT` on and off. Two cases are known to wait:
   - Retention can wait for the handler when SQL Server finds the processed rows through another
     index than `ix_processed`, which it did in a small table with misleading statistics.
   - `RetryAsync` waits when it names the delivery the step holds, for example when an operator
