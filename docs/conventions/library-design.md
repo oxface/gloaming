@@ -78,7 +78,7 @@ A new type that only capability or storage authors use lives in an `*Authoring` 
 the package's own, such as `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. Consumers then
 don't meet it in IntelliSense. The existing types for storage authors stay where they are, in
 the `Gloaming.Messaging` namespace (such as `RetainedIncoming`, `AccountedFailure` and
-`MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `EventFeed`).
+`MessagingStorageRules`) and the `Gloaming.EventSourcing` namespace (such as `RetainedFeedPage`).
 **Check:** review.
 
 ### Declared dependencies
@@ -100,8 +100,10 @@ package names in compiled strings; review for the rest.
 
 A registration that takes arguments throws `InvalidOperationException` when it is called again for
 the same service, because a silently dropped second call hides a mistake such as a wrong table
-name. A registration without arguments can be repeated without effect. **Check:** one test per
-family.
+name. A registration without arguments can be repeated without effect. **Check:** review, and
+tests for the registrations that already throw. Several registrations still ignore or replace the
+first call; [#390](https://github.com/oxface/gloaming/issues/390) corrects them and adds one test
+per registration family.
 
 ## Raw SQL
 
@@ -114,18 +116,21 @@ gives the reasons and the details per database. **Check:** review.
 - **Timeouts.** Never set `CommandTimeout`; the consumer's connection string decides.
 - **Quoting.** Each database package quotes identifiers in one function and applies it to a
   validated table identity.
-- **Driver errors.** Don't branch on a driver's error code where a statement can avoid the error.
-  A package that must classify errors does so in one public type.
+- **Driver errors.** A database package that classifies driver errors does so in one public type,
+  so that each error code is interpreted once.
 - **No EF raw SQL.** Storage that also serves callers without EF does not use `ExecuteSql…`,
   `FromSql…` or `SqlQuery…`.
-- **Database time.** A time that a statement writes or compares comes from the database's clock,
-  so that several hosts agree on it.
+- **Database time.** A statement that needs the current time takes it from the database, so that
+  every host using that database reads one clock. A time that the caller supplies, such as a
+  retention cutoff, is used as given. On SQLite the database's clock is the
+  host's clock, and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
 - **Isolation.** Where correctness depends on the isolation level, the package checks it.
 
 ## Standing decisions
 
-These decisions are settled. Reopen one only with a new fact, and say what is new.
+These decisions are settled. Reopen one only with a new fact, and say what is new. **Check:**
+review, for all of them: a reviewer names the decision that a change contradicts.
 
 ### A second database proves a neutral contract
 
@@ -134,6 +139,18 @@ implementations, and both pass the same behaviour suite. The second one exists t
 contract; it does not promise that every capability comes to every database. Row security stays
 PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. The
 [database support table](../compatibility.md#database-support) states what is proven where.
+
+### Due and recurring work comes to three databases
+
+Due intents, contribution sets and recurrence run on PostgreSQL today. SQLite support and a
+neutral recurrence package are added before 0.4.0, as the second implementation that proves their
+contracts. SQL Server follows after 0.4.0. This decision is newer than the scope section of
+[ADR 0050](../adr/0050-messaging-storage-seam.md#scope).
+
+### A capability may await its first consumer
+
+A capability that no application uses yet is reviewed and fixed so that one can adopt it. Having
+no consumer yet is not a reason to remove it.
 
 ### Shared storage code is base classes
 
@@ -145,7 +162,13 @@ public operation ([ADR 0050](../adr/0050-messaging-storage-seam.md#shared-sequen
 ### Maintained tools before custom ones
 
 Use a tool or service that others maintain, configured rather than wrapped, before writing one for
-this repository. A custom script needs a reason that such a tool does not meet.
+this repository. A custom script needs a reason that such a tool does not meet. The choices made so
+far:
+
+- Docker is the only supported [container runtime](../development.md#native-provider-and-process-tests).
+- lychee checks the [local links](../../eng/repository/README.md#local-links).
+- Renovate proposes [dependency updates](../../eng/repository/README.md#dependency-updates) from
+  the shared preset in `oxface/workflows`. Dependabot only raises security alerts.
 
 ### Wholesale is not a template
 
