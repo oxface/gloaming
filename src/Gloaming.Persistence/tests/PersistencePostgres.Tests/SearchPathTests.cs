@@ -43,7 +43,7 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(RlsScope.Transaction)]
     [InlineData(RlsScope.TransactionOrConnection)]
-    public async Task AuthorizingSessionDefault_BehindAShadowingEqualsOperator_IsStillRefused(
+    public async Task AuthorizingSessionDefault_BehindAShadowingEqualsOperator_IsStillRejected(
         RlsScope scope
     )
     {
@@ -89,7 +89,7 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(RlsScope.Transaction)]
     [InlineData(RlsScope.TransactionOrConnection)]
-    public async Task Tenant_WithAShadowingSetConfigFunction_IsStillSet(RlsScope scope)
+    public async Task TenantSetting_WithAShadowingSetConfigFunction_IsStillSet(RlsScope scope)
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await proof.AdminSqlAsync(

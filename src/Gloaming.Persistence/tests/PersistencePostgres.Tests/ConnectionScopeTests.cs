@@ -113,7 +113,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SessionTenant_OnAConnectionOpenedOutsideATransaction_StaysTheSameThroughTransactions(
+    public async Task TenantSetting_OnAConnectionOpenedOutsideATransaction_StaysTheSameThroughTransactions(
         bool asynchronous
     )
     {
@@ -274,7 +274,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SplitQuery_InConnectionScope_RunsEveryCommandOnTheInitializedConnection(
+    public async Task SplitQuery_WithConnectionRlsScope_RunsEveryCommandOnTheInitializedConnection(
         bool asynchronous
     )
     {
@@ -322,7 +322,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     // selected type on that connection sees the session tenant as a non-empty baseline and is
     // refused, whatever its tenant; it joins the first context's transaction by adoption.
     [Fact]
-    public async Task AnotherSelectedContextType_OnAnInitializedConnection_IsRefused()
+    public async Task AnotherSelectedContextType_OnAnInitializedConnection_IsRejected()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
         await using var operation = new AdoptionOperation(
@@ -357,7 +357,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitializedSession_ForASecondContextOfTheSameType_IsSharedOnlyInTheSameOperationScope(
+    public async Task InitializedSession_ForASecondContextOfTheSameType_IsSharedOnlyInTheSameOperation(
         bool asynchronous
     )
     {
@@ -443,7 +443,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReadsRawSqlAndBulkStatements_InConnectionScope_AreLimitedByThePolicies()
+    public async Task ReadsRawSqlAndBulkStatements_WithConnectionRlsScope_AreLimitedByThePolicy()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (var operation = Open(proof, ProofDatabase.Alpha, validateWrites: false))

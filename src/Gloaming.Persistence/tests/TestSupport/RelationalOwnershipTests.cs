@@ -182,7 +182,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ForeignOrForgedInlineWrite_AgainstAnotherTenantsRow_IsRefusedAndLeavesItUnchanged(
+    public async Task ForeignOrForgedInlineWrite_AgainstAnotherTenantsRow_IsRejectedAndLeavesItUnchanged(
         bool ownershipFirst,
         bool asynchronous
     )
@@ -363,7 +363,7 @@ public abstract class RelationalOwnershipTests(TestDatabase provider)
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task ForeignOrForgedPrimitiveCollectionEdit_AgainstAnotherTenantsRow_IsRefused(
+    public async Task ForeignOrForgedPrimitiveCollectionEdit_AgainstAnotherTenantsRow_IsRejected(
         bool ownershipFirst,
         bool asynchronous
     )

@@ -18,7 +18,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     private static readonly Guid Beta = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     [Fact]
-    public void OwnershipRegistration_WithoutResolvingTheTenant_DeclaresItsEffects()
+    public void OwnershipRegistration_WithoutATenant_ConfiguresTheOwnerColumnAndFilter()
     {
         using var context = new GuidConsumerContext(Options(), null);
         IEntityType account = context.Model.FindEntityType(typeof(AccountReference))!;
@@ -55,7 +55,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     // A rejected save changes nothing, so the same context can repeat it, as in native EF: the
     // guard rejects the foreign owner again, and accepts once the row is fixed.
     [Fact]
-    public void RejectedOwner_CorrectedOnTheSameContext_PassesValidation()
+    public void RejectedOwner_CorrectedOnTheSameContext_PassesTheSaveGuard()
     {
         using var context = new GuidConsumerContext(Options(), Alpha);
         AccountReference row = Row(Beta);
@@ -79,7 +79,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(EntityState.Modified)]
     [InlineData(EntityState.Deleted)]
-    public void OwnershipChange_OnceTheTrackerDetectsIt_IsRejected(EntityState state)
+    public void OwnershipChange_OnAModifiedOrDeletedEntry_IsRejected(EntityState state)
     {
         using var context = new GuidConsumerContext(Options(), Alpha);
         AccountReference row = Row(Alpha);
@@ -119,7 +119,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void Tenancy_ForGlobalOnlyOrUnchangedEntries_IsNotResolved()
+    public void OperationTenant_ForGlobalOnlyOrUnchangedEntries_IsNotRead()
     {
         using var context = new GuidConsumerContext(Options(), null);
         context.Attach(Row(Alpha));
@@ -130,7 +130,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OperationKey_ForSeveralProtectedWrites_IsResolvedOnce()
+    public void OperationTenant_ForSeveralProtectedWrites_IsReadOnce()
     {
         using var context = new GuidConsumerContext(Options(), Alpha);
         context.Accounts.AddRange(Row(Alpha), Row(Alpha));
@@ -158,7 +158,7 @@ public abstract class OwnershipTests(TestDatabase provider)
 
     // Each ownership property is checked against its own filter's member, with its own key type.
     [Fact]
-    public void KeyTypes_ThatDifferBetweenEntitiesOfOneContext_AreEachEnforced()
+    public void OwnersOfDifferentKeyTypes_InOneContext_AreEachCheckedAgainstTheirOwnFilter()
     {
         using var context = new MixedKeyContext(Options(), Alpha);
         context.Accounts.Add(Row(Alpha));
@@ -175,7 +175,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OperationTenant_WhenNull_IsInvalidConfiguration()
+    public void OperationTenant_WhenNull_IsRejectedAsInvalidConfiguration()
     {
         using var context = new MixedKeyContext(Options(), Alpha, organization: null);
         context.Notes.Add(new Note { Id = 1, Organization = "alpha" });
@@ -189,7 +189,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     // A context saving with another context's model (native UseModel) does not declare the
     // member that model's filter reads, so the guard refuses rather than read the tenant.
     [Fact]
-    public void SavingContext_WithoutTheFilteredMember_IsInvalidConfiguration()
+    public void SavingContext_WithoutTheFilteredMember_IsRejectedAsInvalidConfiguration()
     {
         IModel model;
         using (var declaring = new SecondSourceContext(Options(), Alpha, Beta))
@@ -220,28 +220,28 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OwnershipConcurrencyToken_WhenDisabled_IsRejectedBeforeWrites()
+    public void OwnershipConcurrencyToken_WhenDisabled_IsRejectedByTheSaveGuard()
     {
         using var context = new DisabledTokenContext(Options(), Alpha);
         AssertInvalidWrite(context);
     }
 
     [Fact]
-    public void NamedOwnershipFilter_WhenReplaced_IsRejectedBeforeWrites()
+    public void NamedOwnershipFilter_WhenReplaced_IsRejectedByTheSaveGuard()
     {
         using var context = new ReplacedFilterContext(Options(), Alpha);
         AssertInvalidWrite(context);
     }
 
     [Fact]
-    public void ViewMapping_OfAnOwnedEntity_IsRejectedBeforeWrites()
+    public void ViewMapping_OfAnOwnedEntity_IsRejectedByTheSaveGuard()
     {
         using var context = new ViewContext(Options(), Alpha);
         AssertInvalidWrite(context);
     }
 
     [Fact]
-    public void OperationKey_CapturedAsAConstant_IsRejectedWhenTheModelIsBuilt()
+    public void KeyExpression_CapturingAConstant_IsRejectedWhenTheModelIsBuilt()
     {
         using var context = new CapturedKeyContext(Options(), Alpha);
         var failure = Assert.Throws<TenantOwnershipException>(() => context.Model);
@@ -257,7 +257,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void OwnerValueConverter_OnAnOwnedEntity_IsRejectedBeforeWrites()
+    public void OwnerValueConverter_OnAnOwnedEntity_IsRejectedByTheSaveGuard()
     {
         using var context = new ConvertedOwnerContext(Options(), Alpha);
         AssertInvalidWrite(context);
@@ -272,7 +272,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void SuppliedOwner_IgnoredOnInsert_IsRejectedBeforeWrites()
+    public void SuppliedOwner_IgnoredOnInsert_IsRejectedByTheSaveGuard()
     {
         using var context = new IgnoredOwnerContext(Options(), Alpha);
         AssertInvalidWrite(context);
@@ -300,7 +300,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void CustomizedOwnership_OnSaveValidation_AcceptsTheOwnerAndRejectsOthers()
+    public void CustomizedOwnership_AtTheSaveGuard_AcceptsTheOwnerAndRejectsOthers()
     {
         using var context = new CustomizedContext(CustomizedOptions(), Beta);
         context.Accounts.Add(Row(Beta));
@@ -321,7 +321,7 @@ public abstract class OwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public void ContextKeySelector_ThatReadsNoContextMember_IsRejected()
+    public void ContextKeyExpression_ReadingNoContextMember_IsRejected()
     {
         using var context = new CustomizedContext(CustomizedOptions(), Alpha);
         Guid captured = Alpha;

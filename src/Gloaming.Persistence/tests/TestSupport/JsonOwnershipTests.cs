@@ -182,7 +182,7 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task JsonDocumentRows_UnderFiltersAndRollback_BehaveLikeOrdinaryOwnedRows()
+    public async Task JsonDocumentRows_UnderNamedFiltersAndRollback_AreTenantScopedAndRestored()
     {
         var (connection, _, _) = await SeedAsync();
         await using (var context = Open(connection, "alpha"))

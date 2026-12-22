@@ -196,7 +196,9 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PolicyColumn_Retyped_RequiresItsPolicyToBeDroppedFirst(bool deployed)
+    public async Task PolicyColumn_RetypedAfterDroppingAnyPolicy_IsProtectedByTheNextDeployment(
+        bool deployed
+    )
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
@@ -241,7 +243,9 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeselectionCleanup_WithOrWithoutDeployedPolicies_Succeeds(bool deployed)
+    public async Task DeselectionCleanup_WithOrWithoutDeployedPolicies_LeavesTheTableWithoutRls(
+        bool deployed
+    )
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         if (deployed)
@@ -274,7 +278,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Catalog_ForAContextThatSelectsNoTables_IsUnchanged()
+    public async Task PolicyDeployment_ForAContextWithoutSelectedTables_ChangesNothing()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var unselected = new UnselectedDatabase(
@@ -299,7 +303,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     // ApplyAsync sets no timeout of its own: its command inherits the connection string's Command
     // Timeout (30 s by default), not EF's, here 1 s (ADR 0050's ADO.NET convention).
     [Fact]
-    public async Task CommandTimeout_WhenDeployingPolicies_ComesFromTheConnectionStringNotEf()
+    public async Task EfCommandTimeout_WhenDeployingPolicies_IsNotApplied()
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
