@@ -29,8 +29,8 @@ or a recorded decision is not an ask.
 ## When work waits for the maintainer
 
 - An ask from the list above.
-- A change ready for review: its review package is complete and the agent review passed on the
-  exact head, or the [Delivery steps](../../AGENTS.md#delivery) let it skip that review.
+- A change ready for [maintainer review](../../AGENTS.md#delivery), with its review package
+  complete.
 - A manual operation agents can't perform: elevated commands, GitHub actions reserved for the
   maintainer (approvals, merging, settings, secrets), credentials or access. Give the
   exact command, why an agent can't run it, and what it unblocks.
@@ -39,19 +39,19 @@ or a recorded decision is not an ask.
 - A request to or from another project, such as a consumer capability request. The maintainer
   routes it.
 
-Unfinished agent work is a dependency between work items, not a maintainer block.
+Unfinished agent work is a dependency between changes, not a maintainer block.
 
 ## Batch requests
 
-- **Record at once, notify later.** Mark each ask on the work item as soon as it arises, so the
+- **Record at once, notify later.** Mark each ask on the change as soon as it arises, so the
   record stays accurate. Only the message to the maintainer waits.
-- **Send one digest at a natural stop:** every tracked work item is done, waiting on the
+- **Send one digest at a natural stop:** every tracked change is done, waiting on the
   maintainer, or waiting for maintainer review.
-- **Send early when** an answer unblocks the critical path or three or more work items; the
+- **Send early when** an answer unblocks the critical path or three or more changes; the
   remaining work will take more than about two hours while something waits; an item is security-
   or time-sensitive; or the oldest pending item has waited 24 hours.
-- **Between digests,** keep every unblocked item moving and prepare cheap groundwork for the
-  recommended option. Don't send per-item notifications that bypass the digest.
+- **Between digests,** keep every unblocked change moving and prepare cheap groundwork for the
+  recommended option. Don't send per-change notifications that bypass the digest.
 
 Order the digest as follows, sorting each part by how much it unblocks:
 
@@ -65,12 +65,8 @@ Order the digest as follows, sorting each part by how much it unblocks:
 
 ## Review package
 
-A slice groups related changes into one reviewable change and one PR. Keep slices independent of
-other open PRs. One that depends on an unmerged PR waits for its merge. Present a slice only after
-its agent review passed on the exact head, unless the
-[Delivery steps](../../AGENTS.md#delivery) let it skip that review. An approval and its evidence
-also cover a later head that only merges `main` without conflicts; when `main` changed something
-the change relies on, the reviewer rechecks. Each package contains:
+An approval and its evidence also cover a later head that only merges `main` without conflicts;
+when `main` changed something the change relies on, the reviewer rechecks. Each package contains:
 
 1. **A report in the PR body,** following the [pull request handoff](../conventions/repository.md#pull-request-handoff):
    - affected behaviors: new, changed and removed, in consumer terms;
@@ -81,7 +77,7 @@ the change relies on, the reviewer rechecks. Each package contains:
    - merge danger: whether the change is reversible and what it can affect;
    - files that deserve a line-by-line read, including every public interface change;
    - merge order relative to other open PRs.
-2. **A ready PR** with its exact head commit and `ci / required` passing on it.
+2. **The PR** and its exact head commit.
 3. **Evidence** for every new or affected behavior, produced on that exact head:
    - failing-then-passing test runs for the changed behavior;
    - a consumer usage example and the public API diff: the change to each touched package's
@@ -91,12 +87,14 @@ the change relies on, the reviewer rechecks. Each package contains:
 
 Evidence lets the maintainer review without testing by hand and shows that the agent actually
 exercised the change. A change without evidence isn't ready; list the missing checks as not run
-instead of presenting it. Keep screenshots and videos in ignored local storage or on the work
-item, not in the public PR.
+instead of presenting it. Keep screenshots and videos in ignored local storage or with the
+workspace, not in the public PR.
 
 ## In Orca
 
 A workspace's chat batches its own asks and hands over its own change. A chat that coordinates
-several workspaces sends one digest for all of them, and their agents report to it. Hand over a
-change by setting its workspace to In review and giving the review package in the chat, with the
-pull request and its head. Keep evidence files until the pull request is merged.
+several workspaces sends one digest for all of them, and their agents report to it. Only the
+coordinator runs on Fable; implementers run on Sonnet or Opus, chosen by the complexity of the
+change. The coordinator starts each [agent review](../../AGENTS.md#delivery) and passes the
+findings on. An implementer stops at the draft pull request and finishes the hand-over when the
+coordinator says the review approved. Keep evidence files until the pull request is merged.

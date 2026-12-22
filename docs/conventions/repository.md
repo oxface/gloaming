@@ -7,6 +7,12 @@ suite and documentation. Keep the repository valid and the change understandable
 Public library interfaces and implementations receive line-by-line maintainer review in the PR.
 Use [library design conventions](library-design.md) when changing a capability boundary.
 
+A change that touches every package (public API files, a rename, formatting) is handed over
+alone, with no other pull request ready. While several pull requests are open, a code pull request
+edits its package README and XML documentation only; ADRs,
+[package compatibility](../compatibility.md) and the changelog are changed by a documentation
+pull request.
+
 Work on topic branches and integrate through pull requests. Preserve a user's staged review
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
 worktree and publish the topic branch to its own remote branch.
@@ -26,6 +32,18 @@ migration: regenerate it on a model change instead of adding another.
 Moving or removing projects must account for linked inputs, suite names,
 documentation and unique proof obligations. Assess required gaps before declaring a
 capability complete; successful substeps do not close its remaining adoption or deployment work.
+
+## Repository reviews
+
+Do not repeat a repository-wide review while accepted work from the previous one is open. The
+closing check of a review's programme of work reads the difference since the reviewed commit
+against the [conventions](.) and the [architecture tests](../../tests/Architecture.Tests/).
+A fix adds no guard, option, abstraction or test class to recently written code unless it fixes a
+defect that a failing test shows.
+
+The programme is done when `main` is green, no accepted finding is open, no published statement is
+known to be false, no draft is older than two days and every rule a review may judge by is in
+`docs/conventions/` with its check.
 
 ## Repository scripts
 
@@ -48,7 +66,8 @@ when their discussion is internal.
 ## Pull request handoff
 
 Report the outcome, relevant verification, review-worthy files, limitations and remaining gaps.
-Distinguish reusable mechanisms from consumer policy, and fresh results from historical evidence.
+Distinguish reusable mechanisms from consumer policy, and fresh results from historical evidence
+and proposed behavior.
 State when a change establishes no new reusable mechanism.
 
 Authorization to deliver a task as a pull request includes committing the task's changes,
@@ -56,17 +75,8 @@ pushing its topic branch, and opening or updating a draft PR. No separate mainta
 approval of the diff is required before commit or push. For explicitly local-only work,
 leave the tested diff uncommitted and include the staged and unstaged state in the handoff.
 
-Use a draft PR while the change and its agent review are in progress. Hosted CI does not allocate
-runners for drafts. After the agent review approves the exact head, or the
-[Delivery steps](../../AGENTS.md#delivery) let the change skip it, the implementing agent marks
-the pull request ready, which starts CI, and hands it to the maintainer when CI passed. The
-authors of invited pull requests mark their own ready. For an external fork, the maintainer
-reviews the diff, including any workflow and build changes, before approving a run.
-Run fork validation only on standard GitHub-hosted runners with read-only credentials and no
-repository secrets.
-
-`ci / required` must actually pass for the current PR head before completing PR delivery.
-Use the same required check for maintainer and invited PRs. Choose any wider validation by
-the risk of the change, not by its author. Report checks that did not run or did not pass.
-The maintainer reviews outside patches and performs all merges; agents must not merge or
-enable auto-merge.
+Open, review and hand over the pull request in the
+[Delivery steps](../../AGENTS.md#delivery). The authors of invited pull requests mark their own
+ready. For an external fork, the maintainer reviews the diff, including any workflow and build
+changes, before approving a run. Run fork validation only on standard GitHub-hosted runners with
+read-only credentials and no repository secrets.
