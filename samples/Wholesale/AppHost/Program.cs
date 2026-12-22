@@ -1,12 +1,14 @@
 using Aspire.Hosting.ApplicationModel;
+using Gloaming.Samples.Wholesale.AppHost;
 using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
 var password = builder.AddParameter("postgres-password", secret: true);
 var postgres = builder
     .AddPostgres("postgres", password: password)
-    .WithImageTag("18.6")
-    .WithImageSHA256("e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42");
+    .WithPinnedImage(
+        "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
+    );
 if (builder.Configuration.GetValue("LocalDevelopment:UseDataVolume", true))
     postgres.WithDataVolume();
 var database = postgres.AddDatabase("wholesale", "wholesale");
@@ -69,8 +71,9 @@ if (builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", 
             builder.Configuration.GetValue("LocalDevelopment:KeycloakPort", 58081),
             adminPassword: adminPassword
         )
-        .WithImageTag("26.8.0")
-        .WithImageSHA256("27b3230fbabb8c9ff3c66c864cf09dcd8a41aca82e5100679d109ef0eeb05741")
+        .WithPinnedImage(
+            "quay.io/keycloak/keycloak:26.8.0@sha256:27b3230fbabb8c9ff3c66c864cf09dcd8a41aca82e5100679d109ef0eeb05741"
+        )
         .WithRealmImport("./Keycloak")
         .WithEnvironment("WHOLESALE_CLIENT_SECRET", clientSecret)
         .WithEnvironment("WHOLESALE_USER_PASSWORD", userPassword)

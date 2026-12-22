@@ -19,8 +19,8 @@ test("tests and repository commands pin every container image to a digest", () =
 
   // Testcontainers module builders take the image as their first argument. A generic
   // ContainerBuilder takes it there too, or names it with WithImage after an empty argument list.
-  // An Aspire resource's tag must be followed by its digest. Arguments must be literals, so that
-  // this check can read them.
+  // The Wholesale AppHost names its images with WithPinnedImage. Arguments must be literals, so
+  // that this check can read them.
   const violations: string[] = [];
   const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {
     cwd: root,
@@ -33,7 +33,7 @@ test("tests and repository commands pin every container image to a digest", () =
     );
     calls.push(
       ["new ContainerBuilder", "new\\s+ContainerBuilder(?!\\s*\\(\\s*\\))"],
-      ["WithImage", "\\.WithImage"],
+      ["WithImage", "\\.With(?:Pinned)?Image"],
     );
     for (const [call, pattern] of calls)
       for (const [, literal] of text.matchAll(
@@ -42,13 +42,6 @@ test("tests and repository commands pin every container image to a digest", () =
         if (literal === undefined)
           violations.push(`${file} ${call}: no literal image reference`);
         else references.push({ where: `${file} ${call}`, reference: literal });
-    for (const [, tag, digest] of text.matchAll(
-      /\.WithImageTag\(\s*(?:"([^"]*)"\s*\))?(?:\s*\.WithImageSHA256\(\s*"([^"]*)"\s*\))?/g,
-    ))
-      if (tag === undefined || !/^[0-9a-f]{64}$/.test(digest ?? ""))
-        violations.push(
-          `${file} WithImageTag("${tag}"): no literal tag followed by WithImageSHA256`,
-        );
   }
 
   const versions = new Map<string, Set<string>>();
