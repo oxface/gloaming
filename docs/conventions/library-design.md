@@ -70,7 +70,9 @@ references EF Core. The vendor comes last and is spelled `Postgres`, `SqlServer`
 ### Namespaces
 
 A package's root namespace is its package ID, and each namespace is declared in one assembly. A
-`using` then tells which package is needed. **Check:** review.
+`using` then tells which package is needed. **Check:**
+[`PackageDependencyTests`](../../tests/Architecture.Tests/PackageDependencyTests.cs) for the
+namespaces of public types; review for the rest.
 
 ### Authoring namespaces
 
@@ -93,8 +95,9 @@ package's row in
 
 A package without a vendor suffix has no vendor's name in a public identifier or a message, so
 that its contract holds on every database and broker. **Check:**
-[`VendorNeutralityTests`](../../tests/Architecture.Tests/VendorNeutralityTests.cs) for provider
-package names in compiled strings; review for the rest.
+[`VendorNeutralityTests`](../../tests/Architecture.Tests/VendorNeutralityTests.cs) for vendor
+words in public identifiers and provider package names in compiled strings; review for the
+rest.
 
 ### Repeated registration
 
