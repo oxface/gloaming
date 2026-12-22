@@ -349,7 +349,7 @@ public sealed class PackageDependencyTests
     // namespace under the package ID other than *Authoring could be another package's ID.
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackagePublicTypesAreInItsOwnNamespace(string package)
+    public void PublicTypes_InShippingPackage_AreInItsNamespace(string package)
     {
         string[] elsewhere = Assembly
             .Load(package)
@@ -369,7 +369,7 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
-    public void EveryOlderNamespaceExceptionStillExists()
+    public void NamespaceExceptions_ListedType_StillExists()
     {
         HashSet<string> types =
         [
