@@ -58,8 +58,10 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         // it when another step holds it, and checks it again in case it changed since it was read.
         // The inner TOP admits every row; it keeps a sort and the first check below the lock.
         //
-        // The step holds its locks for as long as the handler runs, so the hints keep SQL Server
-        // from plans that lock more. The pending index is named because the primary key starts with
+        // The step holds its locks for as long as the handler runs, so the hints exclude the plans
+        // that were seen to lock more. They don't exclude a sort, which another key order in the
+        // pending index causes: if thousands of sorted candidates are processed before the step
+        // reaches them, its locks can still end in a table lock. The pending index is named because the primary key starts with
         // the subscription too: read through that key, a backlog of thousands ended in a lock on the
         // whole table. The lock is taken through the clustered index, which always has ID 1, because
         // a lock on the primary key would make intake, which locks key ranges there, wait for the

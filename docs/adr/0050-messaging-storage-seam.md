@@ -577,7 +577,9 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   whole table. This adds the 16 bytes of the receipt to each entry of the other indexes. The step
   names the pending index, whose included columns answer the whole predicate, because a read through
   the primary key, or one that looks up each entry in the table, can escalate in the same way. It
-  runs without parallelism, because each thread would lock a delivery. The cost is that a step fails
+  runs without parallelism, because each thread would lock a delivery. The hints don't exclude a
+  sort: with another key order in the pending index, a step can still lock the whole table when
+  thousands of its candidates are processed before it reaches them. The cost is that a step fails
   when the pending index is missing or renamed, or when either index has other leading keys.
 - SQL Server keys compare under a binary collation, and `=` ignores trailing spaces, so the
   shared key rule (`MessagingStorageRules.AdmitKey`) refuses a key or failure code that ends in a
