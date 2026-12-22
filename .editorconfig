@@ -37,5 +37,9 @@ dotnet_diagnostic.CA1707.severity = none
 # Family-local tests retain the same naming rule as root tests.
 dotnet_diagnostic.CA1707.severity = none
 
+[samples/Wholesale/{IntegrationTests,SystemTests}/**.cs]
+# Wholesale tests retain the same naming rule as root tests.
+dotnet_diagnostic.CA1707.severity = none
+
 [*.md]
 trim_trailing_whitespace = false
