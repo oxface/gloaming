@@ -81,10 +81,16 @@ the exclusions, such as updating the owning package's README to describe the rem
 squash-merging, verify that this change and the move will land in the same release-facing
 commit.
 
-The filter matches directories, not individual files or commit scopes. For repository-only
-changes outside the exclusions (such as root npm tooling pins), use a non-releasing type
-such as `chore`, `ci`, `docs`, or `test`. For package changes, write release-facing subjects
-that describe what consumers need to know.
+The path filter matches directories, not individual files. The `changelog-sections` of the
+config then filter by type and scope. Only `feat`, `fix`, `perf` and `revert` are listed, and
+`feat`, `fix` and `perf` not with a non-library scope: `access`, `ci`, `hooks`, `inventory`,
+`operations`, `patterns`, `purchasing`, `release`, `repository`, `sales`, `samples`, `skill`,
+`tests`, `tooling` or `wholesale`. A breaking commit is listed whatever its type and scope. A new
+non-library scope needs its own entries. The `scope` key comes from the
+[conventional commits preset](https://github.com/conventional-changelog/conventional-changelog/tree/master/packages/conventional-changelog-conventionalcommits)
+that Release Please passes the sections to; Release Please documents only `type`, `section`
+and `hidden`. Write subjects and breaking footers by the
+[commit message rules](conventions/repository.md#commit-messages).
 
 ### Curating the notes
 

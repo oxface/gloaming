@@ -17,6 +17,19 @@ Work on topic branches and integrate through pull requests. Preserve a user's st
 snapshot; for authorized PR delivery, stage only task-owned changes in the task's isolated
 worktree and publish the topic branch to its own remote branch.
 
+## Commit messages
+
+The release notes are built from commit messages and list only library changes.
+[Commitlint](../../commitlint.config.mjs) checks their form; these rules are for review.
+
+- Work that is not a library change takes the type `ci`, `test`, `chore` or `docs`, never
+  `feat`, `fix` or `perf`. The notes also leave out the
+  [non-library scopes](../releases.md#changelog-selection).
+- Mark a commit breaking, with `!` or a `BREAKING CHANGE:` footer, only when a consumer of a
+  package must act. A marked commit is listed whatever its type and scope.
+- A breaking entry is one line that says what a consumer changes; the detail belongs in the
+  pull request.
+
 ## Validation and compatibility
 
 Run checks appropriate to the change and complete required repository checks. Explain what
