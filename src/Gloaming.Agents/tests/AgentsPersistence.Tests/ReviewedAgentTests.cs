@@ -16,7 +16,7 @@ public sealed class ReviewedAgentTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ReviewCheckpoint_WhenResumed_CarriesOnlyItsBranchAndDecidesWithoutAModelCall()
+    public async Task ResumedReview_FromASelectedCheckpoint_KeepsOnlyItsBranchAndAcceptsOrDiscardsWithoutAModelCall()
     {
         var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-" + Guid.NewGuid());
         Directory.CreateDirectory(directory);

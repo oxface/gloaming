@@ -128,7 +128,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task Save_WithNoAdmittedPartition_FailsOnlyWhenItInserts()
+    public async Task Save_WithNoAdmittedPartition_FailsOnInsertAndPassesForUnchangedRecords()
     {
         await using var services = await CoordinatedServicesAsync();
         await SeedCoordinatedAsync(services, new RecordingClient());

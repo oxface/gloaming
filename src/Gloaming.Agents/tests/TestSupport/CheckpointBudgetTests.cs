@@ -72,7 +72,7 @@ public abstract partial class PersistenceTests
     }
 
     [Fact]
-    public async Task DefaultCheckpointBudget_AtEightMiBOrOneByteOver_IsAdmittedOnlyAtEightMiB()
+    public async Task Checkpoint_AtTheDefaultBudgetOrOneByteOver_IsAdmittedOnlyAtEightMiB()
     {
         await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);

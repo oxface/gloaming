@@ -69,7 +69,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Report_WithSelectionRepetitionsAndBaseline_HoldsSelectedAttemptsAndMetricDeltas()
+    public async Task Report_WithSelectionRepetitionsAndBaseline_HoldsOnlySelectedAttemptsAndNoWrongDelta()
     {
         var suite = Suite() with
         {
@@ -108,7 +108,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task MutableInput_AcrossConcurrentAttempts_IsCreatedAfreshForEach()
+    public async Task MutableInput_AcrossAttempts_IsCreatedAfreshForEach()
     {
         var creates = 0;
         var suite = new EvaluationSuite<List<int>, int>(
@@ -260,7 +260,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task AttemptException_WithAFailureObserver_ReachesItWhileTheReportKeepsOnlyItsType()
+    public async Task TargetException_WithAFailureObserver_ReachesTheObserverAndTheReportKeepsOnlyTheType()
     {
         var failure = new InvalidOperationException("private prompt and credentials");
         var observed = new RecordingObserver();
@@ -317,7 +317,7 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
-    public async Task Run_CancelledByTheCaller_AwaitsCleanupAndReportsEveryPlannedAttemptAsCancelled()
+    public async Task Run_CancelledByTheCaller_StartsNoMoreAttemptsAwaitsCleanupAndReportsAllAsCancelled()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

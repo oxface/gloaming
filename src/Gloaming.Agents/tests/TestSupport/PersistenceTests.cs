@@ -193,7 +193,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task HistoryAndTranscript_WithToolCallsAndAReducer_KeepTheToolProtocolAndTheEntry()
+    public async Task HistoryAndTranscript_WithToolCallsOrAReducer_KeepToolMessagesAndEntryButDropReducedContext()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -268,7 +268,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Checkpoint_NestedBeyondTheReaderDepth_IsRejectedBeforeStaging()
+    public async Task Checkpoint_NestedBeyondTheReaderDepth_IsRejectedWithoutTracking()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -321,7 +321,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task StoredCheckpoints_ReadByAFreshContext_KeepOrderAndPayloadAndStayInScope()
+    public async Task StoredCheckpoints_ReadByAFreshContext_KeepOrderParentAndPayloadAndStayInScope()
     {
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
@@ -414,7 +414,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Transcript_PagedAndGivenADuplicateId_KeepsSchemaVersionsAndAddsNoEntry()
+    public async Task Transcript_PagedAndGivenADuplicateId_ReadsInAppendOrderAndTheDatabaseRejectsTheDuplicate()
     {
         var connection = await DatabaseAsync();
         Guid id = Guid.NewGuid();
@@ -523,7 +523,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
 
     [Theory]
     [MemberData(nameof(TranscriptArgumentCases))]
-    public async Task TranscriptArgument_Invalid_IsRejectedBeforeStaging(string name)
+    public async Task TranscriptArgument_Invalid_IsRejectedWithoutTracking(string name)
     {
         await using var database = Open(await DatabaseAsync());
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
