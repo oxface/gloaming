@@ -222,7 +222,7 @@ public abstract class JsonOwnershipTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task JsonDocumentDelete_ByAForeignOrOwningTenant_SucceedsOnlyForTheOwner(
+    public async Task JsonDocumentDelete_ByAForeignOrOwningTenant_IsAcceptedOnlyForTheOwner(
         bool asynchronous
     )
     {

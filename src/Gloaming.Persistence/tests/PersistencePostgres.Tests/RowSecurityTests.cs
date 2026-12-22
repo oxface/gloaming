@@ -83,7 +83,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TrackedWrites_InATransaction_SucceedUnderThePolicyAndReturnGeneratedValues(
+    public async Task TrackedWrites_InATransactionUnderRls_AffectOneRowEachAndReturnTheGeneratedRevision(
         bool asynchronous
     )
     {
