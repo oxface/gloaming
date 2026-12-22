@@ -21,7 +21,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
     );
 
     [Fact]
-    public async Task ConsumerPayloadsAreStoredAsJsonb()
+    public async Task Payload_OnTheCounterMapping_IsStoredAsJsonb()
     {
         string connection = await SeedAsync();
         await using var database = new NpgsqlConnection(connection);
@@ -34,7 +34,7 @@ public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PayloadsAdmittedAtTheDepthAndSizeBoundsProjectThroughTheCommittedFeed()
+    public async Task Payloads_AtTheDepthAndSizeLimits_ProjectThroughTheCommittedFeed()
     {
         string connection = await SeedAsync();
         await InstallJournalFeedAsync(connection);

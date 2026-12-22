@@ -12,7 +12,7 @@ public sealed class SqlServerCompetingWriterTests(SqlServerFixture sqlServer)
     // SqlClient leaves DbException.SqlState null, so only the database's own rule recognizes a
     // lost insert here (docs/compatibility.md).
     [Fact]
-    public async Task ALosingCreatorIsNotAStreamConflictWithoutAClassifier()
+    public async Task LostCreation_WithoutAClassifier_IsNotAStreamConflictOnSqlServer()
     {
         var failure = await LoseCreationAsync();
 

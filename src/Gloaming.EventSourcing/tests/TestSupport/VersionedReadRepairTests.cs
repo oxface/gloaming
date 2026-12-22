@@ -12,7 +12,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class VersionedReadRepairTests(TestDatabase provider)
 {
     [Fact]
-    public async Task AppendInvalidatesAnEarlierCapturedRepairAndFreshReplayUsesNewHead()
+    public async Task Rebuild_OvertakenByAnAppend_FailsAndAFreshRebuildUsesTheNewHead()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
@@ -48,7 +48,7 @@ public abstract class VersionedReadRepairTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OfTwoRepairsFromOneHeadTheSecondIsAStreamConflict(bool missing)
+    public async Task SecondRebuild_FromTheSameHead_IsAStreamConflict(bool missing)
     {
         var (connection, id) = await SeedAsync(provider);
         if (missing)

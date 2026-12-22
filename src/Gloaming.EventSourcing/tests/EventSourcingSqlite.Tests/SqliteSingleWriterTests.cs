@@ -13,7 +13,7 @@ public sealed class SqliteSingleWriterTests(SqliteFixture sqlite)
     : RegenerationProof(new SqliteDatabase(sqlite))
 {
     [Fact]
-    public async Task ASecondWriterCannotBeginBesideAnOpenTransaction()
+    public async Task SecondWriter_WhileATransactionIsOpen_FailsToBegin()
     {
         var (connection, _) = await SeedAsync(Provider);
         await using var holder = Open(Provider, connection);
@@ -25,7 +25,7 @@ public sealed class SqliteSingleWriterTests(SqliteFixture sqlite)
     // On a server database a repair overtakes this writer, whose save then fails. Here the repair
     // must wait, so the writer commits what it decided from the damaged state.
     [Fact]
-    public async Task AWriterThatDecidedFromDamagedStateCommitsItsDecision()
+    public async Task DecisionFromDamagedState_WhileACompetingWriterCannotBegin_IsCommitted()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
@@ -44,7 +44,7 @@ public sealed class SqliteSingleWriterTests(SqliteFixture sqlite)
     }
 
     [Fact]
-    public async Task ARegenerationCompletesUnopposed()
+    public async Task Regeneration_WhileACompetingWriterCannotBegin_CompletesOnTheFirstAttempt()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)

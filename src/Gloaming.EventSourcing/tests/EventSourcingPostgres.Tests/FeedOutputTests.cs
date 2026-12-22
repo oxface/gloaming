@@ -24,7 +24,7 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
     [InlineData("sql", "amounts")]
     [InlineData("array", "array_rows")]
     [InlineData("complex", "complex_rows")]
-    public async Task CallbackOutputCommitsWithItsCheckpointWithoutBeingReadBack(
+    public async Task ReducerOutput_StagedSavedOrSql_CommitsWithTheCheckpointWithoutBeingReadBack(
         string path,
         string table
     )
@@ -93,7 +93,10 @@ public sealed class FeedOutputTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 10)]
-    public async Task TurnSavesOnlyDetectedEditsWhenAutomaticDetectionIsOff(bool detect, int stored)
+    public async Task ReducerEdit_WithAutomaticDetectionOff_IsSavedOnlyIfDetected(
+        bool detect,
+        int stored
+    )
     {
         string connection = await SetupAsync();
         await harness.SqlAsync(

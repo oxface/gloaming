@@ -15,7 +15,7 @@ public abstract partial class AppendTests
     // An events table configured with its own payload budget: an append refuses a payload one
     // byte beyond it before anything is tracked, and appends one of exactly the budget.
     [Fact]
-    public async Task AnEventsTableWithItsOwnBudgetRefusesOneByteBeyondIt()
+    public async Task PayloadBudget_SetForTheEventsTable_AdmitsItExactlyAndRejectsOneByteOver()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ModelBuilder().ConfigureEventSourcingStorage<EventStreamRecord, BudgetedEnvelope>(

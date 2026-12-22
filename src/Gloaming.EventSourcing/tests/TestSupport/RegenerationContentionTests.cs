@@ -14,7 +14,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     : RegenerationProof(provider)
 {
     [Fact]
-    public async Task ScopeFactoryInitializesBeforeNativeResolutionInEveryFreshAttempt()
+    public async Task ScopeInitialization_OnEveryAttempt_RunsInAFreshScopeBeforeTheContextIsResolved()
     {
         var (connection, id) = await SeedAsync(Provider);
         int writes = 0;
@@ -58,9 +58,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RealConcurrencyEntriesFromAnotherContextAreNotRegenerationConflicts(
-        bool duringSave
-    )
+    public async Task ConcurrencyFailure_FromAnotherContext_IsThrownWithoutRetry(bool duringSave)
     {
         var (connection, id) = await SeedAsync(Provider);
         async Task UnrelatedConflict()
@@ -107,7 +105,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task CancellationDuringRetryDelayStartsNoNewScope()
+    public async Task Cancellation_DuringTheRetryDelay_StartsNoNewAttempt()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)
@@ -168,7 +166,9 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ACleanupFailureEndsTheRetriesOfALostRace(bool cleanupFails)
+    public async Task LostRace_WithOrWithoutACleanupFailure_IsRetriedOnlyWithoutOne(
+        bool cleanupFails
+    )
     {
         var (connection, id) = await SeedAsync(Provider);
         int writes = 0;
@@ -207,7 +207,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     // The losing attempt ends without observing the token. Cancellation is still thrown, after a
     // cleanup whose own failure stays secondary.
     [Fact]
-    public async Task CancellationBeforeAConflictIsThrownAfterCleanup()
+    public async Task Cancellation_BeforeAConflictOutcome_IsThrownInsteadOfIt()
     {
         var (connection, id) = await SeedAsync(Provider);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -237,7 +237,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ContentionOnEveryAttemptExhaustsTheBudgetAsConflict()
+    public async Task Contention_OnEveryAttempt_ReturnsConflictWithNothingRepaired()
     {
         var (connection, id) = await SeedAsync(Provider);
         var native = new SaveObservation(Isolation)
@@ -259,7 +259,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task ALostInsertOfMissingStateIsAConflictThatRetries()
+    public async Task LostInsertOfMissingState_WithTheDatabaseClassifier_IsRetriedAndCompletes()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, DeleteStateSql(Provider));

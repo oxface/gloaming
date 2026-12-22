@@ -13,7 +13,7 @@ public abstract class ChangeDetectionTests(TestDatabase provider)
     [InlineData("append", false)]
     [InlineData("rebuild", true)]
     [InlineData("rebuild", false)]
-    public async Task WritesSaveTheirHeaderWithOrWithoutAutomaticDetection(
+    public async Task StreamHeader_OnAppendOrRebuild_IsSavedWithOrWithoutAutomaticDetection(
         string save,
         bool autoDetect
     )

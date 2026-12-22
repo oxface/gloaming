@@ -17,7 +17,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
 
     [Fact]
-    public async Task TwoIndependentReducersCommitRowsAndProgressAndResumeWithoutDuplicates()
+    public async Task TwoReducers_OnRepeatedTurns_ApplyEventsOnceAndAChangedDefinitionIsRejected()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -52,7 +52,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [InlineData("poison")]
     [InlineData("save")]
     [InlineData("constraint")]
-    public async Task CallbackFailuresRollBackTheTurnAndPermitFreshRecovery(string failure)
+    public async Task ReducerOrSaveFailure_InATurn_RollsBackItAndTheNextTurnApplies(string failure)
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -130,7 +130,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [InlineData("rollback")]
     [InlineData("dispose")]
     [InlineData("close")]
-    public async Task CallbackThatEndsTheNativeTransactionFailsTheTurnWithTheGuardMessage(
+    public async Task Turn_WhenItsReducerEndsTheTransactionOrClosesTheConnection_IsRejected(
         string ending
     )
     {
@@ -178,7 +178,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task CancellationIsThrownAndRollsBackItsOwnTurn()
+    public async Task TurnOrActivation_WhenCancelled_ThrowsAndLeavesTheEventsForTheNextTurn()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -222,7 +222,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task NewGenerationCatchesLiveAppendsAndCutoverUsesExpectedPointerAndCaughtUpFence()
+    public async Task Activation_OfANewGeneration_RequiresTheExpectedPointerAndACaughtUpCheckpoint()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -249,7 +249,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData(" ", "v1")]
     [InlineData("ledger", "")]
-    public async Task AnInvalidActivationIdentityIsRefused(string name, string generation)
+    public async Task ActivationIdentity_WithABlankNameOrGeneration_IsRejected(
+        string name,
+        string generation
+    )
     {
         string connection = await harness.CreateAsync();
         await using var services = harness.Services(connection);
@@ -261,7 +264,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     // A generation abandoned after a partial backfill keeps its rows under its own name; a fresh
     // generation backfills from Start, and a reader that joins the active pointer sees only it.
     [Fact]
-    public async Task AnAbandonedPartialBackfillLeavesNoRowsInAFreshActiveGeneration()
+    public async Task ActiveGeneration_AfterAnAbandonedPartialBackfill_HoldsOnlyItsOwnTotal()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -295,7 +298,9 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ProjectionCommitUncertaintyCanBeInspectedBeforeResuming(bool committed)
+    public async Task TurnCommit_WhenUnconfirmed_IsInspectedAsCommittedOrNotBeforeResuming(
+        bool committed
+    )
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -393,7 +398,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task NativeCheckpointFailureAfterProjectionSaveRollsBackBothAndFreshRecoveryWorks()
+    public async Task CheckpointAdvance_RefusedByTheDatabase_RollsBackTheOutputAndCanBeRerun()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -432,7 +437,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CleanupFailurePreservesAcknowledgedCommitOrOriginalFailureAndDiscardsContext(
+    public async Task CleanupFailure_AfterAnAppliedOrFailedTurn_KeepsThatOutcomeAndDisposesTheContext(
         bool apply
     )
     {
@@ -492,7 +497,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActivationCommitUncertaintyCanBeInspectedWhileAnAppendHoldsTheHead(
+    public async Task ActivationCommit_WhenUnconfirmed_IsInspectedWhileAnAppendIsStillOpen(
         bool committed
     )
     {
@@ -567,7 +572,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task IdleTurnsWriteAndCommitNothing(bool facts)
+    public async Task IdleTurn_WithOrWithoutEarlierEvents_ReturnsNoWorkWithoutCommitting(bool facts)
     {
         string connection = await harness.CreateAsync();
         if (facts)
@@ -599,7 +604,9 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     [Theory]
     [InlineData("suppress")]
     [InlineData("detach")]
-    public async Task SuppressedProjectionSaveCannotAdvanceCheckpoint(string omission)
+    public async Task Turn_WhenItsSaveLeavesWritesUnsavedOrDetached_IsRejectedWithoutAdvancing(
+        string omission
+    )
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -634,7 +641,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     }
 
     [Fact]
-    public async Task NativeProjectionDeletionCommitsWithItsCheckpoint()
+    public async Task ProjectionDeletion_SavedOrSuppressed_AdvancesTheCheckpointOnlyWhenSaved()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
@@ -667,7 +674,7 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     // Without EF, a turn and an activation run on the caller's transaction: the reducer writes on
     // it, and only the caller's commit keeps the output, the checkpoint and the pointer.
     [Fact]
-    public async Task TurnsAndActivationRunOnTheCallersTransaction()
+    public async Task TurnAndActivation_OnTheCallerTransaction_RollBackWithIt()
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);

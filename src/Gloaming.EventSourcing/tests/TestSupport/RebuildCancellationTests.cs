@@ -12,7 +12,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class RebuildCancellationTests(TestDatabase provider)
 {
     [Fact]
-    public async Task CancellingAnExecutingReplacementRollsBackForFreshRecovery()
+    public async Task Rebuild_CancelledWhileWaitingOnTheServer_FailsAndCanBeRerunAfterRollback()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateSql(provider, """{"Amount":99}"""));
