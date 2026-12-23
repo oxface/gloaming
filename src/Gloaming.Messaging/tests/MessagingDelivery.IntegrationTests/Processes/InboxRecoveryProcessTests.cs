@@ -81,7 +81,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
     }
 
     [Fact]
-    public async Task ReceiveWorker_WhenTheDatabaseRejectsIntake_ExitsWithOneAndLeavesTheDeliveryOnTheQueue()
+    public async Task ReceiveWorker_WhenTheDatabaseRefusesIntake_ExitsWithOneAndLeavesTheDeliveryOnTheQueue()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
