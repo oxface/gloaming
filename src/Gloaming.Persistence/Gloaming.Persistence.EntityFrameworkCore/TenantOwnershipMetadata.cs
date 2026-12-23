@@ -26,8 +26,20 @@ internal static class TenantOwnershipMetadata
         string detail
     ) => new(TenantOwnershipFailure.InvalidConfiguration, entity.Name, property, detail);
 
+    // The constant's type decides, because the filter's own constant holds no context instance.
     internal static bool IsContextMember(Expression expression) =>
-        expression is MemberExpression { Expression: ConstantExpression { Value: DbContext } };
+        expression is MemberExpression { Expression: ConstantExpression context }
+        && context.Type.IsAssignableTo(typeof(DbContext));
+
+    // EF reads a filter's context member from the querying context when that is of the constant's
+    // type, and from the constant's value otherwise. A null value makes EF refuse the query of
+    // any other context type, instead of filtering by the tenant of the context that built the
+    // model.
+    internal static Expression WithoutContextInstance(Expression contextMember)
+    {
+        var member = (MemberExpression)contextMember;
+        return member.Update(Expression.Constant(null, member.Expression!.Type));
+    }
 
     internal static void ValidateTable(IReadOnlyEntityType entity, string property)
     {

@@ -137,7 +137,10 @@ public static class TenantOwnershipExtensions
             .ValueGeneratedNever()
             .Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Save);
         var predicate = Expression.Lambda<Func<TEntity, bool>>(
-            Expression.Equal(tenantProperty.Body, requiredTenant.Body),
+            Expression.Equal(
+                tenantProperty.Body,
+                TenantOwnershipMetadata.WithoutContextInstance(requiredTenant.Body)
+            ),
             tenantProperty.Parameters
         );
         entity.HasQueryFilter(filterName, predicate);
@@ -158,10 +161,10 @@ public static class TenantOwnershipExtensions
     /// parameter, such as <c>context =&gt; context.RequiredTenant</c>.
     /// </summary>
     /// <remarks>
-    /// The filter reads the member from <paramref name="context"/>, the instance whose model is
-    /// being built, exactly as a key expression in <c>OnModelCreating</c> reads it from
-    /// <c>this</c>. Native EF replaces that instance with the querying context when it
-    /// parameterizes the filter, so a cached model never reads the first context's tenant.
+    /// The filter reads the member from the querying context, which must be a
+    /// <typeparamref name="TContext"/>, exactly as with a key expression in
+    /// <c>OnModelCreating</c>. It doesn't keep <paramref name="context"/>, the instance whose
+    /// model is being built, so a cached model never reads the first context's tenant.
     /// Other key expressions, such as a captured value or a chained or computed member, are
     /// rejected as for the other overload.
     /// </remarks>
