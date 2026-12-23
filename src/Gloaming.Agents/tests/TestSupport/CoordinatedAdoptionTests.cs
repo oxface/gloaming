@@ -18,19 +18,6 @@ public abstract partial class PersistenceTests
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
 
-    // The partition rule itself (modify, delete, foreign insert, key bounds) is proven without a
-    // database in PartitionedRecordsTests, and the coordinator's two save paths in
-    // DatabaseBehaviourTests. Here each registration only has to wire its own record type.
-    public static TheoryData<string, bool> CoordinatedRejections()
-    {
-        var data = new TheoryData<string, bool>();
-        foreach (string record in Records)
-        foreach (bool foreignInsert in new[] { false, true })
-            data.Add(record, foreignInsert);
-
-        return data;
-    }
-
     [Fact]
     public async Task Stores_WithTheSaveGuardRegistered_AppendAndRestore()
     {
@@ -74,10 +61,13 @@ public abstract partial class PersistenceTests
         Assert.Equal(2, await database.Set<AgentHistorySnapshot>().CountAsync(Token));
     }
 
+    // The partition rule is proven without a database in PartitionedRecordsTests, the
+    // coordinator's two save paths in DatabaseBehaviourTests and each mapping's demand for the
+    // guard in RecordMappingTests. One record type shows the registered guard at work.
     [Theory]
-    [MemberData(nameof(CoordinatedRejections))]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task RetainedDeleteOrForeignInsert_OnSave_IsRejectedBeforeAnyWrite(
-        string record,
         bool foreignInsert
     )
     {
@@ -87,9 +77,9 @@ public abstract partial class PersistenceTests
         var database = scope.ServiceProvider.GetRequiredService<CoordinatedContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         if (foreignInsert)
-            database.Add(Record(record, "foreign"));
+            database.Add(Record("entry", "foreign"));
         else
-            database.Entry(await RetainedAsync(database, record)).State = EntityState.Deleted;
+            database.Entry(await RetainedAsync(database, "entry")).State = EntityState.Deleted;
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             database.SaveChangesAsync(Token)
@@ -102,31 +92,8 @@ public abstract partial class PersistenceTests
             failure.Message
         );
         // Read in the same transaction: a delete or insert that had run would be visible here.
-        Assert.Equal(1, await CountAsync(database, record));
-        Assert.Equal(0, await CountAsync(database, record, "foreign"));
-    }
-
-    [Fact]
-    public async Task Save_WithoutTheSaveGuardRegistration_IsRejectedSyncAndAsync()
-    {
-        await using var services = await CoordinatedServicesAsync(register: false);
-        string expected =
-            $"Register the 'partitioned-records' capability for {nameof(CoordinatedContext)} with services.AddPartitionedRecordsValidation.";
-        foreach (bool synchronous in new[] { false, true })
-        {
-            // Each save path gets its own scope, so it starts from an unsaved context.
-            await using var scope = services.CreateAsyncScope();
-            var database = scope.ServiceProvider.GetRequiredService<CoordinatedContext>();
-            database.Add(Record("entry", "demo"));
-
-            var failure = synchronous
-                ? Assert.Throws<InvalidOperationException>(() => database.SaveChanges())
-                : await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    database.SaveChangesAsync(Token)
-                );
-
-            Assert.Equal(expected, failure.Message);
-        }
+        Assert.Equal(1, await CountAsync(database, "entry"));
+        Assert.Equal(0, await CountAsync(database, "entry", "foreign"));
     }
 
     [Fact]
@@ -445,7 +412,7 @@ public abstract partial class PersistenceTests
             );
     }
 
-    private async Task<ServiceProvider> CoordinatedServicesAsync(bool register = true)
+    private async Task<ServiceProvider> CoordinatedServicesAsync()
     {
         string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
@@ -453,19 +420,12 @@ public abstract partial class PersistenceTests
         // Also registers the scoped context itself. The scoped factory gives the stores' contexts the
         // operation's admitted partition.
         services.AddDbContextFactory<CoordinatedContext>(
-            (capabilities, options) =>
-            {
-                provider.Use(options, connection);
-                // Without the registration only this call installs the save coordinator.
-                if (!register)
-                    options.ConfigureGloamingCapabilities<CoordinatedContext>(capabilities);
-            },
+            options => provider.Use(options, connection),
             ServiceLifetime.Scoped
         );
-        if (register)
-            services.AddPartitionedRecordsValidation<CoordinatedContext>(database =>
-                database.Partition
-            );
+        services.AddPartitionedRecordsValidation<CoordinatedContext>(database =>
+            database.Partition
+        );
 
         var built = services.BuildServiceProvider(validateScopes: true);
         try
