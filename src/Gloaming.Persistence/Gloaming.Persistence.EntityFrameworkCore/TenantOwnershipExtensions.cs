@@ -147,10 +147,6 @@ public static class TenantOwnershipExtensions
         );
         entity.HasAnnotation(TenantOwnershipMetadata.PropertyAnnotation, member.Name);
         entity.HasAnnotation(TenantOwnershipMetadata.FilterAnnotation, filterName);
-        entity.HasAnnotation(
-            TenantOwnershipMetadata.ContextMemberAnnotation,
-            TenantOwnershipMetadata.MemberIdentity(((MemberExpression)requiredTenant.Body).Member)
-        );
         return entity;
     }
 

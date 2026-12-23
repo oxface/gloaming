@@ -19,36 +19,12 @@ internal static class TenantOwnershipMetadata
     internal const string Capability = "tenant-ownership";
     internal const string PropertyAnnotation = "Gloaming:TenantOwnershipProperty";
     internal const string FilterAnnotation = "Gloaming:TenantOwnershipFilter";
-    internal const string ContextMemberAnnotation = "Gloaming:TenantContextMember";
 
     internal static TenantOwnershipException Invalid(
         IReadOnlyEntityType entity,
         string? property,
         string detail
     ) => new(TenantOwnershipFailure.InvalidConfiguration, entity.Name, property, detail);
-
-    // The declaring type's namespace-qualified name and the member name, without any assembly
-    // name or version, so the annotation EF writes into the consumer's snapshots and designers
-    // stays the same across assembly versions. Type.FullName assembly-qualifies the type
-    // arguments of a generic type, so those are named the same way, recursively. The value is
-    // compared only within one model.
-    internal static string MemberIdentity(MemberInfo member) =>
-        $"{(member.DeclaringType is { } type ? TypeIdentity(type) : null)}|{member.Name}";
-
-    private static string TypeIdentity(Type type)
-    {
-        if (type.IsArray)
-        {
-            string rank = new(',', type.GetArrayRank() - 1);
-            return $"{TypeIdentity(type.GetElementType()!)}[{rank}]";
-        }
-
-        if (!type.IsConstructedGenericType)
-            return type.FullName ?? type.Name;
-
-        string arguments = string.Join(',', type.GenericTypeArguments.Select(TypeIdentity));
-        return $"{type.GetGenericTypeDefinition().FullName}[{arguments}]";
-    }
 
     internal static bool IsContextMember(Expression expression) =>
         expression is MemberExpression { Expression: ConstantExpression { Value: DbContext } };
@@ -120,14 +96,12 @@ internal static class TenantOwnershipMetadata
             || left.Member != property.PropertyInfo
             || right.Type != property.ClrType
             || !IsContextMember(right)
-            || MemberIdentity(right.Member)
-                != entity.FindAnnotation(ContextMemberAnnotation)?.Value as string
         )
         {
             throw Invalid(
                 entity,
                 propertyName,
-                "The configured ownership filter was removed or replaced."
+                "The ownership filter was removed or doesn't compare the owner with a member of the DbContext instance."
             );
         }
 

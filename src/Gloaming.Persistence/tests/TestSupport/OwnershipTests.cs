@@ -156,6 +156,26 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Equal(0, context.OtherReads);
     }
 
+    // The consumer may replace the named filter with one that compares another context member.
+    // Reads and the save guard then both use that member, so they can't disagree.
+    [Fact]
+    public void ReplacedOwnershipFilter_ComparingAnotherContextMember_GovernsReadsAndTheSaveGuard()
+    {
+        using var context = new ReplacedMemberContext(Options(), Alpha, Beta);
+        string query = context.Set<AccountReference>().ToQueryString();
+        Assert.Contains(Beta.ToString(), query, StringComparison.Ordinal);
+        Assert.DoesNotContain(Alpha.ToString(), query, StringComparison.Ordinal);
+
+        context.Add(Row(Beta));
+        context.ValidateDetectedTenantChanges();
+
+        context.Add(Row(Alpha));
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            context.ValidateDetectedTenantChanges()
+        );
+        Assert.Equal(TenantOwnershipFailure.ForeignOwner, failure.Reason);
+    }
+
     // Each ownership property is checked against its own filter's member, with its own key type.
     [Fact]
     public void OwnersOfDifferentKeyTypes_InOneContext_AreEachCheckedAgainstTheirOwnFilter()
@@ -358,35 +378,6 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Equal("context", failure.ParamName);
     }
 
-    // EF writes the context member annotation into the consumer's snapshots and designers. A
-    // member declared on a generic base context names the type arguments by their full names,
-    // without an assembly name or version, and still tells instantiations apart.
-    [Fact]
-    public void ContextMember_OnAGenericBase_IsNamedWithoutAssemblyVersions()
-    {
-        const string declaringType =
-            "Gloaming.Persistence.TestSupport.OwnershipTests+ModuleContext`1";
-        const string marker = "Gloaming.Persistence.TestSupport.OwnershipTests+Marker";
-        using var plain = new MarkerModuleContext(Options(), Alpha);
-        using var nested = new NestedModuleContext(Options(), Alpha);
-
-        Assert.Equal($"{declaringType}[{marker}]|Partition", ContextMember(plain));
-        Assert.Equal(
-            $"{declaringType}[System.Collections.Generic.Dictionary`2[System.String,"
-                + $"System.Collections.Generic.List`1[{marker}][,]]]|Partition",
-            ContextMember(nested)
-        );
-
-        nested.Accounts.Add(Row(Alpha));
-        nested.ValidateDetectedTenantChanges();
-    }
-
-    private static string? ContextMember(DbContext context) =>
-        context
-            .Model.FindEntityType(typeof(AccountReference))!
-            .FindAnnotation("Gloaming:TenantContextMember")
-            ?.Value as string;
-
     private static void AssertRejectedKey(
         CustomizedContext context,
         Expression<Func<CustomizedContext, Guid>> requiredTenant
@@ -468,38 +459,6 @@ public abstract class OwnershipTests(TestDatabase provider)
         }
     }
 
-    private sealed class Marker;
-
-    private abstract class ModuleContext<TMarker>(DbContextOptions options, Guid partition)
-        : DbContext(options)
-    {
-        public DbSet<AccountReference> Accounts => Set<AccountReference>();
-        public Guid Partition => partition;
-
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            var account = modelBuilder.Entity<AccountReference>();
-            account.ToTable("accounts", "custom_workspace");
-            account.HasKey(row => row.Id);
-            account.Property(row => row.Id).ValueGeneratedNever();
-            account.HasTenantOwnership(row => row.WorkspaceKey, () => Partition, "Partition");
-        }
-    }
-
-    private sealed class MarkerModuleContext(DbContextOptions options, Guid partition)
-        : ModuleContext<Marker>(options, partition);
-
-    private sealed class NestedModuleContext(DbContextOptions options, Guid partition)
-        : ModuleContext<Dictionary<string, List<Marker>[,]>>(options, partition)
-    {
-        private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<NestedModuleContext>()
-            .BuildServiceProvider();
-
-        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<NestedModuleContext>(Capabilities);
-    }
-
     // The filter reads the workspace; a registration taking the tenant as a delegate could have
     // named Other instead, which the guard must never read.
     private sealed class SecondSourceContext(DbContextOptions options, Guid workspace, Guid other)
@@ -534,6 +493,35 @@ public abstract class OwnershipTests(TestDatabase provider)
             account.HasKey(row => row.Id);
             account.Property(row => row.Id).ValueGeneratedNever();
             account.HasTenantOwnership(row => row.WorkspaceKey, () => Workspace, "Workspace");
+        }
+    }
+
+    // Ownership is declared with Configured; the replacing filter reads Replacement.
+    private sealed class ReplacedMemberContext(
+        DbContextOptions options,
+        Guid configured,
+        Guid replacement
+    ) : DbContext(options)
+    {
+        private static readonly ServiceProvider Capabilities = new ServiceCollection()
+            .AddTenantOwnershipValidation<ReplacedMemberContext>()
+            .BuildServiceProvider();
+
+        private Guid Configured => configured;
+
+        private Guid Replacement => replacement;
+
+        protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
+            optionsBuilder.ConfigureGloamingCapabilities<ReplacedMemberContext>(Capabilities);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            var account = modelBuilder.Entity<AccountReference>();
+            account.ToTable("accounts", "custom_workspace");
+            account.HasKey(row => row.Id);
+            account.Property(row => row.Id).ValueGeneratedNever();
+            account.HasTenantOwnership(row => row.WorkspaceKey, () => Configured, "Workspace");
+            account.HasQueryFilter("Workspace", row => row.WorkspaceKey == Replacement);
         }
     }
 

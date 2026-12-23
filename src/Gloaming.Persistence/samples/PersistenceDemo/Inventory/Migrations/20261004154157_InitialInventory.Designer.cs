@@ -58,11 +58,7 @@ namespace Gloaming.Samples.PersistenceDemo.Inventory.Migrations
 
                 b.ToTable("stock_reference", "inventory");
 
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.PersistenceDemo.Inventory.InventoryDbContext|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             });
 #pragma warning restore 612, 618

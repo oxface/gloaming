@@ -114,8 +114,10 @@ property on the entity, outside all complex values. Complex-only edits retain or
 detection, ownership validation and native concurrency predicates.
 Ownership conversion, inheritance, owned entity mappings, multiple entity types sharing a table,
 entity splitting and view mappings are excluded. Registration and save validation reject the
-exercised unsupported configurations. Named-filter replacement, disabled tokens, generated
-ownership and ignored insert ownership are rejected at the context's first save.
+exercised unsupported configurations. A removed ownership filter, disabled tokens, generated
+ownership and ignored insert ownership are rejected at the context's first save. So is a named
+filter replaced by one that doesn't compare the owner with a member of the DbContext instance; if
+the replacement compares another member, reads and the save guard both use that member.
 
 Each ownership property is validated with its own CLR type against its own filter's member, so
 one context may mix `string` and `Guid` ownership. A second registration for the same context is
@@ -311,8 +313,8 @@ foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
   `HasTenantOwnership` and save validation apply the same rule. Check the completed model:
   configuration after the declaration can change the result.
 
-The ownership filter name and the context member are internal annotations, not provider
-metadata. A provider builds its own predicate from the property and its own tenant setting.
+The ownership filter name is an internal annotation, not provider metadata. A provider builds
+its own predicate from the property and its own tenant setting.
 
 RLS does not enforce within-tenant permissions or contain a credential holder who can forge the
 custom tenant setting.
