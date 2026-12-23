@@ -24,6 +24,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     [InlineData("null-payload")]
     [InlineData("name")]
     [InlineData("aggregate-version")]
+    [InlineData("expected-version")]
     [InlineData("null-fact")]
     [InlineData("cancelled")]
     public async Task FailedAppend_ForBadInputOrCancellation_TracksNothing(string fault)
@@ -40,6 +41,8 @@ public abstract partial class AppendTests(TestDatabase provider)
         aggregate.Version += aggregate.Facts.Length;
         if (fault == "aggregate-version")
             aggregate.Version++;
+        if (fault == "expected-version")
+            aggregate.ExpectedVersion++;
         if (fault == "null-fact")
             aggregate.Facts[1] = null!;
         using var cancelled = new CancellationTokenSource();
@@ -50,7 +53,7 @@ public abstract partial class AppendTests(TestDatabase provider)
             await Assert.ThrowsAsync<OperationCanceledException>(append);
         else if (fault == "later-encoder")
             Assert.Same(mapping.Failure, await Assert.ThrowsAsync<InvalidDataException>(append));
-        else if (fault is "empty" or "reused-row" or "aggregate-version")
+        else if (fault is "empty" or "reused-row" or "aggregate-version" or "expected-version")
             await Assert.ThrowsAsync<InvalidOperationException>(append);
         else
             await Assert.ThrowsAnyAsync<ArgumentException>(append);
@@ -336,7 +339,7 @@ public abstract partial class AppendTests(TestDatabase provider)
     protected sealed class AggregateProposal : IEventSourcedAggregate<AmountFact>
     {
         public Guid Id { get; set; }
-        public long ExpectedVersion { get; init; }
+        public long ExpectedVersion { get; set; }
         public long Version { get; set; }
 
         public AmountFact[] Facts { get; set; } = [];

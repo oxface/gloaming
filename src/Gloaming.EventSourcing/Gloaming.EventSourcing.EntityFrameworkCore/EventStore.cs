@@ -154,6 +154,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 loaded.Expectation is > 0 ? loaded.Expectation.Value : aggregate.ExpectedVersion,
                 null
             );
+        if (
+            loaded.Aggregate is not null
+            && aggregate.ExpectedVersion != loaded.ObservedStream.Version
+        )
+            throw new InvalidOperationException(
+                "The aggregate must keep the expected version it was loaded with."
+            );
         if (aggregate.PendingEvents.Count == 0)
             throw new InvalidOperationException(
                 "Append requires accepted facts; an empty decision needs no append."
