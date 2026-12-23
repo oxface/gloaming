@@ -177,6 +177,17 @@ parameter declarations.
   ([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state, and the
   `DELETE` removes them. It reads without `READPAST`, so it can wait for rows other transactions
   lock.
+- **Expect error 1205 beside retention and `RetryAsync`, and retry.** Retention deletes a row before
+  its primary key entry, and `RetryAsync` changes a row before its entry in `ix_dead_letters`. An
+  operation that locks the same two in the other order can deadlock with them. SQL Server then ends
+  one of the two and rolls its transaction back, so nothing is half done; run it again with your own
+  policy. Tests outside the suite produced each case:
+
+  | One side | The other side, on the same row | `READ_COMMITTED_SNAPSHOT` |
+  | --- | --- | --- |
+  | Inbox retention | `RetryAsync` with a stale receipt or revision | On or off |
+  | Inbox retention | Intake of a duplicate, or inbox `GetAsync` | Off |
+  | `RetryAsync`, inbox or outbox | `ListAsync` of the same role | Off |
 
 ## Differences from PostgreSQL
 
