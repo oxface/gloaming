@@ -143,7 +143,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // Names are quoted, never folded: a schema and table that need quoting work end to end and
     // stay distinct from the default inbox.
     [Fact]
-    public async Task QuotedIdentifiers_WithCaseAndPunctuation_WorkThroughIntakeProcessingAndRetention()
+    public async Task UnusualIdentifiers_InTheInboxTableName_AreAcceptedFromIntakeThroughRetention()
     {
         string connection = await DatabaseAsync(postgres);
         var table = new StorageTable("Mixed \"Schema\"", "Inbox.Table");

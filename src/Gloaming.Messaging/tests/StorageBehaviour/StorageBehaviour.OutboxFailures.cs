@@ -156,7 +156,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task OutboxCompletion_RefusedByTheDatabaseAfterPublication_RepeatsTheRetainedEnvelope()
+    public async Task Publication_WhoseCompletionTheDatabaseRefuses_IsRepeatedWithTheSameIdAndPayload()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -218,7 +218,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData("null")]
     [InlineData("delay")]
     [InlineData("code")]
-    public async Task OutboxFailure_PolicyGivesNoRecordableDecision_KeepsBothErrorsAndCommittedClaim(
+    public async Task OutboxFailure_PolicyGivesNoRecordableDecision_KeepsBothErrorsAndTheCommittedClaim(
         string fault
     )
     {

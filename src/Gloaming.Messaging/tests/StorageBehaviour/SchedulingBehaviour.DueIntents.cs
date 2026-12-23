@@ -240,7 +240,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // Each operation writes at once, so nothing but the caller's transaction decides whether it
     // lasts.
     [Fact]
-    public async Task DueIntentWrites_StagingReleaseAndSuppression_RollBackWithTheCallerTransaction()
+    public async Task StagingReleaseAndSuppression_BeforeACallerRollback_RollBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();

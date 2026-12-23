@@ -324,7 +324,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     // outcome: the step completes the delivery with the write. Only EfInboxHandler refuses to
     // save after cancellation, so only its step rolls back.
     [Fact]
-    public async Task InboxStep_WhenAPlainHandlerReturnsAfterCancellation_CompletesWithItsWrite()
+    public async Task ProcessingStep_WhenAPlainHandlerReturnsAfterCancellation_CompletesWithItsWrite()
     {
         await using var harness = await HarnessAsync();
         var incoming = Incoming();

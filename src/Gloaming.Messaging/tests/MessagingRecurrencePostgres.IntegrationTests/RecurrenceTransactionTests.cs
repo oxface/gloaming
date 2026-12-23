@@ -180,7 +180,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Planning_CancelledWhileWaitingForAnotherPlanner_IsCancelledAndCanBeRepeated()
+    public async Task Planning_CancelledWhileWaitingForAnotherPlanner_ThrowsAndCanBeRepeated()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);

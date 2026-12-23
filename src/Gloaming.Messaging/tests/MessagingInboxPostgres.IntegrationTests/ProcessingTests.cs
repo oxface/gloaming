@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class ProcessingTests(PostgreSqlFixture fixture)
 {
     [Fact]
-    public async Task InboxStep_WithAReply_CommitsTheHandlersWriteTheReplyAndTheCompletion()
+    public async Task ProcessingStep_WithAReply_CommitsTheHandlersWriteTheReplyAndTheCompletion()
     {
         string connection = await DatabaseAsync(fixture);
         var scenario = new HandlerScenario { Reply = true };
@@ -32,7 +32,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     [InlineData("handler")]
     [InlineData("save")]
     [InlineData("completion")]
-    public async Task InboxStep_FailingInHandlerSaveOrCompletion_RollsBackAndDefersWithoutBlockingOthers(
+    public async Task ProcessingStep_FailingInHandlerSaveOrCompletion_RollsBackAndDefersWithoutBlockingOthers(
         string fault
     )
     {
@@ -102,7 +102,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     // PostgreSQL. The statement is cancelled and the step's transaction rolls back without a
     // failure.
     [Fact]
-    public async Task InboxStep_CancelledDuringABlockedSave_RollsBackUncharged()
+    public async Task ProcessingStep_CancelledDuringABlockedSave_RollsBackUncharged()
     {
         string connection = await DatabaseAsync(fixture);
         await SqlAsync(
@@ -146,7 +146,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task InboxStep_WhenAnEfHandlerReturnsAfterCancellation_RollsBackWithoutSavingAgain()
+    public async Task ProcessingStep_WhenAnEfHandlerReturnsAfterCancellation_RollsBackWithoutSavingAgain()
     {
         string connection = await DatabaseAsync(fixture);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -193,7 +193,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task InboxStep_EfHandlerEndsTheTransaction_FailsAccountingAndStaysUncharged(
+    public async Task ProcessingStep_EfHandlerEndsTheTransaction_FailsAccountingAndStaysUncharged(
         bool commit
     )
     {

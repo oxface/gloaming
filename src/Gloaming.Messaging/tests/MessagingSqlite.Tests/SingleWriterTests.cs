@@ -35,7 +35,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
     // delivery stays exclusive while the handler runs and every other writer waits. Without it the
     // competing write commits and the step's later write must upgrade a stale read.
     [Fact]
-    public async Task InboxStep_WhileItsHandlerRuns_BlocksAnotherWriter()
+    public async Task ProcessingStep_WhileItsHandlerRuns_BlocksAnotherWriter()
     {
         await ReceiveAsync(Incoming());
         var caller = await OpenAsync();

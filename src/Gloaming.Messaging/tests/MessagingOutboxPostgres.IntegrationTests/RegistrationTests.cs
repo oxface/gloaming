@@ -254,7 +254,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Dispatch_WithAProducerOrAmbientTransaction_IsRejectedBeforePublication()
+    public async Task Dispatch_WithACallerOrAmbientTransaction_IsRejectedBeforePublication()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);

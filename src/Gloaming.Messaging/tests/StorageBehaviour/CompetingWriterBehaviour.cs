@@ -98,7 +98,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task InboxStep_BesideAStepHoldingADelivery_SkipsItAndTakesTheNext()
+    public async Task ProcessingStep_BesideAStepHoldingADelivery_SkipsItAndTakesTheNext()
     {
         await using var harness = await HarnessAsync();
         var held = Incoming();
@@ -177,7 +177,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     // range up to the next identity, so the held identity's only neighbours are "order", which is
     // stored beside the open step and sorts just before it, and identities that sort after it.
     [Fact]
-    public async Task OtherOperations_BesideAnOpenInboxStep_CompleteWithoutWaiting()
+    public async Task InboxOperations_BesideAnOpenProcessingStep_CompleteWithoutWaiting()
     {
         const string after = "payments";
         await using var harness = await HarnessAsync();
@@ -294,7 +294,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Intake_IdentityOfAnOpenIntake_FollowsItsCommitOrTakesOverItsRollback(
+    public async Task Intake_IdentityOfAnOpenIntake_FollowsItsCommitOrQueuesAfterItsRollback(
         bool firstCommits
     )
     {

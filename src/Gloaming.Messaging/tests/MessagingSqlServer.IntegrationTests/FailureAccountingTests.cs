@@ -10,7 +10,7 @@ public sealed class FailureAccountingTests(SqlServerFixture sqlServer) : SqlServ
     // Documented limit: an error that SQL Server ends the whole transaction for leaves no savepoint,
     // so the failure is not charged and the delivery stays pending for the next step.
     [Fact]
-    public async Task InboxStep_WhenAHandlerErrorEndsTheTransaction_LeavesDeliveryPendingAndUncharged()
+    public async Task ProcessingStep_WhenAHandlerErrorEndsTheTransaction_LeavesDeliveryPendingAndUncharged()
     {
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(Incoming()));
 

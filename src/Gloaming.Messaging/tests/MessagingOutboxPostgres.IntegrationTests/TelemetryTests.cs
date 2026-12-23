@@ -146,7 +146,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [InlineData(null)]
     [InlineData("invalid-context")]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
-    public async Task Dispatch_WithAbsentInvalidOrUnsampledTraceParent_PublishesAndCountsIt(
+    public async Task Dispatch_WithAbsentInvalidOrUnsampledTraceParent_PublishesAndCountsTheMessage(
         string? parent
     )
     {

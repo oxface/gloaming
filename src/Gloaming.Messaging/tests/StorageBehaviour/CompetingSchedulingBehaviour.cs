@@ -91,7 +91,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     // The waited-for occurrence is gone when the lock arrives, so the batch takes the next one and
     // reports what is really left.
     [Fact]
-    public async Task BatchSuppression_BesideAnOpenRelease_WaitsAndCountsOnlyWhatItCancelled()
+    public async Task BatchSuppression_BesideAnOpenRelease_WaitsAndCancelsTheNextPendingOccurrence()
     {
         await using var harness = await ServerHarnessAsync();
         var schedule = Guid.NewGuid();
@@ -164,7 +164,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Contribution_RacingItsOwnContributor_IsADuplicateOnlyWithEqualContent(
+    public async Task Contribution_RacingItsOwnContributor_IsADuplicateOnlyForEqualContent(
         bool changed
     )
     {

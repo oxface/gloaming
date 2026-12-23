@@ -27,7 +27,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [InlineData(false, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
     [InlineData(false, "WITH ROWCOUNT = 50000000, PAGECOUNT = 5000000")]
     [InlineData(true, "[ix_pending] WITH ROWCOUNT = 10000, PAGECOUNT = 100000")]
-    public async Task OpenStep_MisleadingStatistics_LocksOnlyItsDelivery(
+    public async Task OpenProcessingStep_MisleadingStatistics_LocksOnlyItsDelivery(
         bool indexOutOfOrder,
         string statistics
     )
@@ -57,7 +57,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     // SQL Server locks the table instead. Here every delivery fills a page, and the two that are due
     // first were stored last, behind all the others.
     [Fact]
-    public async Task OpenStep_DeliveriesOfOneArrivalTime_LocksOnlyItsDelivery()
+    public async Task OpenProcessingStep_DeliveriesOfOneArrivalTime_LocksOnlyItsDelivery()
     {
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
@@ -87,7 +87,9 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [InlineData(
         "dead_lettered_at = SYSDATETIMEOFFSET(), failure_count = 1, failures_since_redrive = 1, last_failed_at = SYSDATETIMEOFFSET(), last_failure_code = N'failed'"
     )]
-    public async Task Step_DeliveryChangedAfterIndexRead_TakesTheNextDelivery(string change)
+    public async Task ProcessingStep_DeliveryChangedAfterIndexRead_TakesTheNextDelivery(
+        string change
+    )
     {
         await ExecuteAsync(PendingIndexOutOfOrder);
         var changed = Incoming();
@@ -136,7 +138,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task StaleRedrive_WhileAStepHoldsTheDelivery_IsNotAppliedAndLeavesTheStepItsWork(
+    public async Task StaleRedrive_WhileAProcessingStepHoldsTheDelivery_IsNotAppliedAndLeavesTheStepItsWork(
         bool readCommittedSnapshot
     )
     {
@@ -194,7 +196,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public async Task Step_WhileAnotherSessionHoldsThePrimaryKeyEntry_RecordsItsResult(
+    public async Task ProcessingStep_WhileAnotherSessionHoldsThePrimaryKeyEntry_RecordsItsResult(
         bool readCommittedSnapshot,
         bool handlerFails
     )

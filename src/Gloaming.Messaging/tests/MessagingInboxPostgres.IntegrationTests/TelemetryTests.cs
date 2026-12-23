@@ -41,7 +41,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InboxStep_FailedOrCancelledThenRetried_RollsBackAndLinksEachSpanToRetainedContext(
+    public async Task ProcessingStep_FailedOrCancelledThenRetried_RollsBackAndLinksEachSpanToRetainedContext(
         bool cancel
     )
     {
@@ -126,7 +126,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableDelivery_OnProcessing_EmitsAFailedAttemptTaggedOnlyWithRetainedIdentity(
+    public async Task UnreadableDelivery_OnProcessing_EmitsAFailedAttemptWithoutCorrelationCausationOrLinks(
         bool accountingFails
     )
     {
@@ -206,7 +206,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(null)]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
-    public async Task InboxStep_WithAnAbsentOrUnsampledTraceParent_ProcessesTheDelivery(
+    public async Task ProcessingStep_WithAnAbsentOrUnsampledTraceParent_ProcessesTheDelivery(
         string? parent
     )
     {

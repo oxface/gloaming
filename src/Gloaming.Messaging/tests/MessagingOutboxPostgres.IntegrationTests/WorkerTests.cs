@@ -141,7 +141,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxWorker_AfterARecordedFailure_LogsItOnceAndPublishesTheNextMessage()
+    public async Task OutboxWorker_AfterARecordedFailure_LogsItOnceAndPublishesTheNextMessageWithoutTheFailureDelay()
     {
         string connection = await DatabaseAsync(postgres);
         var failing = await EnqueueAsync(connection);
@@ -206,7 +206,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxWorker_WithoutAContextOrDispatcher_FailsAtStartup()
+    public async Task OutboxWorker_WithoutAContextOrDispatcher_IsRejectedOnStartup()
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -223,7 +223,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxWorker_WithoutAConnectionSource_FailsAtStartup()
+    public async Task OutboxWorker_WithoutAConnectionSource_IsRejectedOnStartup()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);

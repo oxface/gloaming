@@ -64,7 +64,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task InboxWorker_AfterARecordedFailure_LogsItOnceAndProcessesTheNextDelivery()
+    public async Task InboxWorker_AfterARecordedFailure_LogsItOnceAndProcessesTheNextDeliveryWithoutTheFailureDelay()
     {
         string connection = await DatabaseAsync(fixture);
         var failing = Message();
@@ -192,7 +192,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task InboxWorker_WithoutATransactionSource_FailsAtStartup()
+    public async Task InboxWorker_WithoutATransactionSource_IsRejectedOnStartup()
     {
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
@@ -212,7 +212,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task InboxStep_FromAContextAlreadyInATransaction_IsRejected()
+    public async Task ProcessingStep_FromAContextAlreadyInATransaction_IsRejected()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

@@ -29,7 +29,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(UnusualTables))]
-    public async Task UnusualIdentifiers_InTheOutboxTableName_WorkFromDdlThroughRetention(
+    public async Task UnusualIdentifiers_InTheOutboxTableName_AreAcceptedFromDdlThroughRetention(
         string schema,
         string name
     )

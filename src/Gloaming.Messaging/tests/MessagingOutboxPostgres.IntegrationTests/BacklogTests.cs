@@ -168,7 +168,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     // Retention keeps dispatched rows, so a read that scanned them would cost the retained
     // history on every poll. Both counts use a partial index, and no dispatched row is read.
     [Fact]
-    public async Task BacklogRead_OverADispatchedHistory_UsesThePendingAndDeadLetterIndexesOnly()
+    public async Task BacklogRead_OverADispatchedHistory_UsesThePendingAndDeadLetterIndexesWithoutATableScan()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(

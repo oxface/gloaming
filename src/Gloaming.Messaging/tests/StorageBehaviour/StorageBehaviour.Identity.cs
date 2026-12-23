@@ -127,7 +127,7 @@ public abstract partial class StorageBehaviour<TStore>
 
     // Keys of the full 256 code units the rule admits work in every statement of every store.
     [Fact]
-    public async Task Key_AtTheMaximumLength_IsAcceptedFromEnqueueAndIntakeThroughRetention()
+    public async Task Key_AtTheLengthLimit_IsAcceptedFromEnqueueAndIntakeThroughRetention()
     {
         await using var harness = await HarnessAsync();
         string route = new('r', TextAdmission.MaximumLength);
@@ -418,7 +418,9 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Redelivery_OfFinishedReceipt_StillDeduplicatesAndConflicts(bool deadLettered)
+    public async Task Redelivery_OfAProcessedOrDeadLetteredReceipt_IsADuplicateOnlyForTheSamePayload(
+        bool deadLettered
+    )
     {
         await using var harness = await HarnessAsync();
         var original = Incoming();

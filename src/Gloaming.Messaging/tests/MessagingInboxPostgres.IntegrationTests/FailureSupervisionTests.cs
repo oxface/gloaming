@@ -358,7 +358,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxStep_CancelledAfterTheHandlersSave_StillCompletesAndCommits()
+    public async Task ProcessingStep_CancelledAfterTheHandlersSave_StillCompletesAndCommits()
     {
         string connection = await DatabaseAsync(postgres);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);

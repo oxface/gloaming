@@ -58,7 +58,7 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task Isolation_AboveReadCommitted_IsRejectedOnlyByTheLockingOperations(
+    public async Task RecurrenceOperations_UnderAStricterIsolationLevel_AreRejectedOnlyIfTheyLock(
         IsolationLevel isolation
     )
     {
@@ -91,7 +91,7 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
     }
 
     [Fact]
-    public async Task AmbientTransaction_BesideTheCallers_IsRejectedByEveryOperation()
+    public async Task RecurrenceOperations_BesideAnAmbientTransaction_AreRejected()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);

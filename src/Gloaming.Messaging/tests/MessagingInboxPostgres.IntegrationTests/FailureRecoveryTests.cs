@@ -256,7 +256,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRedrive_CompetingAtOneRevision_IsAppliedOnlyOnce()
+    public async Task InboxRedrive_CompetingAtOneRevision_IsAppliedOnce()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -319,7 +319,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InboxStep_CommitResponseIsLost_KeepsTheCommittedOutcomeAndRecordsNothingMore(
+    public async Task ProcessingStep_CommitResponseIsLost_KeepsTheCommittedOutcomeAndRecordsNothingMore(
         bool handlerFails
     )
     {
@@ -348,7 +348,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRecovery_InvalidArgumentsOrSecondPolicy_AreRejected()
+    public async Task InboxRedriveArgumentOrFailurePolicy_InvalidOrRegisteredTwice_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
@@ -486,7 +486,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRedrive_FailedByADatabaseConstraint_LeavesTheDeadLetterRedrivable()
+    public async Task InboxRedrive_RefusedByTheDatabase_LeavesTheDeadLetterRedrivable()
     {
         string connection = await DatabaseAsync(postgres);
         var handler = new HandlerScenario { OnHandle = SaveThenFail() };

@@ -48,7 +48,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task InboxRetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
+    public async Task InboxRetentionRole_WithMetadataAndDeleteGrants_DeletesOnlyAdmittedRowsAndIsDeniedPayloadAndUpdate()
     {
         string connection = await DatabaseAsync(postgres);
         await using var intake = Provider(connection);
@@ -125,7 +125,9 @@ public sealed partial class RetentionTests
     [InlineData("intake")]
     [InlineData("processor")]
     [InlineData("operator")]
-    public async Task DeliveryRole_UnderTheDocumentedGrants_WorksButIsDeniedDelete(string kind)
+    public async Task DeliveryRole_UnderTheDocumentedGrants_RunsItsOperationsButIsDeniedDelete(
+        string kind
+    )
     {
         string connection = await DatabaseAsync(postgres);
         string role = "inbox_" + Guid.NewGuid().ToString("N");

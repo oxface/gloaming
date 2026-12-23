@@ -153,7 +153,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDeadLetterReads_CancelledTokenOrEmptyMessageId_AreRejected()
+    public async Task InboxDeadLetterRead_WithACancelledTokenOrEmptyMessageId_Throws()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
