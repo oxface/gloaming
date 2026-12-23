@@ -1,6 +1,5 @@
 using System.Data.Common;
 using System.Transactions;
-using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -166,7 +165,6 @@ public sealed class ProjectionRunner<TContext>
                 token
             );
             (result, commit) = await action(database, transaction, token);
-            RequireTransaction(database, transaction);
             // The feed can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
             if (commit)
@@ -193,20 +191,33 @@ public sealed class ProjectionRunner<TContext>
             throw new InvalidOperationException("Feed operations require a fresh native context.");
     }
 
-    // The shared check also rejects a native transaction the reducer ended underneath EF's
-    // wrapper, which stays current, before its connection is read.
+    // Runs after the reducer and before the save: without a current transaction, EF would save the
+    // staged output in a transaction of its own, apart from the checkpoint.
     private static void RequireTransaction(TContext database, IDbContextTransaction transaction)
     {
         if (
-            !ReferenceEquals(
-                ParticipationTransactions.Current(database, ParticipationTransaction.Pinned),
-                transaction
-            )
-            || transaction.GetDbTransaction().Connection != database.Database.GetDbConnection()
+            !ReferenceEquals(database.Database.CurrentTransaction, transaction)
+            || !IsActive(transaction.GetDbTransaction(), database.Database.GetDbConnection())
         )
             throw new InvalidOperationException(
                 "The callback replaced or completed the owning transaction."
             );
+    }
+
+    // EF's wrapper stays current when the native transaction ends underneath it. Npgsql then keeps
+    // the connection of a committed or rolled-back transaction but refuses its isolation level, as
+    // SqlClient does; Microsoft.Data.Sqlite still reports the level but clears the connection.
+    private static bool IsActive(DbTransaction native, DbConnection connection)
+    {
+        try
+        {
+            _ = native.IsolationLevel;
+            return native.Connection == connection;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     // Runs the consumer's reducer on the turn's context, then saves what it staged.
@@ -245,7 +256,6 @@ public sealed class ProjectionRunner<TContext>
                 )
                 .ToArray();
             await database.SaveChangesAsync(cancellationToken);
-            RequireTransaction(database, transaction);
             if (staged.Any(item => item.Entry.State != item.Saved))
                 throw new InvalidOperationException(
                     "The projection save left staged writes unsaved or detached."

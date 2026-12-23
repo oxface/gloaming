@@ -80,15 +80,8 @@ public sealed class PackageDependencyTests
         ["Gloaming.Events.History"] = Declares(),
         ["Gloaming.Events.Serialization"] = Declares(),
         ["Gloaming.EventSourcing"] = Declares(),
-        // The projection runner's callback guard uses ParticipationTransactions.Current (ADR 0047).
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Declares(
-            projects:
-            [
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.EventSourcing",
-                "Gloaming.Events.History",
-                "Gloaming.Json",
-            ],
+            projects: ["Gloaming.EventSourcing", "Gloaming.Events.History", "Gloaming.Json"],
             packages: [EfRelational]
         ),
         // The committed feed per database over the caller's ADO.NET transaction.
