@@ -129,6 +129,35 @@ public abstract partial class StorageBehaviour<TStore>
 
     // A policy that throws, or decides nothing the store can record, and a database that refuses
     // the record all fail the step with both errors; the caller's rollback leaves no trace.
+    // A policy can park a delivery with a delay past the last time a column holds.
+    [Fact]
+    public async Task InboxRetryDelay_OfTheLongestTimeSpan_IsRecordedAndDefersTheDelivery()
+    {
+        await using var harness = await HarnessAsync();
+        await ReceiveCommittedAsync(harness, Incoming());
+        var processor = harness.Processor(
+            new InboxPolicy<TStore>(_ => new InboxFailureDecision.RetryAfter(
+                TimeSpan.MaxValue,
+                "billing.parked"
+            ))
+        );
+        var handler = new RecordingHandler<TStore> { Failing = true };
+
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await StepAsync(harness, processor, handler)
+        );
+        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.parked' AND dead_lettered_at IS NULL"
+            )
+        );
+    }
+
     [Theory]
     [InlineData("throw")]
     [InlineData("null")]

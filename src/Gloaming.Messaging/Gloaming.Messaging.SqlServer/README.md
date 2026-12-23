@@ -222,8 +222,9 @@ parameter declarations.
   `SYSDATETIMEOFFSET()` advances in steps of the host clock (about 4 ms in the Linux image the
   suite runs), so work completed within one step shares a time. Retention deletes work
   completed strictly before its cutoff, so a cutoff read from the database clock just after a
-  completion can equal that completion's time and keep the row. A lease or retry delay that
-  would move a time past the year 9999 fails the statement.
+  completion can equal that completion's time and keep the row. A retry delay is stored as at
+  most 365,250 days, a thousand years, so a failure policy can park a message with
+  `TimeSpan.MaxValue`. A lease that would move a time past the year 9999 fails the statement.
 - **Triggers.** Don't add a trigger to an outbox table. The claim returns the leased row with
   `UPDATE … OUTPUT`, which SQL Server refuses with error 334 while the table has an enabled
   trigger, so every dispatch fails; PostgreSQL's `RETURNING` has no such rule. The rows a
