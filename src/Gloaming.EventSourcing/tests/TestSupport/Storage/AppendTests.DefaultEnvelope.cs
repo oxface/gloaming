@@ -13,15 +13,15 @@ public abstract partial class AppendTests
     [Fact]
     public async Task DefaultEnvelope_OverExistingConsumerTables_StoresRowsTheConsumerMappingReads()
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await Provider.CreateDatabaseAsync(Token);
         await using (var setup = Database(connection))
             await setup.Database.EnsureCreatedAsync(Token);
 
-        var options = provider
+        var options = Provider
             .Use(new DbContextOptionsBuilder<DefaultEnvelopeContext>(), connection)
             .Options;
         Guid id = Guid.NewGuid();
-        await using (var write = new DefaultEnvelopeContext(options, provider))
+        await using (var write = new DefaultEnvelopeContext(options, Provider))
         {
             var store = new DefaultEnvelopeStore(write);
             await using var transaction = await write.Database.BeginTransactionAsync(Token);

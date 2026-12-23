@@ -7,41 +7,9 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.TestSupport.Storage;
 
+// OwnershipPrefixTests in EventSourcing.Tests has the key mappings that need only a model.
 public abstract class KeyConfigurationTests(TestDatabase provider)
 {
-    [Fact]
-    public void OwnershipPrefix_WithDifferentPropertyNames_IsMappedAsTheForeignKey()
-    {
-        var options = provider
-            .Use(new DbContextOptionsBuilder<MatchingContext>(), provider.UnreachableConnection)
-            .Options;
-        using var database = new MatchingContext(options, provider);
-        var relationship = Assert.Single(
-            database.Model.FindEntityType(typeof(OwnedEvent))!.GetForeignKeys()
-        );
-        Assert.Equal(
-            ["Owner", "Id"],
-            relationship.PrincipalKey.Properties.Select(property => property.Name)
-        );
-        Assert.Equal(
-            ["Partition", "StreamId"],
-            relationship.Properties.Select(property => property.Name)
-        );
-    }
-
-    [Theory]
-    [InlineData("header-order")]
-    [InlineData("reference-owner")]
-    [InlineData("event-owner")]
-    public void OwnershipPrefix_NotMatchingTheStreamKey_IsRejectedWhenTheModelIsBuilt(string fault)
-    {
-        var options = provider
-            .Use(new DbContextOptionsBuilder<MalformedContext>(), provider.UnreachableConnection)
-            .Options;
-        using var database = new MalformedContext(options, fault, provider);
-        Assert.Throws<InvalidOperationException>(() => database.Model);
-    }
-
     // SQL Server scopes constraint names to the schema, so two event-sourced pairs in one schema
     // need check constraints named after their own tables.
     [Fact]
@@ -79,46 +47,6 @@ public abstract class KeyConfigurationTests(TestDatabase provider)
                     .Order(StringComparer.Ordinal)
             )
         );
-    }
-
-    private sealed class MatchingContext(
-        DbContextOptions<MatchingContext> options,
-        TestDatabase provider
-    ) : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            modelBuilder.ConfigureEventSourcingStorage<OwnedStream, OwnedEvent>(
-                row => new { row.Owner, row.Id },
-                row => new { row.Partition, row.EventId },
-                row => new { row.Partition, row.StreamId }
-            );
-            provider.MapJson(modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload));
-        }
-    }
-
-    // Every malformed variant fails model construction, so none can enter EF's model cache.
-    private sealed class MalformedContext(
-        DbContextOptions<MalformedContext> options,
-        string fault,
-        TestDatabase provider
-    ) : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
-        {
-            modelBuilder.ConfigureEventSourcingStorage<OwnedStream, OwnedEvent>(
-                fault == "header-order"
-                    ? row => new { row.Id, row.Owner }
-                    : row => new { row.Owner, row.Id },
-                fault == "event-owner"
-                    ? row => row.EventId
-                    : row => new { row.Partition, row.EventId },
-                fault == "reference-owner"
-                    ? row => row.StreamId
-                    : row => new { row.Partition, row.StreamId }
-            );
-            provider.MapJson(modelBuilder.Entity<OwnedEvent>().Property(row => row.Payload));
-        }
     }
 
     private sealed class TwoPairsContext(

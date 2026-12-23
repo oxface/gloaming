@@ -21,7 +21,7 @@ demonstrates finite consumer maintenance, native conflicts, cancellation and res
 
 Library tests:
 
-- [EventSourcing.Tests](tests/EventSourcing.Tests/EventSourcing.Tests.csproj)
+- [EventSourcing.Tests](tests/EventSourcing.Tests/EventSourcing.Tests.csproj) (aggregates, registration, and the EF store's refusals that depend on nothing the database does; no server)
 - [EventSourcingPostgres.Tests](tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer, the committed feed)
 - [EventSourcingSqlite.Tests](tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj) (the event-store suite and the committed feed on SQLite) and [EventSourcingSqlServer.IntegrationTests](tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj) (the same event-store behaviour suite on SQLite and SQL Server 2022)
 - [EventSourcingPostgres.IntegrationTests](tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj) (projection recovery after the projecting process is killed)
