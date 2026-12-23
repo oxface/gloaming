@@ -253,6 +253,32 @@ public sealed class HttpActorTests
     }
 
     [Fact]
+    public async Task CancelledRequest_IgnoredByTheResolver_PublishesNoActorAndRunsNoEndpoint()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var observations = new RequestObservations
+        {
+            BeforeActor = context => context.RequestAborted = cancellation.Token,
+            Resolve = async (_, _) =>
+            {
+                await cancellation.CancelAsync();
+                return new ActorContext(Actor.Human(new ActorId("application-alpha")));
+            },
+        };
+        await using var app = await TestApplication.StartAsync(observations);
+        using var client = app.GetTestClient();
+        using var request = TestApplication.Request(app, "/protected", "external-alpha");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.SendAsync(request, Token)
+        );
+        Assert.False(
+            await observations.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Empty(observations.EndpointCalls);
+        Assert.Equal(1, observations.MappingCalls["/protected"]);
+    }
+
+    [Fact]
     public async Task ResolverFault_ForAnAuthenticatedUser_PropagatesUnchangedPublishesNoActorAndRunsNoEndpoint()
     {
         var failure = new InvalidDataException("Consumer lookup failed.");
