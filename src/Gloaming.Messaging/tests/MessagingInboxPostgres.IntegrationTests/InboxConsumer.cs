@@ -223,6 +223,14 @@ internal static class InboxProof
         await command.ExecuteNonQueryAsync(Token);
     }
 
+    // The connection of a proof role, which every proof creates with the password 'proof'.
+    internal static string RoleConnection(string connection, string role) =>
+        new NpgsqlConnectionStringBuilder(connection)
+        {
+            Username = role,
+            Password = "proof",
+        }.ConnectionString;
+
     internal static Task ReadyAsync(string connection) =>
         SqlAsync(
             connection,

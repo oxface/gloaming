@@ -491,9 +491,9 @@ psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_
   table has no RLS yet, as above.
 
 - A table the model stops selecting keeps its policies. Two contexts may select different tables
-  of one schema, as the two optional Wholesale Sales profiles do, so `ApplyAsync` never removes
-  the policies of a table its model doesn't select. Remove them in a migration of your own; on a
-  fresh database, where the table never had policies, every statement changes nothing:
+  of one schema, so `ApplyAsync` never removes the policies of a table its model doesn't select.
+  Remove them in a migration of your own; on a fresh database, where the table never had
+  policies, every statement changes nothing:
 
   ```sql
   DROP POLICY IF EXISTS gloaming_tenant_exempt ON workspace.notes;
