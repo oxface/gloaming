@@ -13,12 +13,26 @@ public static class HttpTenantContextExtensions
     /// Registers the scoped tenant holder, validated HTTP options and the routing guard.
     /// Call once, instead of a preset, and register a scoped <see cref="IHttpTenantContextResolver"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="configure"/> is given and the
+    /// HTTP tenant context is already registered.</exception>
     public static IServiceCollection AddHttpTenantContext(
         this IServiceCollection services,
         Action<HttpTenantContextOptions>? configure = null
     )
     {
         ArgumentNullException.ThrowIfNull(services);
+        // A second callback would overwrite what the first one set. Whether the first call had one
+        // is not recorded, so a callback is refused after any earlier registration.
+        if (
+            configure is not null
+            && services.Any(item =>
+                !item.IsKeyedService
+                && item.ImplementationType == typeof(TenantEstablishmentMatcherPolicy)
+            )
+        )
+            throw new InvalidOperationException(
+                $"{typeof(HttpTenantContextOptions)} is already registered; pass configure to the first registration only."
+            );
 
         services.AddTenantContext();
         services.TryAddEnumerable(
@@ -38,6 +52,8 @@ public static class HttpTenantContextExtensions
     }
 
     /// <summary>Registers one scoped holder and resolver, plus validated native options. Call once.</summary>
+    /// <exception cref="InvalidOperationException">A resolver is already registered, or
+    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
     public static IServiceCollection AddHttpTenantContext<TResolver>(
         this IServiceCollection services,
         Action<HttpTenantContextOptions>? configure = null
@@ -45,12 +61,16 @@ public static class HttpTenantContextExtensions
         where TResolver : class, IHttpTenantContextResolver
     {
         ArgumentNullException.ThrowIfNull(services);
+        AdmitResolver(services);
+
         services.AddHttpTenantContext(configure);
         services.AddScoped<IHttpTenantContextResolver, TResolver>();
         return services;
     }
 
     /// <summary>Registers named route selection and a scoped consumer lookup/admission resolver. Call once.</summary>
+    /// <exception cref="InvalidOperationException">A resolver is already registered, or
+    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
     public static IServiceCollection AddRouteTenancy<TResolver>(
         this IServiceCollection services,
         string routeValueName,
@@ -68,6 +88,8 @@ public static class HttpTenantContextExtensions
     }
 
     /// <summary>Registers one-label subdomain selection and consumer lookup/admission. Host filtering is separately configured.</summary>
+    /// <exception cref="InvalidOperationException">A resolver is already registered, or
+    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
     public static IServiceCollection AddSubdomainTenancy<TResolver>(
         this IServiceCollection services,
         string baseDomain,
@@ -91,6 +113,8 @@ public static class HttpTenantContextExtensions
     )
         where TResolver : class, IHttpTenantCandidateResolver
     {
+        AdmitResolver(services);
+
         services.AddHttpTenantContext(configure);
         services.AddScoped<TResolver>();
         services.AddScoped<IHttpTenantContextResolver>(
@@ -100,6 +124,19 @@ public static class HttpTenantContextExtensions
             )
         );
         return services;
+    }
+
+    // Each path registers the one resolver, so a second call would silently win over the first.
+    private static void AdmitResolver(IServiceCollection services)
+    {
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(IHttpTenantContextResolver) && !item.IsKeyedService
+            )
+        )
+            throw new InvalidOperationException(
+                $"{typeof(IHttpTenantContextResolver)} is already registered; register it once."
+            );
     }
 
     private sealed class CandidateContextResolver<TResolver>(

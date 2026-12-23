@@ -88,6 +88,45 @@ public sealed class MiddlewareCompositionTests
         Assert.Single(services, service => service.ServiceType == typeof(MatcherPolicy));
     }
 
+    [Fact]
+    public void ResolverOrOptions_RegisteredAgainWithOtherArguments_IsRefusedNamingTheService()
+    {
+        var services = new ServiceCollection();
+        services.AddRouteTenancy<FixtureResolver>("organization", options =>
+            options.DefaultRequirement = TenantRequirement.Required
+        );
+        var registered = services.ToArray();
+
+        (Action Repeated, Type Named)[] calls =
+        [
+            (
+                () => services.AddRouteTenancy<FixtureResolver>("workspace"),
+                typeof(IHttpTenantContextResolver)
+            ),
+            (
+                () => services.AddSubdomainTenancy<FixtureResolver>("example.test"),
+                typeof(IHttpTenantContextResolver)
+            ),
+            (
+                () => services.AddHttpTenantContext<FixedTenantResolver>(),
+                typeof(IHttpTenantContextResolver)
+            ),
+            (
+                () =>
+                    services.AddHttpTenantContext(options =>
+                        options.DefaultRequirement = TenantRequirement.TenantlessAllowed
+                    ),
+                typeof(HttpTenantContextOptions)
+            ),
+        ];
+        foreach (var (repeated, named) in calls)
+        {
+            var refusal = Assert.Throws<InvalidOperationException>(repeated);
+            Assert.Contains(named.FullName!, refusal.Message);
+            Assert.Equal(registered, services);
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
