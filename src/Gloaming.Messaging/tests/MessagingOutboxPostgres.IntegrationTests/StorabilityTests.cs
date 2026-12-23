@@ -13,7 +13,10 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
     [InlineData(Parent, "vendor=\0")]
-    public async Task UnusableTraceContextIsOmittedAndStagingCommits(string parent, string state)
+    public async Task UnusableTraceContext_OnEnqueue_IsOmittedAndTheMessageIsPublished(
+        string parent,
+        string state
+    )
     {
         string connection = await DatabaseAsync(postgres);
         string? retained = parent == Parent ? Parent : null;
@@ -39,7 +42,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ValidTraceContextRoundTripsThroughStagingAndDispatch()
+    public async Task TraceContext_WhenValid_RoundTripsThroughEnqueueAndDispatch()
     {
         string connection = await DatabaseAsync(postgres);
         const string state = "congo=t61rcWkgMzE,rojo=00f067aa0ba902b7";
@@ -63,7 +66,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
     [InlineData("tenantKey")]
     [InlineData("correlationId")]
     [InlineData("causationId")]
-    public async Task IdentityTextLongerThan256CodeUnitsIsRejectedBeforeEnqueue(string field)
+    public async Task IdentityText_OverTheMaximumLength_IsRejectedOnConstruction(string field)
     {
         string connection = await DatabaseAsync(postgres);
         string bad = Widest(257);
@@ -78,7 +81,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
 
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field.
     [Fact]
-    public async Task IdentityTextAtTheLengthBoundRoundTripsThroughStagingAndDispatch()
+    public async Task IdentityText_AtTheMaximumLength_RoundTripsThroughEnqueueAndDispatch()
     {
         string connection = await DatabaseAsync(postgres);
         string widest = Widest(256);

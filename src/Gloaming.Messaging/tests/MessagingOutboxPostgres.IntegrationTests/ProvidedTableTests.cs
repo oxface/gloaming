@@ -29,7 +29,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 
     [Theory]
     [MemberData(nameof(UnusualTables))]
-    public async Task UnusualIdentifiersAreQuotedInTheDdlAndEveryStatement(
+    public async Task UnusualIdentifiers_InTheOutboxTableName_WorkFromDdlThroughRetention(
         string schema,
         string name
     )
@@ -112,7 +112,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // so every role rejects them when it binds the table, before it touches a transaction.
     [Theory]
     [MemberData(nameof(OverlongTables))]
-    public async Task IdentifiersLongerThan63Utf8BytesFailBeforeAnyDatabaseWork(
+    public async Task Identifier_Over63Utf8Bytes_IsRejectedBeforeAnyDatabaseWork(
         string schema,
         string name
     )
@@ -153,7 +153,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // The table carries its database-clock and counter defaults, its key and check constraints,
     // and the partial indexes that pending claims, dead-letter reads and retention rely on.
     [Fact]
-    public async Task DdlCreatesTheDefaultsKeyChecksAndPartialIndexesTheOperationsRelyOn()
+    public async Task OutboxDdl_OnCreation_HasTheDefaultsKeyChecksAndPartialIndexes()
     {
         string connection = await DatabaseAsync(postgres);
         Assert.Equal(

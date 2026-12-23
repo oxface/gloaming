@@ -15,7 +15,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     private static readonly DateTimeOffset Cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task EqualCompletionTimesUseUuidOrderingAndRepeatedCallsStayBounded()
+    public async Task RetentionBatch_WithEqualCompletionTimes_DeletesInUuidOrderUpToTheBatchSize()
     {
         string connection = await DatabaseAsync(postgres);
         Guid[] ids =
@@ -52,7 +52,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     // The storage DDL creates the partial index that can serve exactly that, so an index
     // scan returns those rows in order and can stop at the batch limit.
     [Fact]
-    public async Task BatchStatementIsServedByTheMappedRetentionIndex()
+    public async Task RetentionCandidateScan_OfOneRoute_UsesTheDispatchedPartialIndex()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -93,7 +93,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingCleanersWaitOnTheSameCandidatesWhileUnrelatedDispatchProgresses()
+    public async Task OutboxRetention_CompetingForOneBatch_WaitsWhilePendingMessagesAreDispatched()
     {
         string connection = await DatabaseAsync(postgres);
         for (int i = 0; i < 3; i++)
@@ -160,7 +160,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationDuringDeleteLeavesCompletedWorkForFreshContextRecovery()
+    public async Task OutboxRetention_CancelledWhileWaiting_DeletesNothingAndCanBeRepeated()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -198,7 +198,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ObsoletePublisherMayFinishExternallyAfterCleanupButCannotRecreateOrAccountTheRow(
+    public async Task ObsoletePublisher_FinishingAfterRetentionDeletedTheMessage_CannotRecreateIt(
         bool publicationFails
     )
     {
@@ -247,7 +247,9 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(0)]
     [InlineData(1001)]
-    public async Task InvalidBatchSizeRejectsBeforeDatabaseWork(int batchSize)
+    public async Task RetentionBatch_OfZeroOrOneThousandAndOne_IsRejectedBeforeUsingTheTransaction(
+        int batchSize
+    )
     {
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             PostgresOutboxRetention.DeleteCompletedBatchAsync(
@@ -262,7 +264,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MetadataOnlyMaintenanceWorksWithoutUpdateAndNativeRlsLimitsDeletion()
+    public async Task RetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);

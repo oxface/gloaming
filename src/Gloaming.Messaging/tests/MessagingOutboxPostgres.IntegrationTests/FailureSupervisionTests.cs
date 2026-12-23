@@ -19,7 +19,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AccountingFaultIsLoggedCriticalAndTheWorkerKeepsDispatching(bool sqlFails)
+    public async Task OutboxWorker_WhenFailureAccountingFails_LogsCriticalAndKeepsDispatching(
+        bool sqlFails
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -119,7 +121,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingDispatcherSkipsLockedAccountingAndProcessesUnrelatedWork()
+    public async Task Dispatcher_BesideOpenFailureAccounting_SkipsThatMessageAndPublishesAnother()
     {
         string connection = await DatabaseAsync(postgres);
         var stopped = await EnqueueAsync(connection);
@@ -183,7 +185,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RequestedCancellationDuringAccountingWaitsAndRecordsTheFailure()
+    public async Task OutboxFailure_CancelledWhileBeingRecorded_IsStillRecorded()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -242,7 +244,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task WorkerShutdownDuringAccountingWaitsAndRecordsTheFailure()
+    public async Task OutboxFailure_WhenTheWorkerStopsWhileRecordingIt_IsStillRecorded()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);

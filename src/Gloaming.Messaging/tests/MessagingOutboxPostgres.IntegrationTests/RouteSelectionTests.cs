@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task MutableSelectionIsCopiedAtConstructionAndFreshDispatcherObservesChangedPolicy()
+    public async Task RouteSelection_MutatedAfterConstruction_ChangesOnlyANewDispatcher()
     {
         var connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection, ForRoute("original"));
@@ -39,7 +39,7 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
     [InlineData("empty")]
     [InlineData("blank")]
     [InlineData("null-entry")]
-    public void InvalidSelectionFailsBeforeDatabaseIoForDirectAndRegisteredDispatchers(string kind)
+    public void RouteSelection_EmptyBlankOrNull_IsRejectedOnConstructionAndRegistration(string kind)
     {
         IReadOnlyCollection<string> routes = kind switch
         {

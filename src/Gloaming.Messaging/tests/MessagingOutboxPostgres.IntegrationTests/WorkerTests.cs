@@ -18,7 +18,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OptionalWorkerRecoversFromPublicationFailureOrClaimLossInFreshScopes(
+    public async Task OutboxWorker_AfterAPublicationFailureOrClaimLoss_PublishesAgainInAFreshScope(
         bool claimLost
     )
     {
@@ -99,7 +99,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ShutdownCancelsInFlightPublicationAndLeavesItsLeaseRecoverable()
+    public async Task OutboxWorker_StoppedDuringPublication_CancelsItAndLeavesTheClaimReclaimable()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -141,7 +141,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RecordedFailureIsLoggedOnceAndDoesNotDelayTheLane()
+    public async Task OutboxWorker_AfterARecordedFailure_LogsItOnceAndPublishesTheNextMessage()
     {
         string connection = await DatabaseAsync(postgres);
         var failing = await EnqueueAsync(connection);
@@ -206,7 +206,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MissingConfigurationFailsWorkerStartupInsteadOfBeingRetriedForever()
+    public async Task OutboxWorker_WithoutAContextOrDispatcher_FailsAtStartup()
     {
         var services = new ServiceCollection();
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
@@ -223,7 +223,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AMissingConnectionSourceFailsStartup()
+    public async Task OutboxWorker_WithoutAConnectionSource_FailsAtStartup()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
@@ -256,7 +256,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
     [InlineData(1, int.MaxValue + 1L, false)]
     [InlineData(1, 1, true)]
     [InlineData(int.MaxValue, int.MaxValue, true)]
-    public void RegistrationAdmitsOnlyPositiveDelaysWithinTaskDelayBounds(
+    public void WorkerPollingDelay_OnRegistration_IsAdmittedOnlyIfPositiveAndWithinTaskDelayBounds(
         long idleMilliseconds,
         long failureMilliseconds,
         bool admitted

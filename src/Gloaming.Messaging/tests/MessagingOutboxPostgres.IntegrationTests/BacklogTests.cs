@@ -15,7 +15,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class BacklogTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task EmptyRouteIsAnObservedEmptySnapshotWithoutRequiringDispatcherRegistration()
+    public async Task Backlog_OfAnEmptyRouteWithoutADispatcher_IsAnObservedEmptySnapshot()
     {
         string connection = await DatabaseAsync(postgres);
         await using var database = Context(connection);
@@ -31,7 +31,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
 
     // A missing table is unknown, not an empty backlog.
     [Fact]
-    public async Task MissingStorageThrowsInsteadOfReportingAnEmptyBacklog()
+    public async Task Backlog_WhenTheOutboxTableIsMissing_ThrowsInsteadOfReadingAsEmpty()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using var database = Context(connection);
@@ -42,7 +42,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SnapshotCarriesOnlyAggregateCountsAndAge()
+    public async Task BacklogSnapshot_WhenSerialized_CarriesOnlyCountsObservationTimeAndAge()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(
@@ -67,7 +67,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UncommittedInsertsAndLockedChangesDoNotBlockOrBecomeVisibleBeforeCommit()
+    public async Task BacklogRead_BesideAnOpenWriter_DoesNotWaitAndSeesItsChangesOnlyAfterCommit()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -120,7 +120,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MetadataOnlySelectRoleSeesOnlyRlsAdmittedRowsAndCannotReadPayloadOrWrite()
+    public async Task BacklogRole_WithMetadataOnlyGrants_CountsAdmittedRowsAndIsDeniedPayloadAndUpdate()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -168,7 +168,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
     // Retention keeps dispatched rows, so a read that scanned them would cost the retained
     // history on every poll. Both counts use a partial index, and no dispatched row is read.
     [Fact]
-    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    public async Task BacklogRead_OverADispatchedHistory_UsesThePendingAndDeadLetterIndexesOnly()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(

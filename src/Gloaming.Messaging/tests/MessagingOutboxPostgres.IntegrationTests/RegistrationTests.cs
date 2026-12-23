@@ -18,7 +18,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class RegistrationTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task PolicyAndDeadLetterRegistrationAreIndependentScopedAndRejectConflictingPolicies()
+    public async Task PolicyAndDeadLetterRegistrations_WithoutADispatcher_AreScopedAndRejectASecondPolicy()
     {
         var services = new ServiceCollection();
         services.AddDbContext<OutboxConsumer>(options =>
@@ -53,7 +53,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RegistrationPassesItsPayloadBudgetToEnqueue()
+    public async Task PayloadBudget_GivenAtRegistration_IsAppliedToEnqueue()
     {
         var services = new ServiceCollection();
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -78,7 +78,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void EnqueueStaysScopedWithoutResolvingAContext()
+    public void Outbox_WithoutARegisteredContext_ResolvesAsScoped()
     {
         var services = new ServiceCollection();
         services.AddPostgresOutbox<OutboxConsumer>(Table);
@@ -97,7 +97,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void ASecondDispatcherForOneContextRejectsInsteadOfDroppingItsRoutes()
+    public void SecondDispatcher_ForOneContext_IsRejectedOnRegistration()
     {
         var services = new ServiceCollection();
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
@@ -124,7 +124,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task TypedModuleRegistrationsAndQuotedTablesRemainIndependent()
+    public async Task OutboxesOfTwoContexts_WithTheirOwnTablesAndPublishers_StayIndependent()
     {
         string connection = await DatabaseAsync(postgres);
         await MessagingTables.CreateOutboxAsync(connection, OtherModule.Table, Token);
@@ -254,7 +254,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DispatchRejectsProducerAndAmbientTransactionsBeforePublication()
+    public async Task Dispatch_WithAProducerOrAmbientTransaction_IsRejectedBeforePublication()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -274,7 +274,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
     // A table identity PostgreSQL cannot hold and invalid options fail at registration, before
     // any database is contacted.
     [Fact]
-    public void InvalidTableAndOptionsFailWithoutOpeningTheDatabase()
+    public void DispatcherRegistration_WithAnInvalidTableOrLease_IsRejectedAndAddsNothing()
     {
         var services = new ServiceCollection();
         Assert.Throws<ArgumentException>(() =>
