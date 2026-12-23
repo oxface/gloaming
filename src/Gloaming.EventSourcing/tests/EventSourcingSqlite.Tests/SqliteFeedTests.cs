@@ -276,7 +276,11 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
         await harness.Feed.ReadAsync(session, null, harness.Start, Limits, Token);
 
-        Assert.Equal([77], session.Commands.Select(x => x.CommandTimeout).Distinct());
+        // Every feed command names a table in "main"; the driver's BEGIN and COMMIT do not. The turn
+        // makes 5, the activation 6 and the read 1: a command this connection did not create or a
+        // step that stopped running changes the count.
+        var feed = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
+        Assert.Equal(Enumerable.Repeat(77, 12), feed.Select(x => x.CommandTimeout));
     }
 
     // Keeps every command the connection creates, the driver's own BEGIN and COMMIT included.
