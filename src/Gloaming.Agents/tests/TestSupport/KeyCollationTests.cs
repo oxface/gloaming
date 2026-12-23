@@ -26,6 +26,7 @@ public abstract partial class PersistenceTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             await new EfConversationTranscript<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document"
             ).AppendAsync(
@@ -42,6 +43,7 @@ public abstract partial class PersistenceTests
         await using var read = Open(connection);
         var entries = await new EfConversationTranscript<DemoContext>(
             read,
+            read.Contexts,
             partition,
             conversation
         ).ReadAsync(cancellationToken: Token);

@@ -122,6 +122,7 @@ public abstract partial class PersistenceTests
         {
             var provider = new EfChatHistoryProvider<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "within",
                 "editor"
@@ -142,6 +143,7 @@ public abstract partial class PersistenceTests
         Assert.Equal(expected, stored.Messages);
         var restored = await new EfChatHistoryProvider<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "within",
             "editor"
@@ -234,6 +236,7 @@ public abstract partial class PersistenceTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var provider = new EfChatHistoryProvider<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "default-budget",
                 "editor"
@@ -313,6 +316,7 @@ public abstract partial class PersistenceTests
     ) =>
         new(
             database,
+            database.Contexts,
             "demo",
             "budget",
             "editor",

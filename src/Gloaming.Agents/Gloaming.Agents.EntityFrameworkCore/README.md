@@ -14,13 +14,26 @@ modelBuilder.ConfigureAgentHistory("documents");
 
 // Register the partitioned-records guard with the save coordinator once for this context:
 services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
-services.AddDbContext<DocumentsDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
+// Registers the context and its factory. Scoped: the factory's contexts then get the same
+// operation's services, and so the same partition, as the injected context.
+services.AddDbContextFactory<DocumentsDbContext>(
+    (provider, options) =>
+        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
+    ServiceLifetime.Scoped);
+
+// db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var history = new EfChatHistoryProvider<DocumentsDbContext>(
-    db, partitionKey, conversationKey, "editor", reducer: optionalNativeReducer,
+    db, contexts, partitionKey, conversationKey, "editor", reducer: optionalNativeReducer,
     maxSnapshotBytes: 2 * 1024 * 1024); // Optional; the default budget is 8 MiB.
 // Supply history to native ChatClientAgentOptions.ChatHistoryProvider.
 ```
+
+`db` and `contexts` must admit the same partition. With the default singleton lifetime, a
+context that takes a scoped service fails to be created from the factory when scope validation is on;
+otherwise it can admit another partition, and the guard then rejects the write with "The record
+belongs to another partition." The store refuses a pooled factory
+(`AddPooledDbContextFactory`), because a pool would hand the caller's connection to the context's
+next user.
 
 The mapping returns the native entity builder for consumer filters/configuration. It also
 declares the `partitioned-records` save capability, which agent checkpoints and conversation
@@ -67,13 +80,12 @@ entries untouched.
 Each store serializes the reduced snapshot and measures the UTF-8 bytes of that JSON text before
 staging it. A snapshot larger than `maxSnapshotBytes` (default 8 MiB, at least 1) throws
 `AgentHistorySnapshotTooLargeException` with the required `Bytes` and the `MaxBytes` budget.
-Nothing is added or saved: the store does not flush other pending tracked changes, and the
-session keeps its previous snapshot. The budget applies with or without a reducer, because a
-reducer bounds message count, not bytes per message. Native MAF options store most text
-unescaped, at up to three bytes per UTF-16 code unit, but escape control characters, characters
-outside the Basic Multilingual Plane such as emoji, and some other code points as `\uXXXX`.
-Escape-dense text therefore uses up to six bytes per UTF-16 code unit. Restoration does not
-measure an existing snapshot; the next store measures its new snapshot against the current
+Nothing is saved, and the session keeps its previous snapshot. The budget applies with or without a
+reducer, because a reducer bounds message count, not bytes per message. Native MAF options store
+most text unescaped, at up to three bytes per UTF-16 code unit, but escape control characters,
+characters outside the Basic Multilingual Plane such as emoji, and some other code points as
+`\uXXXX`. Escape-dense text therefore uses up to six bytes per UTF-16 code unit. Restoration does
+not measure an existing snapshot; the next store measures its new snapshot against the current
 budget.
 
 The refusal follows the model call, like any other store failure; apply the failure contract
@@ -85,17 +97,23 @@ superseded snapshots remain consumer-owned; the provider never deletes rows.
 
 ## Transaction and failure contract
 
-Writes require serialized conversation turns. Every accepted store call flushes **all**
-pending tracked changes through native `SaveChangesAsync`. In the caller's native EF
-transaction, it does not commit; consumers may deliberately make several saves in that
-transaction. Without a transaction, EF commits each snapshot by itself, so a turn does not have
-to hold a database transaction and its row locks across model calls; serialize such turns with a
-lock or lease that outlives one save, because a transaction-scoped lock cannot cover them. Use
-that mode only on a context dedicated to the agent stores, because the next store call commits
-anything else it tracks; a context that needs a transaction for other reasons, such as protected
-writes under PostgreSQL row-level security, still needs one. A snapshot written by a turn that
-later fails stays retained but unreferenced. Scope the provider/context to one operation; never
-share a DbContext across runs.
+Writes require serialized conversation turns. Each store call saves its one snapshot through a
+short-lived context from `contexts`, on the connection of `db` and in its current transaction. It
+saves nothing else: the consumer saves its own changes on `db` itself. In the caller's native EF
+transaction, a snapshot commits or rolls back with it; the provider never commits it. Without a
+transaction, EF commits each snapshot by itself, so a turn does not have to hold a database
+transaction and its row locks across model calls; serialize such turns with a lock or lease that
+outlives one save, because a transaction-scoped lock cannot cover them. A context that needs a
+transaction for other reasons, such as protected writes under PostgreSQL row-level security, still
+needs one. A snapshot written by a turn that later fails stays retained but unreferenced. Scope the
+provider/context to one operation; never share a DbContext across runs.
+
+Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
+store's write; set them in the options the factory uses. When the context also uses
+[`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md),
+a store call also dispatches the events waiting in the operation sink or in a `CollectSources`
+source; without a transaction, it fails while such events are pending. Events of entities that `db`
+tracks (`CollectFrom`) wait for the caller's own save.
 
 After save/commit failure or rollback, discard the advanced session and failed context, then
 reconstruct from the last committed checkpoint the consumer selected. The provider does not undo

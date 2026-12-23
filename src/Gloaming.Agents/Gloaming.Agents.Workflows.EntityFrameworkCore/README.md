@@ -13,13 +13,26 @@ modelBuilder.ConfigureAgentCheckpoints("documents");
 
 // Register the partitioned-records guard with the save coordinator once for this context:
 services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
-services.AddDbContext<DocumentsDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
+// Registers the context and its factory. Scoped: the factory's contexts then get the same
+// operation's services, and so the same partition, as the injected context.
+services.AddDbContextFactory<DocumentsDbContext>(
+    (provider, options) =>
+        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
+    ServiceLifetime.Scoped);
+
+// db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var store = new EfCheckpointStore<DocumentsDbContext>(
-    db, partitionKey, conversationKey,
+    db, contexts, partitionKey, conversationKey,
     maxCheckpointBytes: 2 * 1024 * 1024, // Optional; the default budget is 8 MiB.
     cancellationToken: operationCancellation);
 ```
+
+`db` and `contexts` must admit the same partition. With the default singleton lifetime, a
+context that takes a scoped service fails to be created from the factory when scope validation is on;
+otherwise it can admit another partition, and the guard then rejects the write with "The record
+belongs to another partition." The store refuses a pooled factory
+(`AddPooledDbContextFactory`), because a pool would hand the caller's connection to the context's
+next user.
 
 The module owns the context, schema/table, migrations, admission and native runtime grants.
 The returned entity builder supports consumer-owned filters. The mapping declares the
@@ -41,15 +54,22 @@ partition column, write exactly the tenant setting's value
 
 ## Ordering, writes and recovery
 
-Each write saves through the context's native `SaveChangesAsync`, which flushes **all** tracked
-changes. In the caller's transaction, a write commits or rolls back with it; the store never
-commits that transaction. Without a transaction, EF commits each write by itself, so a turn does
-not have to hold a database transaction and its row locks across model calls. Use that mode only on
-a context dedicated to the stores, because the next write commits anything else it tracks. A
+Each write saves its one checkpoint through a short-lived context from `contexts`, on the
+connection of `db` and in its current transaction. It saves nothing else: the consumer saves its own
+changes on `db` itself. In the caller's transaction, a write commits or rolls back with it; the
+store never commits that transaction. Without a transaction, EF commits each write by itself, so a
+turn does not have to hold a database transaction and its row locks across model calls. A
 checkpoint written by a turn that later fails stays retained but unreferenced: the consumer's
 own head update, in its own short transaction, decides which checkpoint is current. A context
 that needs a transaction for other reasons, such as protected writes under PostgreSQL row-level
 security, still needs one.
+
+Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
+store's write; set them in the options the factory uses. When the context also uses
+[`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md),
+a store call also dispatches the events waiting in the operation sink or in a `CollectSources`
+source; without a transaction, it fails while such events are pending. Events of entities that `db`
+tracks (`CollectFrom`) wait for the caller's own save.
 
 In both modes the consumer serializes writes per conversation.
 The store allocates session-local sequence numbers from retained rows; the unique sequence
@@ -66,9 +86,9 @@ conversation or session cannot retrieve the record. Missing/mismatched checkpoin
 Native index order does not select the application's authoritative workflow head or branch.
 
 Payloads are stored as provider text, preserving nested native JSON metadata/property order.
-Writes validate the retained reader's 64-container nesting limit before staging or flushing any
-changes. Configuring MAF serialization with a larger depth does not raise this store limit;
-reduce nested state or externalize large/deep artifacts before creating a checkpoint.
+Writes validate the retained reader's 64-container nesting limit before saving anything. Configuring
+MAF serialization with a larger depth does not raise this store limit; reduce nested state or
+externalize large/deep artifacts before creating a checkpoint.
 Returned JSON owns its lifetime independently of the temporary document. Do not map these
 opaque payloads to PostgreSQL `jsonb`; an outer out-of-order setting alone does not establish
 nested MAF reader compatibility. PostgreSQL is verified at the
@@ -86,12 +106,12 @@ background recovery or exactly-once model/tool effects are claimed.
 
 Each write measures the UTF-8 bytes of the checkpoint's JSON text before staging it. A
 checkpoint larger than `maxCheckpointBytes` (default 8 MiB, at least 1) throws
-`AgentCheckpointTooLargeException` with the required `Bytes` and the `MaxBytes` budget. Nothing
-is added or saved, and the store does not flush other pending tracked changes. Inside a
-workflow turn, MAF reports the refusal as the turn's failure, so `NativeWorkflowExecution`
-throws `WorkflowTurnFailedException` with the refusal as its base exception. MAF's checkpoint
-options escape every non-ASCII character, and characters such as `"`, as `\uXXXX`, so such text
-costs six bytes per UTF-16 code unit. Restoration does not measure an existing checkpoint.
+`AgentCheckpointTooLargeException` with the required `Bytes` and the `MaxBytes` budget. Nothing is
+saved. Inside a workflow turn, MAF reports the refusal as the turn's failure, so
+`NativeWorkflowExecution` throws `WorkflowTurnFailedException` with the refusal as its base
+exception. MAF's checkpoint options escape every non-ASCII character, and characters such as `"`, as
+`\uXXXX`, so such text costs six bytes per UTF-16 code unit. Restoration does not measure an
+existing checkpoint.
 
 The budget bounds one checkpoint, not a conversation: every superstep stores a new full copy of
 the workflow state. Cumulative retention, quotas and pruning stay consumer-owned; the store

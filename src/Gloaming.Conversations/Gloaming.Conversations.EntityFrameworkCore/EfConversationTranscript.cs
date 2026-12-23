@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
@@ -9,17 +10,33 @@ public sealed class EfConversationTranscript<TContext>
     where TContext : DbContext
 {
     private readonly TContext database;
+    private readonly IDbContextFactory<TContext> _contexts;
     private readonly string partitionKey;
     private readonly string conversationKey;
 
     /// <summary>Binds the store to one admitted consumer scope and native context.</summary>
-    public EfConversationTranscript(TContext database, string partitionKey, string conversationKey)
+    /// <param name="database">The caller-owned context the store reads through; an append uses its connection and current transaction.</param>
+    /// <param name="contexts">
+    /// Creates the context each append saves its one entry in, so the caller's own pending changes stay
+    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
+    /// factory is refused.
+    /// </param>
+    /// <param name="partitionKey">The trusted opaque partition key.</param>
+    /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    public EfConversationTranscript(
+        TContext database,
+        IDbContextFactory<TContext> contexts,
+        string partitionKey,
+        string conversationKey
+    )
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(contexts);
         PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
 
         this.database = database;
+        _contexts = contexts;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
     }
@@ -48,7 +65,8 @@ public sealed class EfConversationTranscript<TContext>
             .ToArrayAsync(cancellationToken);
     }
 
-    /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Flushes all tracked changes without committing.</summary>
+    /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Saves only the entry, in the caller's transaction, without committing.</summary>
+    /// <remarks>The returned entry is not tracked by the caller's context: attach it before relating an entity of your own to it.</remarks>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
@@ -66,8 +84,8 @@ public sealed class EfConversationTranscript<TContext>
         if (type.Length > 100 || payload.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A supported type and defined JSON payload are required.");
 
-        if (database.Database.CurrentTransaction is null)
-            throw new InvalidOperationException(
+        var transaction = database.Database.CurrentTransaction
+            ?? throw new InvalidOperationException(
                 "Transcript writes require the caller's transaction."
             );
 
@@ -83,8 +101,20 @@ public sealed class EfConversationTranscript<TContext>
             Payload = payload.GetRawText(),
             OccurredAt = occurredAt.ToUniversalTime(),
         };
-        database.Add(entry);
-        await database.SaveChangesAsync(cancellationToken);
+
+        // Saving on the caller's context would also save whatever else it tracks.
+        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        // A pooled context would carry the caller's connection to its next user.
+        if (own.ContextId.Lease != 0)
+            throw new InvalidOperationException(
+                "Give the store a context factory without pooling."
+            );
+
+        own.Database.SetDbConnection(database.Database.GetDbConnection());
+        await own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+        own.Add(entry);
+        await own.SaveChangesAsync(cancellationToken);
+
         return entry;
     }
 }

@@ -18,6 +18,10 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
 
     public string Partition { get; } = partition;
 
+    // Creates the contexts the agent stores write through.
+    public IDbContextFactory<DemoContext> Contexts { get; } =
+        new DemoContextFactory(options, partition);
+
     public static DemoContext Open(string connection, string partition = "demo") =>
         new(Options(connection), partition);
 

@@ -23,6 +23,7 @@ public abstract partial class PersistenceTests
         ) =>
             new EfCheckpointStore<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document",
                 cancellationToken: token
@@ -50,6 +51,7 @@ public abstract partial class PersistenceTests
                 (
                     await new EfCheckpointStore<DemoContext>(
                         serialized,
+                        serialized.Contexts,
                         "demo",
                         "document",
                         cancellationToken: Token
@@ -64,6 +66,7 @@ public abstract partial class PersistenceTests
         await using var fresh = Open(connection);
         var store = new EfCheckpointStore<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             cancellationToken: Token

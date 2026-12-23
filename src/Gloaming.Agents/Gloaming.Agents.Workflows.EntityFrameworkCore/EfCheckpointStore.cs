@@ -4,21 +4,28 @@ using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 
-/// <summary>Native immutable JSON checkpoints saved through the caller's EF context, in its current transaction when it has one, for serialized conversation writes.</summary>
+/// <summary>Native immutable JSON checkpoints saved on the caller's connection, in its current transaction when it has one, for serialized conversation writes.</summary>
 public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     where TContext : DbContext
 {
     private readonly TContext database;
+    private readonly IDbContextFactory<TContext> _contexts;
     private readonly string partitionKey;
     private readonly string conversationKey;
     private readonly CancellationToken cancellationToken;
     private readonly int maxCheckpointBytes;
 
     /// <summary>Binds one operation's context, trusted scope and cancellation to MAF's tokenless store interface.</summary>
-    /// <param name="database">The caller-owned context; writes use its current transaction when it has one.</param>
+    /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
+    /// <param name="contexts">
+    /// Creates the context each write saves its one row in, so the caller's own pending changes stay
+    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
+    /// factory is refused.
+    /// </param>
     /// <param name="partitionKey">The trusted opaque partition key.</param>
     /// <param name="conversationKey">The trusted opaque conversation key.</param>
     /// <param name="maxCheckpointBytes">
@@ -29,6 +36,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// <param name="cancellationToken">Cancels this operation's store calls.</param>
     public EfCheckpointStore(
         TContext database,
+        IDbContextFactory<TContext> contexts,
         string partitionKey,
         string conversationKey,
         int maxCheckpointBytes = 8 * 1024 * 1024,
@@ -36,11 +44,13 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     )
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(contexts);
         PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCheckpointBytes);
 
         this.database = database;
+        _contexts = contexts;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
         this.cancellationToken = cancellationToken;
@@ -104,7 +114,23 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             .MaxAsync(cancellationToken)
             ?? 0;
         var id = Guid.NewGuid().ToString("N");
-        database.Add(
+
+        // Saving on the caller's context would also save whatever else it tracks.
+        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        // A pooled context would carry the caller's connection to its next user.
+        if (own.ContextId.Lease != 0)
+            throw new InvalidOperationException(
+                "Give the store a context factory without pooling."
+            );
+
+        own.Database.SetDbConnection(database.Database.GetDbConnection());
+        if (database.Database.CurrentTransaction is { } transaction)
+            await own.Database.UseTransactionAsync(
+                transaction.GetDbTransaction(),
+                cancellationToken
+            );
+
+        own.Add(
             new AgentCheckpoint
             {
                 PartitionKey = partitionKey,
@@ -116,7 +142,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 Payload = payload,
             }
         );
-        await database.SaveChangesAsync(cancellationToken);
+        await own.SaveChangesAsync(cancellationToken);
+
         return new(sessionId, id);
     }
 

@@ -198,7 +198,13 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         var connection = await DatabaseAsync();
         await using var database = Open(connection);
         var client = new RecordingClient();
-        var provider = new EfChatHistoryProvider<DemoContext>(database, "demo", "tools", "editor");
+        var provider = new EfChatHistoryProvider<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "tools",
+            "editor"
+        );
         var agent = new ChatClientAgent(client);
         var session = await agent.CreateSessionAsync(Token);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -238,7 +244,12 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         );
         Assert.Equal("Found it", messages[3].Text);
 
-        var transcript = new EfConversationTranscript<DemoContext>(database, "demo", "reduction");
+        var transcript = new EfConversationTranscript<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "reduction"
+        );
         var entry = await transcript.AppendAsync(
             Guid.NewGuid(),
             "proposal",
@@ -258,9 +269,12 @@ public abstract partial class PersistenceTests(TestDatabase provider)
 
         await using var fresh = Open(connection);
         var visible = Assert.Single(
-            await new EfConversationTranscript<DemoContext>(fresh, "demo", "reduction").ReadAsync(
-                cancellationToken: Token
-            )
+            await new EfConversationTranscript<DemoContext>(
+                fresh,
+                fresh.Contexts,
+                "demo",
+                "reduction"
+            ).ReadAsync(cancellationToken: Token)
         );
         Assert.Equal(entry.Id, visible.Id);
         Assert.Equal(7, visible.SchemaVersion);
@@ -275,6 +289,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -303,6 +318,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             key = await new EfCheckpointStore<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document",
                 cancellationToken: Token
@@ -313,6 +329,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         await using var fresh = Open(connection);
         var restored = await new EfCheckpointStore<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -327,6 +344,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         await using var database = Open(connection);
         var store = new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -342,6 +360,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         await using var fresh = Open(connection);
         var reader = new EfCheckpointStore<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -365,6 +384,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         {
             var foreign = new EfCheckpointStore<DemoContext>(
                 fresh,
+                fresh.Contexts,
                 scope.Item1,
                 scope.Item2,
                 cancellationToken: Token
@@ -451,6 +471,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             Assert.Empty(
                 await new EfConversationTranscript<DemoContext>(
                     database,
+                    database.Contexts,
                     "foreign",
                     "document"
                 ).ReadAsync(cancellationToken: Token)
@@ -585,6 +606,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
 
         var one = await new EfCheckpointStore<DemoContext>(
             first,
+            first.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -615,6 +637,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
 
         var two = await new EfCheckpointStore<DemoContext>(
             second,
+            second.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -636,6 +659,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             (
                 await new EfCheckpointStore<DemoContext>(
                     fresh,
+                    fresh.Contexts,
                     "demo",
                     "document",
                     cancellationToken: Token
@@ -710,6 +734,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 Id = "independent-agent",
                 ChatHistoryProvider = new EfChatHistoryProvider<DemoContext>(
                     database,
+                    database.Contexts,
                     database.Partition,
                     conversation,
                     agentKey,

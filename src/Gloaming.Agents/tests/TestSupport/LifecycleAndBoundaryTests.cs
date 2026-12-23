@@ -37,15 +37,20 @@ public abstract partial class PersistenceTests
         CheckpointInfo checkpoint;
         await using (var stores = Open(connection))
         {
-            checkpoint = await new EfCheckpointStore<DemoContext>(
+            var checkpoints = new EfCheckpointStore<DemoContext>(
                 stores,
+                stores.Contexts,
                 "demo",
                 "document",
                 cancellationToken: Token
-            ).CreateCheckpointAsync("session", payload);
+            );
+            checkpoint = await checkpoints.CreateCheckpointAsync("session", payload);
+            // The parent check and the next sequence read the first checkpoint back at once.
+            await checkpoints.CreateCheckpointAsync("session", payload, checkpoint);
 #pragma warning disable MAAI001 // Native successful-invocation hook stores one snapshot directly.
             await new EfChatHistoryProvider<DemoContext>(
                 stores,
+                stores.Contexts,
                 "demo",
                 "document",
                 "editor"
@@ -65,6 +70,7 @@ public abstract partial class PersistenceTests
         await using var fresh = Open(connection);
         var restored = await new EfCheckpointStore<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -73,6 +79,7 @@ public abstract partial class PersistenceTests
 #pragma warning disable MAAI001 // Native loading hook restores the committed snapshot.
         var messages = await new EfChatHistoryProvider<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             "editor"

@@ -46,6 +46,7 @@ public static class AdoptionJourney
                     DateTimeOffset.UtcNow,
                     cancellationToken
                 );
+            await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -74,6 +75,7 @@ public static class AdoptionJourney
                     DateTimeOffset.UtcNow,
                     cancellationToken
                 );
+            await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -119,6 +121,7 @@ public static class AdoptionJourney
         NativeWorkflowExecution.Checkpoints(
             new EfCheckpointStore<DemoContext>(
                 database,
+                database.Contexts,
                 database.Partition,
                 "document",
                 cancellationToken: cancellationToken
@@ -126,7 +129,7 @@ public static class AdoptionJourney
         );
 
     public static EfConversationTranscript<DemoContext> Transcript(DemoContext database) =>
-        new(database, database.Partition, "document");
+        new(database, database.Contexts, database.Partition, "document");
 
     // Consumer-selected lock namespace for this one-document proof, not a library lock protocol.
     // The statements below name it literally.
