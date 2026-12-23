@@ -88,7 +88,7 @@ internal sealed class StockIssueRequests(
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(requestId, Guid.Empty);
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
 
         var row = await database
             .Set<StockIssueRequestRow>()

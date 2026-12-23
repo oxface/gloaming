@@ -309,7 +309,7 @@ internal sealed class DraftOrderCommands(
 
     private void RequireWriteScope()
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         if (actor.Current.Actor.Kind != ActorKind.Human)
             throw new InvalidOperationException("Draft mutations require an admitted human actor.");
 

@@ -12,7 +12,7 @@ internal sealed class DraftOrderQueries(
     {
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
 
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var row = await authorization
             .Allowed(DraftOrderAction.Read)
             .AsNoTracking()
@@ -26,7 +26,7 @@ internal sealed class DraftOrderQueries(
     {
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
 
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         return Summaries(ReadView().Where(row => row.Id == id))
             .SingleOrDefaultAsync(cancellationToken);
     }
@@ -41,7 +41,7 @@ internal sealed class DraftOrderQueries(
         ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(request.Limit, 100);
 
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var filtered = ReadView();
         if (request.CustomerNameContains is not null)
             filtered = filtered.WithCustomerNameContaining(request.CustomerNameContains);

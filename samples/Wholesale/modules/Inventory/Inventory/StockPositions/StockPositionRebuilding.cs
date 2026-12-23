@@ -14,7 +14,7 @@ internal sealed class StockPositionRebuilding(
         CancellationToken cancellationToken = default
     )
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var result = await rebuilder.RebuildAsync(id, cancellationToken);
         return result is null
             ? new StockPositionRebuildResult.NotFound()
