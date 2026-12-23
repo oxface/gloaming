@@ -112,7 +112,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // so every role rejects them when it binds the table, before it touches a transaction.
     [Theory]
     [MemberData(nameof(OverlongTables))]
-    public async Task Identifier_Over63Utf8Bytes_IsRejectedBeforeAnyDatabaseWork(
+    public async Task Identifier_Over63Utf8Bytes_IsRejectedBeforeConnecting(
         string schema,
         string name
     )

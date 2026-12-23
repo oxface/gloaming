@@ -347,7 +347,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeAnyConnection()
+    public void TableName_TooLongOrUsedForBothContributionTables_IsRejectedBeforeConnecting()
     {
         var truncated = new StorageTable("billing", new string('a', 64));
         var services = new ServiceCollection();

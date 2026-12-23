@@ -12,7 +12,7 @@ namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : RecurrenceProof(postgres)
 {
     [Fact]
-    public void TableName_LongerThanPostgresKeeps_IsRejectedBeforeAnyConnection()
+    public void TableName_LongerThanPostgresKeeps_IsRejectedBeforeConnecting()
     {
         // 32 characters, 64 bytes in UTF-8.
         var truncated = new StorageTable("maintenance", new string('é', 32));

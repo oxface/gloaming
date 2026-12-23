@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task OutboxDeadLetterPages_LettersRedrivenAfterAContinuation_LeaveThePages()
+    public async Task OutboxDeadLetterPages_LettersRedrivenAfterAPageContinuation_LeaveThePages()
     {
         string connection = await DatabaseAsync(postgres);
         for (int index = 0; index < 4; index++)
@@ -70,7 +70,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxDeadLetterContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
+    public async Task OutboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         for (int i = 0; i < 3; i++)
@@ -130,7 +130,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     [InlineData(101, null, null)]
     [InlineData(1, " ", null)]
     [InlineData(1, null, "garbage")]
-    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrContinuation_IsRejectedBeforeUsingTheTransaction(
+    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrPageContinuation_IsRejectedBeforeUsingTheTransaction(
         int size,
         string? code,
         string? cursor
