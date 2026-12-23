@@ -9,7 +9,7 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
     : IClassFixture<RecoveryBrokerFixture>
 {
     [Fact]
-    public async Task NativeRecoveryRestoresThreeOwnedChannelsAcrossLiveBrokerRestart()
+    public async Task OwnedChannels_AfterABrokerRestartWithNativeRecovery_ReopenAndStayUsable()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
@@ -92,7 +92,7 @@ public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
     // pending, a publication cancelled while blocked leaves its channel open, and the same channel
     // confirms after the alarm clears. Cancellation does not establish rejection either.
     [Fact]
-    public async Task ResourceAlarmIsNotTerminalAndTheSameChannelConfirmsAfterItClears()
+    public async Task ResourceAlarm_BlockingAPublication_IsNotSessionLossAndTheChannelConfirmsAfterwards()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;

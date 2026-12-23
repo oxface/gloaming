@@ -13,7 +13,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task FailedNativeSetupPreservesItsErrorAndClosesEarlierAcquiredChannels()
+    public async Task SessionSetup_FailingAfterAChannelWasAcquired_KeepsTheNativeErrorAndClosesTheChannel()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -35,7 +35,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task WaitIncludesLaterChannelsAndAFailureSurvivesLaterIntentionalStop()
+    public async Task TerminalWait_WhenALaterCreatedChannelFails_ReturnsThatReasonDespiteALaterStop()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var stopping = new CancellationTokenSource();
@@ -84,7 +84,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task IntentionalStopEndsTheWaitBeforeALaterNativeClose()
+    public async Task TerminalWait_WithAStoppedToken_EndsCancelledBeforeAndAfterAChannelLoss()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var stopping = new CancellationTokenSource();
@@ -111,7 +111,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task DisposalIsIntentionalAndEndsPendingWaits()
+    public async Task TerminalWait_OnSessionDisposal_EndsCancelledAndALaterWaitIsRejectedAsDisposed()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -133,7 +133,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task ConcurrentCreationAndRepeatedDisposalLeaveNoUsableOwnedChannels()
+    public async Task ChannelCreation_RacingRepeatedDisposal_LeavesNoOwnedChannelOpen()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -162,7 +162,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task DisposalRejectsNewChannelsWhileNativeShutdownIsStillInFlight()
+    public async Task ChannelCreation_DuringDisposal_IsRejectedAsDisposed()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -194,7 +194,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task LateWaitsReceiveTheOriginalChannelFailureWhileAnotherChannelSurvives()
+    public async Task TerminalWait_BegunAfterAChannelLoss_ReturnsTheFirstReasonEvenAfterASecondLoss()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
@@ -232,7 +232,7 @@ public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<Rabbi
     }
 
     [Fact]
-    public async Task NativeChannelsConfirmPublishAndDisposalRequeuesUnacknowledgedDelivery()
+    public async Task UnacknowledgedDelivery_AfterSessionDisposal_IsRedeliveredToANewSession()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
