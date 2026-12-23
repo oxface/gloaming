@@ -14,9 +14,11 @@ namespace Gloaming.Messaging;
 /// </para>
 /// <para>
 /// A start, reply or signal waits while another transaction has an open turn of the same workflow,
-/// and then answers as a later call does. It requires a ReadCommitted transaction on PostgreSQL and
-/// SQL Server and throws <see cref="InvalidOperationException"/> for any other, for an ended
-/// transaction, and beside an ambient <c>System.Transactions</c> transaction.
+/// and then answers as a later call does. On PostgreSQL a reply or signal does not wait for a start
+/// that has not committed: it finds no workflow and is refused. Each of the three requires a
+/// ReadCommitted transaction on PostgreSQL and SQL Server and throws
+/// <see cref="InvalidOperationException"/> for any other, for an ended transaction, and beside an
+/// ambient <c>System.Transactions</c> transaction.
 /// </para>
 /// </remarks>
 /// <typeparam name="TStart">The input that starts a workflow.</typeparam>

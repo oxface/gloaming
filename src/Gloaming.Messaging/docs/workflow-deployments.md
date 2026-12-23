@@ -62,7 +62,7 @@ or disposable database with literal historical inputs and JSON.
    retry delay and proves recovery by fresh commands without rewriting any original envelope or
    state.
 5. After uncertain commit or process death, inspect committed progress. Let reply deduplication
-   and retained outcome matching decide repeated deliveries. A killed save before commit rolls
+   and retained outcome matching decide repeated deliveries. A turn killed before commit rolls
    back; an acknowledged commit may have survived an unavailable response. Operator signals need
    an explicit read-before-retry decision because no signal receipt is supplied.
 

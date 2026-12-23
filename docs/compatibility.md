@@ -107,8 +107,11 @@ transaction going uncharged. Keys, failure codes and payload comparison follow o
 three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
 states what one database writer changes. Workflows have their own
 [behaviour suite](../src/Gloaming.Messaging/tests/WorkflowBehaviour) on the three storage
-packages, whose READMEs list what differs. PostgreSQL alone proves stored rows continued by a
-replaced deployment and a turn killed before commit.
+packages, whose READMEs list what differs. PostgreSQL and SQL Server alone prove the refusal of
+another isolation level and two equal starts that both found no row; SQL Server alone the deadlock
+between transactions that each start several workflows; SQLite alone a deferred transaction beside
+an open turn; PostgreSQL alone turns under tenant row security, stored rows continued by a replaced
+deployment and a turn killed before commit.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every database
@@ -267,8 +270,8 @@ reading can miss:
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column. Tables created from published DDL text and mapped by no model, such as the
-   Messaging outbox, inbox, due-intent, contribution and recurrence tables, don't reach this check:
-   compare the selected release's DDL with the table your migration created.
+   Messaging outbox, inbox, due-intent, contribution, recurrence and workflow tables, don't reach
+   this check: compare the selected release's DDL with the table your migration created.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows; the audit guard reads
    none.

@@ -70,7 +70,9 @@ registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it 
 
 - **Operations that fit in one transaction take the caller's `DbTransaction`** and use its
   connection: enqueue, inbox intake, one inbox processing step, the dead-letter readers'
-  `GetAsync`, `ListAsync` and `RetryAsync`, receipt acquire and retain. The caller commits.
+  `GetAsync`, `ListAsync` and `RetryAsync`, receipt acquire and retain, retention batches, the
+  outbox backlog read, and the due-intent, contribution-set, recurrence and workflow operations,
+  reads included. The caller commits.
 - **The outbox dispatcher needs several transactions** (claim, then completion or accounting).
   It takes an open `DbConnection` with no transaction on it, never opens, closes or disposes it,
   and begins its transactions on it with ADO.NET.
@@ -150,12 +152,16 @@ reading and recording its failure counts under the row or database lock. Each da
 package's dispatcher and processor stays a sealed public class with its own constructor and
 registration, so the consumer constructs and registers the same types; only the steps are
 protected. The receipt sequence (lock, read, compare; retain) lives in
-`Gloaming.CommandReceipts` the same way. Enqueue, intake, retention, diagnostics and DDL each
-issue one statement or use a mechanism that differs per database, so each database package
-keeps its own. The dead-letter readers and the registration helpers are mostly identical too,
-but what they share is statement text, row mapping and the type they construct, not a sequence
-of steps; they stay per database for now. The rules all of these share are public API in
-`Gloaming.Messaging`, listed below.
+`Gloaming.CommandReceipts` the same way. A workflow's turn lives in `Gloaming.Messaging`, in
+`Workflow<TStore, TStart, TState>`: the base matches replies, runs the definition and keeps the
+ledger of requests, and each database's sealed workflow store supplies the protected steps that
+refuse a transaction a turn can't run on, read and lock the row, insert it if absent and update it
+if the version matches ([0014](0014-bounded-durable-continuations.md)). Enqueue, intake,
+retention, diagnostics and DDL each issue one statement or use a mechanism that differs per
+database, so each database package keeps its own. The dead-letter readers and the registration
+helpers are mostly identical too, but what they share is statement text, row mapping and the type
+they construct, not a sequence of steps; they stay per database for now. The rules all of these
+share are public API in `Gloaming.Messaging`, listed below.
 
 A provider interface here is a supported public interface, delegate or step through which a
 caller drives a database package's storage steps or a consumer supplies its own. None exists.
@@ -237,14 +243,17 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
   each database package keeps the paging SQL; `MessagingStorageRules` admits dispatcher and
   processor options, which the bases and each registration apply, and retention batch sizes;
-- the continuation contracts and definitions, which use only the envelopes, and the turn's rules in
-  the `Workflow<TStore, TStart, TState>` base ([0014](0014-bounded-durable-continuations.md)).
+- the workflow contract `IWorkflow<TStart, TState>`, which takes the caller's transaction as above
+  and no store key, its definition types, and the abstract `Workflow<TStore, TStart, TState>` base
+  ([0014](0014-bounded-durable-continuations.md)) with `RetainedWorkflow`, which carries a stored
+  row between a step and its base.
 
-Enqueue and intake write with SQL at once, so Gloaming stages no outbox or inbox row and has no
-enqueue registry, save validator or save capability for them. The library ships no EF entity
-type or model configuration for the Messaging tables: the stores use the table identity, query
-dead letters with SQL and provide DDL text for consumer-owned migrations. Consumer models may map
-their own read views or policy metadata; storage never consults them.
+Every write to a Messaging table, the workflow table included, is SQL sent at once, so Gloaming
+stages no row of them and has no enqueue registry, save validator or save capability for them. The
+library ships no EF entity type or model configuration for the Messaging tables: the stores use the
+table identity, read dead letters and workflow rows with SQL and provide DDL text for
+consumer-owned migrations. Consumer models may map their own read views or policy metadata; storage
+never consults them.
 
 **Hosting is EF-free.** The `Gloaming.Messaging.Hosting` workers resolve the role and a
 consumer-registered source in a fresh scope: an `IOutboxConnectionSource<TStore>` yields the open
@@ -265,7 +274,7 @@ abstractions are part of the .NET 11 shared framework.
 | Package | References | Contents |
 | --- | --- | --- |
 | `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, the contracts, rules and sequence bases above, and the three registration helpers. |
-| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets and DDL text. |
+| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets, workflows and DDL text. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, without due intents and contribution sets, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, without due intents and contribution sets, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
@@ -330,8 +339,8 @@ outside the consumer's control:
   its savepoint after the completion, which fails when the handler's end of the transaction took
   the savepoint with it.
 
-For EF consumers the save coordinator has no `outbox` or `inbox` capability and no command
-receipt participation; it serves the capabilities that stage tracked rows
+For EF consumers the save coordinator has no capability for Messaging, workflows included, and no
+command receipt participation; it serves the capabilities that stage tracked rows
 ([0047](0047-shared-staged-participation.md)).
 
 ### ADO.NET convention
@@ -367,10 +376,10 @@ Every package that issues raw SQL follows these rules:
    code being read. In the inbox step a failed completion statement is accounted like a handler
    failure; a failed accounting write surfaces as `InboxFailureAccountingException` or
    `OutboxFailureAccountingException`, and the dispatcher wraps a failed completion write in
-   `OutboxCompletionException`. Elsewhere the driver's exception propagates. Inbox intake avoids
-   the unique violation: `ON CONFLICT` on PostgreSQL and SQLite, then a comparison with the
-   retained row; on SQL Server an `UPDLOCK, HOLDLOCK` existence check, whose key-range locks can
-   deadlock (Consequences).
+   `OutboxCompletionException`. Elsewhere the driver's exception propagates. Inbox intake and a
+   workflow start avoid the unique violation: `ON CONFLICT` on PostgreSQL and SQLite, then a
+   comparison with the retained row; on SQL Server an `UPDLOCK, HOLDLOCK` existence check, whose
+   key-range locks can deadlock (Consequences).
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
    callers, command receipts and recurrence included.
 6. **Database time from the database**: `clock_timestamp()` on PostgreSQL,
@@ -379,9 +388,12 @@ Every package that issues raw SQL follows these rules:
 7. **Type mapping stays in the database package.** Microsoft.Data.Sqlite binds `Guid` as TEXT,
    so SQLite ids are lowercase TEXT in `STRICT` tables; a `BLOB` id column fails. JSON is text
    with `json_valid` on SQLite and `ISJSON` on SQL Server, and `jsonb` on PostgreSQL.
-8. **Isolation is the package's own rule**, checked on the base API where it matters
-   (PostgreSQL and SQL Server intake and processing require `ReadCommitted`; SQLite takes the
-   write lock with its first statement).
+8. **Isolation is the package's own rule**, checked on the base API where it matters. PostgreSQL
+   and SQL Server require `ReadCommitted` for inbox intake, one inbox processing step, retention
+   batches, the outbox backlog read, receipt acquire and workflow turns, and PostgreSQL also for
+   due-intent suppression, release and retention, contribution add and timeout, and recurrence
+   planning and stopping. The PostgreSQL feed's turns and activation require it too. SQLite takes
+   the write lock with its first statement.
 
 RLS (`Gloaming.Persistence.EntityFrameworkCore.Postgres`) is a PostgreSQL mechanism by nature,
 so it keeps `NpgsqlCommand` and binds `NpgsqlDbType` where a value needs it. It builds every
@@ -426,10 +438,11 @@ and `IMMEDIATE` caller transactions. A storage proof never asks which database i
 needs two open writers is in a class that only the PostgreSQL and SQL Server suites derive; SQL
 Server repeats that class, with the plain driver, with `READ_COMMITTED_SNAPSHOT` off. SQLite's
 own suite proves what a second writer meets there; mutations of SQLite's write lock, lease fences
-and intake comparison each turn a proof red. The command-receipt and workflow suites, and the
+and intake comparison each turn a proof red. The command-receipt suites, and the
 provider-neutral EF packages with an EF harness that supplies provider options, also share one
 suite per family; some of their proofs still branch on the database ([database
-support](../compatibility.md#database-support)).
+support](../compatibility.md#database-support)). The workflow suite is shared too and, like the
+storage suite, never asks which database it runs on.
 
 ### SQLite limits
 
@@ -463,8 +476,9 @@ states them):
   Microsoft.Data.Sqlite would store them as U+FFFD and make two different keys equal.
 
 The package takes the write lock with the first statement of every operation that reads before
-it writes, which in `Gloaming.Messaging.Sqlite` is the inbox processing step; enqueue, intake,
-retry and retention write first, and the dispatcher begins its own transactions `IMMEDIATE`.
+it writes, which in `Gloaming.Messaging.Sqlite` is the inbox processing step and a workflow turn;
+enqueue, intake, retry and retention write first, and the dispatcher begins its own transactions
+`IMMEDIATE`.
 Without that lock a competing writer could commit while a handler runs in a deferred
 transaction, which `SingleWriterTests` refuses. The consumer sets WAL journal mode; the DDL
 doesn't.
@@ -604,6 +618,8 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   leaves 1205 to the caller's retry policy. The
   [SQL Server package](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)
   lists these differences.
-- Workflow types and tenants compare by exact spelling on every database, and a competing turn waits
-  for the open one. On SQL Server a start holds a key-range lock as intake does, so transactions
-  that each start several workflows can deadlock.
+- Workflow types and tenants are keys under the same rule, so they compare by exact spelling on
+  every database. A competing turn waits for the open one, except for the reply or signal that
+  PostgreSQL refuses beside an uncommitted start ([0014](0014-bounded-durable-continuations.md)).
+  On SQL Server a start holds a key-range lock as intake does, so transactions that each start
+  several workflows can deadlock, and the caller's retry policy handles error 1205 there too.
