@@ -166,6 +166,79 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
+    // The seed reads StockId although the order's own stock IDs are configured beside it.
+    [Fact]
+    public async Task SeedRole_WithOrderStockIdsConfigured_SeedsItsOwnStock()
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        var token = deadline.Token;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        Guid stock = Guid.NewGuid();
+        await using var seed = new ChildHost(
+            typeof(LocalWorkflowComposition).Assembly,
+            proof.Environment,
+            "--role",
+            "seed",
+            "--StockId",
+            stock.ToString("D"),
+            "--FirstStockId",
+            Guid.NewGuid().ToString("D"),
+            "--SecondStockId",
+            Guid.NewGuid().ToString("D")
+        );
+        Assert.True(await seed.WaitForExitAsync(token) == 0, seed.Output);
+
+        Assert.Equal(5, (await proof.StockAsync(stock, token)).OnHand);
+        Assert.Equal(
+            1,
+            await LocalWorkflowProof.CountAsync(
+                proof.Inventory,
+                "SELECT count(*) FROM inventory.event_streams",
+                token
+            )
+        );
+    }
+
+    // Both databases are a listener. The control row reaches it, so only the lease stops the other
+    // row; the order versions keep their valid default.
+    [Theory]
+    [InlineData("2", true)]
+    [InlineData("soon", false)]
+    public async Task LeaseSeconds_BeforeAConnection_MustBeANumber(string lease, bool accepted)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken
+        );
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        var token = deadline.Token;
+        using var database = new ConnectionListener();
+        await using var worker = new ChildHost(
+            typeof(LocalWorkflowComposition).Assembly,
+            DemoOrganizations.Admit(
+                new()
+                {
+                    ["Transport"] = "local",
+                    ["ConnectionStrings__Sales"] = database.Postgres,
+                    ["ConnectionStrings__Inventory"] = database.Postgres,
+                    ["LeaseSeconds"] = lease,
+                }
+            ),
+            "--role",
+            "run"
+        );
+        if (accepted)
+        {
+            await database.WaitForConnectionAsync(token);
+            return;
+        }
+
+        Assert.NotEqual(0, await worker.WaitForExitAsync(token));
+        Assert.False(database.Reached);
+    }
+
     [Theory]
     [InlineData(CrashCut.BeforeInventoryIntakeCommit)]
     [InlineData(CrashCut.AfterInventoryEffectBeforeCommandAcknowledgment)]
