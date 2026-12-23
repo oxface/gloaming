@@ -131,7 +131,8 @@ public static class TenantRowSecurityInventory
     /// and does not own the database, a selected table or that table's schema. The login must
     /// have no <c>CREATE</c> on selected schemas and see an empty setting baseline, and it must
     /// hold no <c>TRUNCATE</c>, <c>REFERENCES</c> or <c>TRIGGER</c> on a selected table, which row
-    /// security doesn't govern. Run it after
+    /// security doesn't govern. A session that runs as another role than the one it
+    /// authenticated as fails. Run it after
     /// <see cref="ApplyAsync"/>, at deployment or startup. Tables the model doesn't select are
     /// not checked.
     /// <para>Catalog checks run in a read-only transaction. To compare policy expressions exactly,
@@ -195,7 +196,8 @@ public static class TenantRowSecurityInventory
     /// <summary>Connects with a tenantless lane's login and certifies the login's side of the lane:
     /// the exempt role exists, and the login holds its privileges (<c>pg_has_role(current_user,
     /// role, 'USAGE')</c>, which is how PostgreSQL decides whether a <c>TO</c> role policy applies)
-    /// and is neither a superuser nor <c>BYPASSRLS</c>, which skip row security on every table. The
+    /// and is neither a superuser nor <c>BYPASSRLS</c>, which skip row security on every table. A
+    /// session that runs as another role than the one it authenticated as fails. The
     /// <c>gloaming_tenant_exempt</c> policies themselves are certified by
     /// <see cref="VerifyAsync(DbContext, string, CancellationToken)"/>, from the tenant
     /// context's model; run both at deployment or startup, this one with the lane context's
@@ -288,13 +290,18 @@ public static class TenantRowSecurityInventory
     )
     {
         // Every name is qualified, including the operator, so the login's search path can't
-        // substitute its own objects.
+        // substitute its own objects. pg_stat_activity keeps the login that authenticated: SET
+        // SESSION AUTHORIZATION moves session_user along with current_user.
         await using var command = RlsCommands.Command(
             """
             SELECT r.rolname::pg_catalog.text, r.rolsuper, r.rolbypassrls,
                 pg_catalog.to_regrole(@role) IS NOT NULL,
-                COALESCE(pg_catalog.pg_has_role(r.oid, pg_catalog.to_regrole(@role), 'USAGE'), false)
-            FROM pg_catalog.pg_roles r WHERE r.rolname OPERATOR(pg_catalog.=) current_user
+                COALESCE(pg_catalog.pg_has_role(r.oid, pg_catalog.to_regrole(@role), 'USAGE'), false),
+                a.usename::pg_catalog.text
+            FROM pg_catalog.pg_roles r
+            JOIN pg_catalog.pg_stat_activity a
+                ON a.pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid()
+            WHERE r.rolname OPERATOR(pg_catalog.=) current_user
             """,
             connection
         );
@@ -307,6 +314,11 @@ public static class TenantRowSecurityInventory
 
         string login = RlsCommands.Name(reader.GetString(0));
         var violations = new List<string>();
+        if (reader.GetString(5) != reader.GetString(0))
+            violations.Add(
+                $"role {login}: the session authenticated as {RlsCommands.Name(reader.GetString(5))} and switched to it; remove the SET ROLE or SET SESSION AUTHORIZATION, or reset the pooled connection."
+            );
+
         if (reader.GetBoolean(1))
             violations.Add($"role {login}: is a superuser, which bypasses row security.");
 
@@ -348,7 +360,8 @@ public static class TenantRowSecurityInventory
                     """
                     SET TRANSACTION READ ONLY;
                     SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
-                    SET LOCAL search_path = pg_catalog;
+                    SET LOCAL search_path = pg_catalog, pg_temp;
+                    SET LOCAL quote_all_identifiers = off;
                     """,
                     connection,
                     transaction
@@ -357,7 +370,9 @@ public static class TenantRowSecurityInventory
                 searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
 
             // Resolve unqualified model tables in the original runtime search path. Deparse under
-            // pg_catalog only so non-built-in policy functions/operators/collations stay qualified.
+            // pg_catalog so non-built-in policy functions/operators/collations stay qualified.
+            // Name pg_temp last: left out, a temporary table of the session would stand in for a
+            // catalog of the same name.
             login = await ReadLoginAsync(
                 transaction,
                 targets[0].Setting,
@@ -386,9 +401,9 @@ public static class TenantRowSecurityInventory
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
     // separate transaction that is always rolled back, create the policy ApplyAsync deploys on a
-    // temporary copy of each policy column and let PostgreSQL deparse it, under the same
-    // pg_catalog-only search path as the deployed policies. Deparse output then compares exactly,
-    // whatever grouping, casts and quoting a server version adds.
+    // temporary copy of each policy column and let PostgreSQL deparse it, under the same search
+    // path and quoting as the deployed policies. Deparse output then compares exactly, whatever
+    // grouping, casts and quoting a server version adds.
     private static async Task ReadExpectedAsync(
         NpgsqlConnection connection,
         List<RlsFacts.Table> tables,
@@ -407,7 +422,8 @@ public static class TenantRowSecurityInventory
         var sql = new StringBuilder(
             """
             SET TRANSACTION READ WRITE;
-            SET LOCAL search_path = pg_catalog;
+            SET LOCAL search_path = pg_catalog, pg_temp;
+            SET LOCAL quote_all_identifiers = off;
 
             """
         );
@@ -491,13 +507,16 @@ public static class TenantRowSecurityInventory
         CancellationToken cancellationToken
     )
     {
+        // pg_stat_activity keeps the login that authenticated: SET SESSION AUTHORIZATION moves
+        // session_user along with current_user.
         // MEMBER includes all direct and transitive grants, regardless of INHERIT and SET.
         // Superusers appear to be members of every role; report their own attributes instead.
         // A member of an exempt role could reach the lane's policy, with SET ROLE or by
         // inheriting its privileges, so membership fails whatever INHERIT and SET it grants.
         await using var command = RlsCommands.Command(
             """
-            SELECT current_user::text, session_user::text,
+            SELECT current_user::text,
+                (SELECT a.usename::text FROM pg_stat_activity a WHERE a.pid = pg_backend_pid()),
                 NULLIF(current_setting(@setting, true), '') IS NOT NULL,
                 d.datname::text, owner.rolname::text, r.oid = d.datdba,
                 NOT r.rolsuper AND pg_has_role(r.oid, d.datdba, 'MEMBER'),
@@ -552,7 +571,7 @@ public static class TenantRowSecurityInventory
 
         return new(
             CurrentUser: reader.GetString(0),
-            SessionUser: reader.GetString(1),
+            AuthenticatedUser: reader.GetString(1),
             Setting: setting,
             HasSettingBaseline: reader.GetBoolean(2),
             Database: reader.GetString(3),

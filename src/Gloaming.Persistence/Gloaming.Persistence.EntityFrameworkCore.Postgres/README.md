@@ -525,10 +525,13 @@ needs `EnableArrays()`; without it `VerifyAsync` fails with Npgsql's `InvalidCas
 Either way the verifier checks the one session it gets, which a pool may have used before. By
 default Npgsql resets a connection that returns to its pool, so a role or setting that earlier
 code left is gone. So is what `UsePhysicalConnectionInitializer` set, which leaves a new and a
-reused connection with different verdicts. With `No Reset On Close=true` the state stays and is
-reported: a `SET ROLE` as a switched session user, a tenant setting as a non-empty baseline. A
-session that started before an `ALTER ROLE ... SET` doesn't show it. A pass says nothing about
-the pool's other sessions.
+reused connection with different verdicts. With `No Reset On Close=true` the state stays: the
+verifier refuses a session left switched to another role or with a tenant setting. A
+`search_path` left there moves where a table without a schema in the model resolves, so the
+verifier can pass on a protected table of the same name that the application doesn't use; the
+returned `TenantRowSecurityTable.Table` carries the schema that was checked. A session that
+started before an `ALTER ROLE ... SET` doesn't show it. A pass says nothing about the pool's
+other sessions.
 
 For every table selected with `WithRls` or `WithRlsPolicy`, it checks that:
 
@@ -546,10 +549,11 @@ For every table selected with `WithRls` or `WithRlsPolicy`, it checks that:
 Catalog checks run in a read-only transaction. In a separate read-write transaction on the same
 connection, the verifier creates temporary tables with each supported policy column's deployed
 name, type (including length) and collation. It applies the same predicate as `ApplyAsync` and
-rolls back all probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path =
-pg_catalog`, so non-built-in functions, operators and collations stay qualified. The resulting
-expressions must match exactly for both clauses. The verifier also checks policy catalog
-dependencies for unexpected operators, including operators the rendered expression doesn't
+rolls back all probe DDL. Both phases use `pg_get_expr` under `SET LOCAL search_path = pg_catalog,
+pg_temp` and `SET LOCAL quote_all_identifiers = off`, so non-built-in functions, operators and
+collations stay qualified, and a temporary table left on the session can't stand in for a catalog.
+The resulting expressions must match exactly for both clauses. The verifier also checks policy
+catalog dependencies for unexpected operators, including operators the rendered expression doesn't
 show. Unqualified tables resolve in the runtime connection's original search path. Use the same
 database, login and search path that the application uses. The verifier doesn't know the
 [scope](#opt-in-connection-scope), so it accepts a connection string with `No Reset On Close`,
@@ -560,11 +564,14 @@ transaction even though it only creates temporary objects and rolls them back. T
 runtime login must have `TEMPORARY` on the connected database. If the host revokes it from
 `PUBLIC`, grant `TEMPORARY` on that database to the runtime login. If a policy column uses a
 custom collation, the login also needs `USAGE` on the collation's schema so the probe can
-resolve its qualified name. The verifier does not need `CREATE` on any permanent schema.
+resolve its qualified name. The verifier does not need `CREATE` on any permanent schema. Both
+verifier methods read the login from `pg_stat_activity`, so they fail with `PostgresException`
+`42501` where `SELECT` on that view is revoked.
 
-The runtime login must connect as itself, not switch roles with `SET ROLE`. The verifier rejects
-`SUPERUSER` and `BYPASSRLS`, which bypass RLS; `REPLICATION`, because physical replication
-operates outside row policies; `CREATEROLE`; and the predefined roles
+The runtime login must connect as itself. The verifier rejects a session that runs as another
+role than the one it authenticated as, after `SET ROLE` or `SET SESSION AUTHORIZATION`. It also
+rejects `SUPERUSER` and `BYPASSRLS`, which bypass RLS; `REPLICATION`, because physical
+replication operates outside row policies; `CREATEROLE`; and the predefined roles
 `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files`, which
 PostgreSQL reserves for trusted administrators. It checks both the
 login and every direct or transitive role membership (`pg_has_role(..., 'MEMBER')`), even when a
@@ -687,6 +694,9 @@ await TenantRowSecurityInventory.VerifyLaneAsync(laneDataSource, "accounts_lane"
 It refuses an unsupported role name with `ArgumentException` before connecting. It connects
 as the lane login and collects every violation in one `InvalidOperationException`:
 
+- the session runs as another role than the one it authenticated as, after `SET ROLE` or
+  `SET SESSION AUTHORIZATION`. Grant the exempt role to the lane login with `INHERIT` instead of
+  switching to it;
 - the login is a superuser or has `BYPASSRLS`. Either skips row security on every table, so the
   exempt policy wouldn't be the lane's authority;
 - the exempt role doesn't exist;
@@ -722,12 +732,8 @@ misconfiguration, under which the exempt policy would show that context every te
 
 **Limits.** Lane code is privileged maintenance. It validates no ownership, so it must set
 ownership explicitly, and it is the only place a tenant transfer can happen. The lane verifier
-checks the role its connection runs as (`current_user`), not the session user behind it: a
-connection string that logs in as a superuser and starts the session under the lane role
-passes, although that session can `RESET ROLE`, and a `SET ROLE` the lane's code issues later
-isn't detected either. On a reused connection with `No Reset On Close=true`, a `SET ROLE` to the
-exempt role that earlier code left lets a login that doesn't inherit the role pass. Event-feed
-tables stay outside tenant row security; lanes don't change that.
+checks the one session it gets: a `SET ROLE` the lane's code issues later isn't detected.
+Event-feed tables stay outside tenant row security; lanes don't change that.
 
 ## Limits and consumer obligations
 

@@ -7,7 +7,7 @@ internal sealed record RlsFacts(RlsFacts.Login Runtime, IReadOnlyList<RlsFacts.T
     // The login the verifier connected with. The two reason lists are worded by the query.
     internal sealed record Login(
         string CurrentUser,
-        string SessionUser,
+        string AuthenticatedUser,
         string Setting,
         bool HasSettingBaseline,
         string Database,
