@@ -45,9 +45,9 @@ internal static class RlsRules
 
     private static void ApplyLoginRules(RlsFacts.Login login, string role, List<string> violations)
     {
-        if (login.SessionUser != login.CurrentUser)
+        if (login.AuthenticatedUser != login.CurrentUser)
             violations.Add(
-                $"role {role}: the session user {RlsCommands.Name(login.SessionUser)} switched to it; connect as the runtime login."
+                $"role {role}: the session authenticated as {RlsCommands.Name(login.AuthenticatedUser)} and switched to it; remove the SET ROLE or SET SESSION AUTHORIZATION, or reset the pooled connection."
             );
 
         foreach (string reason in login.PrivilegedReasons)

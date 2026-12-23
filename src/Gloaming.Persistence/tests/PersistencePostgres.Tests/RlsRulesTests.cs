@@ -15,7 +15,7 @@ public sealed class RlsRulesTests
 
     private static readonly RlsFacts.Login Runtime = new(
         CurrentUser: "runtime",
-        SessionUser: "runtime",
+        AuthenticatedUser: "runtime",
         Setting: Setting,
         HasSettingBaseline: false,
         Database: "proof",
@@ -54,8 +54,8 @@ public sealed class RlsRulesTests
     > LoginRules = new()
     {
         ["switched session"] = (
-            login => login with { SessionUser = "Deployer" },
-            "role runtime: the session user \"Deployer\" switched to it; connect as the runtime login."
+            login => login with { AuthenticatedUser = "Deployer" },
+            "role runtime: the session authenticated as \"Deployer\" and switched to it; remove the SET ROLE or SET SESSION AUTHORIZATION, or reset the pooled connection."
         ),
         ["privileged attribute or role"] = (
             login => login with { PrivilegedReasons = ["has BYPASSRLS"] },

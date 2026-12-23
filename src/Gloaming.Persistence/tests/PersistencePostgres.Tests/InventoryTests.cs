@@ -104,6 +104,34 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             )
         );
 
+        // Nor does what a session that isn't reset carries over: quoting every identifier, which
+        // changes how PostgreSQL renders names and types, and a temporary table named like a
+        // catalog.
+        await using (
+            var kept = NpgsqlDataSource.Create(
+                new NpgsqlConnectionStringBuilder(proof.Runtime)
+                {
+                    NoResetOnClose = true,
+                }.ConnectionString
+            )
+        )
+        {
+            await using (
+                var leave = kept.CreateCommand(
+                    """
+                    SET quote_all_identifiers = on;
+                    CREATE TEMPORARY TABLE pg_class (LIKE pg_catalog.pg_class);
+                    """
+                )
+            )
+                await leave.ExecuteNonQueryAsync(Token);
+
+            Assert.Equal(
+                3,
+                (await TenantRowSecurityInventory.VerifyAsync(model, kept, Token)).Count
+            );
+        }
+
         await proof.AdminSqlAsync(
             Replace(
                 "workspace.\"Varchar Keys\"",
@@ -493,7 +521,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 ALTER TABLE {{Entries}} ALTER COLUMN "Owner""Id" TYPE text;
                 """,
                 [
-                    "role {role}_switched: the session user {role} switched to it; connect as the runtime login.",
+                    "role {role}_switched: the session authenticated as {role} and switched to it; remove the SET ROLE or SET SESSION AUTHORIZATION, or reset the pooled connection.",
                     $"{Audit}: table not found.",
                     $"{Entries}: policy column \"Owner\"\"Id\" has unexpected type text; expected uuid.",
                     $"{Entries}: policy gloaming_tenant is missing.",

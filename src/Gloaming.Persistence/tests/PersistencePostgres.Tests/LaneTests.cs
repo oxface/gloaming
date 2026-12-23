@@ -380,6 +380,68 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         Assert.Equal(expected.Message, actual.Message);
     }
 
+    // A pool that doesn't reset a returned connection hands it on as earlier code left it. The
+    // lane login may switch to the exempt role but doesn't inherit it. SET SESSION
+    // AUTHORIZATION, which only a superuser can issue, moves session_user with current_user.
+    // A temporary table named like the view that tells the login apart must not stand in for it.
+    [Fact]
+    public async Task RlsVerification_OnAReusedSessionThatSwitchedUser_Refuses()
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        await proof.Database.AdminSqlAsync(
+            $"GRANT {AccountsDatabase.LaneRole} TO \"{proof.LaneLogin}\" WITH INHERIT FALSE",
+            Token
+        );
+        await using var lane = KeptSession(proof.Lane);
+        await using var superuser = KeptSession(proof.Database.Admin);
+
+        await LeaveAsync(lane, $"SET ROLE {AccountsDatabase.LaneRole}");
+        await RefusesLaneAsync(lane);
+        await LeaveAsync(superuser, $"SET SESSION AUTHORIZATION {AccountsDatabase.LaneRole}");
+        await RefusesLaneAsync(superuser);
+
+        await using var model = Model(proof);
+        await LeaveAsync(superuser, $"RESET SESSION AUTHORIZATION; SET ROLE \"{proof.Role}\"");
+        await RefusesAsync();
+        await LeaveAsync(superuser, $"SET SESSION AUTHORIZATION \"{proof.Role}\"");
+        await RefusesAsync();
+        await LeaveAsync(
+            superuser,
+            "CREATE TEMPORARY TABLE pg_stat_activity AS SELECT pg_backend_pid() AS pid, current_user AS usename"
+        );
+        await RefusesAsync();
+
+        static NpgsqlDataSource KeptSession(string connection) =>
+            NpgsqlDataSource.Create(
+                new NpgsqlConnectionStringBuilder(connection)
+                {
+                    Pooling = true,
+                    MaxPoolSize = 1,
+                    NoResetOnClose = true,
+                }.ConnectionString
+            );
+
+        static async Task LeaveAsync(NpgsqlDataSource dataSource, string state)
+        {
+            await using var command = dataSource.CreateCommand(state);
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        Task RefusesLaneAsync(NpgsqlDataSource dataSource) =>
+            Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRowSecurityInventory.VerifyLaneAsync(
+                    dataSource,
+                    AccountsDatabase.LaneRole,
+                    Token
+                )
+            );
+
+        Task RefusesAsync() =>
+            Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRowSecurityInventory.VerifyAsync(model, superuser, Token)
+            );
+    }
+
     private static AccountsDatabase Model(LaneProof proof) =>
         new(
             new DbContextOptionsBuilder<AccountsDatabase>().UseNpgsql(proof.Database.Admin).Options,
