@@ -9,16 +9,14 @@ namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 /// <summary>The explicitly selected treatment of unplanned occurrences at or before a planning cutoff.</summary>
 public sealed class MissedOccurrences
 {
-    internal int Kind { get; }
-    internal int Maximum { get; }
-
-    private MissedOccurrences(int kind, int maximum) => (Kind, Maximum) = (kind, maximum);
+    private MissedOccurrences(MissedOccurrencePolicy policy, int? maximum) =>
+        (Policy, Maximum) = (policy, maximum);
 
     /// <summary>Omit unplanned elapsed occurrences. Already staged finite work is retained.</summary>
-    public static MissedOccurrences Skip { get; } = new(1, 1);
+    public static MissedOccurrences Skip { get; } = new(MissedOccurrencePolicy.Skip, null);
 
     /// <summary>Emit only the latest unplanned occurrence through a captured cutoff, after bounded forward scanning completes.</summary>
-    public static MissedOccurrences Coalesce { get; } = new(2, 2);
+    public static MissedOccurrences Coalesce { get; } = new(MissedOccurrencePolicy.Coalesce, null);
 
     /// <summary>Emit earliest unplanned elapsed occurrences in batches of at most <paramref name="maximum"/>, including any newly armed future occurrence.</summary>
     /// <param name="maximum">The most occurrences one planning call stages, at least 1.</param>
@@ -27,8 +25,15 @@ public sealed class MissedOccurrences
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
 
-        return new(3, maximum);
+        return new(MissedOccurrencePolicy.CatchUp, maximum);
     }
+
+    internal MissedOccurrencePolicy Policy { get; }
+
+    // The most occurrences one planning call stages, where the policy sets one.
+    internal int? Maximum { get; }
+
+    internal bool Admits(int staged) => Maximum is not { } maximum || staged < maximum;
 }
 
 /// <summary>Explicit supported cron syntax. The numeric assignments are protocol values.</summary>
@@ -100,7 +105,7 @@ public sealed class RecurrenceDefinition
                     : typeof(CronExpression)
                         .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
                         ?.InformationalVersion,
-                MissedPolicy = missed.Kind,
+                MissedPolicy = missed.Policy,
                 CatchUpMaximum = missed.Maximum,
             }
         );
