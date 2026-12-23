@@ -73,7 +73,7 @@ public static class PostgresOutboxRetention
     }
 }
 
-// Retention's cutoff rule, shared by the inbox and outbox.
+// Retention's cutoff rule, shared by the inbox, outbox and due intents.
 internal static class PostgresMaintenance
 {
     internal static async Task RequirePastAsync(

@@ -13,7 +13,7 @@ dotnet add package Gloaming.Messaging.Postgres
 The shared contracts are in the guides: [outbox](../docs/outbox.md),
 [outbox recovery](../docs/outbox-recovery.md), [inbox](../docs/inbox.md),
 [inbox recovery](../docs/inbox-recovery.md), retention ([outbox](../docs/outbox-retention.md),
-[inbox](../docs/inbox-retention.md)), [backlog](../docs/outbox-observability.md),
+[inbox](../docs/inbox-retention.md), [due intents](../docs/due-intents.md#retention)), [backlog](../docs/outbox-observability.md),
 [due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md) and
 [observability](../docs/observability.md). This page covers PostgreSQL setup and what is
 specific to PostgreSQL. An EF caller also selects
@@ -45,7 +45,8 @@ Console.WriteLine(PostgresMessagingSchema.CreateInboxTableSql(new StorageTable("
 `CreateDueIntentTableSql(table)` and `CreateContributionTablesSql(sets, contributions)` return the
 DDL of the optional [due-intent](../docs/due-intents.md) and
 [contribution-set](../docs/contributions.md) tables the same way. The due-intent table has a partial
-index over pending occurrences in release order, and a unique message ID. Contributions reference
+index over pending occurrences in release order, another over released and cancelled ones for
+retention, and a unique message ID. Contributions reference
 their set. All four tables of a module belong in one database, because the operations write them in
 one transaction.
 
@@ -93,7 +94,7 @@ name the same quoted identifiers.
 | `PostgresContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
-| `PostgresOutboxRetention.DeleteCompletedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresOutboxRetention.DeleteCompletedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 ReadCommitted is Npgsql's and EF's default. The ReadCommitted operations reject any other
 isolation level with `InvalidOperationException` before any SQL. Each statement uses the

@@ -114,7 +114,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
             connection,
             transaction,
             $"""
-            UPDATE {_table} SET state = 2
+            UPDATE {_table} SET state = 2, closed_at = clock_timestamp()
             WHERE scope_key = @scope AND schedule_id = @schedule AND occurrence_id = @occurrence
             """
         );
@@ -144,7 +144,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
                 ORDER BY due_at, occurrence_id
                 LIMIT @maximum FOR UPDATE
             )
-            UPDATE {_table} AS intent SET state = 2
+            UPDATE {_table} AS intent SET state = 2, closed_at = clock_timestamp()
             FROM selected
             WHERE intent.scope_key = @scope AND intent.schedule_id = @schedule
               AND intent.occurrence_id = selected.occurrence_id
@@ -203,7 +203,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
                 ORDER BY due_at, schedule_id, occurrence_id
                 LIMIT @maximum FOR UPDATE SKIP LOCKED
             ), released AS (
-                UPDATE {_table} AS intent SET state = 3
+                UPDATE {_table} AS intent SET state = 3, closed_at = clock_timestamp()
                 FROM selected
                 WHERE intent.scope_key = @scope AND intent.schedule_id = selected.schedule_id
                   AND intent.occurrence_id = selected.occurrence_id

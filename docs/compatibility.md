@@ -405,7 +405,9 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
    `Npgsql.EntityFrameworkCore.PostgreSQL` through the old package references it directly.
 2. Remove `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` from the model, then
    write a migration that drops the mapped tables and creates the new ones from
-   `PostgresMessagingSchema.CreateDueIntentTableSql` and `CreateContributionTablesSql`. The row
+   `PostgresMessagingSchema.CreateDueIntentTableSql` and `CreateContributionTablesSql`. The new
+   due-intent table also records when an occurrence was released or cancelled, in `closed_at`, which
+   the new [retention](../src/Gloaming.Messaging/docs/due-intents.md#retention) compares. The row
    types `DueIntentRecord`, `ContributionSetRecord`, `ContributionRecord` and
    `RecurringIntentRecord` are gone, so a LINQ query over them needs its own mapping or SQL.
 3. Replace the registrations. The due-intent registration names the outbox table, because release

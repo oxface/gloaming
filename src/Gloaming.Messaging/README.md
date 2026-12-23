@@ -45,7 +45,7 @@ tests. Wholesale provides the larger
 | [Schema compatibility](docs/schema-compatibility.md) | Original-envelope deduplication and a reader-before-writer consumer rollout with an optional codec. |
 | [Observability](docs/observability.md) | Retained W3C context, activity and meter names, attempt boundaries, failure logs and host exporter wiring. |
 | [Worker recovery](docs/worker-recovery.md) | RabbitMQ terminal sessions, fail-stop restart, cancellation and external supervision. |
-| [Due intents](docs/due-intents.md) | Future messages: staging, suppression and release into the outbox. |
+| [Due intents](docs/due-intents.md) | Future messages: staging, suppression, release into the outbox and retention. |
 | [Contribution sets](docs/contributions.md) | Named contributions and one completion or timeout notice. |
 | [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | The optional runner, its errors and limits, and retained-instance rollout. |
 

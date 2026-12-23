@@ -59,9 +59,9 @@ removing the row is consumer SQL.
 Atomic planning complexity has one module and tests through its public interface; native EF,
 context and transaction ownership and module migrations remain visible. Rule-data and Cronos
 changes may require explicit replacement of cron generations even when the operator believes
-behavior equivalent. Retain evidence for the module lifetime; removal ends duplicate and progress
-protection. Before 1.0 a release may change the stored format without reading earlier rows
-([0037](0037-pre-1.0-distribution.md#retained-data-before-10)). No FIFO, business holiday engine,
+behavior equivalent. Retain definitions and progress for the module lifetime; removal ends duplicate
+and progress protection. Before 1.0 a release may change the stored format without reading earlier
+rows ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)). No FIFO, business holiday engine,
 human workflow policy or external exactly-once guarantee is selected. The
 [owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
 defines complete setup, operational and compatibility obligations.

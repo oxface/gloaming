@@ -22,8 +22,9 @@ SQL ([0050](0050-messaging-storage-seam.md)). PostgreSQL has one today,
 change, once it is written, and the due intent therefore commit or roll back together. A change
 still waiting in an EF change tracker is not written: save it before the commit.
 No row is staged in a change tracker, so there is no save guard. If an operation throws, the caller
-rolls back. No expiring claim or publication happens while row locks are held, and there is no
-clock, host or worker.
+rolls back. No expiring claim or publication happens while row locks are held, and there is no host
+or worker. The caller supplies the due instants and release cutoffs; the database's clock supplies
+only the closing time of a released or cancelled row.
 
 **Release is one database step.** PostgreSQL selects up to the caller's maximum of pending
 occurrences with `FOR UPDATE SKIP LOCKED`, marks them released and copies their envelopes into the
@@ -44,8 +45,10 @@ they decide on what a transaction they waited for committed.
 
 Scope is an opaque technical selection, independent of envelope tenancy. Restrict occurrences with
 consumer-deployed row security, which PostgreSQL applies before the batch limit. Terminal rows are
-kept for the module's lifetime; there is no TTL or identifier reuse. Before 1.0 a release may change
-the stored form without reading earlier rows
+kept, and their identifiers refused, until the consumer deletes them with the retention operation;
+there is no TTL. Its cutoff compares the closing time, as outbox retention compares the dispatch
+time: by the due instant, a row released late could be deleted at once. Before 1.0 a release may
+change the stored form without reading earlier rows
 ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 
 ## Rejected

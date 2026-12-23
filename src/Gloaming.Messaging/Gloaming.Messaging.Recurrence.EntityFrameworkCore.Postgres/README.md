@@ -153,9 +153,11 @@ relevance. Stopping and release races preserve the committed native outcome, nev
 The library retains separate generations; it does not choose one "current" business generation.
 The consumer locks/updates its own relevance row and stops an old generation when replacing it.
 Only register a replacement according to that policy. Registering another key alone does not stop
-the old one. A retained complete key cannot be reused. Retain definitions, progress and finite
-identity evidence for the module lifetime. Authorized explicit removal ends those protections and
-requires a receiver/deployment plan; no automatic pruning is supplied.
+the old one. A retained complete key cannot be reused. Retain definitions and progress for the module
+lifetime. Authorized explicit removal ends those protections and requires a receiver/deployment plan;
+no automatic pruning is supplied. Released and suppressed occurrences are due intents, which
+[due-intent retention](../docs/due-intents.md#retention) can delete: planning only moves forward from
+the generation's progress, so it stages none of them again.
 
 Planning rebuilds the retained progress under the generation lock. Progress that direct SQL left
 outside the planner's protocol makes `PlanAsync` throw `InvalidDataException`, with any decoder or

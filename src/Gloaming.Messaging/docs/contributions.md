@@ -124,7 +124,8 @@ A module login needs schema `USAGE`; `SELECT`, `INSERT` and `UPDATE` on the set 
 tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox. These grants
 are not tenant isolation.
 
-Keep the rows for the module's lifetime: deleting them ends the duplicate and conflict protection.
+Keep the set and contribution rows for the module's lifetime: deleting them ends the duplicate and
+conflict protection.
 Before 1.0 a release may change the tables without reading rows stored by an earlier version.
 
 The [shared behaviour suite](../tests/StorageBehaviour/SchedulingBehaviour.Contributions.cs) states

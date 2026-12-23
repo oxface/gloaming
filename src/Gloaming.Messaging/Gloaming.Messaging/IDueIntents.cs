@@ -7,9 +7,10 @@ namespace Gloaming.Messaging;
 /// <remarks>
 /// Every operation writes at once on the caller's open transaction and never commits, so its result
 /// is provisional until the caller commits. Commit only when every write in the transaction
-/// succeeded; when an operation throws, roll the transaction back. No clock, worker or publisher
-/// runs: the caller supplies every instant and repeats the release. An EF caller begins the
-/// transaction through its context and passes <c>GetDbTransaction()</c>.
+/// succeeded; when an operation throws, roll the transaction back. No worker or publisher runs: the
+/// caller supplies the due instants and release cutoffs, and repeats the release. The database's clock
+/// supplies only the time an occurrence was released or cancelled, which retention compares. An EF
+/// caller begins the transaction through its context and passes <c>GetDbTransaction()</c>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's registration, such as its EF context type.
 /// It is never resolved to a store.</typeparam>
