@@ -33,11 +33,7 @@ public sealed class InventoryDbContext(
         );
         var audit = modelBuilder.ConfigureAudit("inventory", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
-        audit.HasTenantOwnership(
-            row => row.TenantKey!,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);
         HistoryMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         InlineStateMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         var stock = modelBuilder.Entity<StockRow>();
@@ -47,11 +43,7 @@ public sealed class InventoryDbContext(
         stock.Property(row => row.Sku).HasColumnName("sku").HasMaxLength(128);
         stock.Property(row => row.AvailableQuantity).HasColumnName("available_quantity");
         stock.HasIndex(row => new { row.OrganizationKey, row.Sku }).IsUnique();
-        stock.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        stock.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
         stock
             .Property(row => row.OrganizationKey)
             .HasColumnName("organization_key")

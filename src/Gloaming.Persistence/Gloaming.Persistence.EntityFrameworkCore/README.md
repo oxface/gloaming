@@ -20,10 +20,7 @@ ownership. What it doesn't cover is listed under [Not supported](#not-supported)
 ## Explicit model configuration
 
 ```csharp
-stock.HasTenantOwnership(
-    row => row.OrganizationKey,
-    () => RequiredOrganizationKey,
-    filterName: "OrganizationScope");
+stock.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
 ```
 
 The selected property must already be mapped as a direct CLR property. The required-key
@@ -41,8 +38,7 @@ public override void Customize(ModelBuilder modelBuilder, DbContext context)
     modelBuilder.Entity<StockRow>().HasTenantOwnership(
         row => row.OrganizationKey,
         (InventoryDbContext)context,
-        inventory => inventory.RequiredOrganizationKey,
-        filterName: "OrganizationScope");
+        inventory => inventory.RequiredOrganizationKey);
 }
 ```
 
@@ -57,9 +53,10 @@ the save.
 
 This call configures a non-null, consumer-populated property with `ValueGenerated.Never`,
 before-save behavior `Save`, a named equality filter, ownership annotations and a native
-concurrency token. It returns the native builder. Filter names, entity registration, keys,
-relationships and schema stay
-consumer choices.
+concurrency token. It returns the native builder. Entity registration, keys, relationships and
+schema stay consumer choices. The filter is named `TenantOwnershipExtensions.DefaultFilterName`
+(`"TenantOwnership"`) unless the call passes a `filterName`; a query leaves out only that filter with
+`IgnoreQueryFilters([TenantOwnershipExtensions.DefaultFilterName])`.
 
 ## Save wiring
 

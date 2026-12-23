@@ -30,7 +30,7 @@ internal static class StockIssueRequestMapping
             row.Status,
             row.ReplyDeadline,
         });
-        request.HasTenantOwnership(row => row.OrganizationKey, organization, "OrganizationScope");
+        request.HasTenantOwnership(row => row.OrganizationKey, organization);
         request.Property(row => row.OrganizationKey).HasMaxLength(256);
     }
 }

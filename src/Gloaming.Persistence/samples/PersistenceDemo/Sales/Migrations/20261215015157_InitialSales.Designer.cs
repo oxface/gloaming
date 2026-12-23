@@ -48,7 +48,7 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 
                     b.ToTable("customer_address_reference", "sales");
 
-                    b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                    b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                         .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
                 }
             );
@@ -77,7 +77,7 @@ namespace Gloaming.Samples.PersistenceDemo.Sales.Migrations
 
                 b.ToTable("customer_reference", "sales");
 
-                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             });
 

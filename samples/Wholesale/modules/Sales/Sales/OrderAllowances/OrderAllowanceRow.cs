@@ -51,6 +51,6 @@ internal sealed class OrderAllowanceRow
             .HasForeignKey(value => new { value.OrganizationKey, value.CustomerId })
             .HasPrincipalKey(value => new { value.OrganizationKey, value.Id })
             .OnDelete(DeleteBehavior.Restrict);
-        row.HasTenantOwnership(value => value.OrganizationKey, owner, "OrganizationScope");
+        row.HasTenantOwnership(value => value.OrganizationKey, owner);
     }
 }
