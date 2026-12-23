@@ -79,7 +79,7 @@ branch in the shared proof asserts that, and the difference is listed below the 
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/TestSupport) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
-| [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration and registration. | The committed feed is not an EF package: see **Committed feed** below. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
+| [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
 | [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the transaction and fresh-context rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment and a turn killed before commit. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |
 
@@ -114,13 +114,11 @@ a primary key; the
 lists what differs.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
-[`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
-database with `READ_COMMITTED_SNAPSHOT` on, except the EventSourcing suite, which runs with it
-both on and off, and the Messaging storage suite, which repeats its competing-writer proofs with
-it off; with it off, SQL Server's default for a
-new database,
-a read outside a writer's open transaction waits for that writer. The SQLite suites use one
-database file per proof and need no server.
+[`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every database
+with `READ_COMMITTED_SNAPSHOT` on, except that the EventSourcing suite and the Messaging storage
+suite repeat their competing-writer proofs with it off; with it off, SQL Server's default for a new
+database, a read outside a writer's open transaction waits for that writer. The SQLite suites use
+one database file per proof and need no server.
 
 **Mapping JSON.** Npgsql maps a `JsonElement` property, such as `AuditRecord.Details` or
 `StoredEventRecord.Payload`, to `jsonb`. The SQL Server and SQLite suites map it as text

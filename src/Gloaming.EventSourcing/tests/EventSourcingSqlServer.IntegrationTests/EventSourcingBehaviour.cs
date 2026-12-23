@@ -44,43 +44,12 @@ public sealed class SqlServerRebuildTests(SqlServerFixture sqlServer)
 public sealed class SqlServerRegenerationTests(SqlServerFixture sqlServer)
     : RegenerationTests(new SqlServerDatabase(sqlServer));
 
-public sealed class SqlServerRegistrationTests(SqlServerFixture sqlServer)
-    : RegistrationTests(new SqlServerDatabase(sqlServer));
-
 // READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database: reads take shared locks
-// and wait for a writer's open transaction, and one statement reads no snapshot.
-public sealed class SqlServerLockingAppendTests(SqlServerFixture sqlServer)
-    : AppendTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingStoreTests(SqlServerFixture sqlServer)
-    : StoreTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
+// and wait for a writer's open transaction, and one statement reads no snapshot. Only a second
+// open session can tell the difference, so only the classes that open one are derived again:
+// these two and SqlServerLockingCompetingWriterTests.
 public sealed class SqlServerLockingRegenerationContentionTests(SqlServerFixture sqlServer)
     : RegenerationContentionTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
 
-public sealed class SqlServerLockingEventHistoryReaderTests(SqlServerFixture sqlServer)
-    : EventHistoryReaderTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingChangeDetectionTests(SqlServerFixture sqlServer)
-    : ChangeDetectionTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingKeyConfigurationTests(SqlServerFixture sqlServer)
-    : KeyConfigurationTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingKeyQueryTests(SqlServerFixture sqlServer)
-    : KeyQueryTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
 public sealed class SqlServerLockingRebuildCancellationTests(SqlServerFixture sqlServer)
     : RebuildCancellationTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingRebuildSaveTests(SqlServerFixture sqlServer)
-    : RebuildSaveTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingRebuildTests(SqlServerFixture sqlServer)
-    : RebuildTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingRegenerationTests(SqlServerFixture sqlServer)
-    : RegenerationTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));
-
-public sealed class SqlServerLockingRegistrationTests(SqlServerFixture sqlServer)
-    : RegistrationTests(new SqlServerDatabase(sqlServer, readCommittedSnapshot: false));

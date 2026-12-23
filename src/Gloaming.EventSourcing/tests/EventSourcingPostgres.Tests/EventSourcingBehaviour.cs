@@ -31,8 +31,5 @@ public sealed class PostgresRebuildSaveTests(PostgreSqlFixture postgres)
 public sealed class PostgresRebuildTests(PostgreSqlFixture postgres)
     : RebuildTests(new PostgreSqlDatabase(postgres));
 
-public sealed class PostgresRegistrationTests(PostgreSqlFixture postgres)
-    : RegistrationTests(new PostgreSqlDatabase(postgres));
-
 public sealed class PostgresKeyConfigurationTests(PostgreSqlFixture postgres)
     : KeyConfigurationTests(new PostgreSqlDatabase(postgres));

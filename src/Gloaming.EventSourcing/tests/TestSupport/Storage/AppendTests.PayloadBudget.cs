@@ -22,15 +22,15 @@ public abstract partial class AppendTests
                 new EventSourcingStorageOptions { MaximumPayloadBytes = 0 }
             )
         );
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await Provider.CreateDatabaseAsync(Token);
         await using (var setup = Database(connection))
             await setup.Database.EnsureCreatedAsync(Token);
 
-        var options = provider
+        var options = Provider
             .Use(new DbContextOptionsBuilder<BudgetedContext>(), connection)
             .Options;
         Guid id = Guid.NewGuid();
-        await using (var refused = new BudgetedContext(options, provider))
+        await using (var refused = new BudgetedContext(options, Provider))
         {
             var store = new BudgetedStore(refused, Sized(SmallBudget + 1));
             await using var transaction = await refused.Database.BeginTransactionAsync(Token);
@@ -42,7 +42,7 @@ public abstract partial class AppendTests
             Assert.Empty(refused.ChangeTracker.Entries());
         }
 
-        await using (var write = new BudgetedContext(options, provider))
+        await using (var write = new BudgetedContext(options, Provider))
         {
             var store = new BudgetedStore(write, Sized(SmallBudget));
             await using var transaction = await write.Database.BeginTransactionAsync(Token);

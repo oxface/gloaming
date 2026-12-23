@@ -129,49 +129,6 @@ public abstract class RebuildTests(TestDatabase provider)
     }
 
     [Theory]
-    [InlineData("gap")]
-    [InlineData("order")]
-    [InlineData("duplicate")]
-    [InlineData("regression")]
-    [InlineData("tail")]
-    [InlineData("extra")]
-    [InlineData("time")]
-    [InlineData("offset")]
-    [InlineData("identity")]
-    [InlineData("version")]
-    [InlineData("null")]
-    [InlineData("pending")]
-    public async Task InvalidReplay_FromAFaultyReaderOrRehydrate_IsRejectedWithoutTracking(
-        string fault
-    )
-    {
-        var (connection, id) = await SeedAsync(provider);
-        await using var database = Open(provider, connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var action = () => new LedgerRebuilder(database, fault).RebuildAsync(id, Token);
-        if (fault == "null")
-            await Assert.ThrowsAsync<ArgumentNullException>(action);
-        else if (fault is "gap" or "order" or "duplicate" or "regression" or "tail" or "extra")
-        {
-            var exception = await Assert.ThrowsAsync<EventHistoryException>(action);
-            Assert.Equal(
-                fault switch
-                {
-                    "regression" => EventHistoryFailure.RecordedTimeRegression,
-                    "tail" or "extra" => EventHistoryFailure.RangeMismatch,
-                    _ => EventHistoryFailure.UnexpectedVersion,
-                },
-                exception.Reason
-            );
-        }
-        else
-            await Assert.ThrowsAsync<InvalidDataException>(action);
-        Assert.Empty(database.ChangeTracker.Entries());
-        await transaction.RollbackAsync(Token);
-        await AssertCommittedAsync(provider, connection, id);
-    }
-
-    [Theory]
     [InlineData("schema")]
     [InlineData("position")]
     [InlineData("endpoint")]

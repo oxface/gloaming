@@ -60,29 +60,6 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
     }
 
     [Theory]
-    [InlineData(-1)]
-    [InlineData(0)]
-    [InlineData(3)]
-    public async Task VersionBound_OutsideTheObservedStream_IsRejectedBeforeQueryOrDecoding(
-        long target
-    )
-    {
-        var (connection, id) = await SeedAsync(provider);
-        var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
-        var stream = await ObserveAsync(database, id);
-        commands.Commands.Clear();
-        var reader = new ObservedDecoder(database);
-
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            reader.ReadAsync(stream, target, Token)
-        );
-        Assert.Empty(commands.Commands);
-        Assert.Equal(0, reader.DecodedCount);
-        Assert.Empty(database.ChangeTracker.Entries());
-    }
-
-    [Theory]
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
@@ -224,23 +201,6 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
         Assert.Equal(duringDecode ? 1 : 0, commands.Commands.Count);
         Assert.Empty(database.ChangeTracker.Entries());
         await AssertCommittedAsync(provider, connection, id);
-    }
-
-    [Fact]
-    public async Task StreamType_OtherThanTheReaders_IsRejectedBeforeQuery()
-    {
-        var (connection, id) = await SeedAsync(provider);
-        var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
-        var stream = await ObserveAsync(database, id);
-        stream.StreamType = "other";
-        commands.Commands.Clear();
-
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            new LedgerHistoryReader(database).ReadAsync(stream, cancellationToken: Token)
-        );
-        Assert.Empty(commands.Commands);
-        Assert.Empty(database.ChangeTracker.Entries());
     }
 
     [Fact]
@@ -389,26 +349,6 @@ public abstract class EventHistoryReaderTests(TestDatabase provider)
         await store.AppendAsync(aggregate, Token);
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-    }
-
-    private sealed class ObservedDecoder(
-        LedgerDatabase database,
-        bool returnNull = false,
-        CancellationTokenSource? cancellation = null
-    ) : EventHistoryReader<Movement, LedgerStream, StoredEventRecord>(database, "ledger")
-    {
-        internal int DecodedCount { get; private set; }
-
-        protected override Movement DecodeEvent(StoredEventRecord record)
-        {
-            DecodedCount++;
-            cancellation?.Cancel();
-            if (returnNull && record.StreamVersion == 2)
-                return null!;
-            if (record.EventName != "movement" || record.SchemaVersion != 1)
-                throw new InvalidDataException("Unknown schema.");
-            return record.Payload.Deserialize<Movement>()!;
-        }
     }
 
     private interface IOwnedEvent

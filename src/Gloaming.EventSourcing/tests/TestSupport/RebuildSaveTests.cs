@@ -40,22 +40,6 @@ public abstract class RebuildSaveTests(TestDatabase provider)
     }
 
     [Fact]
-    public async Task Rebuild_WithoutATransaction_IsRejectedBeforeAnyQuery()
-    {
-        var (connection, id) = await DamagedAsync(false);
-        var commands = new CommandTrace();
-        await using var database = Open(provider, connection, commands);
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new LedgerRebuilder(database).RebuildAsync(id, Token)
-        );
-
-        Assert.Equal("Rebuild inside the caller's transaction.", error.Message);
-        Assert.Empty(commands.Commands);
-        await AssertUnrepairedAsync(connection, missing: false);
-    }
-
-    [Fact]
     public async Task Rebuild_WithTrackedEntities_IsRejectedBeforeAnyQuery()
     {
         var (connection, id) = await DamagedAsync(false);

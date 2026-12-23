@@ -11,8 +11,8 @@ public abstract partial class AppendTests
     [Fact]
     public async Task EventIds_OfAppendedEvents_AreVersion7AtTheRecordedTime()
     {
-        var (connection, _) = await RebuildConsumer.SeedAsync(provider);
-        await using var database = RebuildConsumer.Open(provider, connection);
+        var (connection, _) = await RebuildConsumer.SeedAsync(Provider);
+        await using var database = RebuildConsumer.Open(Provider, connection);
 
         var events = await database.Set<StoredEventRecord>().AsNoTracking().ToArrayAsync(Token);
 
@@ -30,9 +30,9 @@ public abstract partial class AppendTests
         int clockMilliseconds
     )
     {
-        var (connection, seeded) = await RebuildConsumer.SeedAsync(provider);
+        var (connection, seeded) = await RebuildConsumer.SeedAsync(Provider);
         Guid id = existing ? seeded : Guid.NewGuid();
-        await using var database = RebuildConsumer.Open(provider, connection);
+        await using var database = RebuildConsumer.Open(Provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var clock = new CounterClock
         {
@@ -54,13 +54,13 @@ public abstract partial class AppendTests
             : DateTimeOffset.UnixEpoch;
         Assert.Equal(expected, result.RecordedAt);
         await RebuildConsumer.AssertCommittedAsync(
-            provider,
+            Provider,
             connection,
             id,
             existing ? 16 : 10,
             existing ? 3 : 1
         );
-        await using var read = RebuildConsumer.Open(provider, connection);
+        await using var read = RebuildConsumer.Open(Provider, connection);
         var row = await read.Set<StoredEventRecord>()
             .SingleAsync(
                 item => item.StreamId == id && item.StreamVersion == result.Version,
@@ -68,26 +68,6 @@ public abstract partial class AppendTests
             );
         Assert.Equal(expected, row.RecordedAt);
         AssertVersion7At(row.EventId, expected);
-    }
-
-    // A version 7 id cannot carry a time before the Unix epoch, so a new stream whose recorded
-    // time would be earlier fails before anything is tracked.
-    [Fact]
-    public async Task NewStream_RecordedBeforeTheUnixEpoch_IsRejectedWithoutTracking()
-    {
-        var (connection, _) = await RebuildConsumer.SeedAsync(provider);
-        Guid id = Guid.NewGuid();
-        await using var database = RebuildConsumer.Open(provider, connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var clock = new CounterClock { Now = DateTimeOffset.UnixEpoch.AddMilliseconds(-1) };
-        var store = new LedgerStore(database, clock: clock);
-        Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
-
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            store.AppendAsync(Ledger.Create(id), Token)
-        );
-
-        Assert.Empty(database.ChangeTracker.Entries());
     }
 
     private static void AssertVersion7At(Guid id, DateTimeOffset recordedAt)

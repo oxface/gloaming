@@ -1,13 +1,16 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.TestSupport;
+namespace Gloaming.EventSourcing.Tests;
 
-public abstract class RegistrationTests(TestDatabase provider)
+// Container registration of the EF event store. No context opens a connection.
+public sealed class RegistrationTests(SqliteFixture sqlite)
 {
+    private readonly SqliteDatabase provider = new(sqlite);
+
     [Fact]
     public void AggregateRoles_ForTwoAggregates_ResolveScopedImplementationsWithTypedContexts()
     {

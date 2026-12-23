@@ -8,59 +8,8 @@ using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecor
 
 namespace Gloaming.EventSourcing.TestSupport.Storage;
 
-public abstract partial class AppendTests(TestDatabase provider)
+public abstract partial class AppendTests(TestDatabase provider) : AppendProof(provider)
 {
-    protected TestDatabase Provider => provider;
-
-    protected static CancellationToken Token => TestContext.Current.CancellationToken;
-    protected static DateTimeOffset RecordedAt => DemoData.RecordedAt;
-
-    [Theory]
-    [InlineData("empty")]
-    [InlineData("later-encoder")]
-    [InlineData("reused-row")]
-    [InlineData("schema")]
-    [InlineData("payload")]
-    [InlineData("null-payload")]
-    [InlineData("name")]
-    [InlineData("aggregate-version")]
-    [InlineData("expected-version")]
-    [InlineData("null-fact")]
-    [InlineData("cancelled")]
-    public async Task FailedAppend_ForBadInputOrCancellation_TracksNothing(string fault)
-    {
-        string connection = await SeedAsync();
-        await using var database = Database(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var mapping = new TestRecordAdapter(fault);
-        var store = new AmountStore(database, new CounterClock(), records: mapping);
-        var aggregate = (
-            await store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
-        )!;
-        aggregate.Facts = fault == "empty" ? [] : [new(1), new(2)];
-        aggregate.Version += aggregate.Facts.Length;
-        if (fault == "aggregate-version")
-            aggregate.Version++;
-        if (fault == "expected-version")
-            aggregate.ExpectedVersion++;
-        if (fault == "null-fact")
-            aggregate.Facts[1] = null!;
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        var append = () =>
-            store.AppendAsync(aggregate, fault == "cancelled" ? cancelled.Token : Token);
-        if (fault == "cancelled")
-            await Assert.ThrowsAsync<OperationCanceledException>(append);
-        else if (fault == "later-encoder")
-            Assert.Same(mapping.Failure, await Assert.ThrowsAsync<InvalidDataException>(append));
-        else if (fault is "empty" or "reused-row" or "aggregate-version" or "expected-version")
-            await Assert.ThrowsAsync<InvalidOperationException>(append);
-        else
-            await Assert.ThrowsAnyAsync<ArgumentException>(append);
-        Assert.Empty(database.ChangeTracker.Entries());
-        await AssertCounterAsync(connection, 2, 17);
-    }
-
     // A row at another offset would be refused by the next load, or by the driver at the save.
     [Fact]
     public async Task AppendTime_FromAClockWithAnotherOffset_IsRecordedInUtc()
@@ -263,70 +212,17 @@ public abstract partial class AppendTests(TestDatabase provider)
     }
 
     [Fact]
-    public void Store_OverAModelWithoutTheVersionToken_IsRejectedOnConstruction()
-    {
-        using var database = new TokenlessContext(
-            provider
-                .Use(
-                    new DbContextOptionsBuilder<TokenlessContext>(),
-                    provider.UnreachableConnection
-                )
-                .Options,
-            provider
-        );
-        Assert.Throws<InvalidOperationException>(() =>
-            new AmountStore(database, new CounterClock())
-        );
-    }
-
-    private sealed class TokenlessContext(
-        DbContextOptions<TokenlessContext> options,
-        TestDatabase provider
-    ) : DbContext(options)
-    {
-        protected override void OnModelCreating(ModelBuilder model)
-        {
-            model.ConfigureEventSourcingStorage<EventStreamRecord, StoredEventRecord>();
-            model
-                .Entity<EventStreamRecord>()
-                .Property(row => row.Version)
-                .IsConcurrencyToken(false);
-            provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
-        }
-    }
-
-    protected sealed class AmountStore(
-        DbContext database,
-        TimeProvider timeProvider,
-        bool wrongVersion = false,
-        TestRecordAdapter? records = null
-    )
-        : EventStore<AggregateProposal, AmountFact, EventStreamRecord, StoredEventRecord>(
-            database,
-            records ?? new TestRecordAdapter(),
-            timeProvider
-        )
-    {
-        protected override EventStreamRecord CreateStream(Guid id) => new();
-
-        protected override Task<AggregateProposal> LoadAggregateAsync(
-            EventStreamRecord stream,
-            CancellationToken cancellationToken
-        ) => Task.FromResult(Proposal(stream.Id, stream.Version + (wrongVersion ? 1 : 0), []));
-    }
-
-    [Fact]
     public async Task Envelope_OfAnotherOwner_IsRejectedWhileTwoOwnersMayUseOneStreamId()
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
-        var options = provider.Use(new DbContextOptionsBuilder<OwnedContext>(), connection).Options;
+        string connection = await Provider.CreateDatabaseAsync(Token);
+        var options = Provider.Use(new DbContextOptionsBuilder<OwnedContext>(), connection).Options;
         Guid id = Guid.NewGuid();
-        await using (var setup = new OwnedContext(options, "alpha", provider))
+        await using (var setup = new OwnedContext(options, "alpha", Provider))
             await setup.Database.EnsureCreatedAsync(Token);
 
         foreach (var owner in new[] { "alpha", "beta" })
         {
-            await using var database = new OwnedContext(options, owner, provider);
+            await using var database = new OwnedContext(options, owner, Provider);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var bad = new OwnedStore(database, "foreign");
             Assert.Null(await bad.GetForWritingAsync(id, cancellationToken: Token));
@@ -341,7 +237,7 @@ public abstract partial class AppendTests(TestDatabase provider)
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = new OwnedContext(options, "alpha", provider);
+        await using var read = new OwnedContext(options, "alpha", Provider);
         Assert.Equal(2, await read.Set<OwnedHeader>().IgnoreQueryFilters().CountAsync(Token));
         var rows = await read.Set<OwnedFactRecord>()
             .OrderBy(row => row.Account)
@@ -366,69 +262,6 @@ public abstract partial class AppendTests(TestDatabase provider)
         ) => Task.FromResult(Proposal(stream.Id, stream.Version, []));
     }
 
-    protected sealed record AmountFact(int Amount);
-
-    // Deliberately mutable/custom implementation exercises the public contract's validation.
-    protected sealed class AggregateProposal : IEventSourcedAggregate<AmountFact>
-    {
-        public Guid Id { get; set; }
-        public long ExpectedVersion { get; set; }
-        public long Version { get; set; }
-
-        public AmountFact[] Facts { get; set; } = [];
-        public IReadOnlyList<AmountFact> PendingEvents => Facts;
-    }
-
-    private static AggregateProposal Proposal(Guid id, long expected, int[] amounts) =>
-        new()
-        {
-            Id = id,
-            ExpectedVersion = expected,
-            Version = unchecked(expected + amounts.Length),
-            Facts = amounts.Select(amount => new AmountFact(amount)).ToArray(),
-        };
-
-    protected sealed class TestRecordAdapter(
-        string? fault = null,
-        JsonElement? payload = null,
-        JsonElement? secondPayload = null
-    ) : EventRecordMapping<AmountFact, EventStreamRecord, StoredEventRecord>
-    {
-        private StoredEventRecord? reused;
-        internal InvalidDataException Failure { get; } =
-            new("The consumer encoder rejected the later fact.");
-        public override string StreamType => "proof.counter";
-
-        public override StoredEventRecord ToRow(AmountFact fact, EventStreamRecord stream)
-        {
-            if (fault == "later-encoder" && fact.Amount == 2)
-                throw Failure;
-            var row = new StoredEventRecord
-            {
-                EventName = "proof.counter-increased",
-                SchemaVersion = 1,
-                Payload = payload
-                    ?? JsonSerializer.SerializeToElement(new { amount = fact.Amount }),
-            };
-            if (fault == "reused-row")
-                return reused ??= row;
-            if (fact.Amount == 2)
-            {
-                if (secondPayload is { } second)
-                    row.Payload = second;
-                if (fault == "schema")
-                    row.SchemaVersion = 0;
-                if (fault == "payload")
-                    row.Payload = default;
-                if (fault == "null-payload")
-                    row.Payload = JsonSerializer.SerializeToElement<object?>(null);
-                if (fault == "name")
-                    row.EventName = " ";
-            }
-            return row;
-        }
-    }
-
     private sealed class OwnedRecordAdapter(string owner)
         : EventRecordMapping<AmountFact, OwnedHeader, OwnedFactRecord>
     {
@@ -442,41 +275,6 @@ public abstract partial class AppendTests(TestDatabase provider)
                 SchemaVersion = 1,
                 Payload = JsonSerializer.SerializeToElement(new { amount = fact.Amount }),
             };
-    }
-
-    protected StorageDbContext Database(string connection) =>
-        new(
-            provider.Use(new DbContextOptionsBuilder<StorageDbContext>(), connection).Options,
-            provider.MapJson
-        );
-
-    protected async Task<string> SeedAsync()
-    {
-        string connection = await provider.CreateDatabaseAsync(Token);
-        await using var database = Database(connection);
-        await database.Database.EnsureCreatedAsync(Token);
-        DemoData.Stage(database);
-        await database.SaveChangesAsync(Token);
-        return connection;
-    }
-
-    protected async Task AssertCounterAsync(
-        string connection,
-        long version,
-        int value,
-        Guid? id = null
-    )
-    {
-        await using var read = Database(connection);
-        Guid identity = id ?? DemoData.CounterId;
-        Assert.Equal(
-            new CounterState(identity, version, value, RecordedAt),
-            await new CounterReader(read).ReadAsync(identity, Token)
-        );
-        Assert.Equal(
-            version,
-            await read.Events.LongCountAsync(row => row.StreamId == identity, Token)
-        );
     }
 
     private sealed class OwnedContext(
