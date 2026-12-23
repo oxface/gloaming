@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Recurrence;
 using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
@@ -91,10 +91,8 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     [Fact]
     public async Task Coalesce_OverSeveralBoundedCalls_StagesNothingUntilItsFrozenWindowIsExamined()
     {
-        var definition = RecurrenceDefinition.Every(
-            "one-minute-v1",
-            Anchor,
-            TimeSpan.FromMinutes(1),
+        var definition = new PlannedSchedule(
+            new IntervalRecurrenceCalendar("one-minute-v1", Anchor, TimeSpan.FromMinutes(1)),
             MissedOccurrences.Coalesce
         );
         string connection = await SetupAsync(definition);
@@ -140,13 +138,15 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     [Fact]
     public async Task Planning_AtAnEarlierTimeThanTheLastObservation_ChangesNoProgress()
     {
-        var definition = RecurrenceDefinition.Cron(
-            "v1",
-            Anchor,
-            "0 1 * * *",
-            RecurrenceCronFormat.FiveFields,
-            TimeZoneInfo.CreateCustomTimeZone("pinned-zone", TimeSpan.Zero, "zone", "zone"),
-            "dataset-one",
+        var definition = new PlannedSchedule(
+            new CronRecurrenceCalendar(
+                "v1",
+                Anchor,
+                "0 1 * * *",
+                RecurrenceCronFormat.FiveFields,
+                TimeZoneInfo.CreateCustomTimeZone("pinned-zone", TimeSpan.Zero, "zone", "zone"),
+                "dataset-one"
+            ),
             MissedOccurrences.Skip
         );
         string connection = await SetupAsync(definition);
@@ -198,10 +198,8 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     public async Task IntervalRecurrence_PastTheLastRepresentableInstant_StagesNothingMore()
     {
         var anchor = new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
-        var definition = RecurrenceDefinition.Every(
-            "last-v1",
-            anchor,
-            TimeSpan.FromHours(16),
+        var definition = new PlannedSchedule(
+            new IntervalRecurrenceCalendar("last-v1", anchor, TimeSpan.FromHours(16)),
             MissedOccurrences.CatchUp(2)
         );
         string connection = await SetupAsync(definition);

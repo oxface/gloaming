@@ -4,8 +4,7 @@ Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the pack
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
 Npgsql 11), `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
-and `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` only Npgsql 11 and Cronos, all
-three with no EF. The `.SqlServer` and `.Sqlite` packages of command receipts and
+and `Gloaming.Messaging.Recurrence` only Cronos, all three with no EF. The `.SqlServer` and `.Sqlite` packages of command receipts and
 Messaging bring no driver: they use the caller's connection, so your project references the driver
 itself. They are proven with Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 `Microsoft.Bcl.Cryptography` with a known advisory
@@ -435,12 +434,16 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
    now has at most 256 UTF-16 code units, no NUL and no unpaired surrogate; its constructor throws
    `ArgumentException` for any other.
 7. Recurrence writes on the caller's transaction too, and its stored generations are not carried
-   over. Remove `ConfigurePostgresRecurrence` from the model and create the table from
-   `PostgresRecurrenceSchema.CreateRecurringIntentTableSql`. Register
+   over. Replace the package `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` with
+   `Gloaming.Messaging.Postgres`, and add `Gloaming.Messaging.Recurrence` for cron calendars. Remove
+   `ConfigurePostgresRecurrence` from the model and create the table from
+   `PostgresMessagingSchema.CreateRecurringIntentTableSql`. Register
    `AddPostgresRecurrence<TStore>(table)` beside `AddPostgresDueIntents`, or construct
-   `new PostgresRecurringIntents<TStore>(table, dueIntents)`. Pass the transaction to every call and
-   await registration: `Register(…)` becomes `await RegisterAsync(transaction, …)`. No
-   `SaveChangesAsync` is needed between the operation and the commit.
+   `new PostgresRecurringIntents<TStore>(table, dueIntents)`. Pass an `IntervalRecurrenceCalendar` or
+   a `CronRecurrenceCalendar` and the `MissedOccurrences` policy where a `RecurrenceDefinition` was
+   passed. Pass the transaction to every call and await registration: `Register(…)` becomes
+   `await RegisterAsync(transaction, …)`. No `SaveChangesAsync` is needed between the operation and
+   the commit.
 
 ### Save capabilities run through the save coordinator
 

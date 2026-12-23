@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
@@ -72,7 +71,8 @@ public sealed class RecurrenceLifecycleTests(PostgreSqlFixture postgres) : Recur
             RecurrenceDatabase.Recurrence.PlanAsync(
                 database.Transaction,
                 replacement,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Anchor,
                 100,
                 Maintenance,

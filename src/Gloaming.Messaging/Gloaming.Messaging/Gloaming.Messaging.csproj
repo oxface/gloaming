@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, the storage-neutral outbox, inbox, due-intent and contribution-set contracts, the sequences that the database packages derive, with native trace and metric instrumentation for dispatch and processing, keyed handler and per-store failure-policy registration, durable continuation definitions with their contract and turn rules, and the table identity and failure rules that storage packages share.</Description>
-    <PackageTags>messaging;message-envelopes;outbox;inbox;workflows</PackageTags>
+    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, the storage-neutral outbox, inbox, due-intent and contribution-set contracts, the rules and interval calendar of recurring intents, the sequences that the database packages derive, with native trace and metric instrumentation for dispatch and processing, keyed handler and per-store failure-policy registration, durable continuation definitions with their contract and turn rules, and the table identity and failure rules that storage packages share.</Description>
+    <PackageTags>messaging;message-envelopes;outbox;inbox;recurrence;workflows</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />

@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
@@ -29,7 +28,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             await RecurrenceDatabase.Recurrence.PlanAsync(
                 database.Transaction,
                 Key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Anchor.AddMinutes(10),
                 100,
                 Maintenance,
@@ -83,7 +83,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             await RecurrenceDatabase.Recurrence.PlanAsync(
                 database.Transaction,
                 Key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Anchor,
                 10,
                 Maintenance,
@@ -120,7 +121,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             await RecurrenceDatabase.Recurrence.PlanAsync(
                 database.Transaction,
                 Key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Anchor.AddMinutes(10),
                 100,
                 Maintenance,
@@ -164,7 +166,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
         var firstPlan = await RecurrenceDatabase.Recurrence.PlanAsync(
             first.Transaction,
             Key,
-            definition,
+            definition.Calendar,
+            definition.Missed,
             Anchor,
             10,
             Maintenance,
@@ -189,7 +192,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
         await RecurrenceDatabase.Recurrence.PlanAsync(
             first.Transaction,
             Key,
-            definition,
+            definition.Calendar,
+            definition.Missed,
             Anchor,
             10,
             Maintenance,
@@ -201,7 +205,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
         var blocked = RecurrenceDatabase.Recurrence.PlanAsync(
             second.Transaction,
             Key,
-            definition,
+            definition.Calendar,
+            definition.Missed,
             Anchor,
             10,
             Maintenance,
@@ -226,7 +231,8 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
         await RecurrenceDatabase.Recurrence.PlanAsync(
             first.Transaction,
             Key,
-            definition,
+            definition.Calendar,
+            definition.Missed,
             Anchor,
             10,
             Maintenance,

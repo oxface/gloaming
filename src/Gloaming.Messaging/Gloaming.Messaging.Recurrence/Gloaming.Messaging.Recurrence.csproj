@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Cron calendars for recurring Gloaming.Messaging intents, evaluated by Cronos in an explicit time zone whose rules, with the Cronos version, are part of the retained definition.</Description>
+    <PackageTags>messaging;recurrence;scheduling;cron</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <PackageReference Include="Cronos" />
+  </ItemGroup>
+</Project>

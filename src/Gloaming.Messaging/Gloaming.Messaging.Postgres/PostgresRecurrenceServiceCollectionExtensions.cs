@@ -1,14 +1,16 @@
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging.Postgres;
 
-/// <summary>Optional registration of the recurrence operations under a store key.</summary>
+/// <summary>Optional registration of PostgreSQL recurrence under a store key.</summary>
+/// <remarks>The method only binds an object that can also be constructed directly; it starts no
+/// worker, reads no clock and creates no table.</remarks>
 public static class PostgresRecurrenceServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="PostgresRecurringIntents{TStore}"/> over one generation
     /// table.</summary>
     /// <remarks>Resolving them requires an <see cref="IDueIntents{TStore}"/> registered under the
-    /// same key. No clock, worker or migration is installed.</remarks>
+    /// same key.</remarks>
     /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The generation table.</param>
@@ -23,7 +25,7 @@ public static class PostgresRecurrenceServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        _ = RecurrenceStorage.Quote(table);
+        _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<PostgresRecurringIntents<TStore>>(services);
 
         return services.AddScoped(provider => new PostgresRecurringIntents<TStore>(

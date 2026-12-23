@@ -1,5 +1,5 @@
 using System.Transactions;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +20,7 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
         foreach (
             var call in new Action[]
             {
-                () => PostgresRecurrenceSchema.CreateRecurringIntentTableSql(truncated),
+                () => PostgresMessagingSchema.CreateRecurringIntentTableSql(truncated),
                 () => services.AddPostgresRecurrence<RecurrenceDatabase>(truncated),
                 () =>
                     _ = new PostgresRecurringIntents<RecurrenceDatabase>(
@@ -72,12 +72,19 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
         var recurrence = RecurrenceDatabase.Recurrence;
         var key = new RecurringIntentKey(Key.ScopeKey, Key.ScheduleId, Guid.NewGuid());
 
-        await recurrence.RegisterAsync(database.Transaction, key, definition, Token);
+        await recurrence.RegisterAsync(
+            database.Transaction,
+            key,
+            definition.Calendar,
+            definition.Missed,
+            Token
+        );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             recurrence.PlanAsync(
                 database.Transaction,
                 key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Anchor,
                 1,
                 Maintenance,
@@ -102,12 +109,20 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
         foreach (
             var call in new Func<Task>[]
             {
-                () => recurrence.RegisterAsync(database.Transaction, Key, definition, Token),
+                () =>
+                    recurrence.RegisterAsync(
+                        database.Transaction,
+                        Key,
+                        definition.Calendar,
+                        definition.Missed,
+                        Token
+                    ),
                 () =>
                     recurrence.PlanAsync(
                         database.Transaction,
                         Key,
-                        definition,
+                        definition.Calendar,
+                        definition.Missed,
                         Anchor,
                         1,
                         Maintenance,

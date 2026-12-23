@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -19,7 +18,7 @@ public static class PostgresScheduling
         .. PostgresBilling.Ddl,
         PostgresMessagingSchema.CreateDueIntentTableSql(DueIntents),
         PostgresMessagingSchema.CreateContributionTablesSql(Sets, Contributions),
-        PostgresRecurrenceSchema.CreateRecurringIntentTableSql(Generations),
+        PostgresMessagingSchema.CreateRecurringIntentTableSql(Generations),
     ];
 
     public sealed class Harness<TStore>(StorageHarness<TStore> storage)
@@ -73,26 +72,30 @@ public static class PostgresScheduling
         public override Task RegisterGenerationAsync(
             DbTransaction transaction,
             RecurringIntentKey key,
-            RecurrenceDefinition definition
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed
         ) =>
             _recurrence.RegisterAsync(
                 transaction,
                 key,
-                definition,
+                calendar,
+                missed,
                 TestContext.Current.CancellationToken
             );
 
         public override Task<RecurrencePlan> PlanGenerationAsync(
             DbTransaction transaction,
             RecurringIntentKey key,
-            RecurrenceDefinition definition,
+            IRecurrenceCalendar calendar,
+            MissedOccurrences missed,
             DateTimeOffset observedAt,
             Func<RecurringOccurrence, OutgoingMessage> envelope
         ) =>
             _recurrence.PlanAsync(
                 transaction,
                 key,
-                definition,
+                calendar,
+                missed,
                 observedAt,
                 100,
                 envelope,

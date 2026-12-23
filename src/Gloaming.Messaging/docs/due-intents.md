@@ -169,7 +169,7 @@ Deleting an occurrence ends the protection its row gave:
   transaction that staged it;
 - `SuppressAsync` returns `Missing` instead of `AlreadyReleased` or `AlreadyCancelled`.
 
-[Recurrence](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) plans only
+[Recurrence](../Gloaming.Messaging.Recurrence/README.md) plans only
 forward from its own row, so it does not stage a deleted occurrence again.
 
 ## Operations
@@ -188,9 +188,8 @@ the selected rows can still scan the table when the batch is large for it.
 Before 1.0 a release may change the table without reading rows stored by an earlier version; the
 changelog's breaking changes state what to do.
 
-Calendars belong to the optional
-[recurrence package](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md), which
-stages into this contract. [Contribution sets](contributions.md) use it for their timeout signal.
+Calendars belong to optional [recurrence](../Gloaming.Messaging.Recurrence/README.md), which stages
+into this contract. [Contribution sets](contributions.md) use it for their timeout signal.
 
 The [shared behaviour suite](../tests/StorageBehaviour/SchedulingBehaviour.DueIntents.cs) states the
 contract and runs through

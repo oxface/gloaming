@@ -1,14 +1,16 @@
-namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging;
 
 // Decides one planning call from the retained progress alone: no clock, database or identity.
 internal static class RecurrencePlanner
 {
-    internal static RecurrenceCursor Start(RecurrenceDefinition definition) =>
-        new(1, definition.Next(definition.Anchor), null, null, null, null);
+    // The calendar holds its own anchor, so its first occurrence follows any earlier instant.
+    internal static RecurrenceCursor Start(IRecurrenceCalendar calendar) =>
+        new(1, calendar.NextAfter(DateTimeOffset.MinValue), null, null, null, null);
 
     internal static RecurrenceAdvance Advance(
         RecurrenceCursor cursor,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
+        MissedOccurrences missed,
         DateTimeOffset observedAt,
         int maximumExamined,
         CancellationToken cancellationToken
@@ -25,28 +27,33 @@ internal static class RecurrencePlanner
             return new(cursor, [], 0);
 
         cursor = cursor with { Armed = null };
-        var elapsed = definition.Missed.Policy switch
+        var elapsed = missed.Policy switch
         {
-            MissedOccurrencePolicy.Skip => Skip(cursor, definition, observedAt),
+            MissedOccurrencePolicy.Skip => Skip(cursor, calendar, observedAt),
             MissedOccurrencePolicy.Coalesce => Coalesce(
                 cursor,
-                definition,
+                calendar,
                 observedAt,
                 maximumExamined,
                 cancellationToken
             ),
-            _ => CatchUp(cursor, definition, observedAt, maximumExamined, cancellationToken),
+            _ => CatchUp(cursor, calendar, missed, observedAt, maximumExamined, cancellationToken),
         };
-        return ArmNext(elapsed, definition, observedAt);
+        return ArmNext(elapsed, calendar, missed, observedAt);
     }
 
     private static RecurrenceAdvance Skip(
         RecurrenceCursor cursor,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
         DateTimeOffset observedAt
     ) =>
         new(
-            cursor.Next <= observedAt ? cursor with { Next = definition.Next(observedAt) } : cursor,
+            cursor.Next <= observedAt
+                ? cursor with
+                {
+                    Next = calendar.NextAfter(observedAt),
+                }
+                : cursor,
             [],
             0
         );
@@ -55,7 +62,7 @@ internal static class RecurrencePlanner
     // window that is still open.
     private static RecurrenceAdvance Coalesce(
         RecurrenceCursor cursor,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
         DateTimeOffset observedAt,
         int maximumExamined,
         CancellationToken cancellationToken
@@ -75,7 +82,7 @@ internal static class RecurrencePlanner
 
             cancellationToken.ThrowIfCancellationRequested();
             examined++;
-            cursor = cursor with { Candidate = next, Next = definition.Next(next) };
+            cursor = cursor with { Candidate = next, Next = calendar.NextAfter(next) };
         }
 
         return new(
@@ -91,7 +98,8 @@ internal static class RecurrencePlanner
 
     private static RecurrenceAdvance CatchUp(
         RecurrenceCursor cursor,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
+        MissedOccurrences missed,
         DateTimeOffset observedAt,
         int maximumExamined,
         CancellationToken cancellationToken
@@ -101,13 +109,13 @@ internal static class RecurrencePlanner
         while (
             cursor.Next is { } next
             && next <= observedAt
-            && definition.Missed.Admits(due.Count)
+            && missed.Admits(due.Count)
             && due.Count < maximumExamined
         )
         {
             cancellationToken.ThrowIfCancellationRequested();
             due.Add(next);
-            cursor = cursor with { Next = definition.Next(next) };
+            cursor = cursor with { Next = calendar.NextAfter(next) };
         }
 
         return new(cursor, due, due.Count);
@@ -116,7 +124,8 @@ internal static class RecurrencePlanner
     // One future occurrence is armed, once no elapsed one is left and the policy's bound allows it.
     private static RecurrenceAdvance ArmNext(
         RecurrenceAdvance elapsed,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
+        MissedOccurrences missed,
         DateTimeOffset observedAt
     )
     {
@@ -125,13 +134,13 @@ internal static class RecurrencePlanner
             cursor.Window is not null
             || cursor.Next is not { } future
             || future <= observedAt
-            || !definition.Missed.Admits(elapsed.Due.Count)
+            || !missed.Admits(elapsed.Due.Count)
         )
             return elapsed;
 
         return elapsed with
         {
-            Cursor = cursor with { Armed = future, Next = definition.Next(future) },
+            Cursor = cursor with { Armed = future, Next = calendar.NextAfter(future) },
             Due = [.. elapsed.Due, future],
         };
     }
