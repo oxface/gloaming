@@ -73,9 +73,8 @@ The API has two shapes:
   tracked rules, an `IParticipationRules<TProposal>`, to its `StagedParticipation` once, and its
   guard calls `Verify` or `VerifyAsync`, which run them on the saving context; the rules return
   the `Unchanged` participants to read, and the verification reads and compares them. No Gloaming
-  capability has this shape since Workflows lost its save guard
-  ([0014](0014-bounded-durable-continuations.md)). Audit is the API's only user left, and it uses
-  the transaction check alone.
+  capability has this shape. Audit is the API's only user, and it uses the transaction check
+  alone.
 - **Row-keyed:** a capability that keeps its evidence with each staged row keeps that
   association, its own transaction rule and its messages. It checks the transaction with
   `ParticipationTransactions.Current(database, requirement)`, which pins and latches nothing, and

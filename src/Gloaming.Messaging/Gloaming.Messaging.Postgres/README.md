@@ -312,8 +312,9 @@ input. The definition's workflow type is text of at most 256 characters, like th
 
 A turn reads its row with `FOR UPDATE`, so a competing turn waits until the open one's transaction
 ends. A start inserts with `ON CONFLICT DO NOTHING` and waits the same way for a transaction that
-has inserted its ID; starts of different workflows never wait for each other. `lock_timeout`, the
-command timeout and the cancellation token bound the wait.
+has inserted its ID; starts of different workflows never wait for each other. A reply or signal
+does not wait for a start that has not committed: its read finds no row, and it fails with "No
+workflow exists". `lock_timeout`, the command timeout and the cancellation token bound a wait.
 
 The runtime login needs `SELECT` and `UPDATE` on the table for replies and signals, `INSERT` as well
 for starts, and `INSERT` on the outbox. A start needs `UPDATE` too, because every turn, a start
