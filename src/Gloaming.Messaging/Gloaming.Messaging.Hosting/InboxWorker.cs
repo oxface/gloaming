@@ -9,29 +9,23 @@ internal sealed partial class InboxWorker<TStore>(
     string subscriptionKey,
     PollingDelays delays,
     TimeProvider timeProvider
-) : SequentialWorker<InboxWorker<TStore>.Attempt>(scopes, delays, timeProvider)
+) : SequentialWorker(scopes, delays, timeProvider)
 {
-    // Startup validates the processor, the subscription's handler and the transaction source;
-    // every attempt resolves them in its own scope, outside the retry catch.
-    protected override Attempt Resolve(IServiceProvider services) =>
-        new(
-            services.GetRequiredService<IInboxProcessor<TStore>>(),
-            services.GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey),
-            services.GetRequiredService<IInboxTransactionSource<TStore>>()
-        );
+    protected override void RequireServices(IServiceProvider services) => _ = Resolve(services);
 
     // Begins, runs the step once, commits once and disposes; an exception from the step
     // disposes the transaction, which rolls it back.
     protected override async Task<bool> AttemptAsync(
-        Attempt attempt,
+        IServiceProvider services,
         CancellationToken cancellationToken
     )
     {
-        await using var transaction = await attempt.Transactions.BeginAsync(cancellationToken);
-        var result = await attempt.Processor.ProcessNextAsync(
+        var (processor, handler, transactions) = Resolve(services);
+        await using var transaction = await transactions.BeginAsync(cancellationToken);
+        var result = await processor.ProcessNextAsync(
             transaction.Transaction,
             subscriptionKey,
-            attempt.Handler,
+            handler,
             cancellationToken
         );
         await transaction.CommitAsync();
@@ -74,10 +68,14 @@ internal sealed partial class InboxWorker<TStore>(
         string subscriptionKey
     );
 
-    // What one attempt calls, resolved in its scope.
-    internal readonly record struct Attempt(
-        IInboxProcessor<TStore> Processor,
-        IInboxHandler<TStore> Handler,
-        IInboxTransactionSource<TStore> Transactions
-    );
+    private (
+        IInboxProcessor<TStore>,
+        IInboxHandler<TStore>,
+        IInboxTransactionSource<TStore>
+    ) Resolve(IServiceProvider services) =>
+        (
+            services.GetRequiredService<IInboxProcessor<TStore>>(),
+            services.GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey),
+            services.GetRequiredService<IInboxTransactionSource<TStore>>()
+        );
 }

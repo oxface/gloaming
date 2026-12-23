@@ -98,10 +98,10 @@ live; once a lease expires, that message is due first again and is published aga
 therefore cycles over the first-due messages it can claim within one lease duration, about one
 per failure delay, and the messages behind them wait; when the failure delay is at least the
 lease duration, every attempt republishes the first-due message and nothing behind it is
-published. No failure budget is consumed, as with a supervisor restarting the host. Only a
-failure to resolve the worker's services or to dispose an attempt's scope faults it; native
-`HostOptions.BackgroundServiceExceptionBehavior` governs the host then, and the library sets no
-host-wide option.
+published. No failure budget is consumed, as with a supervisor restarting the host. A
+failure to resolve an attempt's services or to dispose its scope is logged and retried in the same
+way: startup has already resolved every service once, so a missing registration fails there. The
+library sets no host-wide option.
 
 ### Dead letters and operator retry
 

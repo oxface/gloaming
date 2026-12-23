@@ -152,46 +152,6 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task InboxWorker_WhenItsHandlerCannotBeResolvedAfterStartup_FaultsWithoutRetrying()
-    {
-        string connection = await DatabaseAsync(fixture);
-        var services = Services(connection);
-        int resolutions = 0;
-        var unavailable = new InvalidOperationException("handler unavailable");
-        services.AddKeyedScoped<IInboxHandler<InboxConsumer>>("late", (attemptServices, _) =>
-            Interlocked.Increment(ref resolutions) == 1
-                ? attemptServices.GetRequiredKeyedService<IInboxHandler<InboxConsumer>>("render")
-                : throw unavailable
-        );
-        services.AddScoped<
-            IInboxTransactionSource<InboxConsumer>,
-            EfInboxTransactionSource<InboxConsumer>
-        >();
-        services.AddInboxWorker<InboxConsumer>(
-            "late",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
-        );
-        await using var provider = services.BuildServiceProvider();
-        var worker = Assert.IsAssignableFrom<BackgroundService>(
-            Assert.Single(provider.GetServices<IHostedService>())
-        );
-        await worker.StartAsync(Token);
-        try
-        {
-            var fault = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-            Assert.Same(unavailable, fault);
-        }
-        finally
-        {
-            await worker.StopAsync(Token).WaitAsync(TimeSpan.FromSeconds(10), Token);
-        }
-
-        Assert.Equal(2, resolutions);
-    }
-
-    [Fact]
     public async Task InboxWorker_WithoutATransactionSource_IsRejectedOnStartup()
     {
         string connection = await DatabaseAsync(fixture);

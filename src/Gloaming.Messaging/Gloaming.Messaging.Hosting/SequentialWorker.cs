@@ -5,24 +5,23 @@ namespace Gloaming.Messaging.Hosting;
 
 // The polling loop shared by the inbox and outbox workers. Each attempt resolves what it calls
 // in a fresh async scope that is disposed before any delay. Found work, including a recorded
-// failure, re-polls at once; no work waits the idle delay. An exception means the operation knows
-// no durable outcome, including one whose accounting or completion it could not confirm: it is
-// logged and waits the failure delay, so one store's storage or connection faults never stop the
-// host's other workers. Only failures to resolve an attempt's services or dispose its scope
-// escape the loop to native host supervision; requested shutdown stops the loop without a fault.
-internal abstract class SequentialWorker<TAttempt>(
+// failure, re-polls at once; no work waits the idle delay. An exception from the operation, from
+// resolving what it needs or from disposing the scope is logged and waits the failure delay, so one
+// store's storage or connection faults never stop the host's other workers. Startup has already
+// proven the registrations, so a later failure to resolve comes from a consumer's factory.
+// Requested shutdown stops the loop without a fault.
+internal abstract class SequentialWorker(
     IServiceScopeFactory scopes,
     PollingDelays delays,
     TimeProvider timeProvider
 ) : BackgroundService
-    where TAttempt : notnull
 {
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
         // Resolve once before the loop: unsupported model/provider and missing bindings fail
         // startup. This scope is discarded; every attempt needs its own context.
         await using (var scope = scopes.CreateAsyncScope())
-            _ = Resolve(scope.ServiceProvider);
+            RequireServices(scope.ServiceProvider);
 
         await base.StartAsync(cancellationToken);
     }
@@ -31,26 +30,33 @@ internal abstract class SequentialWorker<TAttempt>(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            TimeSpan delay;
-            await using (var scope = scopes.CreateAsyncScope())
+            TimeSpan delay = delays.Failure;
+            try
             {
-                // Resolve outside the retry catch so dependency/configuration failures escape.
-                var attempt = Resolve(scope.ServiceProvider);
+                await using var scope = scopes.CreateAsyncScope();
                 try
                 {
-                    delay = await AttemptAsync(attempt, stoppingToken)
+                    delay = await AttemptAsync(scope.ServiceProvider, stoppingToken)
                         ? TimeSpan.Zero
                         : delays.Idle;
                 }
-                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-                {
-                    return;
-                }
                 catch (Exception failure)
+                    when (failure is not OperationCanceledException
+                        || !stoppingToken.IsCancellationRequested
+                    )
                 {
+                    // Before the scope is disposed: a disposal that fails too would replace it.
                     LogFailure(failure);
-                    delay = delays.Failure;
                 }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception failure)
+            {
+                LogFailure(failure);
+                delay = delays.Failure;
             }
 
             if (delay > TimeSpan.Zero)
@@ -58,12 +64,12 @@ internal abstract class SequentialWorker<TAttempt>(
         }
     }
 
-    // Resolves everything one attempt calls. Startup calls it once in the discarded scope.
-    protected abstract TAttempt Resolve(IServiceProvider services);
+    // Resolves everything one attempt calls, so that a missing registration fails startup.
+    protected abstract void RequireServices(IServiceProvider services);
 
-    // Runs one attempt with what Resolve returned and reports whether it found work.
+    // Resolves and runs one attempt and reports whether it found work.
     protected abstract Task<bool> AttemptAsync(
-        TAttempt attempt,
+        IServiceProvider services,
         CancellationToken cancellationToken
     );
 
