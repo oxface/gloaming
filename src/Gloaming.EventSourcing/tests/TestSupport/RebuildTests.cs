@@ -177,7 +177,7 @@ public abstract class RebuildTests(TestDatabase provider)
     [InlineData("endpoint")]
     [InlineData("ahead")]
     [InlineData("candidate")]
-    public async Task CorruptStoredDataOrInvalidCandidate_OnRebuild_IsRejectedWithoutTracking(
+    public async Task CorruptStoredDataOrInvalidCandidate_OnRebuild_IsRejectedWithoutTrackingOrSaving(
         string fault
     )
     {
