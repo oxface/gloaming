@@ -10,12 +10,23 @@ using Npgsql;
 
 namespace Gloaming.Tests.Infrastructure;
 
-public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabase
+public sealed class PostgreSqlDatabase : TestDatabase
 {
+    private readonly PostgreSqlFixture? _postgres;
+
+    public PostgreSqlDatabase(PostgreSqlFixture postgres) => _postgres = postgres;
+
+    private PostgreSqlDatabase() { }
+
+    // The provider and its SQL syntax without a server, for proofs that build models and never
+    // connect.
+    public static PostgreSqlDatabase ModelOnly { get; } = new();
+
     public override DatabaseProvider Provider => DatabaseProvider.PostgreSql;
 
     public override Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
-        postgres.CreateDatabaseAsync(cancellationToken);
+        _postgres?.CreateDatabaseAsync(cancellationToken)
+        ?? throw new InvalidOperationException("The model-only harness creates no database.");
 
     public override DbContextOptionsBuilder Use(
         DbContextOptionsBuilder options,

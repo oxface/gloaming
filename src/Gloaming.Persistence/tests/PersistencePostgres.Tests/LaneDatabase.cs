@@ -18,7 +18,10 @@ internal sealed class AccountsDatabase(
 ) : DbContext(options)
 {
     internal const string Setting = "consumer.tenant_id";
-    internal const string LaneRole = "accounts_lane";
+
+    // Roles are cluster-wide and the cached model declares this one, so each test process has
+    // its own: assemblies that share a server cannot drop each other's.
+    internal static readonly string LaneRole = "accounts_lane_" + Guid.NewGuid().ToString("N");
     internal static readonly Guid Alpha = Guid.Parse("6f9619ff-8b86-d011-b42d-00c04fc964ff");
     internal static readonly Guid Beta = Guid.Parse("0b1d6c1e-5c49-4f43-9b47-2a8f1f7e2c10");
     internal static readonly Guid AlphaAccount = Guid.Parse("a0000000-0000-0000-0000-00000000000a");
@@ -77,9 +80,8 @@ internal sealed class Account
     }
 }
 
-// The proof database plus the lane's role and login. Roles are cluster-wide, so the lane role
-// has a fixed name that the cached model declares; tests in one class run one at a time and
-// each disposal drops it.
+// The proof database plus the lane's role and login. Tests in one class run one at a time and
+// each disposal drops the role.
 internal sealed class LaneProof : IAsyncDisposable
 {
     private LaneProof(ProofDatabase database, string lane)
