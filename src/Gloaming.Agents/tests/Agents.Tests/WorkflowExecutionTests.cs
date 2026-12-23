@@ -32,7 +32,10 @@ public sealed class WorkflowExecutionTests
             await executor.Entered.Task.WaitAsync(bound, token);
             deadline.CancelAfter(TimeSpan.FromMilliseconds(50));
             await executor.CancellationRequested.Task.WaitAsync(bound, token);
-            Assert.False(turn.IsCompleted);
+            // Give a turn that does not wait for the executor the time to end.
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                turn.WaitAsync(TimeSpan.FromMilliseconds(250), token)
+            );
         }
         finally
         {
@@ -312,6 +315,31 @@ public sealed class WorkflowExecutionTests
             Assert.Null(completion);
             Assert.NotEmpty(await turn);
         }
+    }
+
+    [Fact]
+    public async Task Resume_WithAnUnknownRequestIdOfThePendingType_IsRejected()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var checkpoints = CheckpointManager.CreateInMemory();
+        var waiting = await NativeWorkflowExecution.StartAsync(
+            Pending(new LifecycleExecutor(null)),
+            "input",
+            checkpoints,
+            cancellationToken: token
+        );
+        var head = waiting.OfType<SuperStepCompletedEvent>().Last().CompletionInfo!.Checkpoint!;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            NativeWorkflowExecution.ResumeAsync<string, string>(
+                Pending(new LifecycleExecutor(null)),
+                head,
+                checkpoints,
+                "unknown-request",
+                "input",
+                cancellationToken: token
+            )
+        );
     }
 
     private static async Task<IReadOnlyList<WorkflowEvent>> Turn<TExecutor>(
