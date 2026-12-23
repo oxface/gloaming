@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
@@ -9,9 +9,10 @@ public sealed class AuditRecord
 {
     private AuditRecord() { }
 
-    internal static AuditRecord Create(AuditEntry entry) =>
+    internal static AuditRecord Create(AuditEntry entry, IDbContextTransaction transaction) =>
         new()
         {
+            StagingTransaction = transaction,
             Id = entry.Id,
             OccurredAt = entry.OccurredAt,
             ActorKind = entry.Attribution.Actor.Kind,
@@ -74,44 +75,8 @@ public sealed class AuditRecord
     /// <summary>Optional opaque tenant attribution; it neither admits the tenant nor authorizes reading this audit.</summary>
     public string? TenantKey { get; private set; }
 
-    // EF entities retain reference identity. JSON must be compared explicitly: record
-    // equality would compare JsonElement backing storage, not its contents. The pending
-    // envelope guard preserves exact captured JSON text, rather than JSONB equivalence, and
-    // compares that text as UTF-8 in place.
-    internal bool MatchesPending(AuditEntry entry) =>
-        MatchesEnvelope(entry)
-        && OccurredAt == entry.OccurredAt
-        && Details.ValueKind != JsonValueKind.Undefined
-        && JsonMarshal
-            .GetRawUtf8Value(Details)
-            .SequenceEqual(JsonMarshal.GetRawUtf8Value(entry.Details));
-
-    // Admission leaves no repeated property names, so JSONB's reordering of object members is
-    // the only difference a stored or reloaded value can show, and DeepEquals ignores member order.
-    internal bool MatchesStored(AuditEntry entry) =>
-        MatchesEnvelope(entry)
-        && MatchesStoredTime(OccurredAt, entry.OccurredAt)
-        && Details.ValueKind != JsonValueKind.Undefined
-        && JsonElement.DeepEquals(Details, entry.Details);
-
-    // One rule on every database: a stored time matches when it is less than a microsecond from
-    // the expected instant. A database that keeps whole microseconds returns a value within that
-    // distance; one that keeps every tick returns the value itself.
-    internal static bool MatchesStoredTime(DateTimeOffset stored, DateTimeOffset expected) =>
-        (stored - expected).Duration() < TimeSpan.FromMicroseconds(1);
-
-    private bool MatchesEnvelope(AuditEntry entry) =>
-        Id == entry.Id
-        && ActorKind == entry.Attribution.Actor.Kind
-        && ActorKey == entry.Attribution.Actor.Id?.Value
-        && InitiatorKind == entry.Attribution.Initiator?.Kind
-        && InitiatorKey == entry.Attribution.Initiator?.Id?.Value
-        && Source == entry.Source
-        && Action == entry.Action
-        && SubjectType == entry.SubjectType
-        && SubjectKey == entry.SubjectKey
-        && Outcome == entry.Outcome
-        && SchemaVersion == entry.SchemaVersion
-        && ReasonCode == entry.ReasonCode
-        && TenantKey == entry.TenantKey;
+    // The EF transaction that staged this row; null for a row EF read. EF maps public properties
+    // only, so this one has no column. The save guard compares the reference and nothing else: its
+    // owner still commits and disposes the transaction.
+    internal IDbContextTransaction? StagingTransaction { get; private init; }
 }

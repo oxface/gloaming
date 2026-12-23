@@ -1,7 +1,6 @@
 using Gloaming.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
@@ -9,13 +8,6 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 /// <summary>Editable native relational mapping of the audit record; <see cref="AuditCapabilityRegistration.AddAuditValidation{TContext}"/> registers its save guard.</summary>
 public static class AuditModelExtensions
 {
-    private const string ParticipantName = "audit";
-
-    // The stored reads compare every DateTimeOffset, the envelope's and any the consumer maps, by
-    // AuditRecord.MatchesStoredTime. Other properties use the default comparison, which already
-    // ignores the member order JSONB stores.
-    private static readonly StoredTimeComparison StoredTime = new();
-
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
         this ModelBuilder model,
@@ -63,35 +55,12 @@ public static class AuditModelExtensions
         return row;
     }
 
-    // The registered capability's guards. They don't guard raw SQL, bulk writes or omitted staging.
-    // A saved audit is verified only while the EF transaction that staged it is current; a save
-    // after that transaction is no longer current neither reads nor rejects it.
+    // The registered capability's guard. It reads tracked state only, and doesn't cover raw SQL, bulk
+    // writes or omitted staging.
     internal static void ValidateAuditChanges(this DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
 
-        StoredParticipants.Verify(ParticipantName, ValidateTrackedAudits(database));
-    }
-
-    internal static async Task ValidateAuditChangesAsync(
-        this DbContext database,
-        CancellationToken cancellationToken = default
-    )
-    {
-        ArgumentNullException.ThrowIfNull(database);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        await StoredParticipants.VerifyAsync(
-            ParticipantName,
-            ValidateTrackedAudits(database),
-            cancellationToken
-        );
-    }
-
-    // Returns the Unchanged staged audits, whose stored rows the shared reads verify.
-    private static List<StoredParticipant> ValidateTrackedAudits(DbContext database)
-    {
-        List<StoredParticipant> unchanged = [];
         foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
         {
             if (tracked.State is EntityState.Modified or EntityState.Deleted)
@@ -99,53 +68,19 @@ public static class AuditModelExtensions
                     "Tracked audit records cannot be edited or deleted."
                 );
 
-            var registration = AuditStageRegistry.Find(tracked.Entity);
-
-            // A row this lease loaded rather than staged, or a saved one whose staging EF
-            // transaction is no longer current, is not verified.
+            // An attempt that failed or rolled back leaves its audit added. A retry, or a later save
+            // of the same context, would otherwise store it without the change it describes.
             if (
-                tracked.State == EntityState.Unchanged
-                && (
-                    registration is null
-                    || !ReferenceEquals(
-                        registration.Transaction,
-                        database.Database.CurrentTransaction
-                    )
+                tracked.State == EntityState.Added
+                && tracked.Entity.StagingTransaction is { } staging
+                && !ReferenceEquals(
+                    staging,
+                    ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
                 )
-            )
-                continue;
-
-            if (
-                registration is null
-                || registration.ContextId != database.ContextId
-                || ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
-                    is not { } active
-                || !ReferenceEquals(registration.Transaction, active)
             )
                 throw new InvalidOperationException(
                     "Save audits in the active native transaction that staged them."
                 );
-
-            bool accepted = tracked.State == EntityState.Unchanged;
-            bool matches = accepted
-                ? tracked.Entity.MatchesStored(registration.Entry)
-                : tracked.Entity.MatchesPending(registration.Entry);
-            if (!matches)
-                throw new InvalidOperationException("Do not change a staged audit envelope.");
-
-            // EF acceptance does not establish that the insert survived in the transaction.
-            if (accepted)
-                unchanged.Add(new(tracked, StoredTime));
         }
-
-        return unchanged;
-    }
-
-    private sealed class StoredTimeComparison : IPropertyComparison
-    {
-        public bool? Matches(IProperty metadata, object? actual, object? expected) =>
-            (actual, expected) is (DateTimeOffset storedTime, DateTimeOffset trackedTime)
-                ? AuditRecord.MatchesStoredTime(storedTime, trackedTime)
-                : null;
     }
 }
