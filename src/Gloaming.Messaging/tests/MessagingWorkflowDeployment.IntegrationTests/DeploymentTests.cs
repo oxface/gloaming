@@ -14,7 +14,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";
 
     [Fact]
-    public async Task FreshCommandsContinueStoredInputStateAndDelayedReplyWithoutReplayingStart()
+    public async Task StoredWorkflow_ContinuedByFreshProviders_CompletesWithoutReplayingStart()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
@@ -59,7 +59,9 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     [InlineData("incompatible")]
     [InlineData("missing-binding")]
     [InlineData("wire-break")]
-    public async Task BadDeploymentLeavesRetainedWorkRecoverableByCompatibleCode(string mode)
+    public async Task RetainedReply_FailedByABadDeployment_IsProcessedLaterByCompatibleCode(
+        string mode
+    )
     {
         using var deadline = Deadline();
         var token = deadline.Token;
@@ -96,7 +98,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     }
 
     [Fact]
-    public async Task KilledTurnRollsBackItsSaveAndRecoversTheRetainedReplyInAnotherProcess()
+    public async Task Turn_KilledBeforeCommit_StoresNothingAndTheReplyIsProcessedByAnotherProcess()
     {
         using var deadline = Deadline();
         var token = deadline.Token;
