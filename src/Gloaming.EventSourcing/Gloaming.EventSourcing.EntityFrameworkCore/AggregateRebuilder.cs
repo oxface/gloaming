@@ -88,8 +88,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             ArgumentNullException.ThrowIfNull(replayedEvent.Event);
         }
 
-        // Independently implemented readers get the same complete-prefix validation before
-        // consumer evolution sees any facts.
+        // The built-in reader has validated this prefix; repeat it here because an independently
+        // implemented reader may not have, before consumer evolution sees any facts.
         prefix.Validate(
             replayedEvents
                 .Select(replayedEvent => new HistoryPosition(
