@@ -83,7 +83,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task RetentionBatch_WithEqualProcessedTimes_DeletesInUuidOrderUpToTheBatchSize()
+    public async Task InboxRetentionBatch_WithEqualProcessedTimes_DeletesInUuidOrderUpToTheBatchSize()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = Provider(connection);
@@ -118,7 +118,7 @@ public sealed partial class RetentionTests
 
     // The batch rule itself is StorageRulesTests.RetentionBatchesHoldOneThroughOneThousandRows.
     [Fact]
-    public async Task RetentionBatch_OfOneThousandAndOne_IsRejectedBeforeUsingTheTransaction() =>
+    public async Task InboxRetentionBatchSize_OfOneThousandAndOne_IsRejectedBeforeUsingTheTransaction() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             PostgresInboxRetention.DeleteProcessedBatchAsync(
                 new UntouchableTransaction(),
