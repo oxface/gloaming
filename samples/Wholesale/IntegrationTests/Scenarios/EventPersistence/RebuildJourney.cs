@@ -1,5 +1,7 @@
+using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,8 +55,10 @@ public static class RebuildJourney
             );
             long version = (
                 await repair
-                    .ServiceProvider.GetRequiredService<IStockPositionRebuilding>()
-                    .RebuildAsync(Id, cancellationToken) as StockPositionRebuildResult.Changed
+                    .ServiceProvider.GetRequiredService<
+                        IAggregateRebuilder<StockPositionAggregate>
+                    >()
+                    .RebuildAsync(Id, cancellationToken)
                 ?? throw new InvalidOperationException("Missing stock stream.")
             ).Version;
             await transaction.CommitAsync(cancellationToken);

@@ -204,7 +204,7 @@ Consumers still bound their own collection sizes and decoder limits. See
   supply explicit transactions, save/commit and rollback.
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
-  filters and joins that stored state with native EF. This is the single required aggregate,
+  reads that stored state through `InlineStateReader`. This is the single required aggregate,
   not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)

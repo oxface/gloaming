@@ -34,18 +34,6 @@ public static class InventoryRegistration
     public static IServiceCollection AddInventoryQueries(this IServiceCollection services) =>
         services.AddScoped<IStockCatalog, StockCatalog>();
 
-    public static IServiceCollection AddStockPositionHistory(this IServiceCollection services) =>
-        RegisterHistory(services);
-
-    private static IServiceCollection RegisterHistory(IServiceCollection services)
-    {
-        services.TryAddScoped<StockPositionHistoryReader>();
-        services.TryAddScoped<IStockPositionHistory>(provider =>
-            provider.GetRequiredService<StockPositionHistoryReader>()
-        );
-        return services;
-    }
-
     private static void RegisterStore(IServiceCollection services)
     {
         services.AddEventStore<StockPositionAggregate, StockPositionStore>();
@@ -53,9 +41,8 @@ public static class InventoryRegistration
 
     public static IServiceCollection AddStockPositionRebuilding(this IServiceCollection services)
     {
-        RegisterHistory(services);
-        services.AddAggregateRebuilder<StockPositionAggregate, StockPositionRebuilder>();
-        return services.AddScoped<IStockPositionRebuilding, StockPositionRebuilding>();
+        services.TryAddScoped<StockPositionHistoryReader>();
+        return services.AddAggregateRebuilder<StockPositionAggregate, StockPositionRebuilder>();
     }
 
     public static IServiceCollection AddStockPositionCommands(this IServiceCollection services)

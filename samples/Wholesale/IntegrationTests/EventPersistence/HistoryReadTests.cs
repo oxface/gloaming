@@ -3,6 +3,7 @@ using Gloaming.Events.Serialization;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -50,7 +51,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
             {
                 var state = (
                     await scope
-                        .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                        .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                         .ReadCurrentAsync(FixtureHistories.StreamId, Token)
                 )!;
                 Assert.Equal(FixtureHistories.StreamId, state.Id);
@@ -272,7 +273,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
             await cancellation.CancelAsync();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 scope
-                    .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                     .ReadCurrentAsync(FixtureHistories.StreamId, cancellation.Token)
             );
         }
@@ -357,7 +358,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
     )
     {
         Guid streamId = id ?? FixtureHistories.StreamId;
-        var query = scope.ServiceProvider.GetRequiredService<IStockPositionHistory>();
+        var query = scope.ServiceProvider.GetRequiredService<StockPositionHistoryReader>();
         var result =
             version is { } v ? await query.ReadAtVersionAsync(streamId, v, Token)
             : cutoff is { } at ? await query.ReadAsOfAsync(streamId, at, Token)

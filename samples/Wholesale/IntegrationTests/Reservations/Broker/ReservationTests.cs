@@ -56,9 +56,6 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         }
 
         await using var scope = proof.Workflow.Scope();
-        var queries = scope.ServiceProvider.GetRequiredService<IStockPositionQueries>();
-        Assert.Empty(await queries.ReadAvailableAsync(4, Token));
-        Assert.Equal(2, (await queries.ReadAvailableAsync(3, Token)).Count);
         var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var denied = await scope

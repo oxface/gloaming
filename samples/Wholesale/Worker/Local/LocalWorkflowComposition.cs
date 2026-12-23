@@ -32,7 +32,6 @@ public static class LocalWorkflowComposition
         services.AddStockReservationOrders();
         services.AddStockPositionCommands();
         services.AddStockPositionQueries();
-        services.AddStockPositionHistory();
         services.AddStockReservationInbox();
         services.AddStockReservationIntake();
         services.AddStockReservationOutcomeIntake();

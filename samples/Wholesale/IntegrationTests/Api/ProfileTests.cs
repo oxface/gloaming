@@ -533,30 +533,4 @@ public sealed partial class CompositionTests
             )
         );
     }
-
-    [Fact]
-    public async Task SubdomainProfileUsesSameAdmittedMutationAndPublicCatalogGrantsNoProfileAuthority()
-    {
-        await using var app = await StartAsync(subdomain: true);
-        using var client = SecureClient(app);
-        client.BaseAddress = new Uri("https://north-supply.wholesale.example.test");
-        using var publicRead = Request(app, "/catalog", "https://other-identity.test");
-        using var publicResponse = await client.SendAsync(publicRead, Token);
-        publicResponse.EnsureSuccessStatusCode();
-        using var profileRead = Request(
-            app,
-            $"/customers/{SalesDemoSeed.AlphaCustomerId}/profile",
-            "https://other-identity.test"
-        );
-        using var denied = await client.SendAsync(profileRead, Token);
-        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-        var session = await IssueTokenAsync(app, client);
-        using var edit = EditRequest(
-            session,
-            path: $"/customers/{SalesDemoSeed.AlphaCustomerId}/profile"
-        );
-        using var edited = await client.SendAsync(edit, Token);
-        edited.EnsureSuccessStatusCode();
-        Assert.Equal(2, (await edited.Content.ReadFromJsonAsync<CustomerProfile>(Token))!.Version);
-    }
 }

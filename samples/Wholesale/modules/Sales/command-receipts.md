@@ -17,10 +17,9 @@ and translates the library's conflict into the Sales Contract's
 | `RetryCompensationAsync` | `retry-reservation-compensation` | Order ID |
 
 The receipt scope is the admitted Organization. `CreateNewAsync` assigns the draft ID and code,
-so the creator's identity is part of the operation key. Trusted native callers that supply an
-ID and code use the unreceipted `CreateAsync`; submission without an `OperationId` is not
-receipted. The [HTTP API](../../Api/README.md) accepts the operation ID in the create and submit
-request bodies. When a
+so the creator's identity is part of the operation key. Submission without an `OperationId` is
+not receipted. The [HTTP API](../../Api/README.md) accepts the operation ID in the create and
+submit request bodies. When a
 [reservation compensation](../../Worker/Broker/compensating-reservations.md) waits in
 NeedsAttention, an operator retries it with either worker transport (add `--transport local` for
 the local one). With the [Worker configuration](../../Worker/README.md) set:

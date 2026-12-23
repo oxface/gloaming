@@ -53,7 +53,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
         var membership = modelBuilder.Entity<MembershipRow>();
         membership.ToTable("memberships", table =>
         {
-            table.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+            table.HasCheckConstraint("ck_memberships_status", "status IN (1, 2)");
             table.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
         });
         membership.HasKey(row => row.Id);
@@ -74,10 +74,7 @@ public sealed class AccessDbContext(DbContextOptions<AccessDbContext> options) :
             .Property(row => row.CanAdministerMemberships)
             .HasColumnName("can_administer_memberships")
             .HasDefaultValue(false);
-        membership
-            .HasIndex(row => new { row.OrganizationId, row.UserId })
-            .IsUnique()
-            .HasFilter("status IN (1, 2)");
+        membership.HasIndex(row => new { row.OrganizationId, row.UserId }).IsUnique();
         membership
             .HasOne<UserRow>()
             .WithMany()

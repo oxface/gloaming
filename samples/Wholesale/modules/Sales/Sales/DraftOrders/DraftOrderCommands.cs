@@ -16,17 +16,7 @@ internal sealed class DraftOrderCommands(
     IEventSink<SalesModule> events
 ) : IDraftOrderCommands
 {
-    public async Task<DraftOrderChangeResult> CreateAsync(
-        CreateDraftOrder request,
-        CancellationToken cancellationToken
-    )
-    {
-        RequireWriteScope();
-
-        return await StageCreateAsync(request, operationId: null, cancellationToken);
-    }
-
-    public Task<DraftOrderChangeResult> CreateNewAsync(
+    public async Task<DraftOrderChangeResult> CreateNewAsync(
         CreateNewDraftOrder request,
         CancellationToken cancellationToken
     )
@@ -37,30 +27,18 @@ internal sealed class DraftOrderCommands(
         ArgumentNullException.ThrowIfNull(request.Lines);
 
         Guid id = Guid.NewGuid();
-        return StageCreateAsync(
-            new(
-                id,
-                request.CustomerId,
-                $"DRAFT-{id:N}",
-                request.Currency,
-                request.TotalLimit,
-                request.Lines.ToArray()
-            ),
-            request.OperationId,
-            cancellationToken
+        var draft = new CreateDraftOrder(
+            id,
+            request.CustomerId,
+            $"DRAFT-{id:N}",
+            request.Currency,
+            request.TotalLimit,
+            request.Lines.ToArray()
         );
-    }
-
-    private async Task<DraftOrderChangeResult> StageCreateAsync(
-        CreateDraftOrder request,
-        Guid? operationId,
-        CancellationToken cancellationToken
-    )
-    {
         DraftOrderAggregate candidate;
         try
         {
-            candidate = DraftOrderAggregate.Create(request);
+            candidate = DraftOrderAggregate.Create(draft);
         }
         catch (OrderLimitExceededException exception)
         {
@@ -74,62 +52,41 @@ internal sealed class DraftOrderCommands(
             );
         }
 
-        SalesCommandReceipts.SalesCommandReceipt<DraftOrder>? receipt = null;
-        if (operationId is { } key)
-        {
-            // Keep Organization as the receipt's tenant key. Use a bounded namespace for
-            // the stable application user, not the login provider or a caller-supplied identity.
-            string creator = actor.Current.Actor.Id!.Value;
-            string creatorHash = Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes(creator))
-            );
-            string input = SalesCommandReceipts.Input(
-                new
-                {
-                    request.CustomerId,
-                    request.Currency,
-                    request.TotalLimit,
-                    Lines = request.Lines.Select(line => new
-                    {
-                        line.Id,
-                        line.Sku,
-                        line.Quantity,
-                        line.UnitPrice,
-                    }),
-                }
-            );
-            receipt = await SalesCommandReceipts.AcquireAsync<DraftOrder>(
-                database,
-                $"create-draft:v1:{creatorHash}",
-                key,
-                input,
-                cancellationToken
-            );
-            if (receipt.Result is { } retained)
+        // Keep Organization as the receipt's tenant key. Use a bounded namespace for
+        // the stable application user, not the login provider or a caller-supplied identity.
+        string creator = actor.Current.Actor.Id!.Value;
+        string creatorHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(creator)));
+        string input = SalesCommandReceipts.Input(
+            new
             {
-                return await authorization.IsAllowedAsync(
-                    retained.Id,
-                    DraftOrderAction.Edit,
-                    cancellationToken
-                )
-                    ? new DraftOrderChangeResult.Changed(retained)
-                    : new DraftOrderChangeResult.NotFound();
+                draft.CustomerId,
+                draft.Currency,
+                draft.TotalLimit,
+                Lines = draft.Lines.Select(line => new
+                {
+                    line.Id,
+                    line.Sku,
+                    line.Quantity,
+                    line.UnitPrice,
+                }),
             }
-        }
-        else
+        );
+        var receipt = await SalesCommandReceipts.AcquireAsync<DraftOrder>(
+            database,
+            $"create-draft:v1:{creatorHash}",
+            request.OperationId,
+            input,
+            cancellationToken
+        );
+        if (receipt.Result is { } retained)
         {
-            if (database.DraftOrders.Local.Any(row => row.Id == candidate.Id))
-                throw new InvalidOperationException(
-                    "Use a fresh operation for an already tracked draft."
-                );
-
-            if (
-                await database.DraftOrders.AnyAsync(
-                    row => row.Id == candidate.Id,
-                    cancellationToken
-                )
+            return await authorization.IsAllowedAsync(
+                retained.Id,
+                DraftOrderAction.Edit,
+                cancellationToken
             )
-                return new DraftOrderChangeResult.Conflict();
+                ? new DraftOrderChangeResult.Changed(retained)
+                : new DraftOrderChangeResult.NotFound();
         }
 
         if (
@@ -154,14 +111,12 @@ internal sealed class DraftOrderCommands(
                 OrganizationKey = database.RequiredOrganizationKey,
                 OrderId = candidate.Id,
                 SubjectKind = ActorKind.Human,
-                SubjectKey = actor.Current.Actor.Id!.Value,
+                SubjectKey = creator,
                 Permission = DraftOrderAction.Edit,
             }
         );
         var proposed = candidate.ToView();
-        if (receipt is not null)
-            await receipt.RetainAsync(proposed, cancellationToken);
-
+        await receipt.RetainAsync(proposed, cancellationToken);
         return new DraftOrderChangeResult.Changed(proposed);
     }
 

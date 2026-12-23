@@ -3,6 +3,7 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -329,7 +330,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAsync<EventHistoryException>(async () =>
         {
             await read
-                .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                 .ReadCurrentAsync(Id, Token);
         });
         Assert.Equal(4, await EventCountAsync(connection));
@@ -529,7 +530,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         await using var read = Scope(provider, owner);
         Guid streamId = id ?? Id;
         var state = await read
-            .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+            .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
             .ReadCurrentAsync(streamId, Token);
         (long Version, decimal Amount)? actual = state is null
             ? null

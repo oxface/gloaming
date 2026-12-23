@@ -215,7 +215,7 @@ public sealed partial class SalesDispatchTests
 
         // An existing role fails provisioning and keeps its attributes, password and grants.
         Assert.Equal(role, await RoleSnapshotAsync());
-        await proof.Workflow.Broker.DeleteQueuesAsync(token);
+        await proof.Workflow.DeleteQueuesAsync(token);
         await using (var worker = proof.StartWorker())
         {
             Assert.NotEqual(0, await worker.WaitForExitAsync(token));

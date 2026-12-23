@@ -5,6 +5,7 @@ using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Broker;
@@ -13,6 +14,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
@@ -78,6 +80,7 @@ internal sealed class WorkflowProof(
         RecordedFailures.Install(services);
         services.AddSalesDatabase(sales);
         services.AddWorkflowDemo(inventory, DemoOrganizations.Admitted());
+        services.AddScoped<StockPositionHistoryReader>();
         services.AddSingleton(broker);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
@@ -214,12 +217,30 @@ internal sealed class WorkflowProof(
             await Task.Delay(50, token);
     }
 
+    internal async Task DeleteQueuesAsync(CancellationToken token)
+    {
+        await using var connection = await new ConnectionFactory
+        {
+            Uri = new Uri(brokerConnection),
+        }.CreateConnectionAsync(token);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
+        foreach (
+            string route in new[]
+            {
+                "inventory.reserve-stock",
+                "inventory.release-reservation",
+                "inventory.reservation-outcomes",
+            }
+        )
+            await channel.QueueDeleteAsync(queuePrefix + "." + route, cancellationToken: token);
+    }
+
     public async ValueTask DisposeAsync()
     {
         using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         try
         {
-            await broker.DeleteQueuesAsync(cleanup.Token);
+            await DeleteQueuesAsync(cleanup.Token);
         }
         finally
         {

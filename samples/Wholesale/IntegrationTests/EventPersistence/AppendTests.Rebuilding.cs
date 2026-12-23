@@ -1,7 +1,8 @@
 using Gloaming.Events.Serialization;
+using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -20,7 +21,7 @@ public sealed partial class AppendTests
         {
             var database = Context(foreign);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.True(await RebuildAsync(foreign) is StockPositionRebuildResult.NotFound);
+            Assert.Null(await RebuildAsync(foreign));
             Assert.Empty(database.ChangeTracker.Entries());
         }
 
@@ -119,19 +120,17 @@ public sealed partial class AppendTests
         );
     }
 
-    private static async Task<StockPositionRebuildResult> RebuildAsync(AsyncServiceScope scope) =>
+    private static async Task<AggregateRebuildResult?> RebuildAsync(AsyncServiceScope scope) =>
         await scope
-            .ServiceProvider.GetRequiredService<IStockPositionRebuilding>()
+            .ServiceProvider.GetRequiredService<IAggregateRebuilder<StockPositionAggregate>>()
             .RebuildAsync(Id, Token);
 
     private static (long Version, DateTimeOffset RecordedAt) Rebuilt(
-        StockPositionRebuildResult result
+        AggregateRebuildResult? result
     ) =>
-        result switch
-        {
-            StockPositionRebuildResult.Changed saved => (saved.Version, saved.RecordedAt),
-            _ => throw new InvalidOperationException("Expected a saved rebuild."),
-        };
+        result is null
+            ? throw new InvalidOperationException("Expected a saved rebuild.")
+            : (result.Version, result.RecordedAt);
 
     // Waits until some backend of this test's database waits on a row lock.
     private static async Task LockWaitAsync(string connection)

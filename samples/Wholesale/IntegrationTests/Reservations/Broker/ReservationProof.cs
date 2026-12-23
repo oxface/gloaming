@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker.Broker;
@@ -61,7 +62,7 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         return (
             history
                 ? await scope
-                    .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                     .ReadCurrentAsync(id, token)
                 : await scope
                     .ServiceProvider.GetRequiredService<IStockPositionQueries>()

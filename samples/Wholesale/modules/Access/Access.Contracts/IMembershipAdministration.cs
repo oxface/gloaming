@@ -18,7 +18,6 @@ public enum MembershipStatus
 {
     Active = 1,
     Suspended = 2,
-    Removed = 3,
 }
 
 public sealed record OrganizationMembership(
@@ -41,8 +40,6 @@ public abstract record MembershipChangeResult
     public sealed record NotFound : MembershipChangeResult;
 
     public sealed record Conflict : MembershipChangeResult;
-
-    public sealed record InvalidTransition : MembershipChangeResult;
 
     public sealed record SelfSuspensionNotAllowed : MembershipChangeResult;
 

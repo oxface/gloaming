@@ -6,8 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
 internal sealed class StockPositionHistoryReader(InventoryDbContext database)
-    : EventHistoryReader<IStockPositionEvent, EventStream, StoredEvent>(database, StreamType),
-        IStockPositionHistory
+    : EventHistoryReader<IStockPositionEvent, EventStream, StoredEvent>(database, StreamType)
 {
     internal const string StreamType = "inventory.stock-position";
     private static readonly JsonEventCodec<IStockPositionEvent> Codec =

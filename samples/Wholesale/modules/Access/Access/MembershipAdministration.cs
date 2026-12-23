@@ -92,9 +92,6 @@ internal sealed class MembershipAdministration(
             if (membership.Revision != change.ExpectedRevision)
                 return new MembershipChangeResult.Conflict();
 
-            if (membership.Status == MembershipStatus.Removed)
-                return new MembershipChangeResult.InvalidTransition();
-
             if (membership.Status == requested)
                 return new MembershipChangeResult.AlreadyInRequestedState(View(membership));
 

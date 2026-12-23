@@ -42,7 +42,7 @@ Inventory shows the event-sourcing libraries:
   [EF event store](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md)
   with required inline stock-position state. The caller owns the transaction, save and commit.
   Run them through the [Inventory operator commands](../Worker/README.md#module-operations).
-- History reads return current, at-version and as-of stock positions. See the
+- The module's internal history reader returns current, at-version and as-of stock positions. See the
   [event persistence proofs](../IntegrationTests/Scenarios/EventPersistence/README.md).
 - Ordinary commands do not repair inline state. The
   [regeneration command](../Worker/Maintenance/stock-regeneration.md) repairs one stock position.

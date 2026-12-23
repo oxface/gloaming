@@ -4,8 +4,6 @@ public interface IDraftOrderQueries
 {
     Task<DraftOrder?> ReadAsync(Guid id, CancellationToken cancellationToken);
 
-    Task<DraftOrderSummary?> ReadSummaryAsync(Guid id, CancellationToken cancellationToken);
-
     // Count and page share predicates. Use a caller-owned repeatable-read transaction
     // when both statements must observe one snapshot. Results sort by total, then ID.
     Task<DraftOrderPage> SearchAsync(

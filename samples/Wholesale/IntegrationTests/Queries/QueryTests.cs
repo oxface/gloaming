@@ -1,8 +1,10 @@
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -45,13 +47,11 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Assert.Equal(3, Assert.Single(order.Lines).Quantity);
         Assert.Equal(
             3,
-            Assert
-                .Single(
-                    await read
-                        .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                        .ReadAvailableAsync(3, Token)
-                )
-                .Available
+            (
+                await read
+                    .ServiceProvider.GetRequiredService<IStockPositionQueries>()
+                    .ReadCurrentAsync(CqrsDemoData.PositionId, Token)
+            )!.Available
         );
     }
 
@@ -97,7 +97,6 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         var missing = await queries.SearchAsync(new(CustomerNameContains: "Absent"), Token);
         Assert.Equal(0, missing.TotalCount);
         Assert.Empty(missing.Items);
-        Assert.Equal(first.Items[0], await queries.ReadSummaryAsync(Id(20), Token));
         Assert.Empty(
             read.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
         );
@@ -163,37 +162,6 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Assert.Equal("Beta Customer", row.CustomerName);
         Assert.Equal(SalesDemoSeed.BetaCustomerId, row.CustomerId);
         Assert.Empty((await queries.SearchAsync(Filter, Token)).Items);
-        Assert.Null(await queries.ReadSummaryAsync(Id(30), Token));
-    }
-
-    [Fact]
-    public async Task InventoryFiltersReservedAvailabilityInSqlWithoutReplayingHistory()
-    {
-        string connection = await SeedAsync();
-        var sql = new QueryProbe();
-        await using var provider = Provider(connection, sql);
-        await using var alpha = CqrsComposition.CreateScope(provider);
-        var queries = alpha.ServiceProvider.GetRequiredService<IStockPositionQueries>();
-        Assert.Equal(3, Assert.Single(await queries.ReadAvailableAsync(3, Token)).Available);
-        Assert.Empty(await queries.ReadAvailableAsync(4, Token));
-        Assert.All(sql.Commands, command =>
-            Assert.Contains("JOIN", command, StringComparison.Ordinal)
-        );
-        Assert.DoesNotContain(sql.Commands, command =>
-            command.Contains("stored_events", StringComparison.Ordinal)
-        );
-        Assert.Empty(
-            alpha.ServiceProvider.GetRequiredService<InventoryDbContext>().ChangeTracker.Entries()
-        );
-        await using var beta = CqrsComposition.CreateScope(provider, "wholesale-beta");
-        Assert.Empty(
-            await beta
-                .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                .ReadAvailableAsync(1, Token)
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            queries.ReadAvailableAsync(0, Token)
-        );
     }
 
     private async Task<string> SeedAsync()
@@ -276,11 +244,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         await using var write = CqrsComposition.CreateScope(provider, owner);
         var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await write
-                .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
-                .CreateAsync(request, Token)
-        );
+        write.ServiceProvider.StageDraft(request);
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }

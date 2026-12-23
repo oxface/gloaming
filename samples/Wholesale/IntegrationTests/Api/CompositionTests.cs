@@ -12,7 +12,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
-using Gloaming.Tenancy.AspNetCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -53,12 +52,6 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
             new IdentityResponse(ActorKind.Human, user),
             await response.Content.ReadFromJsonAsync<IdentityResponse>(Token)
         );
-        using var publicRequest = Request(app, "/public-identity", issuer);
-        using var publicResponse = await client.SendAsync(publicRequest, Token);
-        Assert.Equal(
-            new IdentityResponse(ActorKind.Human, user),
-            await publicResponse.Content.ReadFromJsonAsync<IdentityResponse>(Token)
-        );
     }
 
     [Fact]
@@ -66,10 +59,10 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
     {
         await using var app = await StartAsync();
         using var client = app.GetTestClient();
-        using var anonymous = await client.GetAsync("/public-identity", Token);
+        using var anonymous = await client.GetAsync("/organizations/north-supply/catalog", Token);
         Assert.Equal(
-            new IdentityResponse(ActorKind.Anonymous, null),
-            await anonymous.Content.ReadFromJsonAsync<IdentityResponse>(Token)
+            new TenantIdentityResponse(ActorKind.Anonymous, null, "wholesale-alpha"),
+            (await anonymous.Content.ReadFromJsonAsync<CatalogResponse>(Token))!.Context
         );
         using var protectedResponse = await client.GetAsync("/identity", Token);
         Assert.Equal(HttpStatusCode.Unauthorized, protectedResponse.StatusCode);
@@ -77,8 +70,7 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
 
     [Theory]
     [InlineData("/identity", false)]
-    [InlineData("/public-identity", false)]
-    [InlineData("/public-identity", true)]
+    [InlineData("/identity", true)]
     [InlineData("/organizations/north-supply/catalog", false)]
     public async Task UnknownOrAmbiguousExternalIdentityUsesConsumerMappingRejection(
         string path,
@@ -149,51 +141,6 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
                 new StockAvailability("DEMO-NOTEBOOK", quantity)
             ),
             result
-        );
-    }
-
-    [Theory]
-    [InlineData("NORTH-SUPPLY.WHOLESALE.EXAMPLE.TEST.:8443", "wholesale-alpha", 42)]
-    [InlineData("south-supply.wholesale.example.test", "wholesale-beta", 7)]
-    public async Task ConfiguredSubdomainAlternativeUsesSameCanonicalRegistry(
-        string host,
-        string tenant,
-        int quantity
-    )
-    {
-        await using var app = await StartAsync(subdomain: true);
-        using var client = app.GetTestClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/catalog");
-        request.Headers.Host = host;
-        using var response = await client.SendAsync(request, Token);
-        response.EnsureSuccessStatusCode();
-        Assert.Equal(
-            new CatalogResponse(
-                new TenantIdentityResponse(ActorKind.Anonymous, null, tenant),
-                new StockAvailability("DEMO-NOTEBOOK", quantity)
-            ),
-            await response.Content.ReadFromJsonAsync<CatalogResponse>(Token)
-        );
-    }
-
-    // Native host filtering through UseTenantSubdomainHosts is proven in TenancyAspNetCore.Tests.
-    [Theory]
-    [InlineData("wholesale.example.test", 400)]
-    [InlineData("unknown.wholesale.example.test", 404)]
-    [InlineData("nested.north-supply.wholesale.example.test", 404)]
-    public async Task SubdomainSelectionRejectsUnsafeCatalogRequests(string host, int status)
-    {
-        await using var app = await StartAsync(subdomain: true);
-        using var client = app.GetTestClient();
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/catalog");
-        request.Headers.Host = host;
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(status, (int)response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(Token);
-        Assert.Equal(status, problem!.Status);
-        Assert.Equal(
-            status == 400 ? "Select an Organization." : "Organization selection failed.",
-            problem.Title
         );
     }
 
@@ -270,7 +217,6 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
     }
 
     private async Task<WebApplication> StartAsync(
-        bool subdomain = false,
         Action<WebApplication>? beforeContext = null,
         Action<WebApplication>? afterContext = null,
         TestLogins? logins = null,
@@ -304,15 +250,7 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         );
         configureHost?.Invoke(builder);
         DemoComposition.AddServices(builder.Services, builder.Configuration);
-        if (subdomain)
-        {
-            builder.Services.AddOrganizationTenancyFromSubdomain("wholesale.example.test.");
-            builder.Services.AddHostFiltering(options =>
-                options.UseTenantSubdomainHosts("wholesale.example.test.")
-            );
-        }
-        else
-            builder.Services.AddOrganizationTenancyFromRoute("organization");
+        builder.Services.AddOrganizationTenancyFromRoute("organization");
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         var app = builder.Build();
         Hosts.Add(app, logins);
@@ -329,26 +267,19 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
             afterContext?.Invoke(app);
             DemoComposition.MapOrganizationEndpoints(
                 app,
-                subdomain ? "/catalog" : "/organizations/{organization}/catalog",
-                subdomain ? "/tenant-identity" : "/organizations/{organization}/identity",
-                subdomain ? "/stock/{sku}" : "/organizations/{organization}/stock/{sku}"
+                "/organizations/{organization}/catalog",
+                "/organizations/{organization}/identity",
+                "/organizations/{organization}/stock/{sku}"
             );
             CustomerProfileEndpoints.Map(
                 app,
-                subdomain
-                    ? "/customers/{customerId:guid}/profile"
-                    : "/organizations/{organization}/customers/{customerId:guid}/profile"
+                "/organizations/{organization}/customers/{customerId:guid}/profile"
             );
             MembershipEndpoints.Map(
                 app,
-                subdomain
-                    ? "/memberships/{membershipId:guid}"
-                    : "/organizations/{organization}/memberships/{membershipId:guid}"
+                "/organizations/{organization}/memberships/{membershipId:guid}"
             );
-            DraftOrderEndpoints.Map(
-                app,
-                subdomain ? "/draft-orders" : "/organizations/{organization}/draft-orders"
-            );
+            DraftOrderEndpoints.Map(app, "/organizations/{organization}/draft-orders");
             await app.StartAsync(Token);
             return app;
         }

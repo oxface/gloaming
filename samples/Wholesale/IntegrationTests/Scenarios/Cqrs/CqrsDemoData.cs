@@ -1,8 +1,9 @@
 using System.Text.Json;
 using Gloaming.Events.Serialization;
+using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 
@@ -12,7 +13,7 @@ public static class CqrsDemoData
     public static Guid LineId { get; } = Guid.Parse("c1000000-0000-0000-0000-000000000001");
     public static Guid PositionId { get; } = Guid.Parse("c1000000-0000-0000-0000-000000000100");
 
-    public static CreateDraftOrder Draft(Guid id, decimal total, string currency = "EUR") =>
+    internal static CreateDraftOrder Draft(Guid id, decimal total, string currency = "EUR") =>
         new(
             id,
             SalesDemoSeed.AlphaCustomerId,

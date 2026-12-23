@@ -162,7 +162,7 @@ public sealed partial class CompositionTests
             app,
             """
             INSERT INTO access.memberships (id, organization_id, user_id, status)
-            VALUES ('a1100000-0000-0000-0000-000000000099', 'wholesale-alpha', 'application-alpha', 3);
+            VALUES ('a1100000-0000-0000-0000-000000000099', 'wholesale-alpha', 'application-beta', 2);
             CREATE FUNCTION access.proof_required_membership_audit() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
               IF NEW.status <> OLD.status AND NOT EXISTS (
@@ -197,7 +197,7 @@ public sealed partial class CompositionTests
             app,
             Guid.Parse("a1100000-0000-0000-0000-000000000099")
         );
-        Assert.Equal(3, history.Status);
+        Assert.Equal(2, history.Status);
         Assert.Equal(1, history.Revision);
         await using var scope = app.Services.CreateAsyncScope();
         var access = scope.ServiceProvider.GetRequiredService<IApplicationAccess>();
@@ -261,13 +261,6 @@ public sealed partial class CompositionTests
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
-        await ExecuteAsync(
-            app,
-            "UPDATE access.memberships SET status = 3 WHERE id = 'a1100000-0000-0000-0000-000000000001'"
-        );
-        Assert.IsType<MembershipChangeResult.InvalidTransition>(
-            await ChangeMembershipAsync(app, false, 1)
-        );
         await ExecuteAsync(
             app,
             "UPDATE access.memberships SET status = 2 WHERE user_id = 'membership-administrator'"

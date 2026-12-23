@@ -74,10 +74,6 @@ public static class MembershipEndpoints
             ),
             MembershipChangeResult.NotFound => Results.NotFound(),
             MembershipChangeResult.Conflict => Results.Conflict(),
-            MembershipChangeResult.InvalidTransition => Results.Problem(
-                statusCode: 409,
-                title: "Membership transition is not allowed."
-            ),
             MembershipChangeResult.SelfSuspensionNotAllowed => Results.Problem(
                 statusCode: 409,
                 title: "Self-suspension is not allowed."

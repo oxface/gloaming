@@ -46,7 +46,6 @@ public sealed partial class QueryTests
         Assert.Empty(beyond.Items);
         Assert.Equal(2, (await queries.ReadAsync(Id(20), Token))!.Lines.Count);
         Assert.Null(await queries.ReadAsync(Id(40), Token));
-        Assert.Null(await queries.ReadSummaryAsync(Id(40), Token));
         Assert.Null(await queries.ReadAsync(Id(999), Token));
         Assert.Empty(
             read.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
@@ -277,15 +276,25 @@ public sealed partial class QueryTests
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
+        Guid id;
         await using (var create = SubjectScope(provider, Actor.Human(new("new-creator"))))
         {
             var database = create.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<DraftOrderChangeResult.Changed>(
-                await create
-                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
-                    .CreateAsync(CqrsDemoData.Draft(Id(70), 50), Token)
-            );
+            var draft = CqrsDemoData.Draft(Id(70), 50);
+            var created = await create
+                .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                .CreateNewAsync(
+                    new(
+                        Guid.NewGuid(),
+                        draft.CustomerId,
+                        draft.Currency,
+                        draft.TotalLimit,
+                        draft.Lines
+                    ),
+                    Token
+                );
+            id = Assert.IsType<DraftOrderChangeResult.Changed>(created).Proposed.Id;
             await database.SaveChangesAsync(Token);
             if (commit)
                 await transaction.CommitAsync(Token);
@@ -298,16 +307,16 @@ public sealed partial class QueryTests
             commit,
             await inspect
                 .ServiceProvider.GetRequiredService<IDraftOrderAuthorization>()
-                .IsAllowedAsync(Id(70), DraftOrderAction.Edit, Token)
+                .IsAllowedAsync(id, DraftOrderAction.Edit, Token)
         );
         var databaseState = inspect.ServiceProvider.GetRequiredService<SalesDbContext>();
         Assert.Equal(
             commit ? 1 : 0,
-            await databaseState.DraftOrderGrants.CountAsync(row => row.OrderId == Id(70), Token)
+            await databaseState.DraftOrderGrants.CountAsync(row => row.OrderId == id, Token)
         );
         Assert.Equal(
             commit ? 1 : 0,
-            await databaseState.DraftOrders.CountAsync(row => row.Id == Id(70), Token)
+            await databaseState.DraftOrders.CountAsync(row => row.Id == id, Token)
         );
     }
 

@@ -88,7 +88,6 @@ public static class DemoComposition
             .RequireAuthorization()
             .AllowTenantless();
         app.MapGet("/identity", ReadIdentity).RequireAuthorization().AllowTenantless();
-        app.MapGet("/public-identity", ReadIdentity).AllowAnonymous().AllowTenantless();
         app.MapGet("/login", () =>
                 Results.Challenge(
                     new AuthenticationProperties { RedirectUri = "/identity" },

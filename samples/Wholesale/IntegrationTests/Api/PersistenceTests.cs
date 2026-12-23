@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
-using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -12,7 +11,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -83,30 +81,6 @@ public sealed partial class CompositionTests
         Assert.Equal(
             new TenantIdentityResponse(ActorKind.Human, "application-alpha", "wholesale-alpha"),
             await response.Content.ReadFromJsonAsync<TenantIdentityResponse>(Token)
-        );
-    }
-
-    [Fact]
-    public async Task RemovedMembershipHistoryCanCoexistWithOneCurrentMembership()
-    {
-        await using var app = await StartAsync();
-        await ExecuteAsync(
-            app,
-            """
-            INSERT INTO access.memberships (id, user_id, organization_id, status) VALUES
-                (gen_random_uuid(), 'application-alpha', 'wholesale-alpha', 3),
-                (gen_random_uuid(), 'application-alpha', 'wholesale-alpha', 3)
-            """
-        );
-        await using var scope = app.Services.CreateAsyncScope();
-        var access = scope.ServiceProvider.GetRequiredService<IApplicationAccess>();
-        Assert.Equal(
-            new OrganizationId("wholesale-alpha"),
-            await access.ResolveMemberOrganizationAsync(
-                new UserId("application-alpha"),
-                "north-supply",
-                Token
-            )
         );
     }
 

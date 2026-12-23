@@ -22,9 +22,6 @@ public static class SalesRegistration
             ReservationOrders.StockReservationOutcomeIntake
         >();
 
-    public static IServiceCollection AddCustomerOrderAllowances(this IServiceCollection services) =>
-        services.AddScoped<ICustomerOrderAllowances, OrderAllowances.CustomerOrderAllowances>();
-
     public static IServiceCollection AddDraftOrderCommands(this IServiceCollection services)
     {
         services.AddDraftOrderAuthorization();

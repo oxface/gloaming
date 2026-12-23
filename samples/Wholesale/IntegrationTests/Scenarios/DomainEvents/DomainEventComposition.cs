@@ -22,7 +22,6 @@ public static class DomainEventComposition
         services.AddCustomerProfiles();
         services.AddDraftOrderCommands();
         services.AddDraftOrderQueries();
-        services.AddCustomerOrderAllowances();
         return services;
     }
 
