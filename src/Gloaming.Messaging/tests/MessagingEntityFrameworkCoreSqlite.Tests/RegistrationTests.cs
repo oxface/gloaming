@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
 public sealed class RegistrationTests
 {
     [Fact]
-    public void ScopedRunnersShareTheDefinitionBuiltOnceAtRegistration()
+    public void Runner_ResolvedFromDependencyInjection_IsOnePerScope()
     {
         var builds = 0;
         WorkflowDefinition<SetupWorkspace, WorkspaceState> Define()

@@ -12,7 +12,7 @@ public sealed class DefinitionTests
     public sealed record Reply(bool Success);
 
     [Fact]
-    public void StartIsRequiredAndMayOnlyBeBoundOnce()
+    public void StartBinding_MissingOrRepeated_IsRejected()
     {
         var builder = Builder();
         Assert.Throws<InvalidOperationException>(() => builder.Build());
@@ -24,7 +24,7 @@ public sealed class DefinitionTests
     }
 
     [Fact]
-    public void ReplyAndSignalNamesShareOneNamespace()
+    public void ContinuationName_ReusedByASignalOrAnotherReply_IsRejected()
     {
         var builder = Builder()
             .OnReply<Reply>("ready", "resource.ready", 1, (context, state, reply) =>
@@ -45,7 +45,7 @@ public sealed class DefinitionTests
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void DefinitionAndWireVersionsMustBePositive(int version)
+    public void DefinitionOrWireVersion_ZeroOrNegative_IsRejected(int version)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new WorkflowBuilder<Input, State>("setup", version, new())
@@ -61,7 +61,7 @@ public sealed class DefinitionTests
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    public void ContinuationNamesMustBePresent(string name)
+    public void ContinuationName_EmptyOrBlank_IsRejected(string name)
     {
         Assert.Throws<ArgumentException>(() =>
             Builder().OnSignal<Input>(name, (context, state, input) => WorkflowTurn.Complete(state))
@@ -70,7 +70,7 @@ public sealed class DefinitionTests
     }
 
     [Fact]
-    public void ReturnInstructionsCannotContainNullStateOrCommand()
+    public void WorkflowTurn_WithANullStateOrRequest_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => WorkflowTurn.Complete<State>(null!));
         Assert.Throws<ArgumentNullException>(() =>
@@ -79,7 +79,7 @@ public sealed class DefinitionTests
     }
 
     [Fact]
-    public void InvalidZeroIsNotAnExecutionStatus() =>
+    public void WorkflowStatus_OfZero_IsNotDefined() =>
         Assert.False(Enum.IsDefined((WorkflowStatus)0));
 
     private static WorkflowBuilder<Input, State> Builder() =>

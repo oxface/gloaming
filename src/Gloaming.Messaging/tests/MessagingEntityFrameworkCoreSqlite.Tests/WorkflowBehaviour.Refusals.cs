@@ -12,7 +12,7 @@ public sealed partial class SqliteWorkflowBehaviour
 {
     // The connection string names no reachable database.
     [Fact]
-    public async Task Turn_WithoutATransaction_IsRefusedBeforeTheConnectionOpens()
+    public async Task Turn_WithoutATransaction_IsRejectedBeforeConnecting()
     {
         await using var db = Context(Provider.UnreachableConnection);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -25,7 +25,7 @@ public sealed partial class SqliteWorkflowBehaviour
     // As when EF's retry repeats the operation on the same context after a lost commit. The tracked
     // row still holds the turn that was rolled back, so the reply would pass for a duplicate.
     [Fact]
-    public async Task Reply_RetriedOnTheContextOfARolledBackTurn_IsRefused()
+    public async Task Reply_RetriedOnTheContextOfARolledBackTurn_IsRejected()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -50,7 +50,7 @@ public sealed partial class SqliteWorkflowBehaviour
     }
 
     [Fact]
-    public async Task Turn_OfAProcessLoadedWithTracking_IsRefusedAndStoresNothing()
+    public async Task Turn_OfAnAlreadyTrackedWorkflow_IsRejectedAndStoresNothing()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -75,7 +75,7 @@ public sealed partial class SqliteWorkflowBehaviour
     [InlineData(QueryTrackingBehavior.NoTracking, false)]
     [InlineData(QueryTrackingBehavior.NoTracking, true)]
     [InlineData(QueryTrackingBehavior.NoTrackingWithIdentityResolution, false)]
-    public async Task Turn_OnAContextThatDoesNotTrackByDefault_IsStoredAndRefusesASecondTurn(
+    public async Task Turn_OnAContextThatDoesNotTrackByDefault_IsStoredAndASecondTurnIsRejected(
         QueryTrackingBehavior tracking,
         bool signal
     )
@@ -137,7 +137,7 @@ public sealed partial class SqliteWorkflowBehaviour
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Request_WithAnotherCommandIdOrAnUnboundContinuation_IsRefusedAndNotStored(
+    public async Task Request_WithAnotherCommandIdOrAnUnboundContinuation_IsRejectedAndNotStored(
         bool keepsCommandId
     )
     {
@@ -172,7 +172,7 @@ public sealed partial class SqliteWorkflowBehaviour
     }
 
     [Fact]
-    public async Task DefinitionFreezesBindingsAndCopiesConsumerJsonOptions()
+    public async Task Definition_AfterALaterBindingOrJsonOptionChange_KeepsItsBindingsAndOptions()
     {
         var connection = await Database();
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
