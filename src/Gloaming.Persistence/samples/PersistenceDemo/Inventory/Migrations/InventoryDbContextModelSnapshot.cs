@@ -61,7 +61,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
 
             b.ToTable("stock_reference", "inventory");
 
-            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 #pragma warning restore 612, 618

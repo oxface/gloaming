@@ -29,22 +29,14 @@ public sealed class SalesDbContext(
             .IsConcurrencyToken()
             .ValueGeneratedNever();
         customer.HasIndex(row => new { row.OrganizationKey, row.Code }).IsUnique();
-        customer.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        customer.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
 
         var address = modelBuilder.Entity<CustomerAddressReference>();
         address.ToTable("customer_address_reference");
         address.HasKey(row => row.Id);
         address.Property(row => row.Id).ValueGeneratedNever();
         address.Property(row => row.AddressLine).IsRequired();
-        address.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        address.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
         address
             .HasOne<CustomerReference>()
             .WithMany()

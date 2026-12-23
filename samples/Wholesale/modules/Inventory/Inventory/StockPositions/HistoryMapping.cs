@@ -27,16 +27,8 @@ internal static class HistoryMapping
             row => new { row.OrganizationKey, row.EventId },
             row => new { row.OrganizationKey, row.StreamId }
         );
-        stream.HasTenantOwnership(
-            row => row.OrganizationKey,
-            requiredOrganization,
-            "OrganizationScope"
-        );
-        stored.HasTenantOwnership(
-            row => row.OrganizationKey,
-            requiredOrganization,
-            "OrganizationScope"
-        );
+        stream.HasTenantOwnership(row => row.OrganizationKey, requiredOrganization);
+        stored.HasTenantOwnership(row => row.OrganizationKey, requiredOrganization);
         stored.Property(row => row.Payload).HasColumnType("jsonb");
     }
 }

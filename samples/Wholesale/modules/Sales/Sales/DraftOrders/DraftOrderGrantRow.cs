@@ -51,6 +51,6 @@ internal sealed class DraftOrderGrantRow
             .WithMany()
             .HasForeignKey(row => new { row.OrganizationKey, row.OrderId })
             .OnDelete(DeleteBehavior.Restrict);
-        grant.HasTenantOwnership(row => row.OrganizationKey, organization, "OrganizationScope");
+        grant.HasTenantOwnership(row => row.OrganizationKey, organization);
     }
 }

@@ -40,11 +40,7 @@ internal static class DraftOrderMapping
             .HasPrincipalKey(row => new { row.OrganizationKey, row.Id })
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_draft_orders_customer");
-        root.HasTenantOwnership(
-            row => row.OrganizationKey,
-            requiredOrganization,
-            "OrganizationScope"
-        );
+        root.HasTenantOwnership(row => row.OrganizationKey, requiredOrganization);
 
         var child = model.Entity<DraftOrderLineRow>();
         child.ToTable("draft_order_lines", table =>
@@ -74,10 +70,6 @@ internal static class DraftOrderMapping
             .HasForeignKey(row => new { row.OrganizationKey, row.OrderId })
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_draft_order_lines_order");
-        child.HasTenantOwnership(
-            row => row.OrganizationKey,
-            requiredOrganization,
-            "OrganizationScope"
-        );
+        child.HasTenantOwnership(row => row.OrganizationKey, requiredOrganization);
     }
 }

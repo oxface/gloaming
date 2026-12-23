@@ -142,6 +142,6 @@ internal sealed class SalesCommandReceiptRow
         row.Property(value => value.FormatVersion).HasColumnName("format_version");
         row.Property(value => value.Input).HasColumnName("input").HasColumnType("text");
         row.Property(value => value.Result).HasColumnName("result").HasColumnType("text");
-        row.HasTenantOwnership(value => value.ScopeKey, organization, "OrganizationScope");
+        row.HasTenantOwnership(value => value.ScopeKey, organization);
     }
 }

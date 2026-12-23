@@ -33,10 +33,6 @@ internal static class InlineStateMapping
             .WithMany()
             .HasForeignKey(row => new { row.OrganizationKey, row.StreamId })
             .OnDelete(DeleteBehavior.Restrict);
-        current.HasTenantOwnership(
-            row => row.OrganizationKey,
-            requiredOrganization,
-            "OrganizationScope"
-        );
+        current.HasTenantOwnership(row => row.OrganizationKey, requiredOrganization);
     }
 }

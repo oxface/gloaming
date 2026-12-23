@@ -32,8 +32,7 @@ internal sealed class ReservationReplyRowSecurityModelCustomizer(
             .HasTenantOwnership(
                 row => row.TenantKey!,
                 (SalesDbContext)context,
-                sales => sales.RequiredOrganizationKey,
-                "OrganizationScope"
+                sales => sales.RequiredOrganizationKey
             )
             .WithRls();
         // The inbox is not in the Sales model. The reply lane maps its tenant column read-only

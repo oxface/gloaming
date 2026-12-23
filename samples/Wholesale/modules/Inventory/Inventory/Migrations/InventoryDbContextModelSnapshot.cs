@@ -87,7 +87,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
             b.ToTable("audit_entries", "inventory");
 
             b.HasAnnotation("Gloaming:Audit", true)
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                .HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
         });
 
@@ -124,7 +124,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
                     );
                 });
 
-                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             }
         );
@@ -170,7 +170,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_event_streams_version", "version >= 1");
             });
 
-            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -204,7 +204,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
                     t.HasCheckConstraint("ck_stock_position_current_version", "version > 0");
                 });
 
-                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             }
         );
@@ -252,7 +252,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_events_stream_version", "stream_version >= 1");
             });
 
-            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -283,7 +283,7 @@ partial class InventoryDbContextModelSnapshot : ModelSnapshot
 
             b.ToTable("stock_availability", "inventory");
 
-            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 

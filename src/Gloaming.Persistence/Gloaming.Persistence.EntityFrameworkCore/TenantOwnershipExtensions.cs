@@ -13,6 +13,14 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 public static class TenantOwnershipExtensions
 {
     /// <summary>
+    /// The name of the ownership query filter when <c>HasTenantOwnership</c> is given none.
+    /// </summary>
+    /// <remarks>
+    /// Pass it to <c>IgnoreQueryFilters</c> to leave out only the ownership filter of a query.
+    /// </remarks>
+    public const string DefaultFilterName = "TenantOwnership";
+
+    /// <summary>
     /// Reads the property that <see cref="HasTenantOwnership{TEntity, TTenant}"/> declared as the
     /// entity's tenant ownership, or <see langword="null"/> when the entity declares none. Its CLR
     /// type is the ownership key type. Provider integrations use it to find the owner column.
@@ -81,11 +89,16 @@ public static class TenantOwnershipExtensions
     /// Configures consumer-populated ownership, a named equality filter and an ownership
     /// concurrency token. The key expression must read a member on the DbContext instance.
     /// </summary>
+    /// <param name="entity">The tenant-owned entity.</param>
+    /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
+    /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
+    /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
+    /// <returns><paramref name="entity"/>.</returns>
     public static EntityTypeBuilder<TEntity> HasTenantOwnership<TEntity, TTenant>(
         this EntityTypeBuilder<TEntity> entity,
         Expression<Func<TEntity, TTenant>> tenantProperty,
         Expression<Func<TTenant>> requiredTenant,
-        string filterName
+        string filterName = DefaultFilterName
     )
         where TEntity : class
         where TTenant : notnull
@@ -172,13 +185,13 @@ public static class TenantOwnershipExtensions
     /// <param name="tenantProperty">Selects the directly mapped ownership property.</param>
     /// <param name="context">The context instance the model is being built for.</param>
     /// <param name="requiredTenant">Reads the required tenant from a member of the context.</param>
-    /// <param name="filterName">The name of the ownership query filter.</param>
+    /// <param name="filterName">The name of the ownership query filter, unique on the entity.</param>
     public static EntityTypeBuilder<TEntity> HasTenantOwnership<TEntity, TContext, TTenant>(
         this EntityTypeBuilder<TEntity> entity,
         Expression<Func<TEntity, TTenant>> tenantProperty,
         TContext context,
         Expression<Func<TContext, TTenant>> requiredTenant,
-        string filterName
+        string filterName = DefaultFilterName
     )
         where TEntity : class
         where TContext : DbContext

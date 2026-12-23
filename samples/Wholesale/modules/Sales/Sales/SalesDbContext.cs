@@ -43,11 +43,7 @@ public sealed class SalesDbContext(
         );
         var audit = modelBuilder.ConfigureAudit("sales", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
-        audit.HasTenantOwnership(
-            row => row.TenantKey!,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);
         var customer = modelBuilder.Entity<CustomerRow>();
         customer.ToTable("customer_profiles", table =>
             table.HasCheckConstraint("positive_version", "version >= 1")
@@ -63,11 +59,7 @@ public sealed class SalesDbContext(
             .IsConcurrencyToken()
             .ValueGeneratedNever();
         customer.HasIndex(row => new { row.OrganizationKey, row.Code }).IsUnique();
-        customer.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        customer.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
         customer
             .Property(row => row.OrganizationKey)
             .HasColumnName("organization_key")
@@ -87,11 +79,7 @@ public sealed class SalesDbContext(
             .HasForeignKey(row => new { row.OrganizationKey, row.CustomerId })
             .HasPrincipalKey(row => new { row.OrganizationKey, row.Id })
             .OnDelete(DeleteBehavior.Restrict);
-        address.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        address.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
         address
             .Property(row => row.OrganizationKey)
             .HasColumnName("organization_key")

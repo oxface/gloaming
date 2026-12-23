@@ -21,11 +21,7 @@ internal static class StockReservationMapping
         reservation.HasKey(row => new { row.OrganizationKey, row.Id });
         reservation.Property(row => row.Id).ValueGeneratedNever();
         reservation.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
-        reservation.HasTenantOwnership(
-            row => row.OrganizationKey,
-            organization,
-            "OrganizationScope"
-        );
+        reservation.HasTenantOwnership(row => row.OrganizationKey, organization);
         reservation.Property(row => row.OrganizationKey).HasMaxLength(256);
     }
 }

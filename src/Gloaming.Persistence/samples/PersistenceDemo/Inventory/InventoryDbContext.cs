@@ -23,11 +23,7 @@ public sealed class InventoryDbContext(
         stock.Property(row => row.Sku).IsRequired();
         stock.HasIndex(row => new { row.OrganizationKey, row.Sku }).IsUnique();
         stock.HasQueryFilter("SoftDeletion", row => !row.IsDeleted);
-        stock.HasTenantOwnership(
-            row => row.OrganizationKey,
-            () => RequiredOrganizationKey,
-            "OrganizationScope"
-        );
+        stock.HasTenantOwnership(row => row.OrganizationKey, () => RequiredOrganizationKey);
 
         var category = modelBuilder.Entity<ReferenceCategory>();
         category.ToTable("reference_category");
