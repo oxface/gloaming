@@ -474,7 +474,14 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
             )
         )
         {
-            await harness.Feed.ProjectNextAsync(turn, Ledger(), new NoOutput(), Limits, Token);
+            var first = await harness.Feed.ProjectNextAsync(
+                turn,
+                Ledger(),
+                new NoOutput(),
+                Limits,
+                Token
+            );
+            Assert.Equal(ProjectionTurnStatus.Applied, first.Status);
             await turn.CommitAsync(Token);
         }
 
