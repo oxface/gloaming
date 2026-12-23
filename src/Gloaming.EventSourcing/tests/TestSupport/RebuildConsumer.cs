@@ -37,6 +37,12 @@ public sealed class BalanceRow : IInlineStateRecord
     public JsonElement State { get; set; }
 }
 
+// A consumer row that belongs to no stream; one save may write it beside an append.
+public sealed class LedgerLabel
+{
+    public string Name { get; set; } = null!;
+}
+
 // The options carry the database (UseLedger), so pooled and container-built contexts keep EF's
 // single-options constructor. The JSON columns are the consumer's mapping for that database.
 public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : DbContext(options)
@@ -60,6 +66,7 @@ public sealed class LedgerDatabase(DbContextOptions<LedgerDatabase> options) : D
             .OnDelete(DeleteBehavior.Restrict);
         balance.Property(row => row.Version).IsConcurrencyToken().ValueGeneratedNever();
         provider.MapJson(balance.Property(row => row.State));
+        model.Entity<LedgerLabel>().ToTable("labels", "ledger").HasKey(row => row.Name);
     }
 }
 
