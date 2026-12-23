@@ -8,10 +8,11 @@ public static class SqliteInboxRetention
     /// <summary>Deletes one bounded batch of processed receipts in an exact subscription and producer
     /// lane, on the caller's transaction.</summary>
     /// <remarks>
-    /// The cutoff must not be in the database's future, and compares at whole milliseconds, rounded
-    /// down. Pending and dead-lettered work is kept. After deletion an old delivery can queue and
-    /// execute again. The delete takes the database write lock; the caller commits, and deletion takes
-    /// effect then.
+    /// A cutoff in the future is not refused: it deletes every processed receipt of the lane,
+    /// batch by batch, and a redelivered message then runs its handler again. The cutoff
+    /// compares at whole milliseconds, rounded down. Pending and dead-lettered work is kept.
+    /// After deletion an old delivery can queue and execute again. The delete takes the
+    /// database write lock; the caller commits, and deletion takes effect then.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="table">The inbox table.</param>
@@ -21,8 +22,7 @@ public static class SqliteInboxRetention
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
-    /// the database's future.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
@@ -37,20 +37,12 @@ public static class SqliteInboxRetention
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(table);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = SqliteSql.Quote(table);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Inbox retention");
-        await SqliteMaintenance.RequirePastAsync(
-            transaction,
-            processedBefore,
-            nameof(processedBefore),
-            cancellationToken
-        );
 
         await using var command = SqliteSql.Command(
             transaction,

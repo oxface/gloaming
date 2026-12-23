@@ -77,8 +77,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
             AdmitNotice(notices.Outcome);
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
         // Due intents can have a smaller budget of their own, so they refuse before the set is
         // written.
         if (definition.Timeout is { } timeout)
@@ -113,7 +111,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         MessagingStorageRules.AdmitKey(contributorId, nameof(contributorId));
         ArgumentNullException.ThrowIfNull(value);
         JsonAdmission.AdmitSize(value.Payload, "contribution payload", _maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
 
         var connection = MessagingStorageRules.Connection(transaction);
         var (retained, definition) = await LockAsync(
@@ -195,7 +192,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         MessagingStorageRules.AdmitInstant(observedAt, nameof(observedAt));
-        cancellationToken.ThrowIfCancellationRequested();
 
         var connection = MessagingStorageRules.Connection(transaction);
         var (retained, definition) = await LockAsync(

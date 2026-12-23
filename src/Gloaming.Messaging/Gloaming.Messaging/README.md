@@ -94,11 +94,13 @@ Results, options, failures, failure decisions, dead-letter records, pages and qu
 accounting and completion exceptions, `MessagingFailureCodes` and `OutboxBacklogSnapshot` live
 here too.
 
-Every storage operation rejects an ambient `System.Transactions` transaction before any SQL.
+Every storage operation rejects an ambient `System.Transactions` transaction before any SQL: an
+explicit transaction isn't part of the ambient one, so the work would stay committed after the
+ambient transaction rolled back.
 Constructing or registering a PostgreSQL, SQL Server or SQLite store validates only its table
 identity and options: no model is inspected, no database is queried, no connection is opened,
-no worker starts and no table is created. Enqueue checks the caller's transaction, and dispatch
-the open connection, at operation time; both discover database and schema availability through
+no worker starts and no table is created. Enqueue checks the caller's transaction at
+operation time; enqueue and dispatch discover database and schema availability through
 their actual SQL. DI is optional: nothing is registered unless the consumer calls a registration
 method.
 

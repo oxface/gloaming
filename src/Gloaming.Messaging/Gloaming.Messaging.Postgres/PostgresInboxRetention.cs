@@ -8,10 +8,12 @@ public static class PostgresInboxRetention
     /// <summary>Deletes one bounded batch of processed receipts in an exact subscription and producer
     /// lane, on the caller's transaction.</summary>
     /// <remarks>
-    /// The cutoff must not be in the database's future. Pending and dead-lettered work is kept. After
-    /// deletion an old delivery can queue and execute again. The caller commits; deletion takes effect
-    /// then. PostgreSQL grants and row-level security apply, not EF query filters. Concurrent calls can
-    /// wait and return fewer rows; zero is not an exhaustion guarantee.
+    /// A cutoff in the future is not refused: it deletes every processed receipt of the lane,
+    /// batch by batch, and a redelivered message then runs its handler again. Pending and
+    /// dead-lettered work is kept. After deletion an old delivery can queue and execute again.
+    /// The caller commits; deletion takes effect then. PostgreSQL grants and row-level security
+    /// apply, not EF query filters. Concurrent calls can wait and return fewer rows; zero is
+    /// not an exhaustion guarantee.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The inbox table.</param>
@@ -21,8 +23,7 @@ public static class PostgresInboxRetention
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
-    /// the database's future.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
@@ -38,21 +39,13 @@ public static class PostgresInboxRetention
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(table);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Inbox retention", readCommitted: true);
         processedBefore = processedBefore.ToUniversalTime();
-        await PostgresMaintenance.RequirePastAsync(
-            transaction,
-            processedBefore,
-            nameof(processedBefore),
-            cancellationToken
-        );
 
         await using var command = PostgresSql.Command(
             transaction,

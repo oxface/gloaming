@@ -20,7 +20,7 @@ namespace Gloaming.Messaging;
 /// Metrics are recorded even when no listener samples the span. The span is the current activity
 /// from start until disposal, so start and dispose the attempt on the same asynchronous flow, as
 /// with a <see langword="using"/> declaration. An attempt is not thread-safe. Disposal records the
-/// attempt once; later disposal does nothing, and a later outcome throws.
+/// attempt once; a later disposal does nothing, so record the outcome first.
 /// </para>
 /// </remarks>
 internal sealed class MessagingAttempt : IDisposable
@@ -84,10 +84,8 @@ internal sealed class MessagingAttempt : IDisposable
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="completion"/> is undefined or doesn't belong to the attempt's operation.
     /// </exception>
-    /// <exception cref="ObjectDisposedException">The attempt was disposed.</exception>
     public void Complete(MessagingCompletion completion)
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
         result = (operation, completion) switch
         {
             (Operation.Dispatch, MessagingCompletion.Published) => "published",
@@ -108,10 +106,8 @@ internal sealed class MessagingAttempt : IDisposable
 
     /// <summary>Records that the caller's cancellation ended the attempt.</summary>
     /// <remarks>The result is <c>cancelled</c>; the span status is left unset.</remarks>
-    /// <exception cref="ObjectDisposedException">The attempt was disposed.</exception>
     public void Cancel()
     {
-        ObjectDisposedException.ThrowIf(disposed, this);
         result = "cancelled";
     }
 
@@ -122,12 +118,8 @@ internal sealed class MessagingAttempt : IDisposable
     /// isn't recorded, because it can describe retained values.
     /// </remarks>
     /// <param name="failure">The exception the provider propagates for this attempt.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="failure"/> is null.</exception>
-    /// <exception cref="ObjectDisposedException">The attempt was disposed.</exception>
     public void Fail(Exception failure)
     {
-        ArgumentNullException.ThrowIfNull(failure);
-        ObjectDisposedException.ThrowIf(disposed, this);
         result = "failed";
         activity?.SetStatus(ActivityStatusCode.Error);
         activity?.SetTag("error.type", failure.GetType().FullName);

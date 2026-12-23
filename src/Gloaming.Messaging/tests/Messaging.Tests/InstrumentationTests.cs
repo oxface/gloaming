@@ -185,7 +185,7 @@ public sealed class InstrumentationTests
     }
 
     [Fact]
-    public void Attempt_DisposedTwice_IsRecordedOnceAndRejectsLaterOutcomesAsDisposed()
+    public void Attempt_DisposedTwice_IsRecordedOnce()
     {
         using var probe = new MessagingTelemetryProbe();
         var attempt = MessagingInstrumentation.StartProcess(Id);
@@ -196,11 +196,6 @@ public sealed class InstrumentationTests
 
         Assert.Single(probe.Spans);
         Assert.Equal(2, probe.Metrics.Count);
-        Assert.Throws<ObjectDisposedException>(() =>
-            attempt.Complete(MessagingCompletion.Processed)
-        );
-        Assert.Throws<ObjectDisposedException>(attempt.Cancel);
-        Assert.Throws<ObjectDisposedException>(() => attempt.Fail(new TimeoutException()));
     }
 
     [Fact]
@@ -217,19 +212,6 @@ public sealed class InstrumentationTests
         Assert.Empty(probe.Spans);
         Assert.Equal(2, probe.Metrics.Count);
         Assert.All(probe.Metrics, metric => Assert.Equal("published", metric.Result));
-    }
-
-    [Fact]
-    public void AttemptArgument_WhenNull_IsRejected()
-    {
-        Assert.Throws<ArgumentNullException>("message", () =>
-            MessagingInstrumentation.StartDispatch(null!)
-        );
-        Assert.Throws<ArgumentNullException>("message", () =>
-            MessagingInstrumentation.StartProcess(null!)
-        );
-        using var attempt = MessagingInstrumentation.StartDispatch(Id);
-        Assert.Throws<ArgumentNullException>("failure", () => attempt.Fail(null!));
     }
 
     private static MessagingAttempt Start(string operation, bool envelope)

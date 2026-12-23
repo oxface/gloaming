@@ -25,7 +25,6 @@ public static class SqliteOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         services.TryAddScoped<IOutbox<TStore>>(_ => new SqliteOutbox<TStore>(
@@ -47,7 +46,6 @@ public static class SqliteOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
 
         services.TryAddScoped<IOutboxDeadLetters<TStore>>(_ => new SqliteOutboxDeadLetters<TStore>(
             table
@@ -85,8 +83,6 @@ public static class SqliteOutboxServiceCollectionExtensions
         where TPublisher : class, IMessagePublisher
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
 
         MessagingStorageRules.AdmitDispatchOptions(options);
         if (

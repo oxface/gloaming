@@ -55,7 +55,6 @@ internal static class SqliteSql
     // write lock first instead of checking an isolation level.
     internal static void RequireTransaction(DbTransaction transaction, string operation)
     {
-        ArgumentNullException.ThrowIfNull(transaction);
         if (System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException(
                 $"{operation} requires the caller's open transaction without an ambient transaction."

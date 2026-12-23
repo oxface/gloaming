@@ -28,11 +28,9 @@ public static class SqliteOutboxDiagnostics
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(table);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = SqliteSql.Quote(table);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Outbox diagnostics");
         // One aggregate row is computed in one statement step, so every 'now' below is one time.
         // Each subquery repeats one partial index's predicate, so the read uses the pending and

@@ -34,10 +34,8 @@ public static class MessagingInstrumentation
 
     // A gloaming.outbox.dispatch span of kind Internal under the current activity, linked to the
     // message's retained trace context, recording metrics with operation dispatch.
-    internal static MessagingAttempt StartDispatch(OutgoingMessage message)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        return new(
+    internal static MessagingAttempt StartDispatch(OutgoingMessage message) =>
+        new(
             MessagingAttempt.Operation.Dispatch,
             message.MessageId,
             message.CorrelationId,
@@ -45,7 +43,6 @@ public static class MessagingInstrumentation
             message.TraceParent,
             message.TraceState
         );
-    }
 
     // A dispatch attempt for a retained row that no longer forms a message: the message identity
     // only, with no correlation, causation or upstream link.
@@ -54,10 +51,8 @@ public static class MessagingInstrumentation
 
     // A gloaming.inbox.process span of kind Consumer under the current activity, linked to the
     // message's retained trace context, recording metrics with operation process.
-    internal static MessagingAttempt StartProcess(IncomingMessage message)
-    {
-        ArgumentNullException.ThrowIfNull(message);
-        return new(
+    internal static MessagingAttempt StartProcess(IncomingMessage message) =>
+        new(
             MessagingAttempt.Operation.Process,
             message.MessageId,
             message.CorrelationId,
@@ -65,7 +60,6 @@ public static class MessagingInstrumentation
             message.TraceParent,
             message.TraceState
         );
-    }
 
     // A processing attempt for a retained row that no longer forms a message.
     internal static MessagingAttempt StartProcess(Guid messageId) =>

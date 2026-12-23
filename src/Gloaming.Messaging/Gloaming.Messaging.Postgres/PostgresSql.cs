@@ -77,7 +77,6 @@ internal static class PostgresSql
         bool readCommitted
     )
     {
-        ArgumentNullException.ThrowIfNull(transaction);
         if (
             System.Transactions.Transaction.Current is not null
             || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)

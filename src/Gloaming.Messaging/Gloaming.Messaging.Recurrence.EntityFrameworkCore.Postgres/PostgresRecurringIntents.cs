@@ -148,7 +148,6 @@ public sealed class PostgresRecurringIntents<TStore>
                     && examined < maximumExamined
                 )
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
                     examined++;
                     await StageAsync(next);
                     cursor = cursor with { Next = definition.Next(next) };

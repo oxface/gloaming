@@ -152,8 +152,8 @@ do
 It deletes the scope's occurrences that were released or cancelled before `closedBefore`, earliest
 closed first, and returns how many. A pending occurrence is never deleted, however overdue. The
 arguments follow the [outbox](outbox-retention.md) and [inbox](inbox-retention.md) retention: one
-exact scope, a cutoff that is not in the database's future (`ArgumentOutOfRangeException` otherwise),
-and a batch of 1 through 1000. There is no default age.
+exact scope, a cutoff and a batch of 1 through 1000. There is no default age, and a cutoff in the
+future is not refused: it deletes every closed occurrence of the scope.
 
 The cutoff compares `closed_at`, which the release or cancellation sets from the database's clock, as
 the dispatcher sets the outbox's `dispatched_at`. The due instant plays no part: an occurrence

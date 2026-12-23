@@ -27,8 +27,6 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     public PostgresOutboxDeadLetters(StorageTable table)
     {
-        ArgumentNullException.ThrowIfNull(table);
-
         this.table = PostgresSql.Quote(table);
         identity = table;
     }
@@ -53,7 +51,6 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
             query.FailureCode,
             query.After
         );
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = DeadLetters(transaction, routeKey);
@@ -72,7 +69,6 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = DeadLetters(transaction, routeKey);
@@ -95,7 +91,6 @@ public sealed class PostgresOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStor
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = PostgresSql.Command(

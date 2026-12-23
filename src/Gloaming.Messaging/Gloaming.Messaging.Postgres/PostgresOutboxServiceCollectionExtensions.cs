@@ -25,7 +25,6 @@ public static class PostgresOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         _ = PostgresSql.Quote(table);
@@ -48,7 +47,6 @@ public static class PostgresOutboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
 
         _ = PostgresSql.Quote(table);
         services.TryAddScoped<IOutboxDeadLetters<TStore>>(
@@ -82,8 +80,6 @@ public static class PostgresOutboxServiceCollectionExtensions
         where TPublisher : class, IMessagePublisher
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
 
         _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitDispatchOptions(options);

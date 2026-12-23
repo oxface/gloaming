@@ -30,7 +30,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         this.table = SqlServerSql.Quote(table);
@@ -47,7 +46,6 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 
         await using var insert = SqlServerSql.Command(

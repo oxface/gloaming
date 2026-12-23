@@ -30,11 +30,9 @@ public static class PostgresOutboxDiagnostics
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(table);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
 
         string quoted = PostgresSql.Quote(table);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Outbox diagnostics", readCommitted: true);
         // Each subquery repeats one partial index's predicate, so the read uses the pending and
         // dead-letter indexes and never reads the dispatched rows that retention keeps.

@@ -36,7 +36,6 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
@@ -57,7 +56,6 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's

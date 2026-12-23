@@ -27,8 +27,6 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     public PostgresInboxDeadLetters(StorageTable table)
     {
-        ArgumentNullException.ThrowIfNull(table);
-
         this.table = PostgresSql.Quote(table);
         identity = table;
     }
@@ -55,7 +53,6 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
             query.FailureCode,
             query.After
         );
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
@@ -76,7 +73,6 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
@@ -103,7 +99,6 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = PostgresSql.Command(

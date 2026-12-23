@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using IsolationLevel = System.Data.IsolationLevel;
 
@@ -214,13 +215,9 @@ internal static class RegisteredDispatcher
         var services = new ServiceCollection().AddSingleton(database).AddSingleton(publisher);
         if (failurePolicy is not null)
             services.AddSingleton(failurePolicy);
-        if (logger is not null)
-        {
-            services
-                .AddSingleton<ILoggerFactory>(new SingleLoggerFactory(logger))
-                .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
-        }
-
+        services
+            .AddSingleton<ILoggerFactory>(new SingleLoggerFactory(logger ?? NullLogger.Instance))
+            .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
         services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(OutboxProof.Table, options);
         using var provider = services.BuildServiceProvider();
         return new(database, provider.GetRequiredService<IOutboxDispatcher<TDbContext>>());
