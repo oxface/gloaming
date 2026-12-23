@@ -54,7 +54,7 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     {
         // Takes the write lock first: the step then holds the delivery, as the only writer, until
         // the caller's commit or rollback.
-        await SqliteSql.TakeWriteLockAsync(transaction, table, cancellationToken);
+        await SqliteSql.TakeWriteLockAsync(transaction, table, "revision", cancellationToken);
         await using var command = SqliteSql.Command(
             connection,
             transaction,

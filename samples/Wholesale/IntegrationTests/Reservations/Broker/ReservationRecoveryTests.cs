@@ -224,15 +224,15 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         );
         await barrier.WaitForRowWriterAsync(token);
         await barrier.ReleaseAsync(token);
-        var failures = await Task.WhenAll(firstWriter, secondWriter);
-        Assert.Single(failures, failure => failure is null);
-        Assert.IsType<DbUpdateConcurrencyException>(
-            Assert.Single(failures, failure => failure is not null)
-        );
-        await ReservationFailureTests.RetryAsync<SalesDbContext>(
-            proof,
-            StockReservationReplyAdmission.Subscription,
-            token
+        // The second reply waits for the first turn's row lock, so neither delivery needs a retry.
+        Assert.All(await Task.WhenAll(firstWriter, secondWriter), Assert.Null);
+        Assert.Equal(
+            0,
+            await WorkflowProof.CountAsync(
+                proof.Workflow.SalesConnection,
+                "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NULL",
+                token
+            )
         );
         Assert.Equal(
             StockReservationOrderStatus.Releasing,

@@ -1,10 +1,4 @@
 #nullable enable
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>.EfWorkflow(TContext! database, Gloaming.Messaging.IOutbox<TContext!>! outbox, Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>! definition) -> void
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>.HandleReplyAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>.ReadAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>.SignalAsync<TSignal>(Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
-Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TContext, TStart, TState>.StartAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.ContinuationName.get -> string?
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.DefinitionVersion.get -> int
@@ -18,36 +12,4 @@ Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.TenantKe
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.Version.get -> long
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.WorkflowType.get -> string!
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowModelBuilderExtensions
-Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowServiceCollectionExtensions
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.Build() -> Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>!
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.OnReply<TReply>(string! continuationName, string! messageName, int schemaVersion, System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TState!, TReply!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.OnSignal<TSignal>(string! continuationName, System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TState!, TSignal!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.StartWith(System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TStart!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! start) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
-Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.WorkflowBuilder(string! workflowType, int definitionVersion, System.Text.Json.JsonSerializerOptions! serializerOptions) -> void
-Gloaming.Messaging.Workflows.WorkflowContext
-Gloaming.Messaging.Workflows.WorkflowContext.<Clone>$() -> Gloaming.Messaging.Workflows.WorkflowContext!
-Gloaming.Messaging.Workflows.WorkflowContext.CauseMessageId.get -> System.Guid?
-Gloaming.Messaging.Workflows.WorkflowContext.CauseMessageId.init -> void
-Gloaming.Messaging.Workflows.WorkflowContext.CommandId.get -> System.Guid
-Gloaming.Messaging.Workflows.WorkflowContext.CommandId.init -> void
-Gloaming.Messaging.Workflows.WorkflowContext.Deconstruct(out Gloaming.Messaging.Workflows.WorkflowKey! Key, out System.Guid CommandId, out System.Guid? CauseMessageId) -> void
-Gloaming.Messaging.Workflows.WorkflowContext.Equals(Gloaming.Messaging.Workflows.WorkflowContext? other) -> bool
-Gloaming.Messaging.Workflows.WorkflowContext.Key.get -> Gloaming.Messaging.Workflows.WorkflowKey!
-Gloaming.Messaging.Workflows.WorkflowContext.Key.init -> void
-Gloaming.Messaging.Workflows.WorkflowContext.WorkflowContext(Gloaming.Messaging.Workflows.WorkflowKey! Key, System.Guid CommandId, System.Guid? CauseMessageId) -> void
-Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>
-Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>.DefinitionVersion.get -> int
-Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>.WorkflowType.get -> string!
-Gloaming.Messaging.Workflows.WorkflowTurn<TState>
-override Gloaming.Messaging.Workflows.WorkflowContext.Equals(object? obj) -> bool
-override Gloaming.Messaging.Workflows.WorkflowContext.GetHashCode() -> int
-override Gloaming.Messaging.Workflows.WorkflowContext.ToString() -> string!
 static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowModelBuilderExtensions.ConfigureWorkflows(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! tableName, string! jsonColumnType) -> Microsoft.EntityFrameworkCore.ModelBuilder!
-static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowServiceCollectionExtensions.AddWorkflow<TContext, TStart, TState>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>! definition) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Messaging.Workflows.WorkflowContext.operator !=(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
-static Gloaming.Messaging.Workflows.WorkflowContext.operator ==(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
-Gloaming.Messaging.Workflows.WorkflowTurn
-static Gloaming.Messaging.Workflows.WorkflowTurn.Complete<TState>(TState! state) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
-static Gloaming.Messaging.Workflows.WorkflowTurn.Request<TState>(TState! state, Gloaming.Messaging.OutgoingMessage! command, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
-static Gloaming.Messaging.Workflows.WorkflowTurn.WaitForInput<TState>(TState! state, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!

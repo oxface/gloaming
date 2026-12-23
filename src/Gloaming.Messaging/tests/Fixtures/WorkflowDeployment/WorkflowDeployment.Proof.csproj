@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../Gloaming.Messaging.Workflows.EntityFrameworkCore/Gloaming.Messaging.Workflows.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

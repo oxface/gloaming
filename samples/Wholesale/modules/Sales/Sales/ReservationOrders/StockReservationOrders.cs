@@ -2,6 +2,7 @@ using Gloaming.ActorIdentity;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Microsoft.EntityFrameworkCore.Storage;
 using OrderView = Gloaming.Samples.Wholesale.Sales.Contracts.StockReservationOrder;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
@@ -32,11 +33,11 @@ internal sealed class StockReservationOrders(
             cancellationToken
         );
         var snapshot = await workflow.StartAsync(
+            transaction.GetDbTransaction(),
             new(request.OrderId, database.RequiredOrganizationKey),
             request,
             cancellationToken
         );
-        await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return ReservationState.Read(snapshot);
     }
@@ -45,7 +46,11 @@ internal sealed class StockReservationOrders(
     {
         ArgumentOutOfRangeException.ThrowIfEqual(orderId, Guid.Empty);
 
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            cancellationToken
+        );
         var snapshot = await workflow.ReadAsync(
+            transaction.GetDbTransaction(),
             new(orderId, database.RequiredOrganizationKey),
             cancellationToken
         );
@@ -77,13 +82,13 @@ internal sealed class StockReservationOrders(
             return retained;
 
         var snapshot = await workflow.SignalAsync(
+            transaction.GetDbTransaction(),
             new(orderId, database.RequiredOrganizationKey),
             new RetryReservationRelease(),
             cancellationToken
         );
         var result = ReservationState.Read(snapshot);
         await receipt.RetainAsync(result, cancellationToken);
-        await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return result;
     }

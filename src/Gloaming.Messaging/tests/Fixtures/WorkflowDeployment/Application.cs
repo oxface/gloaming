@@ -6,7 +6,6 @@ using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +19,7 @@ public static class Application
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string Subscription = "export-replies";
+    internal static readonly StorageTable WorkflowTable = new("exports", "processes");
     internal static readonly StorageTable OutboxTable = new("exports", "outgoing");
     internal static readonly StorageTable InboxTable = new("exports", "incoming");
 
@@ -62,7 +62,10 @@ public static class Application
                 InboxTable,
                 new(TimeSpan.FromMilliseconds(1))
             );
-            services.AddWorkflow<DeploymentDatabase, ExportInput, ExportState>(Define(mode));
+            services.AddPostgresWorkflow<DeploymentDatabase, ExportInput, ExportState>(
+                WorkflowTable,
+                Define(mode)
+            );
             services.AddInboxHandler<DeploymentDatabase, ExportReplies>(Subscription);
             await using var provider = services.BuildServiceProvider(
                 new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -75,7 +78,11 @@ public static class Application
             var action = args[0];
             if (action == "setup")
             {
-                await database.Database.EnsureCreatedAsync(token);
+                await database.Database.ExecuteSqlRawAsync("CREATE SCHEMA exports", token);
+                await database.Database.ExecuteSqlRawAsync(
+                    PostgresMessagingSchema.CreateWorkflowTableSql(WorkflowTable),
+                    token
+                );
                 await database.CreateOutboxAsync(OutboxTable, token);
                 await database.CreateInboxAsync(InboxTable, token);
                 return 0;
@@ -97,13 +104,14 @@ public static class Application
             }
 
             var key = new WorkflowKey(Guid.Parse(args[1]));
+            await using var transaction = await database.Database.BeginTransactionAsync(token);
+            var native = transaction.GetDbTransaction();
             if (action == "read")
             {
-                Print(await workflow.ReadAsync(key, token));
+                Print(await workflow.ReadAsync(native, key, token));
                 return 0;
             }
 
-            await using var transaction = await database.Database.BeginTransactionAsync(token);
             switch (action)
             {
                 case "start":
@@ -111,16 +119,11 @@ public static class Application
                         await File.ReadAllTextAsync(args[2], token),
                         Json
                     ) ?? throw new JsonException("Input must not be null.");
-                    Print(await workflow.StartAsync(key, input, token));
+                    Print(await workflow.StartAsync(native, key, input, token));
                     break;
                 case "receive":
                     // Finite proof intake: a real transport must validate producer/admission and carry this metadata.
-                    var row = await database
-                        .Set<WorkflowInstanceRecord>()
-                        .SingleAsync(
-                            item => item.WorkflowType == "document-export" && item.Id == key.Id,
-                            token
-                        );
+                    var pending = await workflow.ReadAsync(native, key, token);
                     using (
                         var payload = JsonDocument.Parse(
                             await File.ReadAllTextAsync(args[2], token)
@@ -134,21 +137,16 @@ public static class Application
                             1,
                             payload.RootElement,
                             correlationId: key.Id.ToString("D"),
-                            causationId: row.PendingCommandId!.Value.ToString("D")
+                            causationId: pending!.PendingCommandId!.Value.ToString("D")
                         );
                         await scope
                             .ServiceProvider.GetRequiredService<IInbox<DeploymentDatabase>>()
-                            .ReceiveAsync(
-                                transaction.GetDbTransaction(),
-                                Subscription,
-                                reply,
-                                token
-                            );
+                            .ReceiveAsync(native, Subscription, reply, token);
                     }
 
                     break;
                 case "signal":
-                    Print(await workflow.SignalAsync(key, new ApproveExport(), token));
+                    Print(await workflow.SignalAsync(native, key, new ApproveExport(), token));
                     break;
                 default:
                     throw new ArgumentException(
@@ -156,7 +154,6 @@ public static class Application
                     );
             }
 
-            await database.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
             Console.WriteLine("COMMITTED");
             return 0;
@@ -258,7 +255,12 @@ internal sealed class ExportReplies(
         if (message.ProducerKey != "renderer" || message.TenantKey is not null)
             throw new InvalidDataException("Unadmitted producer or tenant.");
 
-        await workflow.HandleReplyAsync(new(Guid.Parse(message.CorrelationId!)), message, token);
+        await workflow.HandleReplyAsync(
+            transaction,
+            new(Guid.Parse(message.CorrelationId!)),
+            message,
+            token
+        );
     }
 }
 
@@ -268,9 +270,6 @@ internal sealed record SaveCut(bool PauseAfterSave);
 internal sealed class DeploymentDatabase(DbContextOptions<DeploymentDatabase> options, SaveCut cut)
     : DbContext(options)
 {
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
-        modelBuilder.ConfigureWorkflows("exports", "processes", "jsonb");
-
     public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken = default

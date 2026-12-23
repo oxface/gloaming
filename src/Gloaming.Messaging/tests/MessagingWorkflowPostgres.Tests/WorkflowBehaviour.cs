@@ -1,4 +1,5 @@
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.Workflows;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,10 +12,18 @@ public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres
     : WorkflowBehaviour.ServerWorkflowBehaviour(new PostgreSqlDatabase(postgres))
 {
     protected override string MessagingTablesSql =>
-        PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
+        PostgresMessagingSchema.CreateWorkflowTableSql(Processes)
+        + PostgresMessagingSchema.CreateOutboxTableSql(Outbox)
         + PostgresMessagingSchema.CreateInboxTableSql(Inbox);
 
-    protected override IOutbox<TStore> CreateOutbox<TStore>() => new PostgresOutbox<TStore>(Outbox);
+    protected override IWorkflow<TStart, TState> CreateWorkflow<TStore, TStart, TState>(
+        WorkflowDefinition<TStart, TState> definition
+    ) =>
+        new PostgresWorkflow<TStore, TStart, TState>(
+            Processes,
+            new PostgresOutbox<TStore>(Outbox),
+            definition
+        );
 
     protected override IServiceCollection AddMessaging<TStore>(IServiceCollection services) =>
         services
@@ -22,10 +31,8 @@ public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres
             .AddPostgresInbox<TStore>(Inbox)
             .AddPostgresInboxProcessor<TStore>(Inbox, new(TimeSpan.FromMilliseconds(1)));
 
-    // Text equality is exact, so the variant is another primary key.
-    [Theory]
-    [InlineData("Workspace")]
-    [InlineData("workspace ")]
-    public Task TypeVariant_OfAStoredKey_FindsNoWorkflowAndStartsAnother(string type) =>
-        AssertKeyVariantRunsNoTurn("alpha", type, taken: false);
+    protected override IServiceCollection AddWorkflow<TStore, TStart, TState>(
+        IServiceCollection services,
+        WorkflowDefinition<TStart, TState> definition
+    ) => services.AddPostgresWorkflow<TStore, TStart, TState>(Processes, definition);
 }

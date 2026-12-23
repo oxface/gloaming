@@ -68,12 +68,13 @@ internal static class SqliteSql
     internal static async Task TakeWriteLockAsync(
         DbTransaction transaction,
         string table,
+        string column,
         CancellationToken cancellationToken
     )
     {
         await using var command = Command(
             transaction,
-            $"UPDATE {table} SET revision = revision WHERE 0"
+            $"UPDATE {table} SET {column} = {column} WHERE 0"
         );
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

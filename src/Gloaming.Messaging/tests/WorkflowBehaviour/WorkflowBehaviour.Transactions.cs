@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
@@ -21,7 +21,13 @@ public abstract partial class WorkflowBehaviour
                 "This workflow is not waiting for the supplied signal.",
                 (
                     await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        Runner(db, methods).SignalAsync(first.Key, new RetryRelease(), Token)
+                        Runner(methods)
+                            .SignalAsync(
+                                tx.GetDbTransaction(),
+                                first.Key,
+                                new RetryRelease(),
+                                Token
+                            )
                     )
                 ).Message
             );
@@ -36,8 +42,13 @@ public abstract partial class WorkflowBehaviour
             "This workflow is not waiting for the supplied signal.",
             (
                 await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    Runner(intervention, methods)
-                        .SignalAsync(first.Key, new SetupWorkspace("wrong-signal"), Token)
+                    Runner(methods)
+                        .SignalAsync(
+                            interventionTx.GetDbTransaction(),
+                            first.Key,
+                            new SetupWorkspace("wrong-signal"),
+                            Token
+                        )
                 )
             ).Message
         );
@@ -58,12 +69,16 @@ public abstract partial class WorkflowBehaviour
                 "Consumer method failed after changing its detached candidate.",
                 (
                     await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token)
+                        Runner(methods)
+                            .HandleReplyAsync(
+                                tx.GetDbTransaction(),
+                                first.Key,
+                                Reply(first, true),
+                                Token
+                            )
                     )
                 ).Message
             );
-            AssertNothingTrackedChanged(db);
-            Assert.Equal(0, await db.SaveChangesAsync(Token));
             await tx.CommitAsync(Token);
         }
 
@@ -79,8 +94,7 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Runner(db, methods).StartAsync(key, new("workspace"), Token);
-            await db.SaveChangesAsync(Token);
+            await Runner(methods).StartAsync(tx.GetDbTransaction(), key, new("workspace"), Token);
             await tx.RollbackAsync(Token);
         }
 
@@ -97,8 +111,8 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), Token);
-            await db.SaveChangesAsync(Token);
+            await Runner(methods)
+                .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token);
             await tx.RollbackAsync(Token);
         }
 
@@ -117,8 +131,14 @@ public abstract partial class WorkflowBehaviour
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            Runner(db, methods).HandleReplyAsync(first.Key, Reply(first, true), cancelled.Token)
+            Runner(methods)
+                .HandleReplyAsync(
+                    tx.GetDbTransaction(),
+                    first.Key,
+                    Reply(first, true),
+                    cancelled.Token
+                )
         );
-        Assert.Equal(first, await Runner(db, methods).ReadAsync(first.Key, Token));
+        Assert.Equal(first, await Read(db, Runner(methods), first.Key));
     }
 }

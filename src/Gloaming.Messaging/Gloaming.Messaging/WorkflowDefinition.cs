@@ -24,7 +24,7 @@ public sealed class WorkflowDefinition<TStart, TState>
         Signals = signals;
     }
 
-    /// <summary>Stable technical process type, independent of CLR type names.</summary>
+    /// <summary>Stable technical workflow type, independent of CLR type names.</summary>
     public string WorkflowType { get; }
 
     /// <summary>Persisted definition version; mismatches require an explicit consumer migration.</summary>

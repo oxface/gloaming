@@ -2,7 +2,7 @@
   <!-- The workflow behaviour suite that each database derives once with its EF provider from
        TestSupport.EntityFrameworkCore and that database's Messaging storage. -->
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.Messaging.Workflows.EntityFrameworkCore/Gloaming.Messaging.Workflows.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

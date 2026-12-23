@@ -16,6 +16,8 @@ public sealed class SalesDbContext(
     ITenantContextAccessor tenancy
 ) : DbContext(options)
 {
+    public static StorageTable Workflows { get; } = new("sales", "workflow_instances");
+
     // The inbox and outbox are not in the EF model: the module's migration creates them from the
     // storage DDL.
     public static StorageTable Inbox { get; } = new("sales", "inbox_messages");

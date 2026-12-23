@@ -29,12 +29,13 @@ internal sealed class StockReservationReplyHandler(
             new ActorContext(Actor.System(new ActorId(StockReservationReplyAdmission.WorkerActor)))
         );
 
+        // The workflow writes its row and its next request on the transaction, and the inbox
+        // completion commits with both.
         await workflow.HandleReplyAsync(
+            transaction,
             new(Guid.Parse(message.CorrelationId!), message.TenantKey),
             message,
             cancellationToken
         );
-        // The workflow inserts its next request on the transaction; the base class saves the process
-        // and the inbox completion commits with both.
     }
 }

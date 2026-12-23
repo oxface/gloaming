@@ -9,6 +9,7 @@ using Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
@@ -273,8 +274,9 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
             IWorkflow<StartStockReservationOrder, ReservationState>
         >();
         var key = new WorkflowKey(order, LocalWorkflowProof.Alpha);
-        var current = (await runner.ReadAsync(key, Token))!;
+        var current = (await runner.ReadAsync(transaction.GetDbTransaction(), key, Token))!;
         await runner.HandleReplyAsync(
+            transaction.GetDbTransaction(),
             key,
             new IncomingMessage(
                 Guid.NewGuid(),
@@ -288,7 +290,6 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
             ),
             Token
         );
-        await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
     }
 

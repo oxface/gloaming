@@ -1,4 +1,3 @@
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
@@ -16,13 +15,13 @@ public abstract partial class WorkflowBehaviour
         await Receive(provider, reply);
         Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
         await using var db = Context(connection);
-        var row = await db.Set<WorkflowInstanceRecord>().SingleAsync(Token);
-        Assert.Equal(2, row.Version);
+        var next = await Read(db, Runner(methods), first.Key);
+        Assert.Equal(2, next!.Version);
         Assert.Equal(
             1,
             await Outgoing(
                 db,
-                $"{MessageId(row.PendingCommandId)} AND message_name = 'resource.activate' AND causation_id = '{reply.MessageId:D}'"
+                $"{MessageId(next.PendingCommandId)} AND message_name = 'resource.activate' AND causation_id = '{reply.MessageId:D}'"
             )
         );
         Assert.Equal(1, await Incoming(db, "processed_at IS NOT NULL"));
@@ -48,7 +47,7 @@ public abstract partial class WorkflowBehaviour
         Assert.Equal(InboxProcessingResult.FailureRecorded, await Process(provider));
         await using (var observer = Context(connection))
         {
-            Assert.Equal(first, await Runner(observer, methods).ReadAsync(first.Key, Token));
+            Assert.Equal(first, await Read(observer, Runner(methods), first.Key));
             Assert.Equal(1, await Outgoing(observer));
             Assert.Equal(1, await Incoming(observer, "processed_at IS NULL"));
             await observer.Database.ExecuteSqlRawAsync(
@@ -59,7 +58,7 @@ public abstract partial class WorkflowBehaviour
 
         Assert.Equal(InboxProcessingResult.Processed, await Process(provider));
         await using var recovered = Context(connection);
-        Assert.Equal(2, (await recovered.Set<WorkflowInstanceRecord>().SingleAsync(Token)).Version);
+        Assert.Equal(1, await Stored(recovered, "version = 2"));
         Assert.Equal(2, await Outgoing(recovered));
         Assert.Equal(1, await Incoming(recovered, "processed_at IS NOT NULL"));
     }
@@ -79,6 +78,6 @@ public abstract partial class WorkflowBehaviour
         await using var observer = Context(connection);
         Assert.Equal(2, await Incoming(observer, "processed_at IS NOT NULL"));
         Assert.Equal(2, await Outgoing(observer));
-        Assert.Equal(2, (await observer.Set<WorkflowInstanceRecord>().SingleAsync(Token)).Version);
+        Assert.Equal(1, await Stored(observer, "version = 2"));
     }
 }
