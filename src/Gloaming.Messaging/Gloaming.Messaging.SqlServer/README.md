@@ -162,8 +162,9 @@ parameter declarations.
   - It turns its update lock on the row into an exclusive one, which waits for any session that
     holds a shared lock on the row.
   - It locks the row's entry in `ix_pending`.
-  - It adds the row's entry to `ix_processed` or `ix_dead_letters`. Before that it checks the gap the
-    entry goes into, which waits for any session that holds a range lock there.
+  - It adds the row's new entry to `ix_processed` or `ix_dead_letters`, or to `ix_pending` when it
+    records a retry. Before that it checks the gap the entry goes into, which waits for any session
+    that holds a range lock there.
   - It takes the matching intent locks on the pages of that row and those entries.
 
   A session that holds the primary key entry can therefore wait for the step, but the two cannot
