@@ -19,7 +19,7 @@
   </Folder>
   <Folder Name="/Libraries/Agents/Tests/">
     <Project Path="src/Gloaming.Agents/tests/Agents.Tests/Agents.Tests.csproj" />
-    <Project Path="src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/TestSupport/Agents.TestSupport.csproj" />

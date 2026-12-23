@@ -20,7 +20,7 @@ these packages with the Conversations transcript. It configures one module-owned
 and commits checkpoints, history, visible entries and its business-selected head together. Its
 context registers one save guard with the save coordinator. One
 [behaviour suite](tests/TestSupport) runs on PostgreSQL
-([AgentsPersistence.Tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)), SQLite
+([AgentsPostgres.Tests](tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj)), SQLite
 and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
 checkpoint and history byte budgets, rollback, store writes without a transaction, tracked-save
 guards, the unique sequence index, multiple pending ports and a failed turn's rollback. Turn

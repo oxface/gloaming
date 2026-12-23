@@ -27,13 +27,13 @@ outlives one save, and update its head in a short transaction of its own (see th
 [checkpoint store](../../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md#ordering-writes-and-recovery)).
 This sample is not a deployment model.
 
-The [owning tests](../../tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj) add isolation,
+The [owning tests](../../tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj) add isolation,
 older-history branching, native tools/reduction, atomic rollback, grants/guards, concurrency,
 pending-request type correlation and a failed turn that leaves no rows. Turn failure and
 cancellation are proven [without a database](../../tests/Agents.Tests/Agents.Tests.csproj). Run:
 
 ```sh
-dotnet test --project src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj
+dotnet test --project src/Gloaming.Agents/tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj
 ```
 
 Tests create/remove their own disposable PostgreSQL container through Testcontainers, at the
