@@ -83,6 +83,9 @@ public static class TenantRowSecurityInventory
     /// <param name="context">A context of the type that selects the tables. Only its model is
     /// used.</param>
     /// <returns>The statements for every selected table, or an empty string.</returns>
+    /// <exception cref="InvalidOperationException">The model selects a table without declaring the
+    /// setting with <see cref="TenantRowSecurityExtensions.HasRlsSetting"/>, or with a policy
+    /// column or mapping that row security doesn't support.</exception>
     public static string GenerateApplyScript(DbContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
