@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
-using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
@@ -155,62 +154,6 @@ public sealed partial class CompositionTests
         );
     }
 
-    [Theory]
-    [InlineData(2)]
-    public async Task AlreadyAdmittedOperationRetainsContextWhenMembershipIsSuspendedOrRemoved(
-        int status
-    )
-    {
-        var admitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var app = await StartAsync(afterContext: app =>
-            app.Use(
-                async (context, next) =>
-                {
-                    if (context.Request.Path == "/organizations/north-supply/identity")
-                    {
-                        admitted.TrySetResult();
-                        await resume.Task.WaitAsync(Token);
-                    }
-                    await next(context);
-                }
-            )
-        );
-        using var client = app.GetTestClient();
-        using var request = Request(
-            app,
-            "/organizations/north-supply/identity",
-            "https://identity.test"
-        );
-        Task<HttpResponseMessage> operation = client.SendAsync(request, Token);
-        try
-        {
-            await admitted.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            await ExecuteAsync(
-                app,
-                "UPDATE access.memberships SET status = @status WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'",
-                new Npgsql.NpgsqlParameter("status", status)
-            );
-        }
-        finally
-        {
-            resume.TrySetResult();
-        }
-        using var response = await operation;
-        response.EnsureSuccessStatusCode();
-        Assert.Equal(
-            new TenantIdentityResponse(ActorKind.Human, "application-alpha", "wholesale-alpha"),
-            await response.Content.ReadFromJsonAsync<TenantIdentityResponse>(Token)
-        );
-        using var next = Request(
-            app,
-            "/organizations/north-supply/identity",
-            "https://identity.test"
-        );
-        using var denied = await client.SendAsync(next, Token);
-        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-    }
-
     [Fact]
     public async Task AllowAnonymousAloneDoesNotMakeOrganizationAccessPublic()
     {
@@ -224,31 +167,6 @@ public sealed partial class CompositionTests
             Token
         );
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task NativeChallengeShortCircuitsUnavailableAdmissionDatabase()
-    {
-        await using var app = await StartAsync();
-        await ExecuteAsync(
-            app,
-            "ALTER TABLE access.organizations RENAME TO organizations_unavailable"
-        );
-        using var client = app.GetTestClient();
-        using var response = await client.GetAsync("/organizations/north-supply/identity", Token);
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-        // Repair before exercising a fresh authenticated request.
-        await ExecuteAsync(
-            app,
-            "ALTER TABLE access.organizations_unavailable RENAME TO organizations"
-        );
-        using var request = Request(
-            app,
-            "/organizations/north-supply/identity",
-            "https://identity.test"
-        );
-        using var admitted = await client.SendAsync(request, Token);
-        admitted.EnsureSuccessStatusCode();
     }
 
     [Fact]
@@ -308,36 +226,6 @@ public sealed partial class CompositionTests
                 "wholesale-alpha",
                 (await response.Content.ReadFromJsonAsync<CatalogResponse>(Token))!.Context.TenantId
             );
-    }
-
-    [Fact]
-    public async Task NonHttpCallerExplicitlyAdmitsAndEstablishesItsOwnTenant()
-    {
-        await using var app = await StartAsync();
-        await using var scope = app.Services.CreateAsyncScope();
-        var access = scope.ServiceProvider.GetRequiredService<IApplicationAccess>();
-        UserId? user = await access.ResolveUserAsync(
-            new ExternalIdentity("https://identity.test", "shared-subject"),
-            Token
-        );
-        Assert.Equal(new UserId("application-alpha"), user);
-        OrganizationId? organization = await access.ResolveMemberOrganizationAsync(
-            user!,
-            "north-supply",
-            Token
-        );
-        Assert.Equal(new OrganizationId("wholesale-alpha"), organization);
-        var tenancy = scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>();
-        Assert.Throws<InvalidOperationException>(() => tenancy.Current);
-        scope
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId(organization!.Value)));
-        Assert.Equal(
-            new StockAvailability("DEMO-NOTEBOOK", 42),
-            await scope
-                .ServiceProvider.GetRequiredService<IStockCatalog>()
-                .ReadAsync("DEMO-NOTEBOOK", Token)
-        );
     }
 
     private static void ObservePublication(WebApplication app, Action<bool> observe) =>

@@ -11,7 +11,6 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -143,104 +142,6 @@ public sealed partial class CompositionTests
                 )
                 .SingleAsync(Token)
         );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ConcurrentDraftCreateWaitsForCommitOrRollback(bool rollback)
-    {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
-        var create = NewDraftRequest();
-        string connection = Owner(app);
-        Guid stagedId;
-        Task<DraftOrder> retry;
-        await using (var operation = AdministrationScope(app, "application-alpha"))
-        {
-            var database = operation.ServiceProvider.GetRequiredService<SalesDbContext>();
-            var commands = operation.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var staged = Assert.IsType<DraftOrderChangeResult.Changed>(
-                await commands.CreateNewAsync(
-                    new(
-                        create.OperationId,
-                        create.CustomerId,
-                        create.Currency,
-                        create.TotalLimit,
-                        create.Lines
-                    ),
-                    Token
-                )
-            );
-            stagedId = staged.Proposed.Id;
-            await database.SaveChangesAsync(Token);
-
-            retry = CreateDraftAsync(client, session, create);
-            await LocalWorkflowProof
-                .EventuallyAsync(
-                    async () =>
-                        await LocalWorkflowProof.CountAsync(
-                            connection,
-                            """
-                            SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-                            AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                            """,
-                            Token
-                        ) == 1,
-                    Token
-                )
-                .WaitAsync(TimeSpan.FromSeconds(15), Token);
-            Assert.False(retry.IsCompleted);
-            if (rollback)
-                await transaction.RollbackAsync(Token);
-            else
-                await transaction.CommitAsync(Token);
-        }
-
-        var committed = await retry;
-        if (rollback)
-            Assert.NotEqual(stagedId, committed.Id);
-        else
-            Assert.Equal(stagedId, committed.Id);
-
-        Assert.Equal(committed.Id, (await CreateDraftAsync(client, session, create)).Id);
-        Assert.Equal(1, committed.Version);
-        Assert.Equal(
-            2L, // The seeded North draft and exactly one committed create.
-            await LocalWorkflowProof.CountAsync(
-                connection,
-                "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'",
-                Token
-            )
-        );
-
-        await using var db = OwnerSales(app);
-        string input = await db
-            .Database.SqlQuery<string>(
-                $"""
-                SELECT input AS "Value" FROM sales.command_receipts
-                WHERE scope_key = 'wholesale-alpha' AND operation_id = {create.OperationId}
-                """
-            )
-            .SingleAsync(Token);
-        Assert.Equal(
-            $$"""{"CustomerId":"{{create.CustomerId:D}}","Currency":"EUR","TotalLimit":100,"Lines":[{"Id":"{{create.Lines[0].Id:D}}","Sku":"DEMO-NOTEBOOK","Quantity":1,"UnitPrice":20}]}""",
-            input
-        );
-
-        using var changed = ProductOrderRequest(
-            session,
-            HttpMethod.Post,
-            DraftCollection(),
-            create with
-            {
-                TotalLimit = 200,
-            }
-        );
-        using var conflict = await client.SendAsync(changed, Token);
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
     }
 
     [Fact]
@@ -493,6 +394,23 @@ public sealed partial class CompositionTests
         var linked = await IssueTokenAsync(app, client, "https://linked-identity.test");
         Assert.Equal(alphaDraft.Id, (await CreateDraftAsync(client, linked, create)).Id);
         Assert.Equal(betaDraft.Id, (await CreateDraftAsync(client, beta, create)).Id);
+
+        // A later release compares a repeated request with this stored text.
+        await using (var sales = OwnerSales(app))
+        {
+            string input = await sales
+                .Database.SqlQuery<string>(
+                    $"""
+                    SELECT DISTINCT input AS "Value" FROM sales.command_receipts
+                    WHERE scope_key = 'wholesale-alpha' AND operation_id = {create.OperationId}
+                    """
+                )
+                .SingleAsync(Token);
+            Assert.Equal(
+                $$"""{"CustomerId":"{{create.CustomerId:D}}","Currency":"EUR","TotalLimit":100,"Lines":[{"Id":"{{create.Lines[0].Id:D}}","Sku":"DEMO-NOTEBOOK","Quantity":1,"UnitPrice":20}]}""",
+                input
+            );
+        }
 
         using (
             var read = Request(

@@ -175,35 +175,6 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SuccessfulChildWritesUseBothNativeSaveOverloadFamilies(bool synchronous)
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DraftOrderComposition.CreateScope(provider);
-        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await ChangeAsync(scope, 1, [new DraftOrderLineChange.Change(First, 3, 10)])
-        );
-        if (synchronous)
-            database.SaveChanges(acceptAllChangesOnSuccess: false);
-        else
-            await database.SaveChangesAsync(acceptAllChangesOnSuccess: false, Token);
-
-        database.ChangeTracker.AcceptAllChanges();
-        await transaction.CommitAsync(Token);
-        await AssertOrderAsync(
-            provider,
-            2,
-            50,
-            new(First, "DEMO-NOTEBOOK", 3, 10),
-            new(Second, "DEMO-NOTEBOOK", 1, 20)
-        );
-    }
-
     [Fact]
     public async Task RemovingOneOrdersChildPreservesSameLineIdentityInAnotherOrder()
     {

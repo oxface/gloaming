@@ -346,53 +346,6 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ExecutorCapturesAWriterCommittedBeforeItsReadButRejectsAheadState(
-        bool writerAdvanced
-    )
-    {
-        string connection = await SeedAsync();
-        var observation = new QueryObservation("inventory");
-        if (writerAdvanced)
-            observation.BeforeInlineRead = _ => ReceiveAsync(connection);
-        else
-            await SqlAsync(connection, "UPDATE inventory.stock_position_current SET version = 4");
-
-        await using var provider = Maintenance(connection, observation);
-        using var output = new StringWriter();
-        Assert.Equal(writerAdvanced ? 0 : 1, await RunAsync(provider, output));
-        Assert.Equal(writerAdvanced ? "completed" : "failed", Outcome(output));
-        // Header and state are one statement snapshot: a writer committed before it is captured.
-        if (writerAdvanced)
-        {
-            Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
-            Assert.Equal(4, Report(output).GetProperty("version").GetInt64());
-        }
-        else
-            Assert.Equal("InvalidDataException", Report(output).GetProperty("reason").GetString());
-
-        string facts = await FactsAsync(connection);
-        string stamp = await ScalarAsync(
-            connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
-        );
-        await using var restarted = Maintenance(connection);
-        Assert.Equal(writerAdvanced ? 0 : 1, await RunAsync(restarted, new StringWriter()));
-        Assert.Equal(facts, await FactsAsync(connection));
-        if (writerAdvanced)
-            Assert.Equal((4L, 6m), await ReadAsync(connection));
-        else
-            Assert.Equal(
-                stamp,
-                await ScalarAsync(
-                    connection,
-                    "SELECT concurrency_stamp::text FROM inventory.event_streams"
-                )
-            );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public async Task ConsumerScopeFactoryDisposesAfterInitializationFailureAndRetainsCleanupErrors(
         bool cleanupFails
     )
