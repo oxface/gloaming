@@ -51,6 +51,10 @@ internal sealed class DraftOrderCommands(
                 exception.Requested
             );
         }
+        catch (ArgumentException)
+        {
+            return new DraftOrderChangeResult.Invalid();
+        }
 
         // Keep Organization as the receipt's tenant key. Use a bounded namespace for
         // the stable application user, not the login provider or a caller-supplied identity.
@@ -149,10 +153,12 @@ internal sealed class DraftOrderCommands(
         if (row.IsSubmitted)
             return new DraftOrderChangeResult.AlreadySubmitted();
 
+        // Loaded outside the try: only the requested changes can be invalid input.
+        var loaded = row.ToAggregate();
         DraftOrderAggregate candidate;
         try
         {
-            candidate = row.ToAggregate().ChangeLines(changes);
+            candidate = loaded.ChangeLines(changes);
         }
         catch (OrderLimitExceededException exception)
         {
@@ -164,6 +170,10 @@ internal sealed class DraftOrderCommands(
                 exception.Maximum,
                 exception.Requested
             );
+        }
+        catch (ArgumentException)
+        {
+            return new DraftOrderChangeResult.Invalid();
         }
 
         var existing = row.Lines.ToDictionary(line => line.Id);

@@ -1,5 +1,6 @@
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Api.HttpIntegration;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Gloaming.Samples.Wholesale.Api.Endpoints;
 
@@ -18,37 +19,39 @@ public static class MembershipEndpoints
             .AddEndpointFilter<ValidateAntiforgeryFilter>();
     }
 
-    private static async Task<IResult> ReadAsync(
+    private static async Task<Results<Ok<OrganizationMembership>, ProblemHttpResult>> ReadAsync(
         Guid membershipId,
         IMembershipAdministration administration,
         CancellationToken cancellationToken
     )
     {
         if (membershipId == Guid.Empty)
-            return Results.BadRequest();
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         OrganizationMembership? result = await administration.ReadAsync(
             membershipId,
             cancellationToken
         );
-        return result is null ? Results.NotFound() : Results.Ok(result);
+        return result is null
+            ? TypedResults.Problem(statusCode: StatusCodes.Status404NotFound)
+            : TypedResults.Ok(result);
     }
 
-    private static Task<IResult> SuspendAsync(
+    private static Task<Results<Ok<OrganizationMembership>, ProblemHttpResult>> SuspendAsync(
         Guid membershipId,
         MembershipEdit edit,
         IMembershipAdministration administration,
         CancellationToken cancellationToken
     ) => ChangeAsync(membershipId, edit, administration.SuspendAsync, cancellationToken);
 
-    private static Task<IResult> ReactivateAsync(
+    private static Task<Results<Ok<OrganizationMembership>, ProblemHttpResult>> ReactivateAsync(
         Guid membershipId,
         MembershipEdit edit,
         IMembershipAdministration administration,
         CancellationToken cancellationToken
     ) => ChangeAsync(membershipId, edit, administration.ReactivateAsync, cancellationToken);
 
-    private static async Task<IResult> ChangeAsync(
+    private static async Task<Results<Ok<OrganizationMembership>, ProblemHttpResult>> ChangeAsync(
         Guid membershipId,
         MembershipEdit edit,
         Func<MembershipChange, CancellationToken, Task<MembershipChangeResult>> change,
@@ -60,7 +63,7 @@ public static class MembershipEndpoints
             || edit.ExpectedRevision < 1
             || edit.ExpectedRevision == long.MaxValue
         )
-            return Results.BadRequest();
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         var result = await change(
             new MembershipChange(membershipId, edit.ExpectedRevision),
@@ -68,18 +71,22 @@ public static class MembershipEndpoints
         );
         return result switch
         {
-            MembershipChangeResult.Changed changed => Results.Ok(changed.Membership),
-            MembershipChangeResult.AlreadyInRequestedState unchanged => Results.Ok(
+            MembershipChangeResult.Changed changed => TypedResults.Ok(changed.Membership),
+            MembershipChangeResult.AlreadyInRequestedState unchanged => TypedResults.Ok(
                 unchanged.Membership
             ),
-            MembershipChangeResult.NotFound => Results.NotFound(),
-            MembershipChangeResult.Conflict => Results.Conflict(),
-            MembershipChangeResult.SelfSuspensionNotAllowed => Results.Problem(
-                statusCode: 409,
+            MembershipChangeResult.NotFound => TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound
+            ),
+            MembershipChangeResult.Conflict => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict
+            ),
+            MembershipChangeResult.SelfSuspensionNotAllowed => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
                 title: "Self-suspension is not allowed."
             ),
-            MembershipChangeResult.LastAdministrator => Results.Problem(
-                statusCode: 409,
+            MembershipChangeResult.LastAdministrator => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict,
                 title: "Keep an active membership administrator."
             ),
             _ => throw new InvalidOperationException("Unknown membership change outcome."),

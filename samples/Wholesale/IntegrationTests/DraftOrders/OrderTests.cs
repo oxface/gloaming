@@ -93,7 +93,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             _ => throw new InvalidOperationException(),
         };
         if (fault is "invalid-later-child" or "empty")
-            await Assert.ThrowsAnyAsync<ArgumentException>(() => ChangeAsync(scope, 1, changes));
+            Assert.IsType<DraftOrderChangeResult.Invalid>(await ChangeAsync(scope, 1, changes));
         else if (fault == "limit")
             Assert.IsType<DraftOrderChangeResult.LimitExceeded>(
                 await ChangeAsync(scope, 1, changes)

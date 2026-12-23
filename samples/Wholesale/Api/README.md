@@ -92,6 +92,11 @@ provider needs as `id_token_hint`; access and refresh tokens are not kept.
 Every selected Organization requires active membership unless the endpoint adds
 `.AllowPublicOrganizationAccess()` ([metadata](HttpIntegration/PublicOrganizationAccessAttribute.cs));
 `.AllowAnonymous()` alone grants no Organization access. Membership is checked for each request.
+The endpoints answer with typed results, and every refusal of theirs is a
+[problem details](https://www.rfc-editor.org/rfc/rfc9457) body with its status; the cookie handler's
+401 has no body. The framework refuses a request it cannot
+bind with 400: malformed or unmapped JSON gets a problem body with `errors`, while a bad query value
+and a `null` body get no body.
 The [exception handler](ContextExceptionHandler.cs) maps actor mapping failure to 403, a missing
 Organization selection to 400 and an unknown or inaccessible Organization to 404.
 [DemoComposition](DemoComposition.cs) shows the middleware order. [Program](Program.cs) selects

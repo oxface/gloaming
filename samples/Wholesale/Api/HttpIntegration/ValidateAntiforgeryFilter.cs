@@ -15,7 +15,7 @@ public sealed class ValidateAntiforgeryFilter(IAntiforgery antiforgery) : IEndpo
         }
         catch (AntiforgeryValidationException)
         {
-            return Results.Problem(
+            return TypedResults.Problem(
                 statusCode: StatusCodes.Status400BadRequest,
                 title: "Antiforgery validation failed."
             );

@@ -485,7 +485,10 @@ public sealed partial class CompositionTests
         );
         using var unavailable = await client.SendAsync(revoked, Token);
         Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
-        Assert.Empty(await unavailable.Content.ReadAsStringAsync(Token));
+        Assert.Equal(
+            "application/problem+json",
+            unavailable.Content.Headers.ContentType?.MediaType
+        );
 
         using var changed = ProductOrderRequest(
             session,
@@ -498,7 +501,7 @@ public sealed partial class CompositionTests
         );
         using var conflict = await client.SendAsync(changed, Token);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        Assert.Empty(await conflict.Content.ReadAsStringAsync(Token));
+        Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
     }
 
     // The host's Access and Sales logins are neither superusers nor exempt from row security.

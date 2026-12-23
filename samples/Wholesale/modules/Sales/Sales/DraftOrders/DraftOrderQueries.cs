@@ -28,9 +28,8 @@ internal sealed class DraftOrderQueries(
     )
     {
         ArgumentNullException.ThrowIfNull(request);
-        ArgumentOutOfRangeException.ThrowIfNegative(request.Offset);
-        ArgumentOutOfRangeException.ThrowIfLessThan(request.Limit, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(request.Limit, 100);
+        if (!request.IsValid)
+            throw new ArgumentException("Invalid draft search.", nameof(request));
 
         database.RequireOrganization();
         var filtered = ReadView();

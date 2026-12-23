@@ -64,6 +64,10 @@ public abstract record DraftOrderChangeResult
 
     public sealed record UnknownSku(string Sku) : DraftOrderChangeResult;
 
+    // The requested draft or line changes break a draft rule, such as a quantity of zero or a
+    // change to a line the draft does not have. Nothing was staged.
+    public sealed record Invalid : DraftOrderChangeResult;
+
     public sealed record LimitExceeded(decimal Limit, decimal Requested) : DraftOrderChangeResult;
 
     // A submitted draft's customer has no order allowance in the draft currency.

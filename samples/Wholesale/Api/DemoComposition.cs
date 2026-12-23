@@ -101,7 +101,7 @@ public static class DemoComposition
             .AllowTenantless();
         app.MapGet("/identity", ReadIdentity).RequireAuthorization().AllowTenantless();
         app.MapGet("/login", () =>
-                Results.Challenge(
+                TypedResults.Challenge(
                     new AuthenticationProperties { RedirectUri = "/identity" },
                     [NativeAuthentication.OidcScheme]
                 )
