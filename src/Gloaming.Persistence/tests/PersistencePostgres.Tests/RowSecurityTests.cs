@@ -82,6 +82,101 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         }
     }
 
+    // The operations of two tenants stay open side by side and take turns on one backend, as
+    // requests on a pool do. Every turn reads and writes past the EF filter and without the save
+    // guard, so only the tenant setting and the policy keep the rows apart.
+    [Theory]
+    [InlineData(RlsScope.Transaction)]
+    [InlineData(RlsScope.TransactionOrConnection)]
+    public async Task InterleavedOperations_OfTwoTenantsOnOnePool_ReadAndWriteOnlyTheirOwnRows(
+        RlsScope scope
+    )
+    {
+        const int Turns = 3;
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var alpha = new Operation(
+            proof.Runtime,
+            ProofDatabase.Alpha,
+            validateWrites: false,
+            scope: scope
+        );
+        await using var beta = new Operation(
+            proof.Runtime,
+            ProofDatabase.Beta,
+            validateWrites: false,
+            scope: scope
+        );
+        var backends = new HashSet<int>();
+        for (int turn = 1; turn <= Turns; turn++)
+        {
+            foreach (
+                var (operation, partition) in new[]
+                {
+                    (alpha, ProofDatabase.Alpha),
+                    (beta, ProofDatabase.Beta),
+                }
+            )
+            {
+                var database = operation.Database;
+                var rows = database.Notes.IgnoreQueryFilters();
+
+                // Connection scope reads and updates in bulk without a transaction.
+                await using (
+                    var transaction =
+                        scope == RlsScope.Transaction
+                            ? await database.Database.BeginTransactionAsync(Token)
+                            : null
+                )
+                {
+                    backends.Add(
+                        await database
+                            .Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"")
+                            .SingleAsync(Token)
+                    );
+                    Assert.Equal(
+                        Enumerable.Repeat(partition, turn),
+                        await rows.Select(row => row.Partition).ToArrayAsync(Token)
+                    );
+                    Assert.Equal(
+                        turn,
+                        await rows.ExecuteUpdateAsync(
+                            change => change.SetProperty(row => row.Body, $"{partition} {turn}"),
+                            Token
+                        )
+                    );
+                    if (transaction is not null)
+                        await transaction.CommitAsync(Token);
+                }
+
+                await using var save = await database.Database.BeginTransactionAsync(Token);
+                database.Notes.Add(new Note { Partition = partition, Body = "Added" });
+                await database.SaveChangesAsync(Token);
+                await save.CommitAsync(Token);
+            }
+        }
+
+        Assert.Single(backends);
+        Assert.Equal(
+            $"""
+            {ProofDatabase.Beta}/Added/1
+            {ProofDatabase.Beta}/{ProofDatabase.Beta} {Turns}/{Turns}
+            {ProofDatabase.Alpha}/Added/1
+            {ProofDatabase.Alpha}/{ProofDatabase.Alpha} {Turns}/{Turns}
+            """.ReplaceLineEndings("\n"),
+            await proof.AdminScalarAsync<string>(
+                """
+                SELECT string_agg(concat_ws('/', "Partition""Key", body, rows), E'\n'
+                    ORDER BY "Partition""Key" COLLATE "C", body COLLATE "C")
+                FROM (
+                    SELECT "Partition""Key", body, count(*) AS rows
+                    FROM workspace."Owned Notes" GROUP BY 1, 2
+                ) AS notes
+                """,
+                Token
+            )
+        );
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
