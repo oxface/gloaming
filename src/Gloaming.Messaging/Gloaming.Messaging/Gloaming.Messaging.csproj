@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, the storage-neutral outbox and inbox contracts, the dispatch and processing sequences that the database packages derive, with their native trace and metric instrumentation, keyed handler and per-store failure-policy registration, the storage-neutral continuation runner contract, and the table identity and failure rules that storage packages share.</Description>
+    <Description>Transport-independent incoming and outgoing message envelopes, a publication interface, the storage-neutral outbox, inbox, due-intent and contribution-set contracts, the sequences that the database packages derive, with native trace and metric instrumentation for dispatch and processing, keyed handler and per-store failure-policy registration, the storage-neutral continuation runner contract, and the table identity and failure rules that storage packages share.</Description>
     <PackageTags>messaging;message-envelopes;outbox;inbox</PackageTags>
   </PropertyGroup>
   <ItemGroup>

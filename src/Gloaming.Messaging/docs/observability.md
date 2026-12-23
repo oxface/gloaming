@@ -94,7 +94,7 @@ callable activity. Consumer exceptions may contain sensitive detail: host log
 filtering/retention remain consumer policy. No logging services become mandatory.
 
 The dispatch and processing bases in the messaging core,
-[`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`](../Gloaming.Messaging/README.md#dispatch-and-processing-sequences),
+[`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`](../Gloaming.Messaging/README.md#shared-sequences),
 emit every storage package's attempts and failure logs, so each database emits the same
 signals; the attempt API is internal to the core. The bases determine the attempt boundaries and
 emit their failure logs before the attempt ends.

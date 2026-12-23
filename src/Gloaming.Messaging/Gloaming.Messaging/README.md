@@ -2,7 +2,7 @@
 
 Transport-independent .NET 11 incoming/outgoing envelopes, `IMessagePublisher`, the
 storage-neutral [outbox and inbox role contracts](#role-contracts) with the
-[dispatch and processing sequences](#dispatch-and-processing-sequences) the database packages
+[shared sequences](#shared-sequences) the database packages
 derive, and their native trace/metric instrumentation. The only package dependency is
 [Gloaming.Json](../../Gloaming.Json/README.md) for payload and text admission; logging and
 registration use the `ILogger` and dependency injection abstractions in the .NET shared
@@ -65,11 +65,12 @@ states when it is thrown.
 
 ## Role contracts
 
-The outbox and inbox roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
+The storage roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace.
 A storage package implements them: the
 [PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
 [SQL Server](../Gloaming.Messaging.SqlServer/README.md) and
-[SQLite](../Gloaming.Messaging.Sqlite/README.md) packages do. Each takes a type
+[SQLite](../Gloaming.Messaging.Sqlite/README.md) packages implement the outbox and inbox roles, and
+the PostgreSQL package also implements due intents and contribution sets. Each takes a type
 parameter `TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.
@@ -81,6 +82,8 @@ key to a store.
 | `IInbox<TStore>` | `ReceiveAsync(transaction, subscriptionKey, message, ct)` retains intake. | The caller's (ReadCommitted on PostgreSQL and SQL Server); the caller commits. | [Inbox](../docs/inbox.md#intake-before-acceptance) |
 | `IInboxProcessor<TStore>` | `ProcessNextAsync(transaction, subscriptionKey, handler, ct)` processes one delivery. | The caller's (ReadCommitted on PostgreSQL and SQL Server); the caller commits. | [Inbox](../docs/inbox.md#separate-local-processing) |
 | `IInboxHandler<TStore>` | `HandleAsync(InboxDelivery, ct)` applies local effects. | The step's transaction, in `InboxDelivery.Transaction`. | [Inbox](../docs/inbox.md#separate-local-processing) |
+| `IDueIntents<TStore>` | `StageAsync`, `SuppressAsync`, `SuppressPendingAsync` and `ReleaseAsync` for future messages. | The caller's (ReadCommitted on PostgreSQL, except staging); the caller commits. | [Due intents](../docs/due-intents.md) |
+| `IContributionSets<TStore>` | `RegisterAsync`, `AddAsync` and `TimeoutAsync` for one set. | The caller's (ReadCommitted on PostgreSQL, except registration); the caller commits. | [Contribution sets](../docs/contributions.md) |
 | `IOutboxDeadLetters<TStore>`, `IInboxDeadLetters<TStore>` | `ListAsync`, `GetAsync` and `RetryAsync`. | The caller's; the caller commits. | [Outbox](../docs/outbox-recovery.md#authorized-inspection-and-retry), [inbox](../docs/inbox-recovery.md#authorized-retry-of-retained-work) recovery |
 | `IOutboxFailurePolicy<TStore>`, `IInboxFailurePolicy<TStore>` | `Decide` returns a retry or dead-letter decision. | None. | [Outbox](../docs/outbox-recovery.md#consumer-failure-policy), [inbox](../docs/inbox-recovery.md#consumer-classification-and-stop-policy) recovery |
 | `IOutboxConnectionSource<TStore>`, `IInboxTransactionSource<TStore>` | `OpenAsync(ct)` opens one dispatch call's connection; `BeginAsync(ct)` begins one processing step's `IInboxTransaction` (ReadCommitted on PostgreSQL and SQL Server), which `CommitAsync()` commits and disposal rolls back. | The source's connection; the caller commits and disposes the inbox transaction. | [Hosting](../Gloaming.Messaging.Hosting/README.md#select-a-worker) |
@@ -108,8 +111,9 @@ already registered), an optional `IOutboxFailurePolicy<TStore>` and a logger; it
 global `IMessagePublisher`. The processor registration resolves one optional
 `IInboxFailurePolicy<TStore>` for every subscription of the store and a logger; the processor
 calls the policy after a handler or completion failure and successful rollback to the
-savepoint. A second dispatcher or processor registration for the same store throws
-`InvalidOperationException`. Invalid table names and options throw at registration.
+savepoint. A second dispatcher, processor, due-intent or contribution-set registration for the
+same store throws `InvalidOperationException`. Invalid table names and options throw at
+registration.
 
 This package provides the registration methods for the consumer's handlers and failure
 policies, so a module that owns one references no worker package:
@@ -129,13 +133,12 @@ same store and subscription, throws `InvalidOperationException`. The optional
 the handler; a consumer's own loop resolves it from each attempt's scope with
 `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey)`.
 
-### Dispatch and processing sequences
+### Shared sequences
 
-The outbox dispatch sequence and the inbox processing step are the same on every database, so
-they live here once, in two abstract bases that the PostgreSQL, SQL Server and SQLite packages
-derive. Consumers construct and register the sealed database classes
+The sequences that are the same on every database live here once, in abstract bases that the
+database packages derive. Consumers construct and register the sealed database classes
 (`PostgresOutboxDispatcher<TStore>`, `SqliteInboxProcessor<TStore>` and so on) and call them
-through `IOutboxDispatcher<TStore>` and `IInboxProcessor<TStore>`; they never call a step.
+through the role interfaces; they never call a step.
 
 - `OutboxDispatcher<TStore>` admits the options, then for each `DispatchNextAsync` claims one
   row, rebuilds its envelope through current admission, publishes within three quarters of the
@@ -148,12 +151,16 @@ through `IOutboxDispatcher<TStore>` and `IInboxProcessor<TStore>`; they never ca
   handler and completes the delivery, or rolls back to the savepoint, takes the failure decision
   and records it. It too dead-letters an unreadable row, wraps unconfirmed accounting,
   instruments the attempt and logs each failure.
+- `DueIntents<TStore>` admits keys, instants, batch sizes and the payload budget and decides a
+  suppression from the locked state. Release is one step: the database selects, copies and marks a
+  batch.
+- `ContributionSets<TStore>` locks a set and rebuilds its definition. Adding compares a repeated
+  contribution with the stored one and counts the rest. The base enqueues the notice and suppresses
+  the signal when the set closes.
 
-Each protected step is one database's statements: begin a dispatcher transaction, claim, complete,
-lock and read the failure counts, record a failure; or check the caller's transaction and
-subscription key, lock the next delivery, complete it, record its failure. A step returns the stored row as
-`RetainedOutgoing` or `RetainedIncoming`, with the envelope columns as text, or the counts as
-`FailureCounts`, and receives the normalized decision as an `AccountedFailure`. The bases are not
+Each protected step is one database's statements, such as claiming a message or locking a set. The
+`Retained…` records carry stored rows between a step and its base, with JSON columns as text;
+`FailureCounts` and `AccountedFailure` carry the failure accounting. The bases are not
 a supported extension point: only Gloaming's database packages derive them, and their steps may
 change in any release together with those packages
 ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).
@@ -252,22 +259,18 @@ producer's budget, and keep the transport's own record limit above both.
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when
-they are constructed, so the storage packages write only admitted payloads. Each also checks the
-payload's size before any SQL: the outbox and inbox stores against their budget, due-intent
-staging and contribution additions and registration against the default 1 MiB. Due-intent
-release and contribution completion enqueue the payload as PostgreSQL renders it, without the
-whitespace that rendering adds, and the outbox measures that text against its budget. Release
-leaves an occurrence whose payload the outbox refuses Pending and releases the rest of its scope;
-a completing addition or timeout whose notice it refuses fails. Inbox
-processing, outbox dispatch, due-intent release and contribution additions and timeouts admit
-an envelope again when they rebuild it from a stored row, without the size check; only the
-outbox measures what the relays enqueue. That readback admission
+they are constructed, so the storage packages write only admitted payloads. Each store also checks
+the payload's size against its budget before any SQL. Due-intent release copies the stored columns
+into the outbox inside the database, so nothing is rebuilt or measured again. A contribution set's
+notice is rebuilt from its stored envelope, without the whitespace PostgreSQL's rendering adds, and
+enqueued; an outbox that refuses its size fails that call.
+
+Inbox processing, outbox dispatch and contribution operations admit an envelope again when they
+rebuild it from a stored row, without the size check. That readback admission
 rejects a row another writer stored outside the rule, but only after the row has been rendered
 and read in full, so it does not bound the read. [Inbox recovery](../docs/inbox-recovery.md) and
 [outbox recovery](../docs/outbox-recovery.md) stop an unreadable retained row without processing
-or publishing it.
-[Due-intent suppression](../docs/due-intents.md#eligibility-suppression-and-handoff) does not
-need a valid envelope. These recovery paths do not relax admission or migrate retained data.
+or publishing it. These recovery paths do not relax admission or migrate retained data.
 
 ## Instrumentation
 

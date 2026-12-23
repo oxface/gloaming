@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.TestSupport;
 
-// Read-only views of the provided outbox and inbox rows, so proofs can assert stored state with
+// Read-only views of the provided outbox, inbox and due-intent rows, so proofs can assert stored state with
 // LINQ. Storage creates the tables from its DDL; these mappings are excluded from migrations and
 // never written through EF.
 public sealed class OutboxRow
@@ -61,8 +61,51 @@ public sealed class InboxRow
     public DateTimeOffset? LastRedrivenAt { get; private set; }
 }
 
+public sealed class DueIntentRow
+{
+    public string ScopeKey { get; private set; } = null!;
+    public Guid ScheduleId { get; private set; }
+    public Guid OccurrenceId { get; private set; }
+    public DateTimeOffset DueAt { get; private set; }
+    public DueIntentState State { get; private set; }
+    public Guid MessageId { get; private set; }
+    public string RouteKey { get; private set; } = null!;
+    public string MessageName { get; private set; } = null!;
+    public int SchemaVersion { get; private set; }
+    public string Payload { get; private set; } = null!;
+    public string? TenantKey { get; private set; }
+}
+
 public static class MessagingRows
 {
+    public static ModelBuilder MapDueIntentRows(
+        this ModelBuilder model,
+        string schema,
+        string table
+    )
+    {
+        var row = model.Entity<DueIntentRow>();
+        row.ToTable(table, schema, mapping => mapping.ExcludeFromMigrations());
+        row.HasKey(item => new
+        {
+            item.ScopeKey,
+            item.ScheduleId,
+            item.OccurrenceId,
+        });
+        row.Property(item => item.ScopeKey).HasColumnName("scope_key");
+        row.Property(item => item.ScheduleId).HasColumnName("schedule_id");
+        row.Property(item => item.OccurrenceId).HasColumnName("occurrence_id");
+        row.Property(item => item.DueAt).HasColumnName("due_at");
+        row.Property(item => item.State).HasColumnName("state");
+        row.Property(item => item.MessageId).HasColumnName("message_id");
+        row.Property(item => item.RouteKey).HasColumnName("route_key");
+        row.Property(item => item.MessageName).HasColumnName("message_name");
+        row.Property(item => item.SchemaVersion).HasColumnName("schema_version");
+        row.Property(item => item.Payload).HasColumnName("payload").HasColumnType("jsonb");
+        row.Property(item => item.TenantKey).HasColumnName("tenant_key");
+        return model;
+    }
+
     public static ModelBuilder MapOutboxRows(this ModelBuilder model, string schema, string table)
     {
         var row = model.Entity<OutboxRow>();

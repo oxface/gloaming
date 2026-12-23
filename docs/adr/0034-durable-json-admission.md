@@ -102,12 +102,10 @@ registration, an `init` member of the options that configure the events table.
 | Outbox and inbox stores on PostgreSQL, SQL Server and SQLite | `maximumPayloadBytes`, on the constructor and registration |
 | `EventStore.AppendAsync` | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
 | `EfAudit` staging | `maximumDetailsBytes`, on the constructor |
-| PostgreSQL due-intent staging, contribution additions and registration | the default |
+| Due-intent staging, contribution additions and registration on PostgreSQL | `maximumPayloadBytes`, on the constructor and registration |
 
-Envelope and value construction don't bound size. The outbox, inbox, event store and `EfAudit`
-refuse before they touch the transaction or track anything, so the caller's transaction stays
-usable; due-intent and contribution refusals fail that operation context, as their other
-refusals do. Readers of retained rows don't measure size, so a lower budget never makes stored
+Envelope and value construction don't bound size. Every store refuses before it touches the
+transaction or tracks anything, so the caller's transaction stays usable. Readers of retained rows don't measure size, so a lower budget never makes stored
 rows unreadable.
 
 ### Number expansion
@@ -133,28 +131,28 @@ PostgreSQL renders a stored JSONB value with a space after every `,` and `:`, so
 back is longer than the text its store measured. Every Gloaming PostgreSQL Messaging reader that
 hands a retained payload on removes that whitespace outside strings first, with the public
 `JsonbRendering.Compact` in `Gloaming.Json`: outbox dispatch, before the publisher receives the
-envelope; inbox processing, before the handler does; and due-intent release and contribution
-completion, before they enqueue into the outbox, which measures what they enqueue against its own
-budget. JSONB renders a string no longer than it was written (it decodes escapes such as
+envelope; inbox processing, before the handler does; and
+a closing contribution set, before it enqueues its notice into the outbox, which measures the notice
+against its own budget. JSONB renders a string no longer than it was written (it decodes escapes such as
 `\u00e9` and escapes only `"`, `\` and control characters, which JSON requires escaped anyway), and
 compaction copies strings unchanged, so a payload without exponent numbers is handed on no
 longer than it was measured; each number written with an exponent can still be up to 32
 characters longer. SQL Server and SQLite store the given text without its insignificant
 whitespace (SQL Server with `JsonbRendering.Compact`, SQLite with `json()`) and hand it on as
-stored. The helper is public in `Gloaming.Json` because two packages use
-it, the PostgreSQL Messaging stores and the PostgreSQL EF Messaging package, and 0049 rules out
-copies and friend access; `Gloaming.Json` already owns the JSONB rules.
+stored. The helper is public in `Gloaming.Json`, which owns the
+JSONB rules, because the PostgreSQL and SQL Server Messaging stores both use it and 0049 rules out
+copies and friend access.
 
-Release treats an outbox size refusal like an occurrence it cannot rebuild: it logs a warning,
-leaves the occurrence Pending and releases the rest of its scope. A completing addition or
-timeout whose notice the outbox refuses fails that call.
+Due-intent release copies the stored columns into the outbox inside the database, so it renders,
+compacts and measures nothing: a due occurrence is never held back by a smaller outbox budget. A
+completing addition or timeout whose notice the outbox refuses fails that call before it writes.
 
 ### Where it applies
 
 | Caller | JSON rule | Text rule |
 | --- | --- | --- |
 | `IncomingMessage`, `OutgoingMessage` and `OutgoingMessage.FromPayload` | payload, at construction | producer or route key, message name, tenant key, correlation and causation IDs |
-| `ContributionValue` | payload, at construction | — |
+| `ContributionValue` | payload, at construction | name |
 | `EventStore.AppendAsync` | each payload while the batch is encoded, before the stream header, any event row or inline state is tracked | — |
 | `AuditEntry` | `Details`, at construction, before anything is staged | source, action, subject type, subject key, outcome, reason code, tenant key |
 
@@ -191,12 +189,12 @@ envelope allows two more containers and the workflow operation ledger three. Wor
 state and ledger are stored as JSON text, so no provider codec depth applies, and input and state
 are read back to 64 levels on every database.
 
-Inbox processing, outbox dispatch, due-intent release and contribution additions and timeouts
+Inbox processing, outbox dispatch and contribution additions and timeouts
 admit an envelope or value again when they rebuild it from a stored row. That readback admission
 is a consistency check: it rejects a row another writer stored outside the rule, but only after
 the row was rendered and read in full, so it does not bound that read. What each operation does
 with a row that fails it belongs to its record: [outbox](0009-transactional-outbox.md),
-[inbox](0010-durable-inbox.md), [due intents](0024-finite-due-intent-handoff.md),
+[inbox](0010-durable-inbox.md),
 [contributions](0027-technical-contribution-completion.md) and
 [recurrence](0025-bounded-recurring-intents.md).
 
@@ -232,11 +230,11 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   therefore admit a row whose rendering passes PostgreSQL's 1 GB text limit and fails every read.
   The expansion bound also rejects numbers serializers can write, such as `double.MaxValue` and
   `double.Epsilon`; producers that need them write them as strings.
-- A due intent or contribution notice is staged within the default budget and enqueued without
-  the rendering's whitespace, so it reaches an outbox with the same budget unless its numbers
-  are written with exponents or the outbox's budget is lower. An occurrence the outbox refuses
-  stays Pending until it is suppressed or repaired or the outbox's budget is raised; a
-  completing addition or timeout the outbox refuses fails on every attempt until then.
+- A contribution notice is registered within the set's budget and enqueued without the rendering's
+  whitespace, so it reaches an outbox with the same budget unless its numbers are written with
+  exponents. A completing addition or timeout the outbox refuses fails on every attempt until the
+  outbox's budget is raised. A released due intent keeps the budget it was staged under, so an
+  outbox row can be longer than the outbox's own budget.
 - A receiver fed by a PostgreSQL outbox, through a publisher that sends the payload text as
   dispatched, gets it without the rendering's whitespace, but each number written with an
   exponent arrives in positional form, up to 32 characters longer.

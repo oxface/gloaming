@@ -2,49 +2,67 @@
 
 Date: 2026-10-24. Status: Implemented.
 
-Personnel reminders and Growth preparation repeat occurrence storage, pre-handoff suppression and
-bounded atomic outbox release while keeping different generation and relevance policy. Those
-mechanics live in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which adds no clock, host,
-serialization, tenancy or command-receipt dependency. Due intents run on PostgreSQL through EF only
-([0050](0050-messaging-storage-seam.md) leaves SQL Server, SQLite and the non-EF path to their own
-decision). A separate journal keeps cancellation and retained occurrence identity distinct from
-retry eligibility and delivery ID.
+## Context
 
-Stage, Suppress and Release use caller-owned native ReadCommitted transactions and explicit UTC
-microsecond instants. Release holds pending occurrence locks through commit, inserts the original
-envelope into the module's outbox in the same database at once on the caller's transaction, and
-stages the lifecycle change for the same commit. The save guard verifies the occurrence, including
-native stored evidence for unchanged proposals, through
-[staged participation](0047-shared-staged-participation.md). No expiring claim or external
-publication happens while these locks are held. This favors bounded, checkable handoff over a
-supplied scheduler runtime or hidden business execution.
+Modules schedule finite future work, such as a reminder, that they must be able to cancel until it
+is handed off. They repeat the same mechanics, occurrence storage, suppression before handoff and
+bounded atomic release into the outbox, while each keeps its own generation and relevance policy.
+A separate journal keeps cancellation and the occurrence's identity apart from retry eligibility and
+the delivery ID.
 
-Privileged SQL can retain an envelope that current [admission](0034-durable-json-admission.md)
-rejects. Such a row must not block healthy work behind it or prevent its own cancellation, and a
-failed release never cancels an occurrence automatically. A bounded scan of at most 100 candidates
-skips an occurrence it cannot release, logs a warning with its schedule and occurrence IDs and
-leaves it Pending. Release enqueues the payload without the whitespace PostgreSQL adds when it
-renders the stored value, and skips an occurrence whose payload the outbox refuses as longer than
-its budget the same way. When none of the selected candidates can be released, the operation
-fails with
-`InvalidDataException` identifying the first invalid occurrence; the consumer suppresses it by
-complete key or repairs it. Suppression checks identity and lifecycle, not envelope admission. The
-record maps the payload as jsonb text, which the provider never parses, so it reads every retained
-occurrence and stages any cancellation like any other.
+## Decision
 
-Scope is an opaque technical selection independent of optional envelope tenancy. The fixed complete
-key, unconditional delivery-ID uniqueness, lifecycle numbers and provided storage mapping are the
-stored protocol; before 1.0 a release may change it without reading earlier rows
-([0037](0037-pre-1.0-distribution.md#retained-data-before-10)). Retain terminal evidence for the
-module lifetime; there is no automatic TTL or identifier reuse. Consumer migration authority owns
-deployment and grants; a restricted module worker is distinct from tenant RLS or business
-permission. Occurrences accept no EF query filters, because release limits its batch in SQL before
-EF could filter it; restrict them with consumer-deployed RLS.
+The contract, `IDueIntents<TStore>`, and the `DueIntents<TStore>` base with the shared admission and
+decisions live in `Gloaming.Messaging`. A database package derives the sealed store that issues the
+SQL ([0050](0050-messaging-storage-seam.md)). PostgreSQL has one today,
+`PostgresDueIntents<TStore>` in `Gloaming.Messaging.Postgres`; it needs no EF. SQLite follows before
+0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)).
+
+**Every operation writes at once on the caller's transaction and never commits.** The caller's own
+change, once it is written, and the due intent therefore commit or roll back together. A change
+still waiting in an EF change tracker is not written: save it before the commit.
+No row is staged in a change tracker, so there is no save guard. If an operation throws, the caller
+rolls back. No expiring claim or publication happens while row locks are held, and there is no
+clock, host or worker.
+
+**Release is one database step.** PostgreSQL selects up to the caller's maximum of pending
+occurrences with `FOR UPDATE SKIP LOCKED`, marks them released and copies their envelopes into the
+outbox in one statement. The envelope never leaves the database, so release neither
+[re-admits](0034-durable-json-admission.md) it nor applies the outbox's size budget. A stored
+envelope that current admission rejects, which only another writer can leave, reaches the outbox,
+where the dispatcher dead-letters it ([0009](0009-transactional-outbox.md)). It cannot block the
+work behind it.
+
+**A delivery ID that the outbox already holds fails the release**, on every attempt, until an
+operator suppresses that occurrence by key. Skipping it would hide a genuine reuse of the ID. Only a
+producer that enqueued the ID itself can cause it.
+
+Instants are UTC at whole microseconds; finer ones are refused rather than rounded. Staging is a
+plain insert, so a reused key or delivery ID surfaces as the driver's unique violation. On
+PostgreSQL staging accepts any isolation level. Suppression and release need ReadCommitted, because
+they decide on what a transaction they waited for committed.
+
+Scope is an opaque technical selection, independent of envelope tenancy. Restrict occurrences with
+consumer-deployed row security, which PostgreSQL applies before the batch limit. Terminal rows are
+kept for the module's lifetime; there is no TTL or identifier reuse. Before 1.0 a release may change
+the stored form without reading earlier rows
+([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
+
+## Rejected
+
+- **Rebuilding each envelope in .NET and enqueueing it.** It re-admits and re-measures a payload
+  that was already admitted, needs a scan that skips and logs rows it cannot rebuild, and can leave
+  a due occurrence pending because an outbox has a smaller budget.
+- **Staging the occurrence in the EF change tracker.** The outbox row was written at once but the
+  occurrence only at the caller's save, so the two needed a save guard to stay together, and a
+  caller without EF could not use them.
+- **`ON CONFLICT DO NOTHING` on the outbox copy.** It would mark an occurrence released whose
+  message was never enqueued.
+
+## Consequences
 
 Suppression cannot recall released work. Receivers still establish admission and check current
 source, generation and relevance under their own concurrency protocol. Consumers own calendars,
-recurrence anchors, recipient decisions, polling and the final save and commit. Recurrence
-([0025](0025-bounded-recurring-intents.md)) and workflow deadlines stay separately selected
-mechanisms rather than meaning inferred from an occurrence. The
-[owning contract](../../src/Gloaming.Messaging/docs/due-intents.md) defines setup, the supported
-model and limits.
+recipient decisions, polling and the commit. Recurrence ([0025](0025-bounded-recurring-intents.md))
+and workflow deadlines stay separately selected mechanisms. The
+[owning contract](../../src/Gloaming.Messaging/docs/due-intents.md) defines setup and limits.

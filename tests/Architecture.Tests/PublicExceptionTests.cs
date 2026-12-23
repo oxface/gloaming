@@ -25,8 +25,7 @@ public sealed class PublicExceptionTests
         ["Gloaming.EventSourcing.FeedEventTooLargeException"] = typeof(InvalidOperationException),
         ["Gloaming.EventSourcing.StreamVersionMismatchException"] =
             typeof(InvalidOperationException),
-        ["Gloaming.Messaging.EntityFrameworkCore.Postgres.ContributionConflictException"] =
-            typeof(InvalidOperationException),
+        ["Gloaming.Messaging.ContributionConflictException"] = typeof(InvalidOperationException),
         ["Gloaming.Messaging.InboxMessageConflictException"] = typeof(InvalidOperationException),
         ["Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException"] =
             typeof(InvalidOperationException),

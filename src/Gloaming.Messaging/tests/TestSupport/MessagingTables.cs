@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace Gloaming.Messaging.TestSupport;
 
-// Creates provided outbox and inbox tables from the storage package's DDL, as a consumer's own
+// Creates provided outbox, inbox and due-intent tables from the storage package's DDL, as a consumer's own
 // migration would. EF models in the proofs no longer map these tables.
 public static class MessagingTables
 {
@@ -53,6 +53,19 @@ public static class MessagingTables
             database.Database.GetConnectionString()
                 ?? throw new InvalidOperationException("The context has no connection string."),
             table,
+            cancellationToken
+        );
+
+    public static Task CreateDueIntentsAsync(
+        this DbContext database,
+        StorageTable table,
+        CancellationToken cancellationToken
+    ) =>
+        RunAsync(
+            database.Database.GetConnectionString()
+                ?? throw new InvalidOperationException("The context has no connection string."),
+            table,
+            PostgresMessagingSchema.CreateDueIntentTableSql(table),
             cancellationToken
         );
 

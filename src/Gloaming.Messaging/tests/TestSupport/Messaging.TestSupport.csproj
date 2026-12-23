@@ -4,11 +4,6 @@
     <PackageReference Include="xunit.v3.assert" />
     <Using Include="Xunit" />
   </ItemGroup>
-  <!-- The staged-participation contract that the capability suites derive from. -->
-  <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore" />
-    <PackageReference Include="xunit.v3.extensibility.core" />
-  </ItemGroup>
   <!-- Worker-shaped dispatch, processing and dead-letter steps for suites that drive them directly. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
