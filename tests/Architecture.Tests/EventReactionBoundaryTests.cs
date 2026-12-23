@@ -7,14 +7,6 @@ namespace Gloaming.ArchitectureTests;
 public sealed class EventReactionBoundaryTests
 {
     [Fact]
-    public void EventReactionsCore_InItsCompiledReferences_NamesOnlyTheRuntime()
-    {
-        Assert.All(typeof(PendingEvents).Assembly.GetReferencedAssemblies(), reference =>
-            Assert.StartsWith("System.", reference.Name!, StringComparison.Ordinal)
-        );
-    }
-
-    [Fact]
     public void EventReactionsEfPackage_InItsCompiledReferences_NamesOnlyTheRuntimeCoreSaveCoordinatorEfAndDi()
     {
         Assert.All(

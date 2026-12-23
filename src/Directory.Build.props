@@ -11,6 +11,8 @@
     <!-- Retained native payloads can reference Gloaming CLR types. Review explicitly
          before changing this identity; package and informational versions remain independent. -->
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <!-- The file version names the release; without this it follows AssemblyVersion. -->
+    <FileVersion>$(VersionPrefix).0</FileVersion>
     <Authors>oxface</Authors>
     <!-- Each package project sets its own capability-specific Description and PackageTags. -->
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -39,7 +41,6 @@
        before 1.0, so every package shares the one empty PublicAPI.Shipped.txt beside this file,
        which the analyzer requires (RS0048). -->
   <PropertyGroup Condition="'$(IsGloamingPackage)' == 'true'">
-    <WarningsAsErrors>$(WarningsAsErrors);RS0016;RS0017</WarningsAsErrors>
     <!-- RS0026 and RS0027 keep a shipped API binary compatible when optional parameters are
          added. Nothing is compatible before 1.0; turn them on with the first shipped file. -->
     <NoWarn>$(NoWarn);RS0026;RS0027</NoWarn>

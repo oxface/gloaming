@@ -1,12 +1,12 @@
 <Solution>
-  <Folder Name="/Libraries/Evaluations/">
-    <Project Path="src/Gloaming.Evaluations/Gloaming.Evaluations/Gloaming.Evaluations.csproj" />
+  <Folder Name="/Libraries/" />
+  <Folder Name="/Libraries/ActorIdentity/">
+    <Project Path="src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/Gloaming.ActorIdentity.AspNetCore.csproj" />
+    <Project Path="src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Evaluations/Samples/">
-    <Project Path="src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/WorkflowEvaluationDemo.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Evaluations/Tests/">
-    <Project Path="src/Gloaming.Evaluations/tests/Evaluations.Tests/Evaluations.Tests.csproj" />
+  <Folder Name="/Libraries/ActorIdentity/Tests/">
+    <Project Path="src/Gloaming.ActorIdentity/tests/ActorIdentityAspNetCore.Tests/ActorIdentityAspNetCore.Tests.csproj" />
+    <Project Path="src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/ActorIdentity.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Agents/">
     <Project Path="src/Gloaming.Agents/Gloaming.Agents.EntityFrameworkCore/Gloaming.Agents.EntityFrameworkCore.csproj" />
@@ -14,14 +14,23 @@
     <Project Path="src/Gloaming.Agents/Gloaming.Agents.Workflows.EntityFrameworkCore/Gloaming.Agents.Workflows.EntityFrameworkCore.csproj" />
     <Project Path="src/Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/Gloaming.Conversations.EntityFrameworkCore.csproj" />
   </Folder>
+  <Folder Name="/Libraries/Agents/Samples/">
+    <Project Path="src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj" />
+  </Folder>
   <Folder Name="/Libraries/Agents/Tests/">
     <Project Path="src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/TestSupport/Agents.TestSupport.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Agents/Samples/">
-    <Project Path="src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj" />
+  <Folder Name="/Libraries/Auditing/">
+    <Project Path="src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Auditing/Tests/">
+    <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/TestSupport/Auditing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/">
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
@@ -45,6 +54,15 @@
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreSqlServer.IntegrationTests/EntityFrameworkCoreSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/TestSupport/EntityFrameworkCore.TestSupport.csproj" />
   </Folder>
+  <Folder Name="/Libraries/Evaluations/">
+    <Project Path="src/Gloaming.Evaluations/Gloaming.Evaluations/Gloaming.Evaluations.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Evaluations/Samples/">
+    <Project Path="src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/WorkflowEvaluationDemo.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Evaluations/Tests/">
+    <Project Path="src/Gloaming.Evaluations/tests/Evaluations.Tests/Evaluations.Tests.csproj" />
+  </Folder>
   <Folder Name="/Libraries/EventReactions/">
     <Project Path="src/Gloaming.EventReactions/Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
     <Project Path="src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/Gloaming.EventReactions.EntityFrameworkCore.csproj" />
@@ -56,14 +74,36 @@
     <Project Path="src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Auditing/">
-    <Project Path="src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
+  <Folder Name="/Libraries/EventSourcing/">
+    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/Gloaming.EventSourcing.Postgres.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/Gloaming.EventSourcing.Sqlite.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Auditing/Tests/">
-    <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
-    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Auditing/tests/TestSupport/Auditing.TestSupport.csproj" />
+  <Folder Name="/Libraries/EventSourcing/Tests/">
+    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/TestSupport/EventSourcing.TestSupport.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Events/">
+    <Project Path="src/Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
+    <Project Path="src/Gloaming.Events/Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Events/Tests/">
+    <Project Path="src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj" />
+    <Project Path="src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Json/">
+    <Project Path="src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Json/Tests/">
+    <Project Path="src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/">
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
@@ -94,22 +134,10 @@
     <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/" />
-  <Folder Name="/Libraries/ActorIdentity/">
-    <Project Path="src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/Gloaming.ActorIdentity.AspNetCore.csproj" />
-    <Project Path="src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/ActorIdentity/Tests/">
-    <Project Path="src/Gloaming.ActorIdentity/tests/ActorIdentityAspNetCore.Tests/ActorIdentityAspNetCore.Tests.csproj" />
-    <Project Path="src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/ActorIdentity.Tests.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Tenancy/">
-    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
-    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Tenancy/Tests/">
-    <Project Path="src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj" />
-    <Project Path="src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj" />
+  <Folder Name="/Libraries/Messaging/Tests/Consumers/">
+    <Project Path="src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Fixtures/">
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/DueTimeIntent/DueTimeIntent.Proof.csproj" />
@@ -132,36 +160,21 @@
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Events/">
-    <Project Path="src/Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
-    <Project Path="src/Gloaming.Events/Gloaming.Events.Serialization/Gloaming.Events.Serialization.csproj" />
+  <Folder Name="/Libraries/Tenancy/">
+    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
+    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Events/Tests/">
-    <Project Path="src/Gloaming.Events/tests/EventsHistory.Tests/EventsHistory.Tests.csproj" />
-    <Project Path="src/Gloaming.Events/tests/EventsSerialization.Tests/EventsSerialization.Tests.csproj" />
+  <Folder Name="/Libraries/Tenancy/Tests/">
+    <Project Path="src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/EventSourcing/">
-    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/Gloaming.EventSourcing.Postgres.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/Gloaming.EventSourcing.Sqlite.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/EventSourcing/Tests/">
-    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.IntegrationTests/EventSourcingPostgres.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/TestSupport/EventSourcing.TestSupport.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Json/">
-    <Project Path="src/Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Json/Tests/">
-    <Project Path="src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj" />
+  <Folder Name="/Sample modules/">
+    <Project Path="samples/Wholesale/modules/Sales/Sales/Sales.csproj" />
+    <Project Path="samples/Wholesale/modules/Sales/Sales.Contracts/Sales.Contracts.csproj" />
+    <Project Path="samples/Wholesale/modules/Access/Access/Access.csproj" />
+    <Project Path="samples/Wholesale/modules/Access/Access.Contracts/Access.Contracts.csproj" />
+    <Project Path="samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj" />
+    <Project Path="samples/Wholesale/modules/Inventory/Inventory.Contracts/Inventory.Contracts.csproj" />
   </Folder>
   <Folder Name="/Samples/">
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />
@@ -172,13 +185,13 @@
     <Project Path="samples/Wholesale/Api/Wholesale.Api.csproj" />
     <Project Path="src/Gloaming.Persistence/samples/PersistenceDemo/PersistenceDemo.csproj" />
   </Folder>
-  <Folder Name="/Sample modules/">
-    <Project Path="samples/Wholesale/modules/Sales/Sales/Sales.csproj" />
-    <Project Path="samples/Wholesale/modules/Sales/Sales.Contracts/Sales.Contracts.csproj" />
-    <Project Path="samples/Wholesale/modules/Access/Access/Access.csproj" />
-    <Project Path="samples/Wholesale/modules/Access/Access.Contracts/Access.Contracts.csproj" />
-    <Project Path="samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj" />
-    <Project Path="samples/Wholesale/modules/Inventory/Inventory.Contracts/Inventory.Contracts.csproj" />
+  <Folder Name="/Samples/Messaging/">
+    <Project Path="src/Gloaming.Messaging/samples/Dapper/Messaging.Dapper.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/Delivery/ServiceDefaults/Messaging.ServiceDefaults.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/ContextComposition.Tests/ContextComposition.Tests.csproj" />
@@ -190,18 +203,5 @@
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
     <Project Path="tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
-  </Folder>
-  <Folder Name="/Samples/Messaging/">
-    <Project Path="src/Gloaming.Messaging/samples/Dapper/Messaging.Dapper.csproj" />
-    <Project Path="src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj" />
-    <Project Path="src/Gloaming.Messaging/samples/Delivery/Producer/Messaging.Producer.csproj" />
-    <Project Path="src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
-    <Project Path="src/Gloaming.Messaging/samples/Delivery/ServiceDefaults/Messaging.ServiceDefaults.csproj" />
-    <Project Path="src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Messaging/Tests/Consumers/">
-    <Project Path="src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>
 </Solution>
