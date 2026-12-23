@@ -43,6 +43,7 @@ public abstract partial class PersistenceTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var checkpoints = new EfCheckpointStore<CoordinatedContext>(
             database,
+            Contexts(scope),
             "demo",
             "document",
             cancellationToken: Token
@@ -55,13 +56,14 @@ public abstract partial class PersistenceTests
         var entry = Assert.Single(
             await new EfConversationTranscript<CoordinatedContext>(
                 database,
+                Contexts(scope),
                 "demo",
                 "document"
             ).ReadAsync(cancellationToken: Token)
         );
         Assert.Equal("\"visible\"", entry.Payload);
 
-        var agent = CoordinatedAgent(database, client);
+        var agent = CoordinatedAgent(database, Contexts(scope), client);
         await agent.RunAsync(
             "continued",
             await agent.DeserializeSessionAsync(session, cancellationToken: Token),
@@ -185,6 +187,7 @@ public abstract partial class PersistenceTests
         {
             var checkpoints = new EfCheckpointStore<CoordinatedContext>(
                 database,
+                Contexts(scope),
                 partition,
                 conversation,
                 cancellationToken: Token
@@ -200,6 +203,7 @@ public abstract partial class PersistenceTests
             );
             await new EfConversationTranscript<CoordinatedContext>(
                 database,
+                Contexts(scope),
                 partition,
                 conversation
             ).AppendAsync(
@@ -216,6 +220,7 @@ public abstract partial class PersistenceTests
                 {
                     ChatHistoryProvider = new EfChatHistoryProvider<CoordinatedContext>(
                         database,
+                        Contexts(scope),
                         partition,
                         conversation,
                         new string('a', 200)
@@ -230,6 +235,7 @@ public abstract partial class PersistenceTests
 
         var stored = new EfCheckpointStore<CoordinatedContext>(
             database,
+            Contexts(scope),
             partition,
             conversation,
             cancellationToken: Token
@@ -250,46 +256,54 @@ public abstract partial class PersistenceTests
         await using var database = Open(provider.UnreachableConnection);
         AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
             database,
+            database.Contexts,
             key,
             "document",
             "editor"
         ));
         AssertConstructorKey("conversationKey", key => new EfChatHistoryProvider<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             key,
             "editor"
         ));
         AssertConstructorKey("agentKey", key => new EfChatHistoryProvider<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             key
         ));
         AssertConstructorKey("partitionKey", key => new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             key,
             "document",
             cancellationToken: Token
         ));
         AssertConstructorKey("conversationKey", key => new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             key,
             cancellationToken: Token
         ));
         AssertConstructorKey("partitionKey", key => new EfConversationTranscript<DemoContext>(
             database,
+            database.Contexts,
             key,
             "document"
         ));
         AssertConstructorKey("conversationKey", key => new EfConversationTranscript<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             key
         ));
         var store = new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -348,6 +362,7 @@ public abstract partial class PersistenceTests
             await using var database = Open(connection);
             var history = new EfChatHistoryProvider<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document",
                 "editor"
@@ -435,11 +450,14 @@ public abstract partial class PersistenceTests
         string connection = await provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddScoped<AdmittedPartition>();
-        services.AddDbContext<CoordinatedContext>(
+        // Also registers the scoped context itself. The scoped factory gives the stores' contexts the
+        // operation's admitted partition.
+        services.AddDbContextFactory<CoordinatedContext>(
             (capabilities, options) =>
                 provider
                     .Use(options, connection)
-                    .ConfigureGloamingCapabilities<CoordinatedContext>(capabilities)
+                    .ConfigureGloamingCapabilities<CoordinatedContext>(capabilities),
+            ServiceLifetime.Scoped
         );
         if (register)
             services.AddPartitionedRecordsValidation<CoordinatedContext>(database =>
@@ -462,6 +480,9 @@ public abstract partial class PersistenceTests
         }
     }
 
+    private static IDbContextFactory<CoordinatedContext> Contexts(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<IDbContextFactory<CoordinatedContext>>();
+
     // Appends one record to each store and returns the agent's serialized session.
     private static async Task<JsonElement> SeedCoordinatedAsync(
         ServiceProvider services,
@@ -473,12 +494,14 @@ public abstract partial class PersistenceTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await new EfCheckpointStore<CoordinatedContext>(
             database,
+            Contexts(scope),
             "demo",
             "document",
             cancellationToken: Token
         ).CreateCheckpointAsync("session", JsonSerializer.SerializeToElement("checkpoint"));
         await new EfConversationTranscript<CoordinatedContext>(
             database,
+            Contexts(scope),
             "demo",
             "document"
         ).AppendAsync(
@@ -489,7 +512,7 @@ public abstract partial class PersistenceTests
             DateTimeOffset.UtcNow,
             Token
         );
-        var agent = CoordinatedAgent(database, client);
+        var agent = CoordinatedAgent(database, Contexts(scope), client);
         var session = await agent.CreateSessionAsync(Token);
         await agent.RunAsync("seeded-marker", session, cancellationToken: Token);
         var serialized = await agent.SerializeSessionAsync(session, cancellationToken: Token);
@@ -499,6 +522,7 @@ public abstract partial class PersistenceTests
 
     private static ChatClientAgent CoordinatedAgent(
         CoordinatedContext database,
+        IDbContextFactory<CoordinatedContext> contexts,
         RecordingClient client
     ) =>
         new(
@@ -507,6 +531,7 @@ public abstract partial class PersistenceTests
             {
                 ChatHistoryProvider = new EfChatHistoryProvider<CoordinatedContext>(
                     database,
+                    contexts,
                     "demo",
                     "document",
                     "editor"

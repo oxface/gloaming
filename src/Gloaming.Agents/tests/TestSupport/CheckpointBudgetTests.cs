@@ -31,6 +31,7 @@ public abstract partial class PersistenceTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var store = new EfCheckpointStore<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document",
                 maxCheckpointBytes: budget,
@@ -57,6 +58,7 @@ public abstract partial class PersistenceTests
         await using var fresh = Open(connection);
         var reader = new EfCheckpointStore<DemoContext>(
             fresh,
+            fresh.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -78,6 +80,7 @@ public abstract partial class PersistenceTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             cancellationToken: Token
@@ -103,6 +106,7 @@ public abstract partial class PersistenceTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var store = new EfCheckpointStore<DemoContext>(
             database,
+            database.Contexts,
             "demo",
             "document",
             maxCheckpointBytes: 64,
@@ -135,6 +139,7 @@ public abstract partial class PersistenceTests
         var error = Assert.Throws<ArgumentOutOfRangeException>(() =>
             new EfCheckpointStore<DemoContext>(
                 database,
+                database.Contexts,
                 "demo",
                 "document",
                 maxCheckpointBytes: maxBytes,

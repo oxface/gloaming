@@ -9,14 +9,28 @@ modelBuilder.ConfigureConversationTranscript("documents");
 
 // Register the partitioned-records guard with the save coordinator once for this context:
 services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
-services.AddDbContext<DocumentsDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider));
-var transcript = new EfConversationTranscript<DocumentsDbContext>(db, partition, conversation);
+// Registers the context and its factory. Scoped: the factory's contexts then get the same
+// operation's services, and so the same partition, as the injected context.
+services.AddDbContextFactory<DocumentsDbContext>(
+    (provider, options) =>
+        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
+    ServiceLifetime.Scoped);
+
+// db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
+var transcript = new EfConversationTranscript<DocumentsDbContext>(
+    db, contexts, partition, conversation);
 // Existing caller transaction and serialized conversation write already established.
 var entry = await transcript.AppendAsync(entryId, "document.proposed", 2,
     JsonSerializer.SerializeToElement(typedProposal, consumerJson), occurredAt, token);
 var page = await transcript.ReadAsync(afterSequence: 0, maxCount: 100, cancellationToken: token);
 ```
+
+`db` and `contexts` must admit the same partition. With the default singleton lifetime, a
+context that takes a scoped service fails to be created from the factory when scope validation is on;
+otherwise it can admit another partition, and the guard then rejects the write with "The record
+belongs to another partition." The transcript refuses a pooled factory
+(`AddPooledDbContextFactory`), because a pool would hand the caller's connection to the context's
+next user.
 
 The caller supplies a nonempty stable entry ID, nonblank type up to 100 characters, positive
 schema version, defined JSON payload and occurrence time. The transcript stores and returns the
@@ -44,10 +58,19 @@ under custom collations needs its own proof.
 
 Writes require the caller's existing transaction and serialize per conversation. Sequence
 allocation uses retained max+1 plus a unique database index; the index does not itself serialize
-writers. Appends flush all tracked changes without commit. Duplicate entry IDs fail with native
-tracking/database key errors; they are not treated as successful idempotent writes. Consumers
-own logical-command deduplication/reconciliation when required. After failure, discard failed
-state and recover from committed rows. No automatic retry is performed.
+writers. An append saves its one entry through a short-lived context from `contexts`, on the
+connection of `db` and in its transaction, without commit. It saves nothing else: the consumer saves
+its own changes on `db` itself. Duplicate entry IDs fail with native database key errors; they are
+not treated as successful idempotent writes. Consumers own logical-command
+deduplication/reconciliation when required. After failure, discard failed state and recover from
+committed rows. No automatic retry is performed.
+
+The returned entry is not tracked by `db`: attach it before relating an entity of your own to it.
+Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
+transcript's write; set them in the options the factory uses. When the context also uses
+[`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md),
+an append also dispatches the events waiting in the operation sink or in a `CollectSources` source.
+Events of entities that `db` tracks (`CollectFrom`) wait for the caller's own save.
 
 Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
 The mapping declares the `partitioned-records` save capability, which agent history and agent

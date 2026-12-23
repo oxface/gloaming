@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 
 namespace Gloaming.Agents.EntityFrameworkCore;
@@ -12,6 +13,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     where TContext : DbContext
 {
     private readonly TContext database;
+    private readonly IDbContextFactory<TContext> _contexts;
     private readonly string partitionKey;
     private readonly string conversationKey;
     private readonly string agentKey;
@@ -21,7 +23,12 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     private readonly ProviderSessionState<HistoryState> state;
 
     /// <summary>Creates a scoped provider. Consumer keys grant no authority; writers must serialize conversation turns.</summary>
-    /// <param name="database">The caller-owned context; writes use its current transaction when it has one.</param>
+    /// <param name="database">The caller-owned context the store reads through; a write uses its connection and current transaction.</param>
+    /// <param name="contexts">
+    /// Creates the context each write saves its one row in, so the caller's own pending changes stay
+    /// pending. Its contexts must admit the same partition as <paramref name="database"/>. A pooled
+    /// factory is refused.
+    /// </param>
     /// <param name="partitionKey">The trusted opaque partition key.</param>
     /// <param name="conversationKey">The trusted opaque conversation key.</param>
     /// <param name="agentKey">The agent key, which also names the native session state.</param>
@@ -34,6 +41,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// </param>
     public EfChatHistoryProvider(
         TContext database,
+        IDbContextFactory<TContext> contexts,
         string partitionKey,
         string conversationKey,
         string agentKey,
@@ -43,12 +51,14 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         ArgumentNullException.ThrowIfNull(database);
+        ArgumentNullException.ThrowIfNull(contexts);
         PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
         PartitionedRecords.RequireKey(agentKey, nameof(agentKey));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxSnapshotBytes);
 
         this.database = database;
+        _contexts = contexts;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
         this.agentKey = agentKey;
@@ -88,7 +98,22 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
             throw new AgentHistorySnapshotTooLargeException(bytes, maxSnapshotBytes);
 
         var id = Guid.NewGuid().ToString("N");
-        database.Add(
+        // Saving on the caller's context would also save whatever else it tracks.
+        await using var own = await _contexts.CreateDbContextAsync(cancellationToken);
+        // A pooled context would carry the caller's connection to its next user.
+        if (own.ContextId.Lease != 0)
+            throw new InvalidOperationException(
+                "Give the store a context factory without pooling."
+            );
+
+        own.Database.SetDbConnection(database.Database.GetDbConnection());
+        if (database.Database.CurrentTransaction is { } transaction)
+            await own.Database.UseTransactionAsync(
+                transaction.GetDbTransaction(),
+                cancellationToken
+            );
+
+        own.Add(
             new AgentHistorySnapshot
             {
                 PartitionKey = partitionKey,
@@ -100,7 +125,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 Messages = payload,
             }
         );
-        await database.SaveChangesAsync(cancellationToken);
+        await own.SaveChangesAsync(cancellationToken);
+
         current.Head = id;
         state.SaveState(context.Session, current);
     }

@@ -9,7 +9,8 @@ head into schema `documents`. Both native save paths invoke the selected guards.
 [journey](AdoptionJourney.cs) starts a typed input, disposes graph/context/agent state, restores
 and refines, then reconstructs and accepts without another model call. Visible proposals retain
 their explicit schema version and survive working-context changes. A native transaction commits
-all retained stores and the consumer-selected head/business result together.
+all retained stores and the consumer-selected head/business result together. The stores save only
+their own rows, so the journey saves the head itself.
 
 ```sh
 # Supply only a disposable empty database through the environment.
@@ -21,9 +22,8 @@ proof setup; production modules own versioned migrations/provisioning and runtim
 The sample uses a fixed PostgreSQL transaction advisory lock namespace for its one document.
 Real consumers choose complete lock keys, admission and contention behavior. The sample holds
 one native transaction and connection across inference; a consumer can instead run the
-checkpoint and history stores without a transaction on a context dedicated to them, serialize
-turns with a lock or lease that outlives one save, and update its head in a short transaction of
-its own (see the
+checkpoint and history stores without a transaction, serialize turns with a lock or lease that
+outlives one save, and update its head in a short transaction of its own (see the
 [checkpoint store](../../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md#ordering-writes-and-recovery)).
 This sample is not a deployment model.
 

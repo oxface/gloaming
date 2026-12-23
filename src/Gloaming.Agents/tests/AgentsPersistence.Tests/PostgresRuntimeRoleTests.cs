@@ -47,6 +47,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
             {
                 await new EfCheckpointStore<DemoContext>(
                     database,
+                    database.Contexts,
                     "demo",
                     "document",
                     cancellationToken: Token
@@ -68,6 +69,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                         Id = "independent-agent",
                         ChatHistoryProvider = new EfChatHistoryProvider<DemoContext>(
                             database,
+                            database.Contexts,
                             database.Partition,
                             "document",
                             "editor"

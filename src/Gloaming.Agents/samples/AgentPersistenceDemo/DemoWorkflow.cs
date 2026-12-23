@@ -30,6 +30,7 @@ public static class DemoWorkflow
                     Name = "DocumentEditor",
                     ChatHistoryProvider = new EfChatHistoryProvider<DemoContext>(
                         database,
+                        database.Contexts,
                         database.Partition,
                         conversation,
                         "editor"

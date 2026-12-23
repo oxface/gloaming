@@ -21,7 +21,7 @@ Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.AgentH
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.Bytes.get -> int
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshotTooLargeException.MaxBytes.get -> int
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>
-Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.EfChatHistoryProvider(TContext! database, string! partitionKey, string! conversationKey, string! agentKey, Microsoft.Extensions.AI.IChatReducer? reducer = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, int maxSnapshotBytes = 8388608) -> void
+Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.EfChatHistoryProvider(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts, string! partitionKey, string! conversationKey, string! agentKey, Microsoft.Extensions.AI.IChatReducer? reducer = null, System.Text.Json.JsonSerializerOptions? serializerOptions = null, int maxSnapshotBytes = 8388608) -> void
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.Head.get -> string?
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.Head.set -> void
