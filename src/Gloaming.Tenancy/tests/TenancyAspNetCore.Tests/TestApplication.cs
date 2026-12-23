@@ -116,7 +116,8 @@ internal static class TestApplication
             .MapGroup("/required")
             .RequireTenant()
             .MapGet("/read", Read);
-        app.MapGet("/last", Read).AllowTenantless().RequireTenant().AllowTenantless();
+        app.MapGet("/last-allowed", Read).AllowTenantless().RequireTenant().AllowTenantless();
+        app.MapGet("/last-required", Read).AllowTenantless().RequireTenant();
         app.MapGet(
                 "/overlap/{workspace}",
                 async (HttpContext context, ITenantContextAccessor accessor) =>
