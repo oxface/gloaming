@@ -1,0 +1,54 @@
+using Gloaming.Messaging.Workflows;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Messaging.Postgres;
+
+/// <summary>Optional registration of PostgreSQL workflows.</summary>
+/// <remarks>The method only binds an object that can also be constructed directly; it starts no worker
+/// and creates no table.</remarks>
+public static class PostgresWorkflowServiceCollectionExtensions
+{
+    /// <summary>Registers scoped <see cref="IWorkflow{TStart, TState}"/> for one definition and
+    /// workflow table.</summary>
+    /// <remarks>Each workflow resolves the module's <see cref="IOutbox{TStore}"/>, which stores its
+    /// requests. Definitions of one module can share a table; each needs its own workflow
+    /// type.</remarks>
+    /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
+    /// <typeparam name="TStart">The input that starts a workflow.</typeparam>
+    /// <typeparam name="TState">The consumer's state.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="table">The workflow table.</param>
+    /// <param name="definition">The definition whose methods run.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A workflow is already registered for
+    /// <typeparamref name="TStart"/> and <typeparamref name="TState"/>.</exception>
+    public static IServiceCollection AddPostgresWorkflow<TStore, TStart, TState>(
+        this IServiceCollection services,
+        StorageTable table,
+        WorkflowDefinition<TStart, TState> definition
+    )
+        where TStart : class
+        where TState : class
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(definition);
+
+        _ = PostgresSql.Quote(table);
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(IWorkflow<TStart, TState>) && !item.IsKeyedService
+            )
+        )
+            throw new InvalidOperationException(
+                "A workflow is already registered for this start input and state."
+            );
+
+        services.AddScoped<IWorkflow<TStart, TState>>(provider => new PostgresWorkflow<
+            TStore,
+            TStart,
+            TState
+        >(table, provider.GetRequiredService<IOutbox<TStore>>(), definition));
+        return services;
+    }
+}

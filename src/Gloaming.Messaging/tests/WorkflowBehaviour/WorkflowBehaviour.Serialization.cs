@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.Messaging.Workflows;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
@@ -34,8 +34,8 @@ public abstract partial class WorkflowBehaviour
         await using (var database = Context(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            first = await Runner(database, definition).StartAsync(key, new("workspace"), Token);
-            await database.SaveChangesAsync(Token);
+            first = await Runner(definition)
+                .StartAsync(transaction.GetDbTransaction(), key, new("workspace"), Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -55,11 +55,11 @@ public abstract partial class WorkflowBehaviour
         {
             await using var database = Context(connection);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var result = await Runner(database, definition).HandleReplyAsync(key, reply, Token);
+            var result = await Runner(definition)
+                .HandleReplyAsync(transaction.GetDbTransaction(), key, reply, Token);
 
             Assert.Equal("done", result.State.Phase);
             Assert.Equal(2, result.Version);
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
     }
@@ -99,14 +99,14 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            first = await Runner(db, definition).StartAsync(key, new("workspace"), Token);
-            await db.SaveChangesAsync(Token);
+            first = await Runner(definition)
+                .StartAsync(tx.GetDbTransaction(), key, new("workspace"), Token);
             await tx.CommitAsync(Token);
         }
 
         await using var fresh = Context(connection);
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
-        var runner = Runner(fresh, definition);
+        var runner = Runner(definition);
         var reply = new IncomingMessage(
             Guid.NewGuid(),
             "resources",
@@ -119,16 +119,16 @@ public abstract partial class WorkflowBehaviour
             correlationId: key.Id.ToString("D"),
             causationId: first.PendingCommandId!.Value.ToString("D")
         );
-        await Assert.ThrowsAsync<JsonException>(() => runner.HandleReplyAsync(key, reply, Token));
-        AssertNothingTrackedChanged(fresh);
-        Assert.Equal(0, await fresh.SaveChangesAsync(Token));
+        await Assert.ThrowsAsync<JsonException>(() =>
+            runner.HandleReplyAsync(write.GetDbTransaction(), key, reply, Token)
+        );
         await write.CommitAsync(Token);
-        Assert.Equal(first, await runner.ReadAsync(key, Token));
+        Assert.Equal(first, await Read(fresh, runner, key));
         Assert.Equal(1, await Outgoing(fresh));
     }
 
     // Consumer input and state are read back at the admission depth on every database; a
-    // definition whose options write deeper documents stores a process it cannot read.
+    // definition whose options write deeper documents stores a workflow it cannot read.
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
@@ -151,13 +151,12 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Runner(db, definition).StartAsync(key, input, Token);
-            await db.SaveChangesAsync(Token);
+            await Runner(definition).StartAsync(tx.GetDbTransaction(), key, input, Token);
             await tx.CommitAsync(Token);
         }
 
         await using var fresh = Context(connection);
-        var read = () => Runner(fresh, definition).ReadAsync(key, Token);
+        var read = () => Read(fresh, Runner(definition), key);
         if (depth <= 64)
             Assert.True(JsonElement.DeepEquals(input.Data, (await read())!.State.Data));
         else

@@ -17,13 +17,17 @@ public sealed class WorkflowBuilder<TStart, TState>
     );
 
     /// <summary>Declare a stable persisted type/version and explicit consumer serializer options.</summary>
+    /// <param name="workflowType">The stored workflow type: at most 256 UTF-16 code units, without a
+    /// trailing space.</param>
+    /// <param name="definitionVersion">The stored definition version, greater than zero.</param>
+    /// <param name="serializerOptions">The options for input, state and payloads.</param>
     public WorkflowBuilder(
         string workflowType,
         int definitionVersion,
         JsonSerializerOptions serializerOptions
     )
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workflowType);
+        MessagingStorageRules.AdmitKey(workflowType, nameof(workflowType));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(definitionVersion);
         ArgumentNullException.ThrowIfNull(serializerOptions);
 

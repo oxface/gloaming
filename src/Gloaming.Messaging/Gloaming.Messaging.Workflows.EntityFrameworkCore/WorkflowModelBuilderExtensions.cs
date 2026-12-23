@@ -1,3 +1,4 @@
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -58,17 +59,17 @@ public static class WorkflowModelBuilderExtensions
         row.Property(value => value.InitialInput)
             .HasColumnName("initial_input")
             .HasColumnType(jsonColumnType)
-            .HasConversion(new WorkflowDocument());
+            .HasConversion(new WorkflowDocument(JsonAdmission.MaximumDepth));
         row.Property(value => value.State)
             .HasColumnName("state")
             .HasColumnType(jsonColumnType)
-            .HasConversion(new WorkflowDocument());
+            .HasConversion(new WorkflowDocument(JsonAdmission.MaximumDepth));
         // Keep the same native JSON column/representation while bypassing a provider's
         // default 64-level JsonElement codec for the technical ledger's wrappers.
         row.Property(value => value.Operations)
             .HasColumnName("operations")
             .HasColumnType(jsonColumnType)
-            .HasConversion(new WorkflowLedger.Converter());
+            .HasConversion(new WorkflowDocument(JsonAdmission.MaximumDepth + 3));
         return model;
     }
 }

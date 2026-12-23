@@ -1,34 +1,117 @@
+using System.Data.Common;
+
 namespace Gloaming.Messaging.Workflows;
 
-/// <summary>Bounded durable execution. Writes require the caller's native transaction and explicit SaveChanges/commit.</summary>
+/// <summary>Durable workflows of one definition: each call runs at most one of its saved
+/// methods.</summary>
+/// <remarks>
+/// <para>
+/// A turn writes the workflow row and its request at once on the caller's open transaction and never
+/// commits, so its result is provisional until the caller commits. Commit only when every write in
+/// the transaction succeeded; when an operation throws, roll the transaction back. An EF caller
+/// begins the transaction through its context and passes <c>GetDbTransaction()</c>; the workflow
+/// needs no <c>SaveChanges</c>.
+/// </para>
+/// <para>
+/// A start, reply or signal waits while another transaction has an open turn of the same workflow,
+/// and then answers as a later call does. It requires a ReadCommitted transaction on PostgreSQL and
+/// SQL Server and throws <see cref="InvalidOperationException"/> for any other, for an ended
+/// transaction, and beside an ambient <c>System.Transactions</c> transaction.
+/// </para>
+/// </remarks>
+/// <typeparam name="TStart">The input that starts a workflow.</typeparam>
+/// <typeparam name="TState">The consumer's state.</typeparam>
 public interface IWorkflow<TStart, TState>
     where TStart : class
     where TState : class
 {
-    /// <summary>Start once; an equal retained input returns current progress without invoking Start again.</summary>
+    /// <summary>Starts a workflow once.</summary>
+    /// <remarks>A repeated start with equal input returns the current progress and writes nothing.
+    /// When two equal starts compete, the start method can run for both; only the stored one's
+    /// request is sent. When this throws, roll the transaction back: the row can already be written,
+    /// and a commit would store the workflow without its request.</remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="key">The new workflow's identity.</param>
+    /// <param name="input">The start input, retained for repeated starts.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The progress after the start, or the current progress of a repeated one.</returns>
+    /// <exception cref="InvalidOperationException">The workflow exists with other input, the ID is
+    /// used under another tenant, or the start method returned an invalid turn.</exception>
+    /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
+    /// is another one.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
+    /// outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
+        DbTransaction transaction,
         WorkflowKey key,
         TStart input,
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Match an admitted reply to its requested operation and invoke only the saved continuation.</summary>
+    /// <summary>Matches a reply to the request it answers and runs the saved continuation.</summary>
+    /// <remarks>A reply equal to one already handled returns the current progress and writes
+    /// nothing. When this throws, roll the transaction back: the row can already be written, and a
+    /// commit would store the workflow without its request.</remarks>
+    /// <param name="transaction">The caller's open transaction, in an inbox handler the
+    /// delivery's.</param>
+    /// <param name="key">The workflow's identity.</param>
+    /// <param name="reply">The admitted reply.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The progress after the turn.</returns>
+    /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
+    /// version is another one, or the reply doesn't match the pending request or conflicts with a
+    /// retained outcome.</exception>
+    /// <exception cref="InvalidOperationException">The continuation returned an invalid
+    /// turn.</exception>
+    /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
+    /// row while the continuation ran.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
+    /// outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> HandleReplyAsync(
+        DbTransaction transaction,
         WorkflowKey key,
         IncomingMessage reply,
         CancellationToken cancellationToken = default
     );
 
-    /// <summary>Invoke the saved typed signal binding while awaiting input; the caller owns admission and save/commit.</summary>
+    /// <summary>Runs the signal binding a paused workflow waits at.</summary>
+    /// <remarks>Signals have no identity, so a repeated signal is not recognized; the caller owns
+    /// admission and authorization. When this throws, roll the transaction back: the row can already
+    /// be written, and a commit would store the workflow without its request.</remarks>
+    /// <typeparam name="TSignal">The bound signal type.</typeparam>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="key">The workflow's identity.</param>
+    /// <param name="signal">The admitted input.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The progress after the turn.</returns>
+    /// <exception cref="InvalidOperationException">The workflow is not waiting for this signal, or
+    /// the signal method returned an invalid turn.</exception>
+    /// <exception cref="InvalidDataException">No workflow exists for the key, or the stored
+    /// definition version is another one.</exception>
+    /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
+    /// row while the signal method ran.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
+    /// outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
+        DbTransaction transaction,
         WorkflowKey key,
         TSignal signal,
         CancellationToken cancellationToken = default
     )
         where TSignal : class;
 
-    /// <summary>Read detached progress without catch-up, execution or persistence.</summary>
+    /// <summary>Reads the progress without running or writing anything.</summary>
+    /// <remarks>Accepts any isolation. It takes a transaction because row-level security can read
+    /// the tenant from a transaction-local setting, and a read without that setting finds
+    /// nothing.</remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="key">The workflow's identity.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The progress, or null when no workflow exists for the key.</returns>
+    /// <exception cref="InvalidDataException">The stored definition version is another
+    /// one.</exception>
     Task<WorkflowSnapshot<TState>?> ReadAsync(
+        DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken = default
     );

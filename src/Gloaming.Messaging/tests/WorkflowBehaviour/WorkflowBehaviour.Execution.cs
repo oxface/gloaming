@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -33,7 +32,7 @@ public abstract partial class WorkflowBehaviour
             methods.Invocations
         );
         await using var fresh = Context(connection);
-        var restored = await Runner(fresh, methods).ReadAsync(key, Token);
+        var restored = await Read(fresh, Runner(methods), key);
         Assert.Equal(final, restored);
         Assert.Equal(2, await Outgoing(fresh));
     }
@@ -111,8 +110,8 @@ public abstract partial class WorkflowBehaviour
         );
         await using var db = Context(connection);
         await using var tx = await db.Database.BeginTransactionAsync(Token);
-        var result = await Runner(db, methods).HandleReplyAsync(first.Key, duplicate, Token);
-        await db.SaveChangesAsync(Token);
+        var result = await Runner(methods)
+            .HandleReplyAsync(tx.GetDbTransaction(), first.Key, duplicate, Token);
         await tx.CommitAsync(Token);
         Assert.Equal(advanced, result);
         Assert.Equal(1, methods.Invocations.Count(name => name == "created"));
@@ -130,7 +129,7 @@ public abstract partial class WorkflowBehaviour
             Continue(connection, methods, first, false)
         );
         await using var db = Context(connection);
-        Assert.Equal(advanced, await Runner(db, methods).ReadAsync(first.Key, Token));
+        Assert.Equal(advanced, await Read(db, Runner(methods), first.Key));
         Assert.Equal(2, await Outgoing(db));
     }
 
@@ -148,8 +147,8 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            retry = await Runner(db, methods).SignalAsync(first.Key, new RetryRelease(), Token);
-            await db.SaveChangesAsync(Token);
+            retry = await Runner(methods)
+                .SignalAsync(tx.GetDbTransaction(), first.Key, new RetryRelease(), Token);
             await tx.CommitAsync(Token);
         }
 
@@ -193,13 +192,10 @@ public abstract partial class WorkflowBehaviour
         await using var db = Context(connection);
         await using var tx = await db.Database.BeginTransactionAsync(Token);
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            Runner(db, methods).HandleReplyAsync(first.Key, wrong, Token)
+            Runner(methods).HandleReplyAsync(tx.GetDbTransaction(), first.Key, wrong, Token)
         );
         Assert.Equal(1, await Outgoing(db));
-        Assert.Equal(
-            EntityState.Unchanged,
-            db.Entry(await db.Set<WorkflowInstanceRecord>().SingleAsync(Token)).State
-        );
+        Assert.Equal(first, await Read(db, Runner(methods), first.Key));
     }
 
     [Fact]
@@ -224,10 +220,8 @@ public abstract partial class WorkflowBehaviour
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             await Assert.ThrowsAsync<JsonException>(() =>
-                Runner(db, methods).HandleReplyAsync(first.Key, malformed, Token)
+                Runner(methods).HandleReplyAsync(tx.GetDbTransaction(), first.Key, malformed, Token)
             );
-            AssertNothingTrackedChanged(db);
-            Assert.Equal(0, await db.SaveChangesAsync(Token));
             await tx.CommitAsync(Token);
         }
 
@@ -243,7 +237,7 @@ public abstract partial class WorkflowBehaviour
         await Start(connection, methods, key);
         await using var db = Context(connection);
         await Assert.ThrowsAsync<InvalidDataException>(() =>
-            Runner(db, methods, version: 2).ReadAsync(key, Token)
+            Read(db, Runner(methods, version: 2), key)
         );
     }
 
@@ -267,16 +261,16 @@ public abstract partial class WorkflowBehaviour
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             await tx.GetDbTransaction().RollbackAsync(Token);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                Runner(db, definition).StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
+                Runner(definition)
+                    .StartAsync(tx.GetDbTransaction(), new(Guid.NewGuid()), new("workspace"), Token)
             );
-            Assert.Equal(0, await db.SaveChangesAsync(Token));
         }
 
         await using var observer = Context(connection);
-        Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
+        Assert.Equal(0, await Stored(observer));
     }
 
-    // A waiting process (status 1) has a pending command and a continuation; no change below keeps
+    // A waiting workflow (status 1) has a pending command and a continuation; no change below keeps
     // the row consistent. The check constraints' text must hold on every database.
     [Theory]
     [InlineData("status = 2")]
@@ -289,7 +283,7 @@ public abstract partial class WorkflowBehaviour
         var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
-        string update = $"UPDATE {Provider.Table("operations", "processes")} SET {change}";
+        string update = $"UPDATE {Provider.Table(Processes.Schema, Processes.Name)} SET {change}";
         await using (var db = Context(connection))
             await Assert.ThrowsAnyAsync<DbException>(() =>
                 db.Database.ExecuteSqlRawAsync(update, Token)

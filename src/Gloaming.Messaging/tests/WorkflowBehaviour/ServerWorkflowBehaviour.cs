@@ -1,35 +1,38 @@
+using System.Data;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// The workflow behaviours plus two turns open at once, which optimistic concurrency resolves. Only
-// a database with concurrent writers reaches it, so PostgreSQL's and SQL Server's suites derive
-// this class; SQLite's derives WorkflowBehaviour and proves that a second turn cannot begin.
+// The workflow behaviours plus the isolation a turn requires. Only a database with concurrent
+// writers depends on it, so PostgreSQL's and SQL Server's suites derive this class; SQLite's
+// derives WorkflowBehaviour, because SQLite accepts every level.
 public abstract class ServerWorkflowBehaviour(TestDatabase provider) : WorkflowBehaviour(provider)
 {
-    [Fact]
-    public async Task CompetingTurn_LosingTheRace_FailsOnSaveAndItsRequestRollsBackWithTheCallerTransaction()
+    [Theory]
+    [InlineData(IsolationLevel.ReadUncommitted)]
+    [InlineData(IsolationLevel.RepeatableRead)]
+    [InlineData(IsolationLevel.Snapshot)]
+    [InlineData(IsolationLevel.Serializable)]
+    public async Task Turn_InAnotherIsolationThanReadCommitted_IsRejectedWhileAReadIsAccepted(
+        IsolationLevel isolation
+    )
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
         var first = await Start(connection, methods, new(Guid.NewGuid()));
-        await using var winner = Context(connection);
-        await using var loser = Context(connection);
-        await using var winningTx = await winner.Database.BeginTransactionAsync(Token);
-        await using var losingTx = await loser.Database.BeginTransactionAsync(Token);
-        var committed = await Runner(winner, methods)
-            .HandleReplyAsync(first.Key, Reply(first, true), Token);
-        var rejected = await Runner(loser, methods)
-            .HandleReplyAsync(first.Key, Reply(first, true), Token);
-        Assert.NotEqual(committed.PendingCommandId, rejected.PendingCommandId);
-        await winner.SaveChangesAsync(Token);
-        await winningTx.CommitAsync(Token);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => loser.SaveChangesAsync(Token));
-        await losingTx.RollbackAsync(Token);
-        await using var observer = Context(connection);
-        Assert.Equal(committed, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await Outgoing(observer));
-        Assert.Equal(0, await Outgoing(observer, MessageId(rejected.PendingCommandId)));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(isolation, Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token)
+            );
+            Assert.Equal(first, await Read(db, Runner(methods), first.Key));
+            await tx.CommitAsync(Token);
+        }
+
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 }

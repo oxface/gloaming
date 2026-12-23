@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
+namespace Gloaming.Messaging;
 
 // Wire names, request identity and semantic outcomes survive delivery-ID and trace changes.
 internal sealed record WorkflowOperation(

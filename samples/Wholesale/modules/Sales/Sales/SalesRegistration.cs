@@ -2,7 +2,6 @@ using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -54,11 +53,11 @@ public static class SalesRegistration
             SalesDbContext.Inbox,
             new(TimeSpan.FromSeconds(1))
         );
-        services.AddWorkflow<
+        services.AddPostgresWorkflow<
             SalesDbContext,
             StartStockReservationOrder,
             ReservationOrders.ReservationState
-        >(ReservationOrders.ReservationWorkflow.Define());
+        >(SalesDbContext.Workflows, ReservationOrders.ReservationWorkflow.Define());
         services.AddInboxHandler<SalesDbContext, ReservationOrders.StockReservationReplyHandler>(
             StockReservationReplyAdmission.Subscription
         );

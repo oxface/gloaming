@@ -24,6 +24,10 @@ abstract Gloaming.Messaging.OutboxDispatcher<TStore>.CompleteAsync(System.Data.C
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.LockFailureCountsAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.FailureCounts?>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.RecordFailureAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.OutboxFailureDecision.<Clone>$() -> Gloaming.Messaging.OutboxFailureDecision!
+abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.FindAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.Workflows.WorkflowKey! key, bool forTurn, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedWorkflow?>!
+abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
+abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryInsertAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryUpdateAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 const Gloaming.Messaging.DeadLetterPageRequest.MaximumPageSize = 100 -> int
 const Gloaming.Messaging.MessagingFailureCodes.MaterializationFailed = "materialization-failed" -> string!
 const Gloaming.Messaging.MessagingFailureCodes.ProcessingFailed = "processing-failed" -> string!
@@ -568,6 +572,39 @@ Gloaming.Messaging.RetainedOutgoing.TraceParent.get -> string?
 Gloaming.Messaging.RetainedOutgoing.TraceParent.init -> void
 Gloaming.Messaging.RetainedOutgoing.TraceState.get -> string?
 Gloaming.Messaging.RetainedOutgoing.TraceState.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedWorkflow!
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.ContinuationName.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.ContinuationName.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Deconstruct(out string! WorkflowType, out System.Guid Id, out string? TenantKey, out int DefinitionVersion, out long Version, out Gloaming.Messaging.Workflows.WorkflowStatus Status, out string? ContinuationName, out System.Guid? PendingCommandId, out string! InitialInput, out string! State, out string! Operations) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.DefinitionVersion.get -> int
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.DefinitionVersion.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Equals(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Id.get -> System.Guid
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Id.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.InitialInput.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.InitialInput.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Operations.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Operations.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.PendingCommandId.get -> System.Guid?
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.PendingCommandId.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.RetainedWorkflow(string! WorkflowType, System.Guid Id, string? TenantKey, int DefinitionVersion, long Version, Gloaming.Messaging.Workflows.WorkflowStatus Status, string? ContinuationName, System.Guid? PendingCommandId, string! InitialInput, string! State, string! Operations) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.State.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.State.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Status.get -> Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Status.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.TenantKey.get -> string?
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.TenantKey.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Version.get -> long
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Version.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.WorkflowType.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.WorkflowType.init -> void
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.HandleReplyAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.ReadAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.SignalAsync<TSignal>(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.StartAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.Workflow(Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>! definition) -> void
 Gloaming.Messaging.StorageTable
 Gloaming.Messaging.StorageTable.<Clone>$() -> Gloaming.Messaging.StorageTable!
 Gloaming.Messaging.StorageTable.Equals(Gloaming.Messaging.StorageTable? other) -> bool
@@ -575,10 +612,30 @@ Gloaming.Messaging.StorageTable.Name.get -> string!
 Gloaming.Messaging.StorageTable.Schema.get -> string!
 Gloaming.Messaging.StorageTable.StorageTable(string! schema, string! name) -> void
 Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>
-Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.HandleReplyAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
-Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.ReadAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
-Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.SignalAsync<TSignal>(Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
-Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.StartAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.HandleReplyAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.ReadAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.SignalAsync<TSignal>(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.IWorkflow<TStart, TState>.StartAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.Build() -> Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>!
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.OnReply<TReply>(string! continuationName, string! messageName, int schemaVersion, System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TState!, TReply!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.OnSignal<TSignal>(string! continuationName, System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TState!, TSignal!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! handler) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.StartWith(System.Func<Gloaming.Messaging.Workflows.WorkflowContext!, TStart!, Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!>! start) -> Gloaming.Messaging.Workflows.WorkflowBuilder<TStart!, TState!>!
+Gloaming.Messaging.Workflows.WorkflowBuilder<TStart, TState>.WorkflowBuilder(string! workflowType, int definitionVersion, System.Text.Json.JsonSerializerOptions! serializerOptions) -> void
+Gloaming.Messaging.Workflows.WorkflowContext
+Gloaming.Messaging.Workflows.WorkflowContext.<Clone>$() -> Gloaming.Messaging.Workflows.WorkflowContext!
+Gloaming.Messaging.Workflows.WorkflowContext.CauseMessageId.get -> System.Guid?
+Gloaming.Messaging.Workflows.WorkflowContext.CauseMessageId.init -> void
+Gloaming.Messaging.Workflows.WorkflowContext.CommandId.get -> System.Guid
+Gloaming.Messaging.Workflows.WorkflowContext.CommandId.init -> void
+Gloaming.Messaging.Workflows.WorkflowContext.Deconstruct(out Gloaming.Messaging.Workflows.WorkflowKey! Key, out System.Guid CommandId, out System.Guid? CauseMessageId) -> void
+Gloaming.Messaging.Workflows.WorkflowContext.Equals(Gloaming.Messaging.Workflows.WorkflowContext? other) -> bool
+Gloaming.Messaging.Workflows.WorkflowContext.Key.get -> Gloaming.Messaging.Workflows.WorkflowKey!
+Gloaming.Messaging.Workflows.WorkflowContext.Key.init -> void
+Gloaming.Messaging.Workflows.WorkflowContext.WorkflowContext(Gloaming.Messaging.Workflows.WorkflowKey! Key, System.Guid CommandId, System.Guid? CauseMessageId) -> void
+Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>
+Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>.DefinitionVersion.get -> int
+Gloaming.Messaging.Workflows.WorkflowDefinition<TStart, TState>.WorkflowType.get -> string!
 Gloaming.Messaging.Workflows.WorkflowKey
 Gloaming.Messaging.Workflows.WorkflowKey.<Clone>$() -> Gloaming.Messaging.Workflows.WorkflowKey!
 Gloaming.Messaging.Workflows.WorkflowKey.Deconstruct(out System.Guid Id, out string? TenantKey) -> void
@@ -609,6 +666,8 @@ Gloaming.Messaging.Workflows.WorkflowStatus
 Gloaming.Messaging.Workflows.WorkflowStatus.AwaitingInput = 3 -> Gloaming.Messaging.Workflows.WorkflowStatus
 Gloaming.Messaging.Workflows.WorkflowStatus.Completed = 2 -> Gloaming.Messaging.Workflows.WorkflowStatus
 Gloaming.Messaging.Workflows.WorkflowStatus.Waiting = 1 -> Gloaming.Messaging.Workflows.WorkflowStatus
+Gloaming.Messaging.Workflows.WorkflowTurn
+Gloaming.Messaging.Workflows.WorkflowTurn<TState>
 override Gloaming.Messaging.AccountedFailure.GetHashCode() -> int
 override Gloaming.Messaging.ContributionSetKey.Equals(object? obj) -> bool
 override Gloaming.Messaging.ContributionSetKey.GetHashCode() -> int
@@ -696,9 +755,15 @@ override Gloaming.Messaging.RetainedIncoming.ToString() -> string!
 override Gloaming.Messaging.RetainedOutgoing.Equals(object? obj) -> bool
 override Gloaming.Messaging.RetainedOutgoing.GetHashCode() -> int
 override Gloaming.Messaging.RetainedOutgoing.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.ToString() -> string!
 override Gloaming.Messaging.StorageTable.Equals(object? obj) -> bool
 override Gloaming.Messaging.StorageTable.GetHashCode() -> int
 override Gloaming.Messaging.StorageTable.ToString() -> string!
+override Gloaming.Messaging.Workflows.WorkflowContext.Equals(object? obj) -> bool
+override Gloaming.Messaging.Workflows.WorkflowContext.GetHashCode() -> int
+override Gloaming.Messaging.Workflows.WorkflowContext.ToString() -> string!
 override Gloaming.Messaging.Workflows.WorkflowKey.Equals(object? obj) -> bool
 override Gloaming.Messaging.Workflows.WorkflowKey.GetHashCode() -> int
 override Gloaming.Messaging.Workflows.WorkflowKey.ToString() -> string!
@@ -778,10 +843,17 @@ static Gloaming.Messaging.RetainedIncoming.operator !=(Gloaming.Messaging.Retain
 static Gloaming.Messaging.RetainedIncoming.operator ==(Gloaming.Messaging.RetainedIncoming? left, Gloaming.Messaging.RetainedIncoming? right) -> bool
 static Gloaming.Messaging.RetainedOutgoing.operator !=(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
 static Gloaming.Messaging.RetainedOutgoing.operator ==(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? left, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? left, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? right) -> bool
 static Gloaming.Messaging.StorageTable.operator !=(Gloaming.Messaging.StorageTable? left, Gloaming.Messaging.StorageTable? right) -> bool
 static Gloaming.Messaging.StorageTable.operator ==(Gloaming.Messaging.StorageTable? left, Gloaming.Messaging.StorageTable? right) -> bool
+static Gloaming.Messaging.Workflows.WorkflowContext.operator !=(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
+static Gloaming.Messaging.Workflows.WorkflowContext.operator ==(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool
 static Gloaming.Messaging.Workflows.WorkflowKey.operator !=(Gloaming.Messaging.Workflows.WorkflowKey? left, Gloaming.Messaging.Workflows.WorkflowKey? right) -> bool
 static Gloaming.Messaging.Workflows.WorkflowKey.operator ==(Gloaming.Messaging.Workflows.WorkflowKey? left, Gloaming.Messaging.Workflows.WorkflowKey? right) -> bool
+static Gloaming.Messaging.Workflows.WorkflowTurn.Complete<TState>(TState! state) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
+static Gloaming.Messaging.Workflows.WorkflowTurn.Request<TState>(TState! state, Gloaming.Messaging.OutgoingMessage! command, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
+static Gloaming.Messaging.Workflows.WorkflowTurn.WaitForInput<TState>(TState! state, string! continueAt) -> Gloaming.Messaging.Workflows.WorkflowTurn<TState!>!
 virtual Gloaming.Messaging.InboxFailureDecision.EqualityContract.get -> System.Type!
 virtual Gloaming.Messaging.InboxFailureDecision.Equals(Gloaming.Messaging.InboxFailureDecision? other) -> bool
 virtual Gloaming.Messaging.InboxFailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool
