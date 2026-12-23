@@ -12,7 +12,9 @@ dotnet run --project src/Gloaming.Persistence/samples/PersistenceDemo/Persistenc
 
 [Program](Program.cs) explicitly migrates Inventory and Sales, then creates or reads one row
 per module for each of `demo-alpha` and `demo-beta`. Repeated execution against the same
-disposable database retains those rows. No transaction spans the two contexts; the same native
+disposable database retains those rows. Each run ends by showing that `demo-alpha` does not see
+`demo-beta`'s stock row and that ownership validation refuses to save a row for `demo-beta` in
+`demo-alpha`'s scope. No transaction spans the two contexts; the same native
 cached model reads the current scope's tenant through the mapped accessor. Quantities and names
 are demonstration data, not a stock or customer management feature.
 
