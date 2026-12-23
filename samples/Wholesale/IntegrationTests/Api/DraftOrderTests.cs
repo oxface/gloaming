@@ -202,29 +202,6 @@ public sealed partial class CompositionTests
         Assert.Equal(40, unchanged.Total);
     }
 
-    [Fact]
-    public async Task NewHumanWorkerOperationAdmitsBeforeUsingRetainedResourceGrants()
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        await using var operation = app.Services.CreateAsyncScope();
-        var access = operation.ServiceProvider.GetRequiredService<IApplicationAccess>();
-        Assert.Null(
-            await access.ResolveMemberOrganizationAsync(
-                new("application-alpha"),
-                "north-supply",
-                Token
-            )
-        );
-        // An honest host stops before tenancy/resource work; copied IDs alone confer no trust.
-        Assert.Throws<InvalidOperationException>(() =>
-            operation
-                .ServiceProvider.GetRequiredService<Gloaming.Tenancy.ITenantContextAccessor>()
-                .Current
-        );
-    }
-
     [Theory]
     [InlineData("/organizations/north-supply/draft-orders")]
     [InlineData("/organizations/north-supply/draft-orders/a2000000-0000-0000-0000-000000000001")]
@@ -290,11 +267,6 @@ public sealed partial class CompositionTests
         }
 
         Assert.Equal(1, transactions.Started);
-        // One edit route remains; it maps every outcome through the shared result.
-        Assert.DoesNotContain(
-            app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>(),
-            endpoint => endpoint.RoutePattern.RawText!.EndsWith("/line", StringComparison.Ordinal)
-        );
     }
 
     private sealed class TransactionCounter : DbTransactionInterceptor

@@ -152,6 +152,7 @@ public sealed partial class CompositionTests
             Assert.Equal(ActorKind.Human, entry.ActorKind);
             Assert.Equal(Administrator, entry.ActorKey);
             Assert.Equal("wholesale-alpha", entry.TenantKey);
+            Assert.Equal("access", entry.Source);
             Assert.Equal("membership", entry.SubjectType);
             Assert.Equal(TargetMembership.ToString("D"), entry.SubjectKey);
             Assert.Equal("accepted", entry.Outcome);

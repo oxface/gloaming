@@ -162,7 +162,7 @@ public sealed partial class ReactionTests
             await using var transaction = await Db(beta).Database.BeginTransactionAsync(Token);
             beta.ServiceProvider.StageAllowance(SalesDemoSeed.BetaCustomerId, 100);
             beta.ServiceProvider.StageDraft(
-                DomainEventJourney.Request(First, 30) with
+                DomainEventComposition.Request(First, 30) with
                 {
                     CustomerId = SalesDemoSeed.BetaCustomerId,
                 }

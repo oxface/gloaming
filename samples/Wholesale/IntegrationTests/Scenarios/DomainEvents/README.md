@@ -11,11 +11,6 @@ accessors, the Sales and Inventory databases, `AddInventoryQueries`, `AddCustome
 `AddDraftOrderCommands` and `AddDraftOrderQueries`. `CreateScope` uses an Organization (`wholesale-alpha` by default) and the human actor `draft-demo-human`.
 `SetupAsync` applies migrations and stages the Sales and Inventory demo seeds.
 
-[`DomainEventJourney`](DomainEventJourney.cs) stages a 100 EUR allowance and drafts of 40 and
-70 EUR. It submits the first draft. Submitting the second makes `SaveChangesAsync` throw
-`OrderAllowanceExceededException` for 110, and the journey rolls back. In a fresh scope it
-changes the second draft to 50, saves, submits and saves again in one transaction. The allowance
-ends with 90 reserved at version 3. `Request` and the fixed IDs are reused by the tests.
+`Request` builds a one-line draft, and the fixed IDs name the two drafts and their line.
 
-[`ReactionTests`](../../Reactions/ReactionTests.cs) runs the journey, and its partial classes
-use the composition. [`DomainTests`](../../Reactions/DomainTests.cs) uses `Request` and the IDs.
+[`ReactionTests`](../../Reactions/ReactionTests.cs) and its partial classes use the composition. [`DomainTests`](../../Reactions/DomainTests.cs) uses `Request` and the IDs.

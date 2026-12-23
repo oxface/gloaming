@@ -157,37 +157,41 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         );
     }
 
-    [Theory]
-    [InlineData("foreign-stream", PostgresErrorCodes.ForeignKeyViolation)]
-    [InlineData("duplicate-position", PostgresErrorCodes.UniqueViolation)]
-    [InlineData("zero-head", PostgresErrorCodes.CheckViolation)]
-    [InlineData("zero-position", PostgresErrorCodes.CheckViolation)]
-    [InlineData("zero-schema", PostgresErrorCodes.CheckViolation)]
-    public async Task ActualMigrationsEnforceOwnedStreamRelationshipsAndPositivePositions(
-        string fault,
-        string sqlState
-    )
+    [Fact]
+    public async Task ActualMigrationsEnforceOwnedStreamRelationshipsAndPositivePositions()
     {
         string connection = await SeedAsync();
         string schema = Schema;
-        string statement = fault switch
+        foreach (
+            var (sql, state) in new[]
+            {
+                (
+                    $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT 'foreign-owner', gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT organization_key, gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.UniqueViolation
+                ),
+                (
+                    $"UPDATE {schema}.event_streams SET version = 0 WHERE organization_key = @owner",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    $"UPDATE {schema}.events SET stream_version = 0 WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    $"UPDATE {schema}.events SET schema_version = 0 WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.CheckViolation
+                ),
+            }
+        )
         {
-            "foreign-stream" =>
-                $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT 'foreign-owner', gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
-            "duplicate-position" =>
-                $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT organization_key, gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
-            "zero-head" =>
-                $"UPDATE {schema}.event_streams SET version = 0 WHERE organization_key = @owner",
-            "zero-position" =>
-                $"UPDATE {schema}.events SET stream_version = 0 WHERE organization_key = @owner AND stream_version = 1",
-            "zero-schema" =>
-                $"UPDATE {schema}.events SET schema_version = 0 WHERE organization_key = @owner AND stream_version = 1",
-            _ => throw new ArgumentOutOfRangeException(nameof(fault)),
-        };
-        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            ExecuteAsync(connection, statement)
-        );
-        Assert.Equal(sqlState, failure.SqlState);
+            var failure = await Record.ExceptionAsync(() => ExecuteAsync(connection, sql));
+            Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
+        }
+
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
         Assert.Equal((3, 13m), Amount(await ReadAsync(scope)));

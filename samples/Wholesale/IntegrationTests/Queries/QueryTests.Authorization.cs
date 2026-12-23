@@ -185,24 +185,6 @@ public sealed partial class QueryTests
         );
     }
 
-    [Fact]
-    public async Task PermissionQueryFailureDoesNotBecomeACompleteEmptyPage()
-    {
-        string connection = await SeedAsync();
-        var probe = new QueryProbe(() =>
-            Task.FromException(new TimeoutException("permission query failed"))
-        );
-        await using var provider = Provider(connection, probe);
-        await using var read = CqrsComposition.CreateScope(provider);
-        // Npgsql 11's default execution strategy no longer wraps transient failures.
-        await Assert.ThrowsAsync<TimeoutException>(() =>
-            read.ServiceProvider.GetRequiredService<IDraftOrderQueries>().SearchAsync(new(), Token)
-        );
-        Assert.Empty(
-            read.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

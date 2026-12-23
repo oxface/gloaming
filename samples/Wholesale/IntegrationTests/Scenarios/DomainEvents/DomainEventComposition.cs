@@ -1,6 +1,7 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,20 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 
 public static class DomainEventComposition
 {
+    public static Guid FirstOrderId { get; } = Guid.Parse("d2100000-0000-0000-0000-000000000001");
+    public static Guid SecondOrderId { get; } = Guid.Parse("d2100000-0000-0000-0000-000000000002");
+    public static Guid LineId { get; } = Guid.Parse("d2100000-0000-0000-0000-000000000011");
+
+    internal static CreateDraftOrder Request(Guid id, decimal amount) =>
+        new(
+            id,
+            SalesDemoSeed.AlphaCustomerId,
+            id.ToString("N"),
+            "EUR",
+            100,
+            [new(LineId, "DEMO-NOTEBOOK", 1, amount)]
+        );
+
     public static ServiceCollection CreateServices(string connection)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connection);

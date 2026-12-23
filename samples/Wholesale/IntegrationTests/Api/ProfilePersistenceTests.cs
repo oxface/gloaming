@@ -114,28 +114,32 @@ public sealed partial class CompositionTests
         );
     }
 
-    [Theory]
-    [InlineData("foreign-parent", PostgresErrorCodes.ForeignKeyViolation)]
-    [InlineData("zero-version", PostgresErrorCodes.CheckViolation)]
-    [InlineData("duplicate-code", PostgresErrorCodes.UniqueViolation)]
-    public async Task SalesMigrationEnforcesTenantParentVersionAndCodeRules(
-        string rule,
-        string state
-    )
+    [Fact]
+    public async Task SalesMigrationEnforcesTenantParentVersionAndCodeRules()
     {
         await using var app = await StartAsync();
-        string sql = rule switch
+        foreach (
+            var (sql, state) in new[]
+            {
+                (
+                    "UPDATE sales.customer_addresses SET customer_id = '10000000-0000-0000-0000-000000000002' WHERE organization_key = 'wholesale-alpha'",
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    "UPDATE sales.customer_profiles SET version = 0 WHERE organization_key = 'wholesale-alpha'",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    "INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version) VALUES (gen_random_uuid(), 'wholesale-alpha', 'DEMO-CUSTOMER', 'Duplicate', 1)",
+                    PostgresErrorCodes.UniqueViolation
+                ),
+            }
+        )
         {
-            "foreign-parent" =>
-                "UPDATE sales.customer_addresses SET customer_id = '10000000-0000-0000-0000-000000000002' WHERE organization_key = 'wholesale-alpha'",
-            "zero-version" =>
-                "UPDATE sales.customer_profiles SET version = 0 WHERE organization_key = 'wholesale-alpha'",
-            "duplicate-code" =>
-                "INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version) VALUES (gen_random_uuid(), 'wholesale-alpha', 'DEMO-CUSTOMER', 'Duplicate', 1)",
-            _ => throw new ArgumentOutOfRangeException(nameof(rule)),
-        };
-        var error = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(app, sql));
-        Assert.Equal(state, error.SqlState);
+            var failure = await Record.ExceptionAsync(() => ExecuteAsync(app, sql));
+            Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
+        }
+
         using var client = SecureClient(app);
         Assert.Equal("Alpha Customer", (await ReadProfileAsync(app, client)).DisplayName);
     }

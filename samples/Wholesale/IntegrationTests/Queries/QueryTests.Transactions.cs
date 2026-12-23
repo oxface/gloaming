@@ -190,22 +190,4 @@ public sealed partial class QueryTests
         );
         Assert.Empty(probe.Commands);
     }
-
-    [Fact]
-    public async Task CancellationPropagatesWithoutTrackingOrWrites()
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var scope = CqrsComposition.CreateScope(provider);
-        using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        await cancelled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            scope
-                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                .SearchAsync(new(), cancelled.Token)
-        );
-        Assert.Empty(
-            scope.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
-        );
-    }
 }

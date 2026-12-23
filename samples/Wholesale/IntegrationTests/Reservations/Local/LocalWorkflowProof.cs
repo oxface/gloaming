@@ -46,7 +46,6 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
     internal static async Task<LocalWorkflowProof> CreateAsync(
         PostgreSqlFixture postgres,
         CancellationToken token,
-        DbCommandInterceptor? interceptor = null,
         IInterceptor? salesInterceptor = null
     )
     {
@@ -60,11 +59,6 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
             DemoOrganizations.Admitted(),
             TimeSpan.FromSeconds(2)
         );
-        if (interceptor is not null)
-            services.AddDbContext<InventoryDbContext>(options =>
-                options.AddInterceptors(interceptor)
-            );
-
         if (salesInterceptor is not null)
             services.AddDbContext<SalesDbContext>(options =>
                 options.AddInterceptors(salesInterceptor)

@@ -20,7 +20,7 @@ internal static class CommandReceiptProcess
             .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
             .SubmitAsync(
                 new(
-                    DomainEventJourney.FirstOrderId,
+                    DomainEventComposition.FirstOrderId,
                     1,
                     Guid.Parse(
                         Environment.GetEnvironmentVariable("WHOLESALE_RECEIPT_OPERATION_ID")!

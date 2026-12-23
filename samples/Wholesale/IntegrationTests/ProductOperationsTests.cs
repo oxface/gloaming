@@ -88,14 +88,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
             role
         );
         Assert.True(await foreign.WaitForExitAsync(token) == 2, foreign.Output);
-        var missing = foreign.StandardOutput;
-        if (!string.IsNullOrWhiteSpace(missing))
-        {
-            Assert.Equal(
-                JsonValueKind.Null,
-                JsonSerializer.Deserialize<JsonElement>(missing).ValueKind
-            );
-        }
+        Assert.Equal("null", foreign.StandardOutput.Trim());
 
         Dictionary<string, string> EnvironmentFor() =>
             new()
