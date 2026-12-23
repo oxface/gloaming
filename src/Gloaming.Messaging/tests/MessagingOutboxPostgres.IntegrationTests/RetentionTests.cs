@@ -264,7 +264,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
+    public async Task OutboxRetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
