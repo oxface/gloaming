@@ -1,5 +1,4 @@
 using Gloaming.Auditing.EntityFrameworkCore;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -19,15 +18,11 @@ public static class SalesDatabase
     public static IServiceCollection AddSalesDatabase(
         this IServiceCollection services,
         string connection
-    ) =>
-        AddCapabilities(services)
-            .AddDbContext<SalesDbContext>(
-                (provider, options) =>
-                {
-                    Configure(options, connection);
-                    options.ConfigureGloamingCapabilities<SalesDbContext>(provider);
-                }
-            );
+    )
+    {
+        services.AddDbContext<SalesDbContext>(options => Configure(options, connection));
+        return AddCapabilities(services);
+    }
 
     /// <summary>Registers Sales for the HTTP host: PostgreSQL row security over the profile,
     /// draft, allowance, audit and receipt tables that
@@ -55,8 +50,7 @@ public static class SalesDatabase
         RlsScope scope = RlsScope.Transaction
     )
     {
-        AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
-        return services.AddDbContext<SalesDbContext>(
+        services.AddDbContext<SalesDbContext>(
             (provider, options) =>
             {
                 Configure(options, connection);
@@ -64,6 +58,7 @@ public static class SalesDatabase
                 options.UseRls<SalesDbContext>(provider);
             }
         );
+        return AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>

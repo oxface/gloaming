@@ -9,13 +9,12 @@ the caller's transaction. It is not tested on SQL Server, because the package ru
 ## Registration and sources
 
 ```csharp
+services.AddDbContext<OrdersContext>(options => options.UseNpgsql(connection));
 services.AddScoped<ImportRequest>();
 services.AddEventReactions<OrdersContext, OrdersScope>(reactions => reactions
     .CollectFrom<Order>(order => order.Events)
     .CollectSources<ImportRequestEvents>()
     .AddReaction<OrderSubmitted, ReserveAllowance>());
-services.AddDbContext<OrdersContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersContext>(provider));
 
 // In OrdersContext.OnModelCreating:
 modelBuilder.ConfigureEventReactions();
@@ -27,6 +26,9 @@ sealed class ImportRequestEvents(ImportRequest request) : IPendingEventSource
     public IEnumerable<PendingEvents> Collect() => [request.Events];
 }
 ```
+
+`AddEventReactions` also installs the save coordinator on the context. Without it nothing dispatches
+the events, and [some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
 
 These are ordinary consumer classes and event records. CollectFrom<TEntity>(selector) selects
 buffers from tracked entries of that registered type, including Deleted entries. It does not infer
@@ -49,8 +51,12 @@ to construct it explicitly, register it yourself with native DI. Adding the same
 Use one AddEventReactions registration per context, with a distinct tag for each independently bound
 context, and one context instance per operation. A second registration for the same context throws
 during service setup, including when it uses a different tag. Put all that context's reactions and
-source selectors in its single registration. Context pooling, singleton/shared options and concurrent
-operation work are unsupported. No event service is injected into the context, and no save override
+source selectors in its single registration. Context pooling, context factories, singleton/shared
+options and concurrent operation work are unsupported. Register the context with scoped
+`AddDbContext` and save the injected instance, the one the reactions receive. Under a pool or a
+singleton factory the save fails with `Cannot resolve scoped service … from root provider.` when DI
+scope validation is on. Without validation, or with a scoped factory, the reactions change another
+context instance and their changes are lost without an error. No event service is injected into the context, and no save override
 is needed.
 
 ## Saving and recovery
@@ -80,7 +86,7 @@ cancellation and commit errors have no universal reuse guard. Successful saving 
 later caller commit or repair consumed buffers after rollback.
 
 Do not raise events in persistence/completion callbacks: they can remain pending after saving succeeds.
-Suppression, SQL/bulk writes, arbitrary tracker changes, options omitting shared configuration and
+Suppression, SQL/bulk writes, arbitrary tracker changes, options without the save coordinator and
 automatic same-context retry are outside this contract. No tracker mirror, repository, durable queue,
 event log, serializer, integration-message mapping or aggregate base is provided.
 

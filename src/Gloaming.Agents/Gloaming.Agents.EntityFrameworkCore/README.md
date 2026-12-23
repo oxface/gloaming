@@ -12,14 +12,12 @@ and model-provider clients are not selected by this package.
 // The consuming module's OnModelCreating; schema/table stay module-owned.
 modelBuilder.ConfigureAgentHistory("documents");
 
-// Register the partitioned-records guard with the save coordinator once for this context:
-services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 // Registers the context and its factory. Scoped: the factory's contexts then get the same
 // operation's services, and so the same partition, as the injected context.
 services.AddDbContextFactory<DocumentsDbContext>(
-    (provider, options) =>
-        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
-    ServiceLifetime.Scoped);
+    options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
+// Registers the partitioned-records guard once for this context and installs the save coordinator:
+services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
 // db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var history = new EfChatHistoryProvider<DocumentsDbContext>(
@@ -37,8 +35,8 @@ next user.
 
 The mapping returns the native entity builder for consumer filters/configuration. It also
 declares the `partitioned-records` save capability, which agent checkpoints and conversation
-transcripts share. The context installs the save coordinator and registers the capability once;
-the save coordinator rejects every save until the registration exists. The guard checks every
+transcripts share. Register the capability once per context; without it
+[a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). The guard checks every
 tracked `IPartitionedRecord` and resolves the partition key only when a save inserts one.
 
 Add the module's own migrations and SELECT/INSERT-only runtime grants. Partition,

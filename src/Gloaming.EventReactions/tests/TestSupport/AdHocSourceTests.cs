@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -27,12 +26,7 @@ public abstract class AdHocSourceTests(TestDatabase provider)
                 .CollectSources<ImportRunEvents>()
                 .AddReaction<ImportNoteWritten, RecordImportNote>()
         );
-        services.AddDbContext<ImportContext>(
-            (serviceProvider, options) =>
-                provider
-                    .Use(options, connection)
-                    .ConfigureGloamingCapabilities<ImportContext>(serviceProvider)
-        );
+        services.AddDbContext<ImportContext>(options => provider.Use(options, connection));
         await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );

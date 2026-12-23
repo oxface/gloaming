@@ -9,10 +9,9 @@ native storage keys, entities, schema, mappings, registration and saves.
 ## Save coordinator
 
 This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
-HasTenantOwnership declares the tenant-ownership model requirement. Register
-`AddTenantOwnershipValidation<TContext>()` and install
-ConfigureGloamingCapabilities<TContext>(provider) in native scoped context options to run the
-guard after all preparation. The guard reads the operation tenant from the context member the
+HasTenantOwnership declares the tenant-ownership model requirement.
+`AddTenantOwnershipValidation<TContext>()` registers the guard and installs the save coordinator,
+which runs it after all preparation. The guard reads the operation tenant from the context member the
 ownership filter reads, on the saving context, so that member may be private. The save
 coordinator is the guard's only save integration; it doesn't change filtering or transaction
 ownership. What it doesn't cover is listed under [Not supported](#not-supported).
@@ -61,18 +60,23 @@ schema stay consumer choices. The filter is named `TenantOwnershipExtensions.Def
 ## Save wiring
 
 `HasTenantOwnership` declares the `tenant-ownership` capability on the model, so the context
-needs its registration and the save coordinator from
+needs its registration, which also installs the save coordinator from
 [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md):
 
 ```csharp
+services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connection));
 services.AddTenantOwnershipValidation<InventoryDbContext>();
-services.AddDbContext<InventoryDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<InventoryDbContext>(provider));
 ```
 
-The save coordinator runs the tenant guard on all four public save overloads. A save without the
-registration fails with `Register the 'tenant-ownership' capability for InventoryDbContext with
-services.AddTenantOwnershipValidation.`
+Register it after `AddDbContext` if an interceptor of yours adds or edits owned rows. Registered
+before, the guard runs first, and another tenant's row that the interceptor adds is saved unchecked.
+Options you build by hand need
+`ConfigureGloamingCapabilities<InventoryDbContext>(provider)` too.
+
+The save coordinator runs the tenant guard on all four public save overloads. Where it is installed
+and the registration is missing, a save fails with `Register the 'tenant-ownership' capability for
+InventoryDbContext with services.AddTenantOwnershipValidation.`
+[Some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
 
 Keep the operation key fixed for the DbContext lifetime. Filtering and validation read the same
 member: for each tenant-owned write, the guard reads the member that entity's ownership filter

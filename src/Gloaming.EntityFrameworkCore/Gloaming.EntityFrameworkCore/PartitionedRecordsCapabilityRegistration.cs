@@ -12,8 +12,8 @@ namespace Gloaming.EntityFrameworkCore;
 public static class PartitionedRecordsCapabilityRegistration
 {
     /// <summary>
-    /// Registers validation of every tracked <see cref="IPartitionedRecord"/> for one context; the
-    /// scoped context installs ConfigureGloamingCapabilities.
+    /// Registers validation of every tracked <see cref="IPartitionedRecord"/> for one context and
+    /// installs the save coordinator that runs it.
     /// </summary>
     /// <remarks>
     /// Every partitioned record the context inserts must belong to the one partition
@@ -42,7 +42,7 @@ public static class PartitionedRecordsCapabilityRegistration
                 new Guard<TContext>(partitionKey)
             )
         );
-        return services;
+        return services.InstallSaveCoordinator<TContext>();
     }
 
     private sealed class Guard<TContext>(Func<TContext, string> partitionKey)

@@ -7,14 +7,12 @@ its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrame
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
 
-// Register the partitioned-records guard with the save coordinator once for this context:
-services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 // Registers the context and its factory. Scoped: the factory's contexts then get the same
 // operation's services, and so the same partition, as the injected context.
 services.AddDbContextFactory<DocumentsDbContext>(
-    (provider, options) =>
-        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
-    ServiceLifetime.Scoped);
+    options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
+// Registers the partitioned-records guard once for this context and installs the save coordinator:
+services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
 // db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var transcript = new EfConversationTranscript<DocumentsDbContext>(
@@ -84,8 +82,8 @@ Events of entities that `db` tracks (`CollectFrom`) wait for the caller's own sa
 
 Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
 The mapping declares the `partitioned-records` save capability, which agent history and agent
-checkpoints share: the context installs the save coordinator with `ConfigureGloamingCapabilities`
-and registers the capability once, or every save fails. The guard resolves the partition key
+checkpoints share. Register the capability once per context; without it
+[a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). The guard resolves the partition key
 only when a save inserts a partitioned record.
 Raw SQL, bulk writes, privileged writers and schema changes require database permissions and
 consumer controls. There is no retention/pruning or latest-message/model-context API. Reducing

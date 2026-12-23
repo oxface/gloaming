@@ -454,9 +454,12 @@ public abstract partial class PersistenceTests
         // operation's admitted partition.
         services.AddDbContextFactory<CoordinatedContext>(
             (capabilities, options) =>
-                provider
-                    .Use(options, connection)
-                    .ConfigureGloamingCapabilities<CoordinatedContext>(capabilities),
+            {
+                provider.Use(options, connection);
+                // Without the registration only this call installs the save coordinator.
+                if (!register)
+                    options.ConfigureGloamingCapabilities<CoordinatedContext>(capabilities);
+            },
             ServiceLifetime.Scoped
         );
         if (register)

@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
@@ -26,12 +25,7 @@ public abstract class EventOrderingTests(TestDatabase provider)
                 .CollectFrom<ReservationBatch>(batch => batch.Events)
                 .AddReaction<ReservationChanged, UpdateBudget>()
         );
-        services.AddDbContext<ReservationsContext>(
-            (serviceProvider, options) =>
-                provider
-                    .Use(options, connection)
-                    .ConfigureGloamingCapabilities<ReservationsContext>(serviceProvider)
-        );
+        services.AddDbContext<ReservationsContext>(options => provider.Use(options, connection));
         await using var built = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );

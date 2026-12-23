@@ -86,7 +86,11 @@ public sealed class PartitionedRecordsTests
             .AddPartitionedRecordsValidation<RecordsContext>(_ => "beta");
 
         var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
-            Assert.Single(services).ImplementationInstance
+            Assert
+                .Single(services, item =>
+                    item.ServiceType == typeof(ISaveCapability<RecordsContext>)
+                )
+                .ImplementationInstance
         );
         guard.Run(database);
     }
@@ -122,7 +126,11 @@ public sealed class PartitionedRecordsTests
     {
         var services = new ServiceCollection().AddPartitionedRecordsValidation(partition);
         var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
-            Assert.Single(services).ImplementationInstance
+            Assert
+                .Single(services, item =>
+                    item.ServiceType == typeof(ISaveCapability<RecordsContext>)
+                )
+                .ImplementationInstance
         );
         Assert.Equal("partitioned-records", guard.Key);
         Assert.Equal(CapabilityPhase.Validate, guard.Phase);

@@ -54,10 +54,11 @@ dependency.
 
 ## Integration obligations
 
-Bind registrations and model/save configuration to the same typed context. Install the save
-coordinator (`ConfigureGloamingCapabilities<TContext>(provider)`) on every options instance that
-builds a context that saves, and register each capability its model declares. Without it no
-Gloaming guard runs, and saves succeed without an error. For every selected capability, account
+Bind registrations and model/save configuration to the same typed context. Register each capability
+its model declares, which also installs the save coordinator on the options the container builds.
+Options you build by hand need `ConfigureGloamingCapabilities<TContext>(provider)`. Without the save
+coordinator no Gloaming guard runs, and
+[saves succeed without an error](../src/Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). For every selected capability, account
 for native sync and async saving, required transaction isolation, failure disposal and its
 supported mapping constraints. The save coordinator creates no generic transaction middleware
 and never commits.

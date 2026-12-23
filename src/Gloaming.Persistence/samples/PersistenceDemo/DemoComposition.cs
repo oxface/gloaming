@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.PersistenceDemo.Inventory;
 using Gloaming.Samples.PersistenceDemo.Sales;
@@ -17,23 +16,15 @@ public static class DemoComposition
 
         var services = new ServiceCollection();
         services.AddTenantContext();
-        // The save coordinator runs each context's tenant guard on every save.
+        services.AddDbContext<InventoryDbContext>(options =>
+            InventoryDatabase.Configure(options, connectionString)
+        );
+        services.AddDbContext<SalesDbContext>(options =>
+            SalesDatabase.Configure(options, connectionString)
+        );
+        // Each registration also installs the save coordinator, which runs the guard on every save.
         services.AddTenantOwnershipValidation<InventoryDbContext>();
         services.AddTenantOwnershipValidation<SalesDbContext>();
-        services.AddDbContext<InventoryDbContext>(
-            (provider, options) =>
-            {
-                InventoryDatabase.Configure(options, connectionString);
-                options.ConfigureGloamingCapabilities<InventoryDbContext>(provider);
-            }
-        );
-        services.AddDbContext<SalesDbContext>(
-            (provider, options) =>
-            {
-                SalesDatabase.Configure(options, connectionString);
-                options.ConfigureGloamingCapabilities<SalesDbContext>(provider);
-            }
-        );
         return services;
     }
 }

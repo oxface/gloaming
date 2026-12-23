@@ -1,5 +1,4 @@
 using Gloaming.Auditing.EntityFrameworkCore;
-using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,14 +11,8 @@ public static class AccessDatabase
         string connection
     )
     {
-        services.AddAuditValidation<AccessDbContext>();
-        return services.AddDbContext<AccessDbContext>(
-            (provider, options) =>
-            {
-                Configure(options, connection);
-                options.ConfigureGloamingCapabilities<AccessDbContext>(provider);
-            }
-        );
+        services.AddDbContext<AccessDbContext>(options => Configure(options, connection));
+        return services.AddAuditValidation<AccessDbContext>();
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
