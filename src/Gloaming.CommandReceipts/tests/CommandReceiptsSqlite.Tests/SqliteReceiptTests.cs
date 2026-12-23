@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
@@ -77,6 +79,36 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
         );
     }
 
+    // EF begins the transaction on the connection it was given, and the store's commands run on
+    // that connection under its default timeout.
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(null, 77)]
+    public async Task ReceiptCommand_OnAConnectionEfUses_HasEfsConfiguredTimeoutOrElseTheConnectionStrings(
+        int? configured,
+        int expected
+    )
+    {
+        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
+        await using var session = new RecordingConnection(
+            harness.ConnectionString(timeoutSeconds: 77)
+        );
+        await using var context = new DbContext(
+            new DbContextOptionsBuilder()
+                .UseSqlite(session, ef => ef.CommandTimeout(configured))
+                .Options
+        );
+        await using var transaction = await context.Database.BeginTransactionAsync(Token);
+
+        var native = transaction.GetDbTransaction();
+        Assert.Null(await SqliteHarness.Store.AcquireAsync(native, key, "input", Token));
+        await SqliteHarness.Store.RetainAsync(native, key, "input", new(1, "won"), Token);
+
+        // The lock, the read and the insert.
+        var commands = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
+        Assert.Equal(Enumerable.Repeat(expected, 3), commands.Select(x => x.CommandTimeout));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
@@ -85,6 +117,20 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     {
         AssertRule("schema", () => new SqliteCommandReceipts(name));
         AssertRule("table", () => new SqliteCommandReceipts("main", name));
+    }
+
+    // Keeps every command the connection creates.
+    private sealed class RecordingConnection(string connectionString)
+        : SqliteConnection(connectionString)
+    {
+        internal List<SqliteCommand> Commands { get; } = [];
+
+        public override SqliteCommand CreateCommand()
+        {
+            var command = base.CreateCommand();
+            Commands.Add(command);
+            return command;
+        }
     }
 
     private static void AssertRule(string parameter, Func<object> configure)

@@ -111,7 +111,9 @@ with the original logical ID. Cancelling a waiting caller does not cancel the ho
 that its work failed. Connection or process death releases the lock and rolls back; rollback
 leaves no receipt. A lost commit response is recovered by an equal attempt in a new transaction.
 External provider calls are outside the database transaction; no exactly-once external effect is
-promised. Command timeouts come from the connection string; the stores never set one.
+promised. The stores never set a command timeout: each command takes its connection's default,
+which is the connection string's. On SQLite, EF's `CommandTimeout` option replaces that default on
+a connection EF uses.
 
 ## Retention and authorization contract
 

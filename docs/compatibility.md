@@ -304,8 +304,9 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    back in a migration, and update raw SQL, grants and row-security policies that name it. A
    table with the default names and types needs no change; its constraint names differ from
    `CreateTableSql()`'s, which the stores don't read.
-4. The stores' SQL applies no EF query filter and no EF command timeout: database permissions
-   and row security apply, and commands use the connection string's command timeout.
+4. The stores' SQL applies no EF query filter: database permissions and row security apply.
+   Commands use the connection string's command timeout, not the EF context's, except on SQLite,
+   where EF's `CommandTimeout` option replaces it on a connection EF uses.
 5. Text admission changed. Comparison input and result payloads must be well-formed UTF-16 with
    no NUL on every database, and each at most 1 MiB (1,048,576 bytes) in UTF-8
    (`CommandReceiptStore.MaxTextBytes`): `AcquireAsync` and `RetainAsync` reject other input, and
