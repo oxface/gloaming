@@ -47,7 +47,7 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void RepeatRegistration_WithAClockOverrideBeforeOrAfter_AddsNothingAndKeepsTheClock(
+    public void RepeatRegistration_WithAClockOverrideBeforeOrAfter_IsRefusedAndKeepsTheClock(
         bool overrideAfter
     )
     {
@@ -57,7 +57,9 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
             services.AddSingleton<TimeProvider>(clock);
         services.AddEventStore<Ledger, LedgerRegistrationStore>();
         int count = services.Count;
-        services.AddEventStore<Ledger, LedgerRegistrationStore>();
+        Assert.Throws<InvalidOperationException>(() =>
+            services.AddEventStore<Ledger, LedgerRegistrationStore>()
+        );
         Assert.Equal(count, services.Count);
         if (overrideAfter)
             services.AddSingleton<TimeProvider>(clock);
@@ -70,6 +72,29 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
         );
         Assert.Single(scope.ServiceProvider.GetServices<IEventStore<Ledger>>());
         Assert.Empty(scope.ServiceProvider.GetServices<IAggregateRebuilder<Ledger>>());
+    }
+
+    [Fact]
+    public void StoreOrRebuilder_RegisteredAgainWithAnotherType_IsRefusedNamingTheAggregate()
+    {
+        var services = Services();
+        services
+            .AddEventStore<Ledger, LedgerRegistrationStore>()
+            .AddAggregateRebuilder<Ledger, LedgerRegistrationRebuilder>();
+        var registered = services.ToArray();
+
+        foreach (
+            var repeated in new Action[]
+            {
+                () => services.AddEventStore<Ledger, OtherLedgerStore>(),
+                () => services.AddAggregateRebuilder<Ledger, ReaderRegistrationRebuilder>(),
+            }
+        )
+        {
+            var refusal = Assert.Throws<InvalidOperationException>(repeated);
+            Assert.Contains(typeof(Ledger).FullName!, refusal.Message);
+            Assert.Equal(registered, services);
+        }
     }
 
     [Theory]
@@ -160,6 +185,9 @@ public sealed class RegistrationTests(SqliteFixture sqlite)
         : DbContext(options);
 
     private sealed class LedgerRegistrationStore(LedgerDatabase database, TimeProvider clock)
+        : RegistrationStore<Ledger>(database, clock);
+
+    private sealed class OtherLedgerStore(LedgerDatabase database, TimeProvider clock)
         : RegistrationStore<Ledger>(database, clock);
 
     private sealed class OtherStore(OtherDatabase database, TimeProvider clock)
