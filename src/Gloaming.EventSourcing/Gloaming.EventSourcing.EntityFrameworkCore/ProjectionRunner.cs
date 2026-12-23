@@ -1,10 +1,8 @@
 using System.Data.Common;
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
@@ -77,7 +75,7 @@ public sealed class ProjectionRunner<TContext>
         ArgumentNullException.ThrowIfNull(projection);
         ArgumentNullException.ThrowIfNull(limits);
 
-        var (result, cleanupFailure) = await ExecuteAsync(
+        var outcome = await RunOwnedAsync<ProjectionTurnResult>(
             async (database, transaction, token) =>
             {
                 var turn = await feed.ProjectNextAsync(
@@ -87,11 +85,11 @@ public sealed class ProjectionRunner<TContext>
                     limits,
                     token
                 );
-                return (turn, turn.Status == ProjectionTurnStatus.Applied);
+                return new(turn, turn.Status == ProjectionTurnStatus.Applied);
             },
             cancellationToken
         );
-        return result with { CleanupFailure = cleanupFailure };
+        return outcome.Result with { CleanupFailure = outcome.CleanupFailure };
     }
 
     /// <summary>Fences source writers and changes the active pointer only when the candidate is
@@ -118,7 +116,7 @@ public sealed class ProjectionRunner<TContext>
         CancellationToken cancellationToken = default
     )
     {
-        var (result, cleanupFailure) = await ExecuteAsync(
+        var outcome = await RunOwnedAsync<ActivationResult>(
             async (_, transaction, token) =>
             {
                 var activation = await feed.ActivateAsync(
@@ -128,68 +126,31 @@ public sealed class ProjectionRunner<TContext>
                     expectedActiveGeneration,
                     token
                 );
-                return (activation, activation.Status == ActivationStatus.Activated);
+                return new(activation, activation.Status == ActivationStatus.Activated);
             },
             cancellationToken
         );
-        return result with { CleanupFailure = cleanupFailure };
+        return outcome.Result with { CleanupFailure = outcome.CleanupFailure };
     }
 
-    private async Task<(TResult Result, Exception? CleanupFailure)> ExecuteAsync<TResult>(
+    private Task<OwnedTransaction.Outcome<TResult>> RunOwnedAsync<TResult>(
         Func<
             TContext,
             IDbContextTransaction,
             CancellationToken,
-            Task<(TResult Result, bool Commit)>
-        > action,
+            Task<OwnedTransaction.Outcome<TResult>>
+        > operation,
         CancellationToken token
-    )
-    {
-        AsyncServiceScope? scope = null;
-        IDbContextTransaction? transaction = null;
-        TResult result;
-        bool commit;
-        try
-        {
-            if (Transaction.Current is not null)
-                throw new InvalidOperationException(
-                    "Feed operations own native transactions; ambient transactions are unsupported."
-                );
-
-            token.ThrowIfCancellationRequested();
-            scope = scopes.CreateAsyncScope();
-            var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
-            RequireFresh(database);
-            transaction = await database.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                token
-            );
-            (result, commit) = await action(database, transaction, token);
-            // The feed can end without observing the token, whatever its outcome.
-            token.ThrowIfCancellationRequested();
-            if (commit)
-                await OwnedTransaction.CommitAsync(transaction);
-        }
-        catch
-        {
-            // Keep the operation's failure primary if cleanup also fails.
-            await OwnedTransaction.DisposeAsync(transaction, scope);
-            throw;
-        }
-
-        return (result, await OwnedTransaction.CompleteAsync(transaction, scope, commit));
-    }
-
-    private static void RequireFresh(TContext database)
-    {
-        if (
-            database.Database.GetDbConnection().State != System.Data.ConnectionState.Closed
-            || database.Database.CurrentTransaction is not null
-            || database.Database.GetEnlistedTransaction() is not null
-            || database.ChangeTracker.Entries().Any()
-        )
-            throw new InvalidOperationException("Feed operations require a fresh native context.");
-    }
+    ) =>
+        OwnedTransaction.RunAsync<TContext, TResult>(
+            scopes,
+            "Feed operations own native transactions; ambient transactions are unsupported.",
+            "Feed operations require a fresh native context.",
+            requireClosedConnection: true,
+            resolve: null,
+            operation,
+            token
+        );
 
     // Runs after the reducer and before the save: without a current transaction, EF would save the
     // staged output in a transaction of its own, apart from the checkpoint.
