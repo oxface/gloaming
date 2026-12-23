@@ -312,9 +312,22 @@ input. The definition's workflow type is text of at most 256 characters, like th
 
 A turn reads its row with `FOR UPDATE`, so a competing turn waits until the open one's transaction
 ends. A start inserts with `ON CONFLICT DO NOTHING` and waits the same way for a transaction that
-has inserted its ID; starts of different workflows never wait for each other. A reply or signal
-does not wait for a start that has not committed: its read finds no row, and it fails with "No
-workflow exists". `lock_timeout`, the command timeout and the cancellation token bound a wait.
+has inserted its ID, or in which a reply or signal for that ID found no workflow; starts of
+different workflows don't wait for each other. `lock_timeout`, the command timeout and the
+cancellation token bound every wait in this section.
+
+The locking read cannot see the row of a start that has not committed. So a start also takes a
+transaction advisory lock, `pg_advisory_xact_lock` on `hashtextextended` of the table, the workflow
+type and the ID, and a reply or signal that finds no row takes the same lock and reads once more. An
+application's own advisory lock with the same 64-bit key would wait for this lock, and this lock for
+it; a `pg_try_…` call would return false at once instead. Each start holds one entry of the server's
+lock table, which `max_locks_per_transaction` and `max_connections` size, until its transaction
+ends, so split a bulk start into several transactions.
+
+When several replies arrive for a workflow that does not exist, each waits for the one before it and
+is then refused with "No workflow exists". A reply holds the lock until its transaction ends or
+rolls back to an earlier savepoint. An inbox processing step rolls a refused reply back to its
+savepoint before it records the failure, so the next worker's reply waits only that long.
 
 The runtime login needs `SELECT` and `UPDATE` on the table for replies and signals, `INSERT` as well
 for starts, and `INSERT` on the outbox. A start needs `UPDATE` too, because every turn, a start

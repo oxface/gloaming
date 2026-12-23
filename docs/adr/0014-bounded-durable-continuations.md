@@ -36,11 +36,12 @@ outbox workers deliver requests. No workflow worker or transport dependency is i
 A competing start, reply or signal of the same workflow waits for the open turn's transaction and
 then answers as a later call does: an equal start or reply returns the committed progress, a start
 with other input or a signal the workflow no longer waits for is rejected, and after a rollback the
-waiting operation takes the turn itself, or finds no workflow if the start was rolled back. One case
-differs on PostgreSQL: a reply or signal does not wait for a start that has not committed, so it
-finds no workflow and is refused. SQL Server's locking read and SQLite's write lock wait there too.
-The connection's command timeout ([0050](0050-messaging-storage-seam.md#adonet-convention), rule 2)
-and any lock timeout of the database's own bound a wait; PostgreSQL sets no lock timeout by default.
+waiting operation takes the turn itself, or finds no workflow if the start was rolled back. SQL
+Server's locking read and SQLite's write lock wait for an uncommitted start by themselves.
+PostgreSQL's locking read cannot see its row, so there a start and a reply or signal that finds no
+row take one [advisory lock](0050-messaging-storage-seam.md#postgresql-workflow-start-lock). The
+connection's command timeout ([0050](0050-messaging-storage-seam.md#adonet-convention), rule 2) and
+any lock timeout of the database's own bound a wait; PostgreSQL sets no lock timeout by default.
 
 When an operation throws, the caller rolls the transaction back; the library sets no savepoint. The
 row is written before the request, because for a start only the insert tells whether it won, and
@@ -74,6 +75,14 @@ Writing with SQL and waiting for a competing turn have these accepted costs:
   transaction it waited for committed.
 - A waiting operation holds its connection. Two equal starts that both find no row can both run the
   start method; only the stored one's request is sent.
+- A transaction that has started a workflow can deadlock with one that signals or replies to it, if
+  the starter then needs something the other holds: a workflow the other has started or taken a turn
+  on, or a command receipt. PostgreSQL ends one with error 40P01, SQL Server with 1205. A SQL Server
+  victim that was acquiring a receipt gets the receipt store's `InvalidOperationException` instead.
+  The caller rolls back and retries with its own policy, or uses one workflow per transaction and
+  acquires a receipt first.
+- On PostgreSQL, replies and signals for one workflow that does not exist run one after another:
+  each holds the advisory lock until its transaction ends or rolls back to an earlier savepoint.
 - EF interceptors, query filters and save checks don't see the workflow row. Database grants and
   row security do.
 - On PostgreSQL a role that starts workflows needs `UPDATE` as well as `SELECT` and `INSERT`,

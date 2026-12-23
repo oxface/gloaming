@@ -155,8 +155,9 @@ protected. The receipt sequence (lock, read, compare; retain) lives in
 `Gloaming.CommandReceipts` the same way. A workflow's turn lives in `Gloaming.Messaging`, in
 `Workflow<TStore, TStart, TState>`: the base matches replies, runs the definition and keeps the
 ledger of requests, and each database's sealed workflow store supplies the protected steps that
-refuse a transaction a turn can't run on, read and lock the row, insert it if absent and update it
-if the version matches ([0014](0014-bounded-durable-continuations.md)). Enqueue, intake,
+refuse a transaction a turn can't run on, read and lock the row, wait for an open start that the
+read could not see, insert the row if absent and update it if the version matches
+([0014](0014-bounded-durable-continuations.md)). Enqueue, intake,
 retention, diagnostics and DDL each issue one statement or use a mechanism that differs per
 database, so each database package keeps its own. The dead-letter readers and the registration
 helpers are mostly identical too, but what they share is statement text, row mapping and the type
@@ -513,6 +514,22 @@ the key and content types apply it.
 [0023](0023-logical-command-receipts.md) owns the receipt contract; the
 [package README](../../src/Gloaming.CommandReceipts/README.md) owns its setup.
 
+### PostgreSQL workflow start lock
+
+A workflow start on PostgreSQL also takes `pg_advisory_xact_lock`, inside its insert statement, on
+`hashtextextended` of the table, the workflow type and the ID. A reply or signal takes the same lock
+only when its locking read finds no row, and then reads once more. A start and a reply make the same
+locking read, so the store cannot tell which of them found nothing; the base calls the waiting step
+for a reply or signal only. The lock is not taken before every read, as receipts take theirs,
+because the second of two equal starts would then wait before its method runs, and every turn would
+pay for a lock that only a missing row needs. SQL Server and SQLite need no such lock.
+
+The two locks hash differently. The receipts' key is a documented SHA-256 frame, computed by a
+private function in a package that Messaging does not reference; sharing it would take a new public
+member or dependency. PostgreSQL's own text hash needs neither, and an
+[application's entity lock](../../modular-monolith-patterns/entity-work.md) uses it too. Under
+either hash a collision only makes two transactions wait for each other.
+
 ### Scope
 
 In scope: the provider-neutral EF packages, outbox, inbox, command receipts and
@@ -619,7 +636,7 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   [SQL Server package](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)
   lists these differences.
 - Workflow types and tenants are keys under the same rule, so they compare by exact spelling on
-  every database. A competing turn waits for the open one, except for the reply or signal that
-  PostgreSQL refuses beside an uncommitted start ([0014](0014-bounded-durable-continuations.md)).
-  On SQL Server a start holds a key-range lock as intake does, so transactions that each start
-  several workflows can deadlock, and the caller's retry policy handles error 1205 there too.
+  every database. A competing turn waits for the open one, also for an uncommitted start
+  ([0014](0014-bounded-durable-continuations.md)). On SQL Server a start holds a key-range lock as
+  intake does, so transactions that each start several workflows can deadlock, and the caller's
+  retry policy handles error 1205 there too.

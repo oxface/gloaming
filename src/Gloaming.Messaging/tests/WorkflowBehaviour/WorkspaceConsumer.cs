@@ -30,6 +30,7 @@ public sealed class WorkspaceMethods
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public List<string> Invocations { get; } = [];
     internal bool ThrowAfterCandidateMutation { get; set; }
+    public bool PauseAtStart { get; set; }
     internal Action? DuringStart { get; set; }
     internal Action? DuringCreated { get; set; }
 
@@ -55,6 +56,9 @@ public sealed class WorkspaceMethods
             input.ExistingResource is null,
             "pending"
         );
+        if (PauseAtStart)
+            return WorkflowTurn.WaitForInput(state, "retry-release");
+
         return Request(
             context,
             state,

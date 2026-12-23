@@ -91,6 +91,16 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         );
     }
 
+    // The locking read already waited: UPDLOCK waits for an uncommitted row.
+    /// <inheritdoc />
+    protected override Task<bool> WaitForOpenStartAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string workflowType,
+        WorkflowKey key,
+        CancellationToken cancellationToken
+    ) => Task.FromResult(false);
+
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
         DbConnection connection,

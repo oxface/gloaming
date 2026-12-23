@@ -87,6 +87,16 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
         );
     }
 
+    // The locking read already waited: it takes the write lock, which an open start holds.
+    /// <inheritdoc />
+    protected override Task<bool> WaitForOpenStartAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string workflowType,
+        WorkflowKey key,
+        CancellationToken cancellationToken
+    ) => Task.FromResult(false);
+
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
         DbConnection connection,

@@ -168,12 +168,18 @@ read the table with SQL, or map your own read-only type and exclude it from migr
 - Each accepted turn increments scalar Version. Competing operations on one workflow run one after
   the other: the later one waits until the open turn's transaction ends, then answers as if it had
   been called after it. An equal start or an equal reply returns the committed progress, a start
-  with other input is rejected, and so is a signal the workflow no longer waits for. On PostgreSQL
-  a reply or signal does not wait for a start that has not committed: it finds no workflow and is
-  refused. When two equal starts compete, the start method can run for both; only the stored one's
+  with other input is rejected, and so is a signal the workflow no longer waits for. A reply or
+  signal beside an uncommitted start runs once that commits, and finds no workflow if it rolls back.
+  When two equal starts compete, the start method can run for both; only the stored one's
   request is sent. The connection's command timeout and any lock timeout of the database bound a
   wait; PostgreSQL sets no lock timeout by default. Each storage package's README says whether
   cancellation ends it.
+- A transaction that has started a workflow can deadlock with one that signals or replies to it, if
+  the starter then needs something the other holds: a workflow the other has started or taken a turn
+  on, or a command receipt. PostgreSQL ends one with error 40P01, SQL Server with 1205. A SQL Server
+  victim that was acquiring a receipt gets the receipt store's `InvalidOperationException` instead.
+  Roll back and retry with your own policy, or use one workflow per transaction and acquire a
+  receipt first.
 - `System.Data.DBConcurrencyException` means the turn's own transaction changed the workflow row
   while the method ran.
 

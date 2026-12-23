@@ -37,6 +37,35 @@ public sealed partial class PostgresWorkflowBehaviour
         await AssertStored(connection, methods, foreign.Key, foreign, outgoing: 3);
     }
 
+    // Waiting for an open start needs no grant beyond the turn's own, and the row that start
+    // commits is visible to the turn's tenant.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Turn_UnderTenantRowSecurityBesideAnOpenStart_WaitsAndRunsOnlyIfThatCommits(
+        bool signal,
+        bool startCommits
+    )
+    {
+        string connection = await Database();
+        string restricted = await RestrictAsync(
+            connection,
+            "SELECT, UPDATE",
+            "current_setting('consumer.tenant_key', true)"
+        );
+
+        await AssertTurnWaitsForAnOpenStart(
+            connection,
+            restricted,
+            new(Guid.NewGuid(), "alpha"),
+            signal,
+            startCommits,
+            transaction => SetTenantAsync(transaction, "alpha")
+        );
+    }
+
     // The tenant comes from a setting of the caller's transaction, as UseRls makes it.
     [Fact]
     public async Task Workflow_UnderTenantRowSecurity_IsStartedAndReadOnlyWithItsTenantSet()
@@ -98,22 +127,21 @@ public sealed partial class PostgresWorkflowBehaviour
             await session.OpenAsync(Token);
             await using var transaction = await session.BeginTransactionAsync(Token);
             if (tenant is not null)
-            {
-                await using var setting = new NpgsqlCommand(
-                    "SELECT set_config('consumer.tenant_key', $1, true)",
-                    session,
-                    transaction
-                )
-                {
-                    Parameters = { new() { Value = tenant } },
-                };
-                await setting.ExecuteNonQueryAsync(Token);
-            }
+                await SetTenantAsync(transaction, tenant);
 
             T result = await operation(transaction);
             await transaction.CommitAsync(Token);
             return result;
         }
+    }
+
+    private static async Task SetTenantAsync(DbTransaction transaction, string tenant)
+    {
+        await using var setting = transaction.Connection!.CreateCommand();
+        setting.Transaction = transaction;
+        setting.CommandText = "SELECT set_config('consumer.tenant_key', $1, true)";
+        setting.Parameters.Add(new NpgsqlParameter { Value = tenant });
+        await setting.ExecuteNonQueryAsync(Token);
     }
 
     // A login of its own with these grants on the workflow table, an insert-only outbox, and one
