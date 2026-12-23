@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: leased dispatch, deduplicated intake, locked processing steps, dead letters, retention, backlog diagnostics and table DDL.</Description>
-    <PackageTags>messaging;outbox;inbox;postgresql;ado.net</PackageTags>
+    <Description>PostgreSQL outbox, inbox, due-intent and contribution-set storage over the caller's ADO.NET connection and transaction, without EF: leased dispatch, deduplicated intake, locked processing steps, dead letters, retention, backlog diagnostics and table DDL.</Description>
+    <PackageTags>messaging;outbox;inbox;due-intents;postgresql;ado.net</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />

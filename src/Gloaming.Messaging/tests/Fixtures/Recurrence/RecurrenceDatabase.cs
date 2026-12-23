@@ -1,56 +1,60 @@
-using System.Globalization;
-using System.Text.Json;
-using Gloaming.EntityFrameworkCore;
-using Gloaming.Messaging.EntityFrameworkCore.Postgres;
+using System.Data.Common;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.RecurrenceProof;
 
 public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> options)
     : DbContext(options)
 {
-    // The module's outbox table, created from the storage package's DDL beside the EF schema.
+    // The module's Messaging tables, created from the packages' DDL beside the EF schema.
     public static StorageTable OutboxTable { get; } = new("recurrence", "outbox");
+    public static StorageTable DueIntentTable { get; } = new("recurrence", "due_intents");
+    public static StorageTable GenerationTable { get; } = new("recurrence", "recurring_intents");
 
-    // The outbox that released occurrences enqueue into on the context's transaction.
-    public static PostgresOutbox<RecurrenceDatabase> Outbox { get; } = new(OutboxTable);
+    public static PostgresDueIntents<RecurrenceDatabase> DueIntents { get; } =
+        new(DueIntentTable, OutboxTable);
+    public static PostgresRecurringIntents<RecurrenceDatabase> Recurrence { get; } =
+        new(GenerationTable, DueIntents);
+
+    // The context's current transaction, as an EF caller passes it to the operations.
+    public DbTransaction Transaction => Database.CurrentTransaction!.GetDbTransaction();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.MapOutboxRows(OutboxTable.Schema, OutboxTable.Name);
-        modelBuilder.ConfigurePostgresDueIntents("recurrence");
-        modelBuilder.ConfigurePostgresRecurrence("recurrence");
+        modelBuilder.MapDueIntentRows(DueIntentTable.Schema, DueIntentTable.Name);
+        var row = modelBuilder.Entity<RecurringIntentRow>();
+        row.ToTable(GenerationTable.Name, GenerationTable.Schema, mapping =>
+            mapping.ExcludeFromMigrations()
+        );
+        row.HasKey(value => new
+        {
+            value.ScopeKey,
+            value.ScheduleId,
+            value.GenerationId,
+        });
+        row.Property(value => value.ScopeKey).HasColumnName("scope_key");
+        row.Property(value => value.ScheduleId).HasColumnName("schedule_id");
+        row.Property(value => value.GenerationId).HasColumnName("generation_id");
+        row.Property(value => value.Definition).HasColumnName("definition");
+        row.Property(value => value.Progress).HasColumnName("progress");
+        row.Property(value => value.State).HasColumnName("state");
         modelBuilder
             .Entity<MaintenanceProbe>()
             .ToTable("maintenance_probe", "recurrence")
-            .HasKey(row => row.Id);
+            .HasKey(value => value.Id);
     }
 
-    // The registered guards resolve no scoped service, so one provider serves every context.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPostgresRecurrence<RecurrenceDatabase>()
-        .BuildServiceProvider();
-
-    // Each context gets its own options, and so its own save coordinator.
     public static RecurrenceDatabase Open(string connection, params IInterceptor[] interceptors) =>
-        Open(connection, QueryTrackingBehavior.TrackAll, interceptors);
-
-    public static RecurrenceDatabase Open(
-        string connection,
-        QueryTrackingBehavior tracking,
-        params IInterceptor[] interceptors
-    ) =>
         new(
             new DbContextOptionsBuilder<RecurrenceDatabase>()
                 .UseNpgsql(connection)
-                .UseQueryTrackingBehavior(tracking)
                 .AddInterceptors(interceptors)
-                .ConfigureGloamingCapabilities<RecurrenceDatabase>(Capabilities)
                 .Options
         );
 }

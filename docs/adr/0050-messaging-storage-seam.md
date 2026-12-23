@@ -162,10 +162,9 @@ caller drives a database package's storage steps or a consumer supplies its own.
 The role interfaces are operations the consumer calls whole; a database package implements
 them, and the consumer chooses and registers that implementation. The only Gloaming callers of
 a role are the optional parts the consumer installs: the Hosting workers call
-`IOutboxDispatcher` and `IInboxProcessor`, and Workflows, due intents and contribution sets call
-`IOutbox`, the way the dispatcher calls the consumer's `IMessagePublisher`. Recurrence takes the
-outbox only to build its finite due intents, which it stages and suppresses but never enqueues;
-due-intent release enqueues them. The connection and transaction sources a Hosting worker
+`IOutboxDispatcher` and `IInboxProcessor`, Workflows and contribution sets call `IOutbox`, and
+contribution sets and recurrence call `IDueIntents`, the way the dispatcher calls the consumer's
+`IMessagePublisher`. The connection and transaction sources a Hosting worker
 resolves are registered by the consumer, which may use the EF adapter's implementations for a
 context; they supply no storage step, and the EF adapter calls neither Hosting nor a database
 package.
@@ -216,7 +215,8 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
 
 `Gloaming.Messaging` holds:
 
-- the nine role interfaces, unconstrained, with the result enums declared beside them. All but
+- the role interfaces, unconstrained, with the result enums declared beside them: nine for the
+  outbox and inbox, `IDueIntents<TStore>` and `IContributionSets<TStore>`. All but
   the two failure policies take the transaction or connection as above;
 - the EF-free types they use: `InboxDelivery`, both options types, the failure decisions and
   failures, the dead-letter records, pages and queries, the two accounting exceptions,
@@ -228,6 +228,10 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   base rebuilds through current admission), `FailureCounts` and `AccountedFailure`. The attempt
   instrumentation and the normalization of failure decisions are internal to
   `Gloaming.Messaging`, used only by the bases;
+- the abstract `DueIntents<TStore>` ([0024](0024-finite-due-intent-handoff.md)) and
+  `ContributionSets<TStore>` ([0027](0027-technical-contribution-completion.md)) bases, their keys,
+  definitions and results, and `RetainedContributionSet` and `RetainedContribution`, which carry
+  stored rows between a step and its base;
 - the shared rules that never call back into storage: `MessagingFailureRules` validates
   failure codes and retry delays, which the bases apply to every decision;
   `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
@@ -261,9 +265,9 @@ abstractions are part of the .NET 11 shared framework.
 | Package | References | Contents |
 | --- | --- | --- |
 | `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, the contracts, rules and sequence bases above, and the three registration helpers. |
-| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics and DDL text. |
-| [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
-| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, on the base ADO.NET types. |
+| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets and DDL text. |
+| [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, without due intents and contribution sets, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
+| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, without due intents and contribution sets, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
 
@@ -271,13 +275,10 @@ The storage packages reference no EF package, `Gloaming.Messaging` and Hosting n
 or driver, and no package depends on Dapper: a Dapper caller uses its own extension methods on
 the same connection. `tests/Architecture.Tests/PackageDependencyTests.cs` enforces these rules.
 
-`Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps what stays PostgreSQL- and EF-only: due
-intents and contribution sets.
-Due intents, contribution sets and Workflows take the consumer's `IOutbox<TStore>`, call
-`EnqueueAsync` on the context's transaction and track no outbox row; recurrence stages finite due
-intents, which due-intent release enqueues the same way. None depends on a storage package.
-Workflows stays provider-neutral EF, keeps its JSON column type parameter, and runs on all three
-databases.
+Workflows takes the consumer's `IOutbox<TStore>` and calls it on the context's transaction;
+recurrence takes its `IDueIntents<TStore>` and calls it on the transaction its caller passes. Both
+track no row for them and depend on no storage package. Workflows stays provider-neutral EF, keeps
+its JSON column type parameter, and runs on all three databases.
 
 The copies, measured at `1c5aa006` before the bases: the dispatcher and processor files hold
 669 non-blank lines on PostgreSQL, 690 on SQL Server and 660 on SQLite. Of these, 619 SQL
@@ -365,8 +366,7 @@ Every package that issues raw SQL follows these rules:
    retained row; on SQL Server an `UPDLOCK, HOLDLOCK` existence check, whose key-range locks can
    deadlock (Consequences).
 5. **No EF raw SQL** (`ExecuteSql…`, `FromSql…`, `SqlQuery…`) in storage that serves non-EF
-   callers, command receipts included. Due intents, contribution sets and recurrence serve only
-   EF callers and keep theirs.
+   callers, command receipts and recurrence included.
 6. **Database time from the database**: `clock_timestamp()` on PostgreSQL,
    `SYSDATETIMEOFFSET()` on SQL Server, and on SQLite the host clock as integer Unix
    milliseconds, which SQLite keeps constant within one statement step.
@@ -503,8 +503,9 @@ the same path with plain SqlClient and names Dapper for the business write. Only
 and tested Dapper sample ([`samples/Dapper`](../../src/Gloaming.Messaging/samples/Dapper/Billing.cs))
 is PostgreSQL-only.
 
-Out, each waiting for its own decision: row security on SQL Server, and due intents,
-contribution sets and recurrence on SQL Server, on SQLite and without EF. The event feed follows
+Due intents, contribution sets and recurrence are in scope on PostgreSQL, with and without EF.
+SQLite follows before 0.4.0, as the second database that proves their contracts, and SQL Server after
+it. Row security stays PostgreSQL-only. The event feed follows
 [0028](0028-committed-feed-and-projection-generations.md): an EF-free package on PostgreSQL and
 on SQLite, and none on SQL Server.
 
@@ -554,11 +555,10 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   that transaction. Retention returns provisional counts; only the caller's commit makes deletion
   durable.
 - The caller owns the inbox step's transaction, as the
-  [design guide](../design.md#operation-and-transaction-ownership) and
-  [0010](0010-durable-inbox.md) state. Outbox and inbox rows, command receipts and the outgoing
-  rows of due intents, contributions and workflows are not staged participants of
-  [0047](0047-shared-staged-participation.md); due intents, contributions, recurrence, Workflows
-  and audit stay in staged participation.
+  [design guide](../design.md#operation-and-transaction-ownership) and [0010](0010-durable-inbox.md)
+  state. Outbox, inbox, due-intent, contribution and recurrence rows, command receipts and the
+  outgoing rows of workflows are not staged participants of
+  [0047](0047-shared-staged-participation.md); Workflows and audit stay in staged participation.
 - An EF consumer awaits `EnqueueAsync` on its context's transaction, registers the Hosting
   connection source, names the table identity in the database package's registration, and
   expects `FailureRecorded`, not an exception, for an accounted publication failure; that

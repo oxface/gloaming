@@ -1,9 +1,9 @@
-# PostgreSQL outbox and inbox storage
+# PostgreSQL messaging storage
 
-PostgreSQL storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
+PostgreSQL storage for the [Messaging roles](../Gloaming.Messaging/README.md#role-contracts)
 over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
-intake, locked processing steps, dead letters, retention, backlog diagnostics and the tables'
-DDL. The package references `Gloaming.Messaging` and Npgsql, and no EF, transport, hosting or
+intake, locked processing steps, dead letters, retention, backlog diagnostics, due intents,
+contribution sets and the tables' DDL. The package references `Gloaming.Messaging` and Npgsql, and no EF, transport, hosting or
 business contract. Plain Npgsql, Dapper and EF callers use the same types.
 
 ```bash
@@ -13,7 +13,8 @@ dotnet add package Gloaming.Messaging.Postgres
 The shared contracts are in the guides: [outbox](../docs/outbox.md),
 [outbox recovery](../docs/outbox-recovery.md), [inbox](../docs/inbox.md),
 [inbox recovery](../docs/inbox-recovery.md), retention ([outbox](../docs/outbox-retention.md),
-[inbox](../docs/inbox-retention.md)), [backlog](../docs/outbox-observability.md) and
+[inbox](../docs/inbox-retention.md)), [backlog](../docs/outbox-observability.md),
+[due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md) and
 [observability](../docs/observability.md). This page covers PostgreSQL setup and what is
 specific to PostgreSQL. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
@@ -22,7 +23,7 @@ optional [hosting package](../Gloaming.Messaging.Hosting/README.md).
 
 ## Tables
 
-A `StorageTable(schema, name)` from `Gloaming.Messaging` names one outbox or inbox table. Each
+A `StorageTable(schema, name)` from `Gloaming.Messaging` names one table. Each
 module owns its tables, schema and table names; modules can use separate schemas. The package
 neither supplies nor consults EF mappings. Consumers can map selected columns for their own
 read models or policy deployment; the native operations do not apply EF query filters.
@@ -40,6 +41,13 @@ Console.WriteLine("CREATE SCHEMA IF NOT EXISTS billing;");
 Console.WriteLine(PostgresMessagingSchema.CreateOutboxTableSql(new StorageTable("billing", "outbox")));
 Console.WriteLine(PostgresMessagingSchema.CreateInboxTableSql(new StorageTable("billing", "inbox")));
 ```
+
+`CreateDueIntentTableSql(table)` and `CreateContributionTablesSql(sets, contributions)` return the
+DDL of the optional [due-intent](../docs/due-intents.md) and
+[contribution-set](../docs/contributions.md) tables the same way. The due-intent table has a partial
+index over pending occurrences in release order, and a unique message ID. Contributions reference
+their set. All four tables of a module belong in one database, because the operations write them in
+one transaction.
 
 The schema must exist before the table statements run. In an EF migration, call
 `migrationBuilder.EnsureSchema("billing")` first, then pass the generated table DDL as a string
@@ -80,6 +88,9 @@ name the same quoted identifiers.
 | `PostgresOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `PostgresInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
+| `PostgresDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresOutboxRetention.DeleteCompletedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -242,6 +253,8 @@ runs the same behaviour suite through a context.
 | `AddPostgresInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddPostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddPostgresContributionSets<TStore>(sets, contributions, maximumPayloadBytes, maximumExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 
 The registrations resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state.
@@ -277,6 +290,14 @@ ends. The handler, like an outbox publisher, receives the payload as JSONB rende
 the whitespace that rendering adds
 ([payload size across a hop](../Gloaming.Messaging/README.md#payload-size-across-a-hop)).
 
+## Due intents and contribution sets
+
+Release is one statement: a `FOR UPDATE SKIP LOCKED` selection from the pending index, the `UPDATE`
+that marks the rows released and the `INSERT … SELECT` that copies their envelopes into the outbox
+table. The payload stays JSONB throughout. Suppression, adding a contribution and timing out a set
+lock their rows with `FOR UPDATE` and wait for a holder; cancelling the token ends the wait. Staging
+and registration are plain inserts.
+
 ## Tenancy and row security
 
 The optional `tenant_key` column holds the envelope's TenantKey. Storage does not consult
@@ -288,3 +309,18 @@ deployed from its model can map the tenant column read-only and exclude it from 
 the Sales [reply lane](../../../samples/Wholesale/modules/Sales/Sales/SalesReservationReplyDatabase.cs)
 does. Intake, processing and dead-letter reads under row security need the delivery visible to
 the login; a hidden retained key makes intake throw `DBConcurrencyException`.
+
+Under
+[`UseRls`](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+the tenant is fixed before the processing step reads a delivery: the interceptor takes the scope's
+tenant when EF begins the transaction and sets it for that transaction. The step then sees one
+tenant's deliveries, and `NoWork` means that this tenant has none. The tenant can't come from the
+delivery, because its row is hidden until the tenant is set.
+
+A processor that serves several tenants therefore loops over the tenants it admits. For each one it
+creates a scope, initializes that tenant, and runs steps, each in its own transaction, until
+`NoWork`. In Wholesale, the
+[deadline worker](../../../samples/Wholesale/Worker/Broker/WorkflowPollingWorkers.cs) loops over the
+admitted Organizations with one scope each, and the
+[reply processor](../../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md) under row security
+serves one Organization per process instead.

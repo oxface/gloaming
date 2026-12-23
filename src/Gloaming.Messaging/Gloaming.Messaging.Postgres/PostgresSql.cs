@@ -21,6 +21,23 @@ internal static class PostgresSql
         return builder.QuoteIdentifier(table.Schema) + "." + builder.QuoteIdentifier(table.Name);
     }
 
+    // The two tables of one capability, which must differ.
+    internal static (string Sets, string Contributions) QuotePair(
+        StorageTable sets,
+        StorageTable contributions
+    )
+    {
+        string quotedSets = Quote(sets);
+        string quotedContributions = Quote(contributions);
+        if (quotedSets == quotedContributions)
+            throw new ArgumentException(
+                "Use different tables for contribution sets and contributions.",
+                nameof(contributions)
+            );
+
+        return (quotedSets, quotedContributions);
+    }
+
     private static void Identifier(string identifier, string paramName)
     {
         if (Encoding.UTF8.GetByteCount(identifier) > 63)
@@ -72,7 +89,7 @@ internal static class PostgresSql
             );
     }
 
-    // Null binds SQL NULL typed as text; callers pass null only for optional text values.
+    // Null binds SQL NULL typed as text; SQL casts any other optional value.
     internal static void Parameter(DbCommand command, string name, object? value)
     {
         var parameter = command.CreateParameter();
@@ -82,6 +99,21 @@ internal static class PostgresSql
             parameter.DbType = DbType.String;
 
         command.Parameters.Add(parameter);
+    }
+
+    // Binds the ten envelope columns of a row that stores an outgoing message.
+    internal static void EnvelopeParameters(DbCommand command, OutgoingMessage message)
+    {
+        Parameter(command, "id", message.MessageId);
+        Parameter(command, "route", message.RouteKey);
+        Parameter(command, "name", message.MessageName);
+        Parameter(command, "schema", message.SchemaVersion);
+        Parameter(command, "payload", message.Payload.GetRawText());
+        Parameter(command, "tenant", message.TenantKey);
+        Parameter(command, "correlation", message.CorrelationId);
+        Parameter(command, "causation", message.CausationId);
+        Parameter(command, "traceParent", message.TraceParent);
+        Parameter(command, "traceState", message.TraceState);
     }
 
     // Binds @code, @deadLetter and @delay for a role's accounting UPDATE.

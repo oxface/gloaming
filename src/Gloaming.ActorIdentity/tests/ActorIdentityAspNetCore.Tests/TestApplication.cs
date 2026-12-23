@@ -158,19 +158,12 @@ internal static class TestApplication
                 catch (OperationCanceledException)
                     when (context.RequestAborted.IsCancellationRequested)
                 {
-                    bool published;
-                    try
-                    {
-                        _ = context
-                            .RequestServices.GetRequiredService<IActorContextAccessor>()
-                            .Current;
-                        published = true;
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        published = false;
-                    }
-                    observations.CancellationObserved.TrySetResult(published);
+                    observations.CancellationObserved.TrySetResult(IsPublished(context));
+                    throw;
+                }
+                catch (Exception)
+                {
+                    observations.FailurePublished = IsPublished(context);
                     throw;
                 }
             }
@@ -251,6 +244,19 @@ internal static class TestApplication
         }
     }
 
+    private static bool IsPublished(HttpContext context)
+    {
+        try
+        {
+            _ = context.RequestServices.GetRequiredService<IActorContextAccessor>().Current;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     internal static HttpRequestMessage Request(WebApplication app, string path, string subject)
     {
         var options = app
@@ -282,6 +288,10 @@ internal sealed class RequestObservations
     internal ConcurrentDictionary<string, int> MappingCalls { get; } = new();
     internal ConcurrentDictionary<string, int> EndpointCalls { get; } = new();
     internal ConcurrentQueue<(string? Subject, string Actor)> AuthorizationActors { get; } = new();
+    internal Func<HttpContext, CancellationToken, ValueTask<ActorContext?>>? Resolve { get; init; }
+
+    // Null until the host sees a failure, so an unobserved failure cannot pass as unpublished.
+    internal bool? FailurePublished { get; set; }
     internal TaskCompletionSource ResolverEntered { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource<bool> CancellationObserved { get; } =
@@ -308,6 +318,9 @@ internal sealed class FixtureResolver(RequestObservations observations) : IHttpA
         observations.MappingCalls.AddOrUpdate(httpContext.Request.Path.Value!, 1, (_, count) =>
             count + 1
         );
+        if (observations.Resolve is not null)
+            return await observations.Resolve(httpContext, cancellationToken);
+
         if (httpContext.User.FindFirst("sub")?.Value == "deferred")
         {
             observations.ResolverEntered.TrySetResult();

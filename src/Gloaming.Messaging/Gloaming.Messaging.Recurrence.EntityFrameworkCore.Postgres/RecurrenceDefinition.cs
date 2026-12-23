@@ -20,11 +20,12 @@ public sealed class MissedOccurrences
     /// <summary>Emit only the latest unplanned occurrence through a captured cutoff, after bounded forward scanning completes.</summary>
     public static MissedOccurrences Coalesce { get; } = new(2, 2);
 
-    /// <summary>Emit earliest unplanned elapsed occurrences in batches of at most 1..100, including any newly armed future occurrence.</summary>
+    /// <summary>Emit earliest unplanned elapsed occurrences in batches of at most <paramref name="maximum"/>, including any newly armed future occurrence.</summary>
+    /// <param name="maximum">The most occurrences one planning call stages, at least 1.</param>
+    /// <returns>The policy.</returns>
     public static MissedOccurrences CatchUp(int maximum)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximum, 100);
 
         return new(3, maximum);
     }

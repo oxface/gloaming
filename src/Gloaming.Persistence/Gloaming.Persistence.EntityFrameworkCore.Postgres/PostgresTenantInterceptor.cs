@@ -402,7 +402,6 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
     )
     {
         RequireTransaction(context, connection, transaction);
-        RequireResetOnClose(connection);
         string tenant = Tenant;
 
         // A session this interceptor initialized for the same tenant is the only accepted
@@ -483,7 +482,6 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
 
         RequireTransaction(context, connection, transaction);
-        RequireResetOnClose(connection);
         return lifetime;
     }
 
@@ -602,9 +600,11 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
             );
     }
 
-    // This runs on every begin and, in connection scope, on every EF open, so the last
-    // connection string that passed is remembered for the operation scope instead of being
-    // parsed each time; any other string is parsed and checked again.
+    // Only a session value outlives the lease, so only session setup needs the reset. A
+    // transaction-local value ends with its transaction, and Npgsql rolls back an open
+    // transaction on close whether or not it resets the session. This runs on every EF open in
+    // connection scope, so the last connection string that passed is remembered for the
+    // operation scope instead of being parsed each time; any other string is checked again.
     private void RequireResetOnClose(DbConnection connection)
     {
         string connectionString = connection.ConnectionString;

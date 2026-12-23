@@ -1,20 +1,4 @@
 <Project>
-  <Target
-    Name="CanonicalGloamingSourceRepository"
-    AfterTargets="InitializeSourceControlInformationFromSourceControlManager"
-    Condition="'$(IsGloamingPackage)' == 'true'"
-  >
-    <PropertyGroup>
-      <ScmRepositoryUrl>$(RepositoryUrl)</ScmRepositoryUrl>
-    </PropertyGroup>
-    <ItemGroup>
-      <SourceRoot
-        Update="@(SourceRoot)"
-        Condition="'%(SourceRoot.SourceControl)' == 'git' and '%(SourceRoot.NestedRoot)' == ''"
-        RepositoryUrl="$(RepositoryUrl)"
-      />
-    </ItemGroup>
-  </Target>
   <!-- NuGet search and package pages show this metadata; a missing value would publish the SDK's
        generic "Package Description" or no tags. Checked on every build so CI rejects it early. -->
   <Target
@@ -27,7 +11,9 @@
       Text="$(MSBuildProjectFile) must set a capability-specific Description and PackageTags."
     />
   </Target>
-  <!-- Repository-only pack preparation; this task is not included in consumer packages. -->
+  <!-- nuget.org does not resolve a README's relative links, so the packed copy prefixes each with the
+       README's directory on GitHub at this version's release tag. A task, not WriteLinesToFile:
+       outside Windows, MSBuild turns the backslashes of an item line into slashes. -->
   <UsingTask
     TaskName="RenderGloamingPackageReadme"
     TaskFactory="RoslynCodeTaskFactory"
@@ -35,65 +21,18 @@
     Condition="'$(IsGloamingPackage)' == 'true'"
   >
     <ParameterGroup>
-      <SourceFile ParameterType="System.String" Required="true" />
-      <RepositoryRoot ParameterType="System.String" Required="true" />
-      <RepositoryUrl ParameterType="System.String" Required="true" />
-      <DestinationFile ParameterType="System.String" Required="true" />
-      <RepositoryRef ParameterType="System.String" Required="false" />
+      <SourceFile Required="true" />
+      <LinkBase Required="true" />
+      <DestinationFile Required="true" />
     </ParameterGroup>
     <Task>
-      <Using Namespace="System" />
-      <Using Namespace="System.IO" />
-      <Using Namespace="System.Linq" />
-      <Using Namespace="System.Text" />
       <Using Namespace="System.Text.RegularExpressions" />
+      <!-- Matches a link target that has no scheme and is not an anchor. -->
       <Code Type="Fragment" Language="cs">
         <![CDATA[
-        try
-        {
-            string root = Path.GetFullPath(RepositoryRoot);
-            string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-            StringComparison comparison = Path.DirectorySeparatorChar == '\\'
-                ? StringComparison.OrdinalIgnoreCase
-                : StringComparison.Ordinal;
-            string source = Path.GetFullPath(SourceFile);
-            string rendered = Regex.Replace(
-                File.ReadAllText(source),
-                @"\]\(([^\s)]+)\)",
-                match =>
-                {
-                    string target = match.Groups[1].Value;
-                    if (Regex.IsMatch(target, @"^(?:[a-z][a-z0-9+.-]*:|#|//)", RegexOptions.IgnoreCase))
-                        return match.Value;
-
-                    int anchor = target.IndexOf('#');
-                    string path = anchor < 0 ? target : target.Substring(0, anchor);
-                    string fragment = anchor < 0 ? "" : target.Substring(anchor);
-                    path = Uri.UnescapeDataString(path).Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
-                    if (path.Length == 0 || Path.IsPathRooted(path))
-                        throw new InvalidOperationException("Unsupported README link: " + source + " -> " + target);
-
-                    string destination = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source), path)).TrimEnd(Path.DirectorySeparatorChar);
-                    if (!destination.StartsWith(rootPrefix, comparison) && !string.Equals(destination, root, comparison))
-                        throw new InvalidOperationException("README link escapes repository: " + source + " -> " + target);
-
-                    if (!File.Exists(destination) && !Directory.Exists(destination))
-                        throw new InvalidOperationException("Broken README link: " + source + " -> " + target);
-
-                    string relative = string.Equals(destination, root, comparison) ? "" : destination.Substring(rootPrefix.Length);
-                    string encoded = string.Join("/", relative.Split(Path.DirectorySeparatorChar).Select(segment => Uri.EscapeDataString(segment)));
-                    return "](" + RepositoryUrl.TrimEnd('/') + "/blob/" + (string.IsNullOrWhiteSpace(RepositoryRef) ? "main" : Uri.EscapeDataString(RepositoryRef)) + "/" + encoded + fragment + ")";
-                });
-            Directory.CreateDirectory(Path.GetDirectoryName(DestinationFile));
-            if (!File.Exists(DestinationFile) || File.ReadAllText(DestinationFile) != rendered)
-                File.WriteAllText(DestinationFile, rendered, new UTF8Encoding(false));
-        }
-        catch (Exception exception)
-        {
-            Log.LogErrorFromException(exception);
-            return false;
-        }
-      ]]>
+        File.WriteAllText(DestinationFile, Regex.Replace(File.ReadAllText(SourceFile),
+            @"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#|//)(?=[^\s)]+\))", "](" + LinkBase));
+        ]]>
       </Code>
     </Task>
   </UsingTask>
@@ -105,12 +44,12 @@
   >
     <PropertyGroup>
       <_GloamingPackageReadme>$(IntermediateOutputPath)package/README.md</_GloamingPackageReadme>
+      <_GloamingReadmeDirectory>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)../', '$([System.IO.Path]::GetDirectoryName('$(PackageReadmeSource)'))').Replace('\', '/'))</_GloamingReadmeDirectory>
     </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)package" />
     <RenderGloamingPackageReadme
       SourceFile="$(PackageReadmeSource)"
-      RepositoryRoot="$(MSBuildThisFileDirectory).."
-      RepositoryUrl="$(RepositoryUrl)"
-      RepositoryRef="$(GloamingReadmeRef)"
+      LinkBase="$(RepositoryUrl)/blob/$(GloamingReadmeRef)/$(_GloamingReadmeDirectory)/"
       DestinationFile="$(_GloamingPackageReadme)"
     />
     <ItemGroup>

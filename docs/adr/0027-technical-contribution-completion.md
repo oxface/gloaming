@@ -6,44 +6,50 @@ Date: 2026-10-24. Status: Implemented.
 
 Independent replies need retained named content, duplicate comparison and one terminal technical
 outcome across concurrent arrivals and timeout. Consumers own participant and quorum choices,
-authorization, business approval and relevance. The owner selected these technical mechanics; the
-single-pending-request continuation runner ([0014](0014-bounded-durable-continuations.md)) remains
-independently usable.
+authorization, business approval and relevance. These mechanics are the same for every consumer, so
+the library owns them. The single-pending-request continuation runner
+([0014](0014-bounded-durable-continuations.md)) remains independently usable.
 
 ## Decision
 
-Contribution sets live in `Gloaming.Messaging.EntityFrameworkCore.Postgres` beside due intents and,
-like them, run on PostgreSQL through EF only ([0050](0050-messaging-storage-seam.md)). An immutable
+The contract, `IContributionSets<TStore>`, and the `ContributionSets<TStore>` base with the shared
+sequence live in `Gloaming.Messaging`. A database package derives the sealed store that issues the
+SQL ([0050](0050-messaging-storage-seam.md)). PostgreSQL has one today,
+`PostgresContributionSets<TStore>` in `Gloaming.Messaging.Postgres`; it needs no EF. SQLite follows
+before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). An immutable
 complete work generation retains explicit expected contributor identities, a consumer-selected
 required distinct count and original completion and optional timeout envelopes. Native row locks
-serialize cooperating arrivals and timeout. The selected count stages one completion notice; an
+serialize cooperating arrivals and timeout. The selected count enqueues one completion notice; an
 eligible explicit timeout may win first. A technical count is not a weighted, permission or
 approval policy engine.
 
-Caller-owned native ReadCommitted save and commit retain head progress, immutable content and one
-terminal outbox notice atomically; the notice is inserted through the module's outbox at once on
-the context's transaction. Optional timeout composes finite intents
-([0024](0024-finite-due-intent-handoff.md)), with pending signal suppression and receiver relevance
-checks for already released work. No worker, clock or generic workflow graph is added. The save
-guards catch suppressed, detached, prematurely accepted and savepoint-reverted participants through
-[staged participation](0047-shared-staged-participation.md).
+Every operation writes at once on the caller's transaction and never commits, so progress, content
+and the one terminal notice commit together; there is no save guard. The set reaches its notices
+through the module's `IOutbox<TStore>` and its timeout signal through `IDueIntents<TStore>`
+([0024](0024-finite-due-intent-handoff.md)), on the same transaction. The notice goes first, so an
+outbox that refuses its size leaves nothing written. A signal another writer deleted is found only
+after that, so the closing call throws `InvalidDataException` with the notice in the transaction,
+and the caller rolls back. Receivers check the relevance of an already
+released signal. No worker, clock or generic workflow graph is added. On PostgreSQL adding and
+timing out need ReadCommitted; registration only inserts and accepts any isolation level.
 
-The roster and original terminal envelopes are stored as versioned JSONB, so registration validates
-their native representation. Contributions retain an opaque name, version and JSONB payload.
+The roster and original terminal envelopes are stored as versioned JSONB, and registration admits
+them before it writes. Contributions retain an opaque name, version and JSONB payload.
 Producer payloads and templates pass [durable JSON admission](0034-durable-json-admission.md) before
 they are accepted, so JSONB's collapse of repeated property names cannot make an exact retry
 conflict or invalidate genuine stored evidence.
 
-A generation is outside the inbox, outbox and due-intent recovery for unreadable rows: each
-operation acts on one generation the caller selects, and no intake, publication or release loop
-passes over generations, so an unreadable row stalls only its own generation. Add and timeout
-rebuild the retained definition under the generation lock, and Add also rebuilds every retained
-contribution; one they cannot rebuild throws `InvalidDataException`, with any decoder or constructor
-error as its inner exception, before anything is staged. Timeout reads no contributions, so it still
-closes a generation with an unreadable contribution when due. No operation closes a generation
-without its definition. While its timeout signal is pending it can be suppressed by its finite key;
-once released, the signal fails at its receiver under that inbox's failure policy. Repairing or
-removing such a row is consumer SQL.
+A generation is outside the inbox and outbox recovery for unreadable rows: each operation acts on
+one generation the caller selects, and no intake, publication or release loop passes over
+generations, so an unreadable row stalls only its own generation. Add and timeout rebuild the
+retained definition under the generation lock. Add also rebuilds the contributor's own earlier
+contribution, to compare a repeat, and counts the others without reading them, so its cost does not
+grow with their content. What they cannot rebuild throws `InvalidDataException`, with any decoder or
+constructor error as its inner exception, before anything is written. Timeout reads no
+contributions, so it still closes a generation with an unreadable contribution when due. No
+operation closes a generation without its definition. While its timeout signal is pending it can be
+suppressed by its finite key; once released, the signal fails at its receiver under that inbox's
+failure policy. Repairing or removing such a row is consumer SQL.
 
 Consumers keep current-generation source locks, admission, threshold meaning, content readers,
 business acceptance, schema and grants, rollout and evidence retention. Retain original keys and

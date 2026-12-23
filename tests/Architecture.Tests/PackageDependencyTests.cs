@@ -100,7 +100,7 @@ public sealed class PackageDependencyTests
             packages: [EfRelational]
         ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
-        // PostgreSQL outbox and inbox storage over the caller's ADO.NET transaction (ADR 0050).
+        // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Declares(
             projects: ["Gloaming.Messaging"],
             packages: ["Npgsql"]
@@ -109,21 +109,14 @@ public sealed class PackageDependencyTests
         // the driver.
         ["Gloaming.Messaging.Sqlite"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
-        ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging.EntityFrameworkCore"],
-            packages: [NpgsqlEf]
-        ),
         ["Gloaming.Messaging.RabbitMQ"] = Declares(
             projects: ["Gloaming.Messaging"],
             packages: ["RabbitMQ.Client"]
         ),
+        // PostgreSQL recurrence over the caller's ADO.NET transaction. The EF in its name goes with issue #404.
         ["Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres"] = Declares(
-            projects:
-            [
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.Messaging.EntityFrameworkCore.Postgres",
-            ],
-            packages: ["Cronos"]
+            projects: ["Gloaming.Messaging"],
+            packages: ["Cronos", "Npgsql"]
         ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Declares(
             projects:
@@ -219,7 +212,7 @@ public sealed class PackageDependencyTests
             prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
         ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
-            packages: ["Gloaming.Messaging.EntityFrameworkCore.Postgres"]
+            packages: ["Gloaming.Messaging.Postgres"]
         ),
         // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
         ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
@@ -241,6 +234,8 @@ public sealed class PackageDependencyTests
     {
         // Several library packages share this one, so it stays a runtime-only leaf.
         ["Gloaming.Json"] = [],
+        // Domain models record pending events without any infrastructure.
+        ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
@@ -267,7 +262,7 @@ public sealed class PackageDependencyTests
     ];
 
     // A vendor's code lives in a package named for the vendor; every other package is neutral.
-    private static readonly string[] VendorPackageSuffixes =
+    internal static readonly string[] VendorPackageSuffixes =
     [
         ".Postgres",
         ".SqlServer",
@@ -276,7 +271,7 @@ public sealed class PackageDependencyTests
     ];
 
     // Database drivers, EF providers and broker clients, by package and assembly name prefix.
-    private static readonly string[] VendorDependencyPrefixes =
+    internal static readonly string[] VendorDependencyPrefixes =
     [
         "Npgsql",
         "Microsoft.Data.SqlClient",

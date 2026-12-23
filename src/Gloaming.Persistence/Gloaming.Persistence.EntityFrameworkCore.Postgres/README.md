@@ -17,7 +17,7 @@ and rejected alternatives behind this contract.
 | [Transaction-local context](#existing-operation-owner-begins-the-transaction) | Default: `RlsScope.Transaction` | The operation owner begins a transaction around the work | Every command on a selected context, reads included, needs that transaction |
 | [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
 | [Same-tenant adoption](#same-tenant-adoption) | `Database.UseTransaction` on a `UseRls` context | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
-| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync` | After every migration, as the migration authority | Policies are not in migration scripts; a migration that retypes or drops a policy column drops its policy first |
+| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
 | [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
 
@@ -177,6 +177,14 @@ Gloaming ships no manual setup call. A consumer that sets the tenant itself runs
 parameterized `pg_catalog.set_config(setting, tenant, true)` on its own transaction, without
 this interceptor's baseline refusal, pool-mode checks or command guard.
 
+In transaction scope a connection string with `No Reset On Close=true` works. The tenant value
+ends with its transaction, and Npgsql rolls back a transaction that is still open when the
+connection closes, with or without the reset. What the reset would also clear is what your own
+SQL leaves on the session, such as a role, a search path or a temporary table: the next lease of
+that connection, for any tenant, then finds it. If your SQL left a value in the tenant setting
+itself, the next selected context fails its setup, but an unselected context or a direct ADO.NET
+command would run under that value.
+
 ## Opt-in connection scope
 
 A context type whose reads run outside a transaction can opt in at registration:
@@ -218,8 +226,10 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Ambient transactions and `NoResetOnClose` stay rejected; an ambient transaction or an unsafe
-  pool mode fails at the open. A System.Transactions transaction enlisted with
+- `No Reset On Close` is refused when EF opens the connection. A transaction on a connection the
+  caller opened sets only a transaction-local value and accepts it.
+- Ambient transactions stay rejected; one that is current when EF opens the connection fails the
+  open. A System.Transactions transaction enlisted with
   `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands on the
   initialized connection are rejected. Adopted transactions follow
   [same-tenant adoption](#same-tenant-adoption).
@@ -289,7 +299,7 @@ Rejected, with the transaction left untouched:
   initialized for the same tenant: it carries the tenant, but Gloaming didn't see it begin;
 - an owner transaction that was committed, rolled back or disposed, or whose commit or rollback
   failed;
-- ambient transactions and `NoResetOnClose`.
+- ambient transactions.
 
 The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
 adopting context's commit and rollback are always rejected, before any SQL and without ending
@@ -375,6 +385,21 @@ column's index stays usable, and omit `COLLATE`, which PostgreSQL rejects on `uu
 USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
 ```
 
+For a `text` or `character varying` column, PostgreSQL can use an index for the policy only when
+that index has the `C` collation. An index with any other collation, the database default
+included, serves the ownership filter's comparison but not the policy's. Queries without that
+filter (policy-only tables, raw SQL, `IgnoreQueryFilters`) then read every tenant's rows to find
+their own, unless another condition narrows them. Give the collation to the column, for every
+index and key on it, or to one index:
+
+```csharp
+notes.Property(row => row.Partition).UseCollation("C");
+history.HasIndex(row => row.TenantKey).UseCollation("C");
+```
+
+Changing the collation of a deployed policy column is a retype, which
+[drops the policy first](#deploy-policies-apply-then-verify).
+
 A missing or empty setting denies every row and rejects writes. A tenant that is not a `Guid`
 fails the cast on the first protected statement, which aborts the transaction.
 
@@ -407,10 +432,41 @@ must be a table without RLS.
 `WithRls` and `WithRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
 interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
 
+**Deploy the script with your own tooling.** `GenerateApplyScript` returns the SQL that
+`ApplyAsync` executes, the same text, from the context's model and without a connection. Review
+it, keep it in your repository and run it instead of `ApplyAsync`:
+
+```csharp
+string script = TenantRowSecurityInventory.GenerateApplyScript(notesContext);
+await File.WriteAllTextAsync("policies.sql", script, cancellationToken);
+```
+
+```bash
+psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_DATABASE"
+```
+
+- Run it in one transaction; it contains no `BEGIN` or `COMMIT`. Statement by statement, a
+  table that already had its policy has none between `DROP POLICY` and `CREATE POLICY`, and stays
+  that way when a statement in between fails. Its rows are then hidden from everyone under row
+  security, not exposed.
+- Run it as the owner of the tables; PostgreSQL refuses it for a login that isn't one. Which
+  owner or superuser runs it doesn't change what the policies protect: a policy has no owner of
+  its own, applies `TO PUBLIC` and, with `FORCE`, covers the table's owner too. But an owner can
+  remove policies and row security, so don't make the runtime login an owner in order to run the
+  script. The [verifier](#verify-the-deployment) refuses such a login.
+- Don't call `GenerateApplyScript` inside a migration. It renders the model of the code that runs
+  it, so replaying old migrations on a fresh database would name tables that don't exist yet. Put
+  the generated text in `migrationBuilder.Sql`, and generate it again in a new migration when the
+  selected tables, their policy columns, the setting or the exempt roles change.
+- A table that the model maps without a schema is unqualified in the script and resolves in the
+  search path of the session that runs it.
+- Run the verifier afterwards, as after `ApplyAsync`. It compares the policies exactly, so a
+  policy you edited fails it.
+
 **What deploying from the model costs:**
 
-- Policies are not in migration scripts. A script from `dotnet ef migrations script` creates the
-  tables but not their policies; the SQL above shows what `ApplyAsync` creates.
+- `dotnet ef` doesn't write policies into migrations. A script from `dotnet ef migrations script`
+  creates the tables but not their policies, unless you added the script above to a migration.
 - A table that a migration creates has no RLS until `ApplyAsync` runs, so data that migration
   seeds is written without a policy. A table that already has its policies keeps them while
   `ApplyAsync` replaces them in its transaction.
@@ -479,8 +535,9 @@ pg_catalog`, so non-built-in functions, operators and collations stay qualified.
 expressions must match exactly for both clauses. The verifier also checks policy catalog
 dependencies for unexpected operators, including operators the rendered expression doesn't
 show. Unqualified tables resolve in the runtime connection's original search path. Use the same
-database, login and search path that the application uses; a connection string with
-`No Reset On Close` is refused.
+database, login and search path that the application uses. The verifier doesn't know the
+[scope](#opt-in-connection-scope), so it accepts a connection string with `No Reset On Close`,
+which connection scope refuses when EF opens a connection.
 
 Verify against a writable endpoint, not a hot standby: the probe requires a read-write
 transaction even though it only creates temporary objects and rolls them back. The restricted
@@ -667,7 +724,7 @@ Consumer obligations:
   or guards commands, and Gloaming doesn't detect the omission. Under the deployed policies the
   restricted login then reads no rows, the database refuses its inserts, and its updates and
   deletes match no row. A login that bypasses row security isn't protected by it at all.
-- Use scoped DbContext options built with the operation's provider, and ordinary
+- Use scoped DbContext options built with the operation's provider and, in connection scope,
   reset-enabled Npgsql.
 - Direct ADO.NET commands are not intercepted: use the initialized native transaction or
   connection and do not alter its setting or lifetime behind EF.

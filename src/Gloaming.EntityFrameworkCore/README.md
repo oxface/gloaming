@@ -140,9 +140,6 @@ run. The save coordinator reads the model's declarations once per model and cach
 `RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
 refuse work its context's model doesn't select.
 
-Messaging's due-intent, recurrence and contribution registration helpers select their dependencies
-as separate bindings. Each selected protocol validates once per save.
-
 This is a two-phase save coordinator. Validators inspect completed candidates and should not introduce
 new domain decisions. External context overrides/events/interceptors retain their native order.
 Gloaming cannot reorder them. Earlier suppression is rejected for required capabilities; later
@@ -167,8 +164,7 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's due intents, contribution sets, recurrence and workflows use it; audit uses its
-transaction check and direct stored reads. Applications
+Messaging's workflows use it; audit uses its transaction check and direct stored reads. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -315,11 +311,9 @@ the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitte
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging and Auditing capability suites.
-`StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Messaging (due intents, contributions
-and recurrence between them), Workflows and Auditing suites prove the transaction check against
-natively committed, rolled-back and disposed Npgsql transactions. Due intents, contributions and
-recurrence share the `NativeReadCommitted` rule, so each of the three Messaging capabilities proves
-one ending.
+`StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Workflows and Auditing suites prove the
+transaction check against natively committed, rolled-back and disposed Npgsql transactions. No
+Gloaming capability requires `NativeReadCommitted` today.
 
 ## Boundaries
 

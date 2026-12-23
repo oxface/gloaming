@@ -1,3 +1,4 @@
+using System.Data;
 using System.Data.Common;
 using System.Transactions;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -79,6 +80,101 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
         }
+    }
+
+    // The operations of two tenants stay open side by side and take turns on one backend, as
+    // requests on a pool do. Every turn reads and writes past the EF filter and without the save
+    // guard, so only the tenant setting and the policy keep the rows apart.
+    [Theory]
+    [InlineData(RlsScope.Transaction)]
+    [InlineData(RlsScope.TransactionOrConnection)]
+    public async Task InterleavedOperations_OfTwoTenantsOnOnePool_ReadAndWriteOnlyTheirOwnRows(
+        RlsScope scope
+    )
+    {
+        const int Turns = 3;
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var alpha = new Operation(
+            proof.Runtime,
+            ProofDatabase.Alpha,
+            validateWrites: false,
+            scope: scope
+        );
+        await using var beta = new Operation(
+            proof.Runtime,
+            ProofDatabase.Beta,
+            validateWrites: false,
+            scope: scope
+        );
+        var backends = new HashSet<int>();
+        for (int turn = 1; turn <= Turns; turn++)
+        {
+            foreach (
+                var (operation, partition) in new[]
+                {
+                    (alpha, ProofDatabase.Alpha),
+                    (beta, ProofDatabase.Beta),
+                }
+            )
+            {
+                var database = operation.Database;
+                var rows = database.Notes.IgnoreQueryFilters();
+
+                // Connection scope reads and updates in bulk without a transaction.
+                await using (
+                    var transaction =
+                        scope == RlsScope.Transaction
+                            ? await database.Database.BeginTransactionAsync(Token)
+                            : null
+                )
+                {
+                    backends.Add(
+                        await database
+                            .Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"")
+                            .SingleAsync(Token)
+                    );
+                    Assert.Equal(
+                        Enumerable.Repeat(partition, turn),
+                        await rows.Select(row => row.Partition).ToArrayAsync(Token)
+                    );
+                    Assert.Equal(
+                        turn,
+                        await rows.ExecuteUpdateAsync(
+                            change => change.SetProperty(row => row.Body, $"{partition} {turn}"),
+                            Token
+                        )
+                    );
+                    if (transaction is not null)
+                        await transaction.CommitAsync(Token);
+                }
+
+                await using var save = await database.Database.BeginTransactionAsync(Token);
+                database.Notes.Add(new Note { Partition = partition, Body = "Added" });
+                await database.SaveChangesAsync(Token);
+                await save.CommitAsync(Token);
+            }
+        }
+
+        Assert.Single(backends);
+        Assert.Equal(
+            $"""
+            {ProofDatabase.Beta}/Added/1
+            {ProofDatabase.Beta}/{ProofDatabase.Beta} {Turns}/{Turns}
+            {ProofDatabase.Alpha}/Added/1
+            {ProofDatabase.Alpha}/{ProofDatabase.Alpha} {Turns}/{Turns}
+            """.ReplaceLineEndings("\n"),
+            await proof.AdminScalarAsync<string>(
+                """
+                SELECT string_agg(concat_ws('/', "Partition""Key", body, rows), E'\n'
+                    ORDER BY "Partition""Key" COLLATE "C", body COLLATE "C")
+                FROM (
+                    SELECT "Partition""Key", body, count(*) AS rows
+                    FROM workspace."Owned Notes" GROUP BY 1, 2
+                ) AS notes
+                """,
+                Token
+            )
+        );
     }
 
     [Theory]
@@ -462,95 +558,143 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("reset")]
     [InlineData("ambient begin")]
     [InlineData("ambient save")]
-    public async Task UnsupportedTransactionOrPoolMode_WithTransactionRlsScope_IsRejected(
-        string mode
-    )
+    public async Task AmbientTransaction_WithTransactionRlsScope_IsRejected(string mode)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
+        await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
+        var database = operation.Database;
+        if (mode == "ambient save")
         {
-            NoResetOnClose = mode == "reset",
-        };
-        try
-        {
-            await using var operation = new Operation(
-                settings.ConnectionString,
-                ProofDatabase.Alpha
-            );
-            var database = operation.Database;
-            if (mode == "ambient save")
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            database.Notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Ambient" });
+            using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
             {
-                await using var transaction = await database.Database.BeginTransactionAsync(Token);
-                database.Notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Ambient" });
-                using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-                {
-                    // The save guard refuses before EF would enlist the open connection.
-                    var save = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        database.SaveChangesAsync(Token)
-                    );
-                    Assert.Equal(
-                        "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
-                        save.Message
-                    );
-                }
-
-                Assert.Same(transaction, database.Database.CurrentTransaction);
-                Assert.Equal(1, await database.Notes.IgnoreQueryFilters().CountAsync(Token));
-                return;
+                // The save guard refuses before EF would enlist the open connection.
+                var save = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    database.SaveChangesAsync(Token)
+                );
+                Assert.Equal(
+                    "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
+                    save.Message
+                );
             }
 
-            using var ambient =
-                mode == "ambient begin"
-                    ? new TransactionScope(TransactionScopeAsyncFlowOption.Enabled)
-                    : null;
-            // Under an ambient transaction, EF refuses to begin before any interceptor runs.
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                database.Database.BeginTransactionAsync(Token)
-            );
-            Assert.Equal(
-                mode == "ambient begin"
-                    ? RelationalStrings.ConflictingAmbientTransaction
-                    : "Use reset-enabled Npgsql connections.",
-                failure.Message
-            );
-            Assert.Null(database.Database.CurrentTransaction);
+            Assert.Same(transaction, database.Database.CurrentTransaction);
+            Assert.Equal(1, await database.Notes.IgnoreQueryFilters().CountAsync(Token));
+            return;
         }
-        finally
-        {
-            using var pool = new NpgsqlConnection(settings.ConnectionString);
-            NpgsqlConnection.ClearPool(pool);
-        }
+
+        using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
+        // Under an ambient transaction, EF refuses to begin before any interceptor runs.
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database.Database.BeginTransactionAsync(Token)
+        );
+        Assert.Equal(RelationalStrings.ConflictingAmbientTransaction, failure.Message);
+        Assert.Null(database.Database.CurrentTransaction);
     }
 
     // Setup remembers the reset-on-close verdict only for the connection string that passed, so
-    // a context of the same type and operation scope on an unsafe connection is still refused.
+    // in connection scope a context of the same type and operation scope is still refused when EF
+    // opens an unsafe connection.
     [Fact]
     public async Task NoResetOnCloseConnection_AfterASafeTransactionInTheSameOperation_IsRejected()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime) { NoResetOnClose = true };
-        try
-        {
-            await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
-            await using (var safe = await operation.Notes.Database.BeginTransactionAsync(Token))
-                await safe.CommitAsync(Token);
+        await using var pool = new NoResetPool(proof);
+        await using var operation = new AdoptionOperation(
+            proof,
+            ProofDatabase.Alpha,
+            RlsScope.TransactionOrConnection
+        );
+        await using (var safe = await operation.Notes.Database.BeginTransactionAsync(Token))
+            await safe.CommitAsync(Token);
 
-            await using var connection = new NpgsqlConnection(settings.ConnectionString);
-            await using var notes = operation.Adopting<ConsumerDatabase>(connection);
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                notes.Database.BeginTransactionAsync(Token)
-            );
-            Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
-            Assert.Null(notes.Database.CurrentTransaction);
-        }
-        finally
+        await using var connection = new NpgsqlConnection(pool.Connection);
+        await using var notes = operation.Adopting<ConsumerDatabase>(connection);
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            notes.Database.BeginTransactionAsync(Token)
+        );
+        Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
+        Assert.Null(notes.Database.CurrentTransaction);
+        Assert.Equal(ConnectionState.Closed, connection.State);
+    }
+
+    // The tenant value of transaction scope ends with its transaction, and Npgsql rolls back a
+    // transaction that is still open when the connection closes. So without a reset the next
+    // lease of the same backend finds no tenant, however the first lease ended.
+    [Theory]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("left open")]
+    [InlineData("failed and left open")]
+    public async Task TenantSetting_AfterATransactionOnANoResetOnCloseConnection_IsGoneForTheNextLease(
+        string end
+    )
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var pool = new NoResetPool(proof);
+        int backend = await pool.MarkAsync(Token);
+        await using (var alpha = new Operation(pool.Connection, ProofDatabase.Alpha))
         {
-            using var pool = new NpgsqlConnection(settings.ConnectionString);
-            NpgsqlConnection.ClearPool(pool);
+            var database = alpha.Database;
+            var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(
+                ProofDatabase.Alpha,
+                (await database.Notes.IgnoreQueryFilters().SingleAsync(Token)).Partition
+            );
+            if (end.StartsWith("failed", StringComparison.Ordinal))
+                await Assert.ThrowsAsync<PostgresException>(() =>
+                    database.Database.ExecuteSqlRawAsync("SELECT 1/0", Token)
+                );
+
+            if (end == "commit")
+                await transaction.CommitAsync(Token);
+            else if (end == "rollback")
+                await transaction.RollbackAsync(Token);
         }
+
+        // Direct ADO.NET: no Gloaming setup runs, so this is what the first lease left.
+        Assert.Equal((backend, "kept", "", 0L), await pool.LeaseAsync(Token));
+
+        await using (var beta = new Operation(pool.Connection, ProofDatabase.Beta))
+        {
+            await using var next = await beta.Database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(
+                ProofDatabase.Beta,
+                (await beta.Database.Notes.IgnoreQueryFilters().SingleAsync(Token)).Partition
+            );
+        }
+
+        Assert.Equal((backend, "kept", "", 0L), await pool.LeaseAsync(Token));
+    }
+
+    // Without a reset, a session value that the consumer's own SQL left survives the lease.
+    // Transaction setup refuses it, even when it is the operation's own tenant.
+    [Theory]
+    [InlineData(ProofDatabase.Alpha)]
+    [InlineData(ProofDatabase.Beta)]
+    public async Task SessionSetting_LeftOnANoResetOnCloseConnection_FailsTransactionSetup(
+        string left
+    )
+    {
+        await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        await using var pool = new NoResetPool(proof);
+        int backend = await pool.MarkAsync(Token, left);
+        await using (var operation = new Operation(pool.Connection, ProofDatabase.Alpha))
+        {
+            var database = operation.Database;
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.Database.BeginTransactionAsync(Token)
+            );
+            Assert.Null(database.Database.CurrentTransaction);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                database.Notes.IgnoreQueryFilters().CountAsync(Token)
+            );
+        }
+
+        Assert.Equal((backend, "kept", left, 1L), await pool.LeaseAsync(Token));
     }
 
     [Fact]
@@ -699,6 +843,65 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             WasUnpublished = eventData.Context!.Database.CurrentTransaction is null;
             source.Cancel();
             return ValueTask.FromResult(result);
+        }
+    }
+
+    // One backend whose session is never reset. A marker on the session proves that no reset ran
+    // between two leases.
+    private sealed class NoResetPool(ProofDatabase proof) : IAsyncDisposable
+    {
+        internal string Connection { get; } =
+            new NpgsqlConnectionStringBuilder(proof.Runtime)
+            {
+                NoResetOnClose = true,
+            }.ConnectionString;
+
+        internal async Task<int> MarkAsync(CancellationToken token, string tenant = "")
+        {
+            await using var connection = new NpgsqlConnection(Connection);
+            await connection.OpenAsync(token);
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT pg_backend_pid(), set_config('consumer.marker', 'kept', false),
+                    set_config(@setting, @tenant, false)
+                """,
+                connection
+            );
+            command.Parameters.AddWithValue("setting", ProofDatabase.Setting);
+            command.Parameters.AddWithValue("tenant", tenant);
+            return (int)(await command.ExecuteScalarAsync(token))!;
+        }
+
+        internal async Task<(int Backend, string Marker, string Tenant, long Rows)> LeaseAsync(
+            CancellationToken token
+        )
+        {
+            await using var connection = new NpgsqlConnection(Connection);
+            await connection.OpenAsync(token);
+            await using var command = new NpgsqlCommand(
+                """
+                SELECT pg_backend_pid(), COALESCE(current_setting('consumer.marker', true), ''),
+                    COALESCE(current_setting(@setting, true), ''),
+                    (SELECT count(*) FROM workspace."Owned Notes")
+                """,
+                connection
+            );
+            command.Parameters.AddWithValue("setting", ProofDatabase.Setting);
+            await using var reader = await command.ExecuteReaderAsync(token);
+            Assert.True(await reader.ReadAsync(token));
+            return (
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetInt64(3)
+            );
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            using var connection = new NpgsqlConnection(Connection);
+            NpgsqlConnection.ClearPool(connection);
+            return ValueTask.CompletedTask;
         }
     }
 }

@@ -602,8 +602,41 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         Assert.Equal(1L, await AdminCountAsync(proof, "journal", "text", "Kept"));
     }
 
-    // An owner can't begin on an unsafe pool mode (setup rejects it), so a matching value set by
-    // the caller is never an observed lifetime; RequireResetOnClose stays as a second check.
+    // Adoption sets nothing on the session, so it needs no reset on close either.
+    [Fact]
+    public async Task OwnerTransaction_OnANoResetOnCloseConnection_IsAdopted()
+    {
+        await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
+        string runtime = new NpgsqlConnectionStringBuilder(proof.Runtime)
+        {
+            NoResetOnClose = true,
+        }.ConnectionString;
+        await using var connection = new NpgsqlConnection(runtime);
+        try
+        {
+            await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);
+            await using var notes = operation.Adopting<ConsumerDatabase>(connection);
+            await using var transaction = await notes.Database.BeginTransactionAsync(Token);
+            await using var journal = operation.Adopting<JournalDatabase>(connection);
+
+            await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), Token);
+
+            Assert.Equal(
+                ["Alpha"],
+                await journal
+                    .Entries.IgnoreQueryFilters()
+                    .Select(row => row.Text)
+                    .ToArrayAsync(Token)
+            );
+        }
+        finally
+        {
+            NpgsqlConnection.ClearPool(connection);
+        }
+    }
+
+    // A transaction that the caller began is never an observed lifetime, whatever its pool mode
+    // and although it carries the operation's tenant.
     [Theory]
     [InlineData("reset")]
     public async Task CallerBegunTransaction_OnANoResetOnCloseConnection_IsRejectedForAdoption(

@@ -93,7 +93,7 @@ own budget, `JsonAdmission.DefaultMaximumBytes` (1 MiB, 1,048,576 bytes) unless 
 | Outbox and inbox stores on PostgreSQL, SQL Server and SQLite | the `maximumPayloadBytes` argument of the store's constructor and registration |
 | `EventStore` appends | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
 | `EfAudit` staging | the `maximumDetailsBytes` constructor argument |
-| PostgreSQL due intents and contribution sets | the default |
+| Due intents and contribution sets on PostgreSQL | the `maximumPayloadBytes` argument of the store's constructor and registration |
 
 Readers of stored rows don't measure size, so lowering a budget doesn't make retained rows
 unreadable.
@@ -105,12 +105,12 @@ budget renders at most about 7.6 times as long, as a large array of `1e35` does.
 above about 134 MiB can
 therefore admit a value whose rendering passes PostgreSQL's 1 GB text limit, which fails every
 read of the row. The Gloaming PostgreSQL stores that hand a retained value on (outbox dispatch,
-inbox processing, due-intent release and contribution completion) remove the whitespace the
+inbox processing and contribution notices) remove the whitespace the
 rendering adds first ([JSONB rendering](#jsonb-rendering)), so the next store measures about what
-was admitted. Due-intent release and contribution completion enqueue into the outbox, which
-measures that text against its own budget. A release whose payload the outbox refuses leaves that
-occurrence Pending and releases the rest of its scope; a completing addition or timeout whose
-notice it refuses fails ([due intents](../Gloaming.Messaging/docs/due-intents.md)).
+was admitted. The outbox measures a contribution notice against its own budget, and a completing
+addition or timeout whose notice it refuses fails
+([contribution sets](../Gloaming.Messaging/docs/contributions.md)). Due-intent release copies the
+stored value inside the database and measures nothing.
 
 ## JSONB rendering
 
@@ -144,7 +144,8 @@ TextAdmission.Admit(producerKey, nameof(producerKey));
 ```
 
 [Message envelopes](../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission) apply it
-to producer keys, route keys, message names, tenant keys and correlation and causation IDs, and
+to producer keys, route keys, message names, tenant keys and correlation and causation IDs,
+[contribution values](../Gloaming.Messaging/docs/contributions.md) to their name, and
 [audit entries](../Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) to their
 source, action, subject, outcome, reason and tenant text. A value from a peer, such as a broker
 header, is rejected as invalid input before any SQL runs, so no later read or span carries an
@@ -200,10 +201,10 @@ inbox with the same budget and handed to its handler as text an outbox with the 
 accepts again, and that each store's registration passes a configured budget and refuses one
 that is not positive. The EventSourcing suites prove a configured events table budget on all
 three databases through appends, and refuse one byte over the default; the PostgreSQL suite
-also appends one of exactly the default. The PostgreSQL due-intent and contribution suites stage
-a payload of exactly the default and refuse one byte more, release and complete a payload one
-byte under the default through an outbox with the default budget, and leave an occurrence whose
-payload the outbox refuses Pending while the rest of its scope is released.
+also appends one of exactly the default. The scheduling suite stages a due intent
+and adds a contribution of exactly a configured budget and refuses one byte more, releases an
+occurrence longer than the releasing store's budget, and completes a set whose notice is exactly
+the outbox's budget.
 The Messaging and EventSourcing provider suites prove that inbox intake, outbox staging and event
 appends reject inadmissible payloads before writing them, and the Messaging suites that intake
 and staging reject inadmissible envelope text and round-trip text at the length bound. The audit

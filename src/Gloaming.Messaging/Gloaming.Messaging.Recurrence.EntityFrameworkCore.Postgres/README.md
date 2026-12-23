@@ -1,74 +1,69 @@
 # PostgreSQL recurring intents
 
-An optional bounded recurrence package over
-[finite due intents](../docs/due-intents.md). It concentrates calendar evaluation, retained
-generation/progress, stable occurrence identities and atomic finite-intent staging. It selects
-Cronos 0.13.0 and the [PostgreSQL due-intent package](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
-Finite scheduling remains independently usable.
-There is no worker or implicit clock, transaction, schema migration, save or commit.
+An optional bounded recurrence package over [finite due intents](../docs/due-intents.md). It
+concentrates calendar evaluation, retained generation/progress, stable occurrence identities and
+finite-intent staging in one transaction. It selects Cronos 0.13.0 and stages through the module's
+`IDueIntents<TStore>`, such as a `PostgresDueIntents<TStore>` from
+[Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.md). Finite scheduling remains
+independently usable. There is no worker or implicit clock, transaction, schema migration or commit.
 
-Import `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` for recurrence types,
-`Gloaming.Messaging.EntityFrameworkCore.Postgres` for the finite mapping and
-`Gloaming.Messaging.Postgres` for the module's outbox. The
-[save coordinator](../../Gloaming.EntityFrameworkCore/README.md) in `Gloaming.EntityFrameworkCore`
-runs its save guards; native context/migration ownership remains visible.
+The package runs SQL on the transaction the caller passes and references no EF package, although
+its name still says so. An EF caller passes `GetDbTransaction()` of its context's transaction.
 
 ## Composition
 
-The owning native context maps two independent tables and selects required save guards. The
-outbox operation does not require an EF mapping; the module's migration creates the outbox from
-the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables).
+Create the generation table from `PostgresRecurrenceSchema.CreateRecurringIntentTableSql`, copied
+into a migration you own, in the same database as the module's due-intent and outbox tables, which
+the [storage package's DDL](../Gloaming.Messaging.Postgres/README.md#tables) creates. Deploy all
+three before writers start.
 
 ```csharp
-modelBuilder.ConfigurePostgresDueIntents("maintenance");
-modelBuilder.ConfigurePostgresRecurrence("maintenance");
+var generationTable = new StorageTable("maintenance", "recurring_intents");
 
-services.AddPostgresOutbox<MaintenanceDatabase>(new StorageTable("maintenance", "outbox"));
-services.AddPostgresRecurrence<MaintenanceDatabase>();
-// On this scoped context's options:
-options.ConfigureGloamingCapabilities<MaintenanceDatabase>(serviceProvider);
+var recurrence = new PostgresRecurringIntents<Maintenance>(generationTable, dueIntents);
+
+// Or, resolved as PostgresRecurringIntents<Maintenance>:
+services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
+services.AddPostgresRecurrence<Maintenance>(generationTable);
 ```
 
-The registration also adds the finite-intent guard, and the save coordinator runs them on both
-native save paths. The registered operations resolve `IOutbox<TContext>`; a caller that
-constructs `PostgresRecurringIntents<TContext>(database, outbox)` passes it directly.
-Consumer-owned migrations deploy the fixed model and the outbox table before writers start;
-never migrate automatically at runtime.
+`Maintenance` is the module's store key, by convention its context type when it uses EF. A second
+registration for the same key throws `InvalidOperationException`.
+
+Every operation writes the generation and its occurrences at once and never commits, so both last
+or vanish with the caller's transaction, also after a rollback to a savepoint.
 
 Each generation has the complete ordinal `(ScopeKey, ScheduleId, GenerationId)` key, exact text
-definition/progress, positive bigint Revision concurrency token and integer State. Default table
-is `recurring_intents`. Keep the
-[provided table](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#provided-tables),
-with no query filters on it or the occurrences. Schema and table names are quoted PostgreSQL
-identifiers: each must be nonblank, contain no NUL character and have at most 63 UTF-8 bytes,
-because PostgreSQL truncates a longer identifier. `ConfigurePostgresRecurrence` rejects any other
-name with an `ArgumentException` for that parameter.
-Scope is at most 256 .NET characters and independent of optional envelope tenancy.
+definition/progress and integer State. Schema and table names are quoted PostgreSQL identifiers of
+at most 63 UTF-8 bytes; a longer one throws `ArgumentException`, because PostgreSQL truncates it.
+Scope follows the [key rule](../Gloaming.Messaging/README.md#shared-storage-rules) and is independent
+of optional envelope tenancy.
 The module worker needs schema USAGE and SELECT/INSERT/UPDATE on recurrence and finite tables,
-plus SELECT/INSERT on outbox. Migration/retention authority remains separate; tenant RLS is not
+plus INSERT on the outbox to release them. Migration/retention authority remains separate; tenant RLS is not
 implied.
 
-Use a fresh context and its original explicit native ReadCommitted transaction for each decision.
-Use each complete generation once in that context. Business rows and other complete generations
-may participate. Register is a no-I/O proposal, then save and commit explicitly:
+Registration accepts any isolation level. Planning and stopping require ReadCommitted and throw
+`InvalidOperationException` otherwise, before any SQL. Every operation refuses an ambient
+`System.Transactions` transaction. Business rows and other generations may take part in the same
+transaction.
 
 ```csharp
 var key = new RecurringIntentKey(scope, scheduleId, generationId);
 var definition = RecurrenceDefinition.Every(
     "storage-rotation-v1", anchorUtc, TimeSpan.FromMinutes(5), MissedOccurrences.CatchUp(20));
 
-await using var transaction = await database.Database.BeginTransactionAsync(token);
-new PostgresRecurringIntents<MaintenanceDatabase>(database, outbox).Register(key, definition);
-await database.SaveChangesAsync(token);
+await using var transaction = await connection.BeginTransactionAsync(token);
+await recurrence.RegisterAsync(transaction, key, definition, token);
 await transaction.CommitAsync(token);
 ```
 
-A later fresh transaction invokes `PlanAsync(key, definition, observedAtUtc, maximumExamined,
-envelopeFactory, token)`, then saves and commits its proposals. The factory receives MessageId,
-OccurrenceId and nominal DueAt; construct an `OutgoingMessage` with that MessageId. The factory
-must be pure: it must not perform I/O, send messages, mutate tracked rows or make another planning
-call. Select payload/route/tenant/recipient policy explicitly. The resulting full envelope becomes
-immutable finite work. A separate selected caller releases finite work into the outbox.
+A later transaction calls
+`PlanAsync(transaction, key, definition, observedAtUtc, maximumExamined, envelopeFactory, token)`
+and commits. The factory receives MessageId, OccurrenceId and nominal DueAt; construct an
+`OutgoingMessage` with that MessageId. The factory must be pure: it must not perform I/O, send
+messages or make another planning call. Select payload/route/tenant/recipient policy explicitly. The
+resulting full envelope becomes immutable finite work. A separate selected caller releases finite
+work into the outbox.
 
 Register and planning are separate transactions: registration retains the generation but arms no
 occurrence. Call Plan at the selected initial observation to arm its first occurrence. The anchor
@@ -86,10 +81,8 @@ Business holidays, calendars, anchors, recipients and relevance remain consumer-
 
 Planning locks the generation row until commit. Competing planners subsequently observe committed
 progress; different complete generations do not share that lock. Native lock waits honor cancellation.
-Rows/identities/counts returned are proposals until commit. The native transaction atomically stores
-progress and finite occurrences. Required guards reject omitted, detached, prematurely accepted,
-modified or savepoint-reverted participants. Genuine successful saves and explicit native acceptance
-are supported; a failed operation requires disposal and a fresh context/transaction.
+Identities and counts returned are provisional until commit. When an operation throws, roll the
+transaction back and retry the whole decision on a new one.
 
 - `Skip` omits unplanned occurrences at or before the explicit observation and arms one future
   occurrence. It does not recall previously armed work that later became overdue.
@@ -97,15 +90,15 @@ are supported; a failed operation requires disposal and a fresh context/transact
   across commits. It emits only the final latest unplanned occurrence through that cutoff. Newer
   observations cannot move an in-progress cutoff. No partial candidate is emitted. A new window
   handles later backlog. No reverse cron lookup is used.
-- `CatchUp(maximum)` emits the earliest unplanned occurrences, with an explicit bound of 1..100
-  finite stages per call. The bound includes any newly armed future occurrence. Remaining work
-  returns MoreWork; call again with a fresh context. A work budget may end a batch earlier.
+- `CatchUp(maximum)` emits the earliest unplanned occurrences, with an explicit bound of at least 1
+  finite stage per call. The bound includes any newly armed future occurrence. Remaining work
+  returns MoreWork; call again. A work budget may end a batch earlier.
 
-`maximumExamined` is 1..4096 forward elapsed-candidate steps per call. Coalesce stages at most its
-one elapsed candidate plus one future occurrence. Repeated early polls retain that single armed
-future occurrence; they do not walk indefinitely into the future. MoreWork requests another bounded
-decision; it makes no fairness or delay promise. Exact skipped counts are not supplied. When no
-future occurrence exists the generation can remain Active with no additional work.
+`maximumExamined` is the most forward elapsed-candidate steps per call, at least 1. Coalesce stages
+at most its one elapsed candidate plus one future occurrence. Repeated early polls retain that
+single armed future occurrence; they do not walk indefinitely into the future. MoreWork requests
+another bounded decision; it makes no fairness or delay promise. Exact skipped counts are not
+supplied. When no future occurrence exists the generation can remain Active with no additional work.
 
 The highest observed instant is retained. An earlier observation plans at the retained instant and
 leaves it in place, so planners whose clocks trail one another still progress. Already staged
@@ -148,12 +141,14 @@ or occurrences change; a change of display names alone still plans. They also pr
 definition carries no runtime version, that an interval's carries no Cronos version, and that a
 cron generation still refuses another Cronos version.
 
-`StopAsync(key, maximum, token)` locks the generation, disables planning and suppresses at most
-1..100 pending finite occurrences in the same transaction. Repeat fresh decisions until MoreWork
-is false. Stopping prevents new planning even while suppression remains. A stopped generation
-cannot restart. Stop does not require recreating its old calendar definition. Released finite work
-is irrevocable; the receiver must check the consumer's current generation and business relevance.
-Stopping and release races preserve the committed native outcome, never external recall.
+`StopAsync(transaction, key, maximum, token)` locks the generation, disables planning and suppresses
+up to `maximum` pending finite occurrences in the same transaction. Repeat fresh decisions until
+MoreWork is false. Under row-level security that lets the role select pending occurrences but not
+update them, `StopAsync` suppresses none of those and MoreWork stays true, so give the role a policy
+that allows the update. Stopping prevents new planning even while suppression remains. A stopped
+generation cannot restart. Stop does not require recreating its old calendar definition. Released
+finite work is irrevocable; the receiver must check the consumer's current generation and business
+relevance. Stopping and release races preserve the committed native outcome, never external recall.
 
 The library retains separate generations; it does not choose one "current" business generation.
 The consumer locks/updates its own relevance row and stops an old generation when replacing it.
@@ -165,28 +160,24 @@ requires a receiver/deployment plan; no automatic pruning is supplied.
 Planning rebuilds the retained progress under the generation lock. Progress that direct SQL left
 outside the planner's protocol makes `PlanAsync` throw `InvalidDataException`, with any decoder or
 instant error as its inner exception, before progress or occurrences change. Unlike
-unreadable inbox, outbox and due-intent envelopes
+unreadable inbox and outbox envelopes
 ([ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md)),
 nothing skips or recovers such a generation automatically. A retained definition that differs
 from the one supplied fails planning with the `InvalidOperationException` above. `StopAsync` reads
 neither definition nor progress, so it still stops the generation and suppresses its pending
 occurrences; replace it as above. Repairing or removing such a row is consumer SQL.
 
-On native save/commit, cancellation, callback or validation failure, dispose the entire operation.
-The save guard uses the shared
-[staged-participation contract](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors):
-an `Unchanged` generation must match its stored values in the original transaction, and the read
-selects every mapped column, so a role that saves again in the same transaction needs `SELECT` on
-them. A pooled context starts each lease with fresh state.
-A lost commit response may already mean success: inspect retained generation/progress/finite IDs
-in fresh state. Do not replay an old proposal or blindly reuse its context. Business registration
-uncertainty needs its own logical action receipt if the caller cannot recover its original key.
-No exactly-once external effects follow from stable occurrence identity.
+A lost commit response may already mean success: planning again continues from the committed
+progress and stages nothing twice. Business registration uncertainty needs its own logical action
+receipt if the caller cannot recover its original key. No exactly-once external effects follow from
+stable occurrence identity.
 
 Deploy tables/grants and compatible readers first, then selected writers/planners. Existing finite
 writers remain valid and do not acquire recurrence semantics. One provided format is supported.
 Before 1.0, a release may change it without reading recurrence rows stored by an earlier Gloaming
-version; the changelog's breaking changes then state the consumer's migration or
-re-registration.
-The [native fixtures](../tests/Fixtures/Recurrence/README.md) and provider tests exercise
-different obligations.
+version; the changelog's breaking changes then state the consumer's migration or re-registration.
+The
+[recurrence suite](../tests/MessagingRecurrencePostgres.IntegrationTests/MissedOccurrenceTests.cs)
+proves planning, calendars, races and stopping on PostgreSQL. The
+[shared scheduling suite](../tests/StorageBehaviour/SchedulingBehaviour.Recurrence.cs) proves that a
+commit alone keeps the progress with its occurrences, through plain Npgsql.
