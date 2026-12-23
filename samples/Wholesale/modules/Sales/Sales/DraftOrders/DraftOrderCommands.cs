@@ -271,12 +271,13 @@ internal sealed class DraftOrderCommands(
         CancellationToken cancellationToken
     )
     {
-        foreach (string sku in skus.Distinct(StringComparer.Ordinal))
-        {
-            if (await catalog.ReadAsync(sku, cancellationToken) is null)
-                return sku;
-        }
+        string[] wanted = skus.Distinct(StringComparer.Ordinal).ToArray();
+        if (wanted.Length == 0)
+            return null;
 
-        return null;
+        var found = await catalog.ReadManyAsync(wanted, cancellationToken);
+        return wanted
+            .Except(found.Select(stock => stock.Sku), StringComparer.Ordinal)
+            .FirstOrDefault();
     }
 }
