@@ -69,8 +69,8 @@ A storage package implements them: the
 [PostgreSQL](../Gloaming.Messaging.Postgres/README.md),
 [SQL Server](../Gloaming.Messaging.SqlServer/README.md) and
 [SQLite](../Gloaming.Messaging.Sqlite/README.md) packages implement the outbox and inbox roles, and
-the PostgreSQL package also implements due intents, contribution sets and
-[recurrence](../Gloaming.Messaging.Recurrence/README.md). Each takes a type
+the PostgreSQL package also implements due intents and contribution sets, and the PostgreSQL and
+SQLite packages [recurrence](../Gloaming.Messaging.Recurrence/README.md). Each takes a type
 parameter `TStore`, the key that names one module's
 registration. EF consumers use their context type by convention; Gloaming never resolves the
 key to a store.

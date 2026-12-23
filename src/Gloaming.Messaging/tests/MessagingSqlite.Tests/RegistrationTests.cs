@@ -27,6 +27,12 @@ public sealed class RegistrationTests
         );
 
     [Fact]
+    public void Recurrence_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
+        RepeatedRegistration.IsRefusedNaming<Billing>(
+            (services, table) => services.AddSqliteRecurrence<Billing>(table)
+        );
+
+    [Fact]
     public Task RouteSelection_ChangedAfterTheRegistration_DoesNotChangeTheDispatcher() =>
         RouteSelection.IsFixedAtRegistrationAsync<Billing>(
             (services, options) =>

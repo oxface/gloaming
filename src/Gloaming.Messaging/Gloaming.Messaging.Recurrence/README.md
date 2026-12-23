@@ -5,13 +5,16 @@ a [due intent](../docs/due-intents.md), in one transaction. It has three parts:
 
 - the operations, the interval calendar and the missed-occurrence policies are in
   [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
-- the stored generations are in the storage package:
+- the stored generations are in the storage packages:
   [`Gloaming.Messaging.Postgres`](../Gloaming.Messaging.Postgres/README.md) has
-  `PostgresRecurringIntents<TStore>`;
+  `PostgresRecurringIntents<TStore>` and
+  [`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#recurrence)
+  `SqliteRecurringIntents<TStore>`;
 - this package adds `CronRecurrenceCalendar`, evaluated by
   [Cronos](https://github.com/HangfireIO/Cronos). An interval schedule does not need it.
 
 ```bash
+dotnet add package Gloaming.Messaging.Postgres
 dotnet add package Gloaming.Messaging.Recurrence
 ```
 
@@ -33,6 +36,9 @@ var recurrence = new PostgresRecurringIntents<Maintenance>(generationTable, dueI
 services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
 services.AddPostgresRecurrence<Maintenance>(generationTable);
 ```
+
+On SQLite the same names start with `Sqlite`, and you supply the
+[due intents](../Gloaming.Messaging.Sqlite/README.md#recurrence).
 
 `Maintenance` is the module's store key, by convention its context type when it uses EF. A second
 registration for the same key throws `InvalidOperationException`. An EF caller passes
@@ -164,10 +170,11 @@ progress, so it still works.
   and throw `InvalidOperationException` otherwise. Every operation refuses an ambient
   `System.Transactions` transaction. All of this happens before any SQL.
 - Planning and stopping lock the generation until the transaction ends. A second caller waits, then
-  decides on what the first committed. Other generations are not locked.
+  decides on what the first committed. PostgreSQL locks no other generation; SQLite holds its one
+  write lock.
 - After a lost commit response, plan again: it continues from whatever was committed and stages
   nothing twice. Stable IDs do not make external effects happen exactly once.
-- The planner's login needs schema `USAGE`, and `SELECT`, `INSERT` and `UPDATE` on the generation and
+- On PostgreSQL the planner's login needs schema `USAGE`, and `SELECT`, `INSERT` and `UPDATE` on the generation and
   due-intent tables. Where row policies let it read pending occurrences but not update them,
   `StopAsync` suppresses none of those and `MoreWork` stays true.
 - Keep generations for the module's lifetime; no retention is supplied. [Due-intent
@@ -180,6 +187,6 @@ The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-
 [planner tests](../tests/Messaging.Tests/RecurrencePlannerTests.cs) prove the policies and bounds, the
 [calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) daylight saving and changed
 rules, and the [shared behaviour suite](../tests/StorageBehaviour/RecurrenceBehaviour.cs) the
-transactions. PostgreSQL's
+transactions, on PostgreSQL and SQLite. PostgreSQL's
 [own suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceTransactionTests.cs) adds
 competing planners.

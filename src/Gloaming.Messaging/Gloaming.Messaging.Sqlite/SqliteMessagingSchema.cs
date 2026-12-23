@@ -126,6 +126,23 @@ public static class SqliteMessagingSchema
             """;
     }
 
+    /// <summary>The DDL of one table of recurring generations.</summary>
+    /// <param name="table">The generation table.</param>
+    /// <returns>A CREATE TABLE statement.</returns>
+    public static string CreateRecurringIntentTableSql(StorageTable table) => $"""
+        CREATE TABLE {SqliteSql.Quote(table)} (
+            scope_key TEXT NOT NULL,
+            schedule_id TEXT NOT NULL,
+            generation_id TEXT NOT NULL,
+            definition TEXT NOT NULL,
+            progress TEXT NOT NULL,
+            state INTEGER NOT NULL,
+            PRIMARY KEY (scope_key, schedule_id, generation_id),
+            CONSTRAINT ck_recurrence_json CHECK (json_valid(definition) AND json_valid(progress)),
+            CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
+        ) STRICT;
+        """;
+
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
     /// <returns>A CREATE TABLE statement.</returns>

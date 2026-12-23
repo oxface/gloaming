@@ -25,6 +25,9 @@ Gloaming.Messaging.Sqlite.SqliteOutboxDispatcher<TStore>
 Gloaming.Messaging.Sqlite.SqliteOutboxDispatcher<TStore>.SqliteOutboxDispatcher(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null, System.TimeProvider? timeProvider = null) -> void
 Gloaming.Messaging.Sqlite.SqliteOutboxRetention
 Gloaming.Messaging.Sqlite.SqliteOutboxServiceCollectionExtensions
+Gloaming.Messaging.Sqlite.SqliteRecurrenceServiceCollectionExtensions
+Gloaming.Messaging.Sqlite.SqliteRecurringIntents<TStore>
+Gloaming.Messaging.Sqlite.SqliteRecurringIntents<TStore>.SqliteRecurringIntents(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IDueIntents<TStore>! dueIntents) -> void
 Gloaming.Messaging.Sqlite.SqliteWorkflow<TStore, TStart, TState>
 Gloaming.Messaging.Sqlite.SqliteWorkflow<TStore, TStart, TState>.SqliteWorkflow(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>! definition) -> void
 Gloaming.Messaging.Sqlite.SqliteWorkflowServiceCollectionExtensions
@@ -34,10 +37,12 @@ static Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions.AddSqlit
 static Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.InboxProcessingOptions! options) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateInboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateOutboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
+static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateRecurringIntentTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateWorkflowTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteOutboxDiagnostics.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! routeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxBacklogSnapshot!>!
 static Gloaming.Messaging.Sqlite.SqliteOutboxRetention.DeleteCompletedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! routeKey, System.DateTimeOffset completedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 static Gloaming.Messaging.Sqlite.SqliteOutboxServiceCollectionExtensions.AddSqliteOutbox<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, int maximumPayloadBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDeadLetters<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteOutboxServiceCollectionExtensions.AddSqliteOutboxDispatcher<TStore, TPublisher>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.OutboxDispatchOptions! options) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Sqlite.SqliteRecurrenceServiceCollectionExtensions.AddSqliteRecurrence<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteWorkflowServiceCollectionExtensions.AddSqliteWorkflow<TStore, TStart, TState>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>! definition) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
