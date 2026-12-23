@@ -60,7 +60,7 @@ public abstract class FeedReadTests(FeedHarness harness)
     // The envelope holds exactly the declared columns, each rendered by its declared type: the
     // same JSON values on every database, whatever form the consumer's writer stored.
     [Fact]
-    public async Task Envelope_WithEachColumnType_HoldsTheDeclaredColumnsInCanonicalForm()
+    public async Task Envelope_WithEachColumnType_HoldsOnlyTheDeclaredColumnsInCanonicalForm()
     {
         var id = Guid.Parse("0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4");
         var stream = Guid.Parse("f0e1d2c3-b4a5-4968-8776-655443322110");
