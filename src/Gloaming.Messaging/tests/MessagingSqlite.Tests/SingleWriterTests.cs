@@ -65,6 +65,34 @@ public sealed class SingleWriterTests : IAsyncLifetime
         await ExecuteAsync(await OpenAsync(), "INSERT INTO \"invoices\" (id) VALUES ('after')");
     }
 
+    // The dispatcher commits its claim before it publishes, so it holds no transaction while the
+    // publisher runs, and a publisher that waits gives other writers a turn. Were the claim and the
+    // completion one transaction, the competing write would fail.
+    [Fact]
+    public async Task OutboxDispatch_WhileItsPublisherRuns_LetsAnotherWriterCommit()
+    {
+        await EnqueueAsync(Outgoing());
+        var publisher = new BlockedPublisher();
+        var dispatch = new SqliteOutboxDispatcher<SingleWriterTests>(
+            SqliteBilling.Outbox,
+            publisher,
+            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+        ).DispatchNextAsync(await OpenAsync(), Token);
+        try
+        {
+            await publisher.Entered.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+            var competitor = await OpenAsync(timeoutSeconds: 1);
+            await ExecuteAsync(competitor, "INSERT INTO \"invoices\" (id) VALUES ('competitor')");
+        }
+        finally
+        {
+            publisher.Release();
+        }
+
+        Assert.Equal(OutboxDispatchResult.Published, await dispatch);
+    }
+
     // SQLite cannot upgrade a deferred transaction's read to a write once another connection has
     // committed since the read: the enqueue fails closed with SQLITE_BUSY_SNAPSHOT and writes
     // nothing. Without the concurrent commit the same caller enqueues.
@@ -87,13 +115,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         if (concurrentCommit)
             await ExecuteAsync(await OpenAsync(), "INSERT INTO \"invoices\" (id) VALUES ('other')");
 
-        var message = new OutgoingMessage(
-            Guid.NewGuid(),
-            "billing.invoiced",
-            "billing.invoiced",
-            1,
-            JsonSerializer.SerializeToElement(new { amount = 7 })
-        );
+        var message = Outgoing();
         if (concurrentCommit)
         {
             var busy = await Assert.ThrowsAsync<SqliteException>(() =>
@@ -122,6 +144,23 @@ public sealed class SingleWriterTests : IAsyncLifetime
             1,
             JsonSerializer.SerializeToElement(new { amount = 7 })
         );
+
+    private static OutgoingMessage Outgoing() =>
+        new(
+            Guid.NewGuid(),
+            "billing.invoiced",
+            "billing.invoiced",
+            1,
+            JsonSerializer.SerializeToElement(new { amount = 7 })
+        );
+
+    private async Task EnqueueAsync(OutgoingMessage message)
+    {
+        var caller = await OpenAsync();
+        await using var transaction = caller.BeginTransaction();
+        await Outbox.EnqueueAsync(transaction, message, Token);
+        await transaction.CommitAsync(Token);
+    }
 
     private async Task ReceiveAsync(IncomingMessage message)
     {
