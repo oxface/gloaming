@@ -777,7 +777,8 @@ Proofs:
   on both Npgsql reset paths
 - [Same-tenant adoption](../tests/PersistencePostgres.Tests/AdoptionTests.cs)
 - [Policy deployment and the migration recipes](../tests/PersistencePostgres.Tests/ApplyTests.cs)
-- [Verifier](../tests/PersistencePostgres.Tests/InventoryTests.cs)
+- [Verifier](../tests/PersistencePostgres.Tests/InventoryTests.cs) and
+  [its rules](../tests/PersistencePostgres.Tests/RlsRulesTests.cs)
 - [Lanes](../tests/PersistencePostgres.Tests/LaneTests.cs) and
   [lane declarations](../tests/PersistencePostgres.Tests/LaneDeclarationTests.cs)
 

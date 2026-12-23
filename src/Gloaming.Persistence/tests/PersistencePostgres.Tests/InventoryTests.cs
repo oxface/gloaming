@@ -278,204 +278,169 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, sent[^1].Split("CREATE TEMPORARY TABLE pg_temp.").Length - 1);
     }
 
-    public static TheoryData<string, string> Faults =>
+    // Each row arranges several faults in one database and expects the whole report, so that
+    // every fact the rules use is read at least once. RlsRulesTests proves the rules themselves.
+    // Don't make two facts of one kind faulty only together: a reader that takes one column for
+    // the other would then pass.
+    public static TheoryData<string, string[]> Faults =>
         new()
         {
-            { $"DROP TABLE {Audit}", $"{Audit}: table not found." },
-            {
-                $"ALTER TABLE {Audit} DISABLE ROW LEVEL SECURITY",
-                $"{Audit}: ROW LEVEL SECURITY is not enabled."
-            },
-            {
-                $"ALTER TABLE {Audit} NO FORCE ROW LEVEL SECURITY",
-                $"{Audit}: FORCE ROW LEVEL SECURITY is not set."
-            },
-            {
-                $"CREATE POLICY wide ON {Entries} FOR SELECT USING (true)",
-                $"{Entries}: extra permissive policy wide widens access."
-            },
-            // The lane's policy name is no exemption on a table whose model declares no lane.
+            // Attributes and ownership held directly. A schema owner without CREATE still fails.
+            // A table privilege counts through a membership without INHERIT or SET, and a uuid
+            // column compared as text, or widened, is not the expected predicate.
             {
                 $$"""
-                CREATE ROLE {role}_lane NOLOGIN;
-                CREATE POLICY gloaming_tenant_exempt ON {{Audit}} FOR ALL TO {role}_lane
-                    USING (true) WITH CHECK (true);
+                ALTER ROLE {role} BYPASSRLS CREATEROLE REPLICATION;
+                ALTER DATABASE {database} OWNER TO {role};
+                ALTER SCHEMA workspace OWNER TO {role};
+                REVOKE CREATE ON SCHEMA workspace FROM {role};
+                ALTER TABLE {{Audit}} OWNER TO {role};
+                CREATE ROLE {role}_maintenance NOLOGIN;
+                GRANT {role}_maintenance TO {role} WITH INHERIT FALSE, SET FALSE;
+                GRANT TRIGGER ON {{Entries}} TO {role}_maintenance;
+                ALTER POLICY gloaming_tenant ON {{Entries}}
+                    USING ("Owner""Id"::text = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                    WITH CHECK ("Owner""Id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid OR true);
                 """,
-                $"{Audit}: extra permissive policy gloaming_tenant_exempt widens access."
+                [
+                    "role {role}: has BYPASSRLS.",
+                    "role {role}: has CREATEROLE.",
+                    "role {role}: has REPLICATION.",
+                    "role {role}: owns database {database}.",
+                    $"{Audit}: runtime role {{role}} owns it or is a member of its owner.",
+                    $"{Audit}: runtime role {{role}} holds TRUNCATE, REFERENCES, TRIGGER, which row security does not govern.",
+                    "role {role}: owns schema workspace.",
+                    $"{Entries}: runtime role {{role}} holds TRIGGER, which row security does not govern.",
+                    $"{Entries}: policy gloaming_tenant USING ((\"Owner\"\"Id\")::text = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) is not the uuid predicate on column \"Owner\"\"Id\" for setting 'consumer.tenant_id'.",
+                    $"{Entries}: policy gloaming_tenant WITH CHECK ((\"Owner\"\"Id\" = (NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text))::uuid) OR true) is not the uuid predicate on column \"Owner\"\"Id\" for setting 'consumer.tenant_id'.",
+                ]
             },
-            // Missing policy on the policy-only table.
+            // Membership counts through a group, whatever INHERIT and SET it grants.
             {
-                $"DROP POLICY gloaming_tenant ON {Audit}",
-                $"{Audit}: policy gloaming_tenant is missing."
-            },
-            {
-                $"DROP POLICY gloaming_tenant ON {Audit}; ALTER TABLE {Audit} RENAME COLUMN tenant_key TO other_key",
-                $"{Audit}: policy column tenant_key is missing."
-            },
-            {
-                Replace(
-                    Audit,
-                    "action COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '')"
-                ),
-                $"{Audit}: policy gloaming_tenant USING"
-            },
-            {
-                Replace(
-                    Audit,
-                    "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.other', true), '')"
-                ),
-                "is not the text predicate on column tenant_key for setting 'consumer.tenant_id'."
-            },
-            // The rejected column cast: a text comparison on the uuid table.
-            {
-                Replace(
-                    Entries,
-                    "\"Owner\"\"Id\"::text = NULLIF(current_setting('consumer.tenant_id', true), '')"
-                ),
-                $"{Entries}: policy gloaming_tenant WITH CHECK"
-            },
-            // Check the actual column type as well as the policy text: a fixed-width text cast
-            // can resemble PostgreSQL's implicit cast on a supported varchar column.
-            {
-                $"""
-                DROP POLICY gloaming_tenant ON {Audit};
-                ALTER TABLE {Audit} ALTER COLUMN tenant_key TYPE character(200);
-                CREATE POLICY gloaming_tenant ON {Audit} FOR ALL TO PUBLIC
-                    USING (tenant_key::text COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
-                    WITH CHECK (tenant_key::text COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                $$"""
+                CREATE ROLE {role}_privileged NOLOGIN SUPERUSER BYPASSRLS CREATEROLE REPLICATION;
+                CREATE ROLE {role}_db_owner NOLOGIN;
+                CREATE ROLE {role}_schema_owner NOLOGIN;
+                CREATE ROLE {role}_table_owner NOLOGIN;
+                CREATE ROLE {role}_group NOLOGIN;
+                GRANT {role}_privileged, pg_execute_server_program, pg_read_server_files,
+                    pg_write_server_files, {role}_db_owner, {role}_schema_owner,
+                    {role}_table_owner TO {role}_group;
+                GRANT {role}_group TO {role} WITH INHERIT FALSE, SET FALSE;
+                ALTER TABLE {{Entries}} OWNER TO {role}_table_owner;
+                ALTER SCHEMA workspace OWNER TO {role}_schema_owner;
+                ALTER DATABASE {database} OWNER TO {role}_db_owner;
+                ALTER ROLE {role} SET {{LedgerDatabase.Setting}} = 'unsafe-default';
+                ALTER POLICY gloaming_tenant ON {{Audit}}
+                    USING (tenant_key COLLATE "POSIX" = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                    WITH CHECK (action COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''));
                 """,
-                $"{Audit}: policy column tenant_key has unexpected type character; expected text or character varying."
+                [
+                    "role {role}: is a member of privileged role pg_execute_server_program (is a server file or program role).",
+                    "role {role}: is a member of privileged role pg_read_server_files (is a server file or program role).",
+                    "role {role}: is a member of privileged role pg_write_server_files (is a server file or program role).",
+                    "role {role}: is a member of privileged role {role}_privileged (has BYPASSRLS).",
+                    "role {role}: is a member of privileged role {role}_privileged (has CREATEROLE).",
+                    "role {role}: is a member of privileged role {role}_privileged (has REPLICATION).",
+                    "role {role}: is a member of privileged role {role}_privileged (is a superuser).",
+                    "role {role}: is a member of the owner role {role}_db_owner of database {database}.",
+                    $"role {{role}}: setting '{LedgerDatabase.Setting}' has a non-empty baseline.",
+                    $"{Audit}: runtime role {{role}} holds TRUNCATE, REFERENCES, TRIGGER, which row security does not govern.",
+                    "role {role}: is a member of the owner role {role}_schema_owner of schema workspace.",
+                    $"{Entries}: runtime role {{role}} owns it or is a member of its owner.",
+                    $"{Entries}: runtime role {{role}} holds TRUNCATE, REFERENCES, TRIGGER, which row security does not govern.",
+                    $"{Audit}: policy gloaming_tenant USING ((tenant_key COLLATE \"POSIX\") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                    $"{Audit}: policy gloaming_tenant WITH CHECK ((action COLLATE \"C\") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                ]
             },
+            // A superuser appears to be a member of every role: only its attribute is reported
+            // for the login, the database and the schema. A predicate without COLLATE "C", or on
+            // another setting, is not the expected one, and neither is a policy for one role.
+            {
+                $$"""
+                ALTER ROLE {role} SUPERUSER;
+                ALTER TABLE {{Audit}} NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE {{Entries}} DISABLE ROW LEVEL SECURITY;
+                ALTER POLICY gloaming_tenant ON {{Audit}} TO {role}
+                    USING (tenant_key = NULLIF(current_setting('consumer.tenant_id', true), ''))
+                    WITH CHECK (tenant_key COLLATE "C" = NULLIF(current_setting('consumer.other', true), ''));
+                """,
+                [
+                    "role {role}: is a superuser.",
+                    $"{Audit}: FORCE ROW LEVEL SECURITY is not set.",
+                    $"{Audit}: runtime role {{role}} owns it or is a member of its owner.",
+                    "role {role}: has CREATE on schema workspace.",
+                    $"{Audit}: policy gloaming_tenant must be permissive FOR ALL TO PUBLIC.",
+                    $"{Entries}: ROW LEVEL SECURITY is not enabled.",
+                    $"{Entries}: runtime role {{role}} owns it or is a member of its owner.",
+                    $"{Audit}: policy gloaming_tenant USING (tenant_key = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                    $"{Audit}: policy gloaming_tenant WITH CHECK ((tenant_key COLLATE \"C\") = NULLIF(current_setting('consumer.other'::text, true), ''::text)) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                ]
+            },
+            // Row security governs none of TRUNCATE, REFERENCES and TRIGGER, whether granted to
+            // PUBLIC, on one column or to the login. The column types are read too: a
+            // fixed-width text column is refused.
+            {
+                $$"""
+                GRANT CREATE ON SCHEMA workspace TO {role};
+                GRANT TRUNCATE ON {{Audit}} TO PUBLIC;
+                GRANT REFERENCES (action) ON {{Audit}} TO {role};
+                GRANT TRIGGER ON {{Entries}} TO {role};
+                DROP POLICY gloaming_tenant ON {{Audit}};
+                ALTER TABLE {{Audit}} ALTER COLUMN tenant_key TYPE character(200);
+                ALTER TABLE {{Entries}} RENAME COLUMN "Owner""Id" TO other_id;
+                """,
+                [
+                    $"{Audit}: runtime role {{role}} holds TRUNCATE, REFERENCES, which row security does not govern.",
+                    "role {role}: has CREATE on schema workspace.",
+                    $"{Audit}: policy column tenant_key has unexpected type character; expected text or character varying.",
+                    $"{Audit}: policy gloaming_tenant is missing.",
+                    $"{Entries}: runtime role {{role}} holds TRIGGER, which row security does not govern.",
+                    $"{Entries}: policy column \"Owner\"\"Id\" is missing.",
+                ]
+            },
+            // What a policy says: its command and roles, the operator it depends on, its clauses
+            // and its neighbours.
             {
                 $"""
                 CREATE OPERATOR workspace.=== (
                     FUNCTION = pg_catalog.texteq, LEFTARG = text, RIGHTARG = text);
-                ALTER POLICY gloaming_tenant ON {Audit}
+                DROP POLICY gloaming_tenant ON {Audit};
+                CREATE POLICY gloaming_tenant ON {Audit} AS RESTRICTIVE FOR ALL TO PUBLIC
                     USING (tenant_key COLLATE "C" OPERATOR(workspace.===)
                         NULLIF(current_setting('consumer.tenant_id', true), ''));
+                CREATE POLICY gloaming_tenant_exempt ON {Audit} FOR ALL TO PUBLIC
+                    USING (true) WITH CHECK (true);
+                ALTER POLICY gloaming_tenant ON {Entries} WITH CHECK (false);
+                CREATE POLICY wide ON {Entries} FOR SELECT USING (true);
                 """,
-                $"{Audit}: policy gloaming_tenant depends on an unexpected operator."
+                [
+                    $"{Audit}: policy gloaming_tenant must be permissive FOR ALL TO PUBLIC.",
+                    $"{Audit}: policy gloaming_tenant depends on an unexpected operator.",
+                    $"{Audit}: extra permissive policy gloaming_tenant_exempt widens access.",
+                    $"{Entries}: extra permissive policy wide widens access.",
+                    $"{Audit}: policy gloaming_tenant USING ((tenant_key COLLATE \"C\") OPERATOR(workspace.===) NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                    $"{Audit}: policy gloaming_tenant WITH CHECK (none) is not the text predicate on column tenant_key for setting 'consumer.tenant_id'.",
+                    $"{Entries}: policy gloaming_tenant WITH CHECK false is not the uuid predicate on column \"Owner\"\"Id\" for setting 'consumer.tenant_id'.",
+                ]
             },
-            {
-                $"ALTER POLICY gloaming_tenant ON {Audit} WITH CHECK (true)",
-                $"{Audit}: policy gloaming_tenant WITH CHECK"
-            },
-            {
-                $"""
-                DROP POLICY gloaming_tenant ON {Audit};
-                CREATE POLICY gloaming_tenant ON {Audit} FOR ALL TO PUBLIC
-                    USING (tenant_key COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
-                """,
-                $"{Audit}: policy gloaming_tenant WITH CHECK (none) is not the text predicate"
-            },
-            {
-                Replace(
-                    Audit,
-                    "tenant_key COLLATE \"C\" = NULLIF(current_setting('consumer.tenant_id', true), '') OR true"
-                ),
-                $"{Audit}: policy gloaming_tenant USING"
-            },
-            {
-                Replace(
-                    Entries,
-                    "\"Owner\"\"Id\" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid OR true"
-                ),
-                $"{Entries}: policy gloaming_tenant USING"
-            },
-            {
-                Replace(
-                    Audit,
-                    "tenant_key COLLATE \"POSIX\" = NULLIF(current_setting('consumer.tenant_id', true), '')"
-                ),
-                "is not the text predicate on column tenant_key"
-            },
-            // Same text without COLLATE "C": case-insensitive columns would match other tenants.
-            {
-                Replace(
-                    Audit,
-                    "tenant_key = NULLIF(current_setting('consumer.tenant_id', true), '')"
-                ),
-                "is not the text predicate on column tenant_key"
-            },
-            {
-                $"""
-                DROP POLICY gloaming_tenant ON {Audit};
-                CREATE POLICY gloaming_tenant ON {Audit} AS RESTRICTIVE FOR ALL
-                    USING (tenant_key COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
-                    WITH CHECK (tenant_key COLLATE "C" = NULLIF(current_setting('consumer.tenant_id', true), ''))
-                """,
-                $"{Audit}: policy gloaming_tenant must be permissive FOR ALL TO PUBLIC."
-            },
-            { "ALTER ROLE {role} BYPASSRLS", "role {role}: has BYPASSRLS." },
-            { "ALTER ROLE {role} SUPERUSER", "role {role}: is a superuser." },
-            { "ALTER ROLE {role} CREATEROLE", "role {role}: has CREATEROLE." },
-            { "ALTER ROLE {role} REPLICATION", "role {role}: has REPLICATION." },
-            {
-                "CREATE ROLE {role}_bypass NOLOGIN BYPASSRLS; GRANT {role}_bypass TO {role}",
-                "role {role}: is a member of privileged role {role}_bypass (has BYPASSRLS)."
-            },
-            {
-                "GRANT pg_execute_server_program TO {role}",
-                "role {role}: is a member of privileged role pg_execute_server_program (is a server file or program role)."
-            },
-            {
-                "GRANT pg_read_server_files TO {role}",
-                "role {role}: is a member of privileged role pg_read_server_files (is a server file or program role)."
-            },
-            {
-                "GRANT pg_write_server_files TO {role}",
-                "role {role}: is a member of privileged role pg_write_server_files (is a server file or program role)."
-            },
-            {
-                $"ALTER TABLE {Audit} OWNER TO {{role}}",
-                $"{Audit}: runtime role {{role}} owns it or is a member of its owner."
-            },
-            {
-                $"CREATE ROLE {{role}}_owner NOLOGIN; ALTER TABLE {Entries} OWNER TO {{role}}_owner; GRANT {{role}}_owner TO {{role}}",
-                $"{Entries}: runtime role {{role}} owns it or is a member of its owner."
-            },
-            {
-                "GRANT CREATE ON SCHEMA workspace TO {role}",
-                "role {role}: has CREATE on schema workspace."
-            },
-            {
-                $"ALTER ROLE {{role}} SET {LedgerDatabase.Setting} = 'unsafe-default'",
-                $"role {{role}}: setting '{LedgerDatabase.Setting}' has a non-empty baseline."
-            },
-            // Row security governs none of these three: TRUNCATE empties every tenant's rows, a
-            // foreign key checks other tenants' keys, and a trigger runs in other sessions.
-            {
-                $"GRANT TRUNCATE ON {Audit} TO {{role}}",
-                $"{Audit}: runtime role {{role}} holds TRUNCATE, which row security does not govern."
-            },
-            {
-                $"GRANT REFERENCES ON {Entries} TO {{role}}",
-                $"{Entries}: runtime role {{role}} holds REFERENCES, which row security does not govern."
-            },
-            {
-                $"GRANT REFERENCES (tenant_key) ON {Audit} TO {{role}}",
-                $"{Audit}: runtime role {{role}} holds REFERENCES, which row security does not govern."
-            },
-            {
-                $"GRANT TRIGGER ON {Audit} TO {{role}}",
-                $"{Audit}: runtime role {{role}} holds TRIGGER, which row security does not govern."
-            },
-            {
-                $"GRANT ALL ON {Entries} TO {{role}}",
-                $"{Entries}: runtime role {{role}} holds TRUNCATE, REFERENCES, TRIGGER, which row security does not govern."
-            },
-            {
-                $"GRANT TRUNCATE ON {Audit} TO PUBLIC",
-                $"{Audit}: runtime role {{role}} holds TRUNCATE, which row security does not govern."
-            },
-            // Membership counts whatever INHERIT and SET it grants, as for privileged roles.
+            // Missing objects, a supported column type that isn't the model's, and a login whose
+            // session switches to another role.
             {
                 $$"""
-                CREATE ROLE {role}_maintenance NOLOGIN;
-                GRANT TRIGGER ON {{Entries}} TO {role}_maintenance;
-                GRANT {role}_maintenance TO {role} WITH INHERIT FALSE, SET FALSE;
+                CREATE ROLE {role}_switched NOLOGIN;
+                GRANT {role}_switched TO {role};
+                ALTER ROLE {role} SET role = '{role}_switched';
+                DROP TABLE {{Audit}};
+                DROP POLICY gloaming_tenant ON {{Entries}};
+                ALTER TABLE {{Entries}} ALTER COLUMN "Owner""Id" TYPE text;
                 """,
-                $"{Entries}: runtime role {{role}} holds TRIGGER, which row security does not govern."
+                [
+                    "role {role}_switched: the session user {role} switched to it; connect as the runtime login.",
+                    $"{Audit}: table not found.",
+                    $"{Entries}: policy column \"Owner\"\"Id\" has unexpected type text; expected uuid.",
+                    $"{Entries}: policy gloaming_tenant is missing.",
+                ]
             },
         };
 
@@ -562,172 +527,27 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
     [MemberData(nameof(Faults))]
     public async Task DeploymentFault_InSchemaOrRole_FailsVerificationNamingTheTableOrRoleAndRule(
         string fault,
-        string expected
+        string[] expected
     )
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await proof.AdminSqlAsync(
-            fault.Replace("{role}", proof.Role, StringComparison.Ordinal),
-            Token
-        );
+        string database = new NpgsqlConnectionStringBuilder(proof.Admin).Database!;
+        await proof.AdminSqlAsync(Named(fault), Token);
         await using var model = Ledger(proof);
+
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
         );
-        Assert.Contains(
-            expected.Replace("{role}", proof.Role, StringComparison.Ordinal),
-            failure.Message,
-            StringComparison.Ordinal
-        );
-    }
 
-    [Theory]
-    [InlineData("SUPERUSER", "is a superuser")]
-    [InlineData("BYPASSRLS", "has BYPASSRLS")]
-    [InlineData("CREATEROLE", "has CREATEROLE")]
-    [InlineData("REPLICATION", "has REPLICATION")]
-    public async Task TransitiveMembership_InARoleWithAPrivilegedAttribute_FailsVerification(
-        string attribute,
-        string reason
-    )
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        string privileged = proof.Role + "_privileged";
-        string group = proof.Role + "_group";
-        await proof.AdminSqlAsync(
-            $"""
-            CREATE ROLE {privileged} NOLOGIN {attribute};
-            CREATE ROLE {group} NOLOGIN;
-            GRANT {privileged} TO {group};
-            GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
-            """,
-            Token
+        Assert.Equal(
+            "PostgreSQL tenant row security verification failed:"
+                + string.Concat(expected.Select(violation => "\n- " + Named(violation))),
+            failure.Message
         );
-        await AssertRoleViolationAsync(
-            proof,
-            $"is a member of privileged role {privileged} ({reason})."
-        );
-    }
 
-    [Theory]
-    [InlineData("pg_execute_server_program")]
-    [InlineData("pg_read_server_files")]
-    [InlineData("pg_write_server_files")]
-    public async Task TransitiveMembership_InAServerFileOrProgramRole_FailsVerification(
-        string privileged
-    )
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        string group = proof.Role + "_group";
-        await proof.AdminSqlAsync(
-            $"""
-            CREATE ROLE {group} NOLOGIN;
-            GRANT {privileged} TO {group};
-            GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
-            """,
-            Token
-        );
-        await AssertRoleViolationAsync(
-            proof,
-            $"is a member of privileged role {privileged} (is a server file or program role)."
-        );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task DatabaseOwnership_DirectOrThroughMembership_FailsVerification(
-        bool throughMembership
-    )
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        using var identifiers = new NpgsqlCommandBuilder();
-        string database = identifiers.QuoteIdentifier(
-            new NpgsqlConnectionStringBuilder(proof.Admin).Database!
-        );
-        string owner = proof.Role;
-        if (throughMembership)
-        {
-            owner += "_db_owner";
-            string group = proof.Role + "_group";
-            await proof.AdminSqlAsync(
-                $"""
-                CREATE ROLE {owner} NOLOGIN;
-                CREATE ROLE {group} NOLOGIN;
-                GRANT {owner} TO {group};
-                GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
-                """,
-                Token
-            );
-        }
-
-        await proof.AdminSqlAsync($"ALTER DATABASE {database} OWNER TO {owner}", Token);
-        await AssertRoleViolationAsync(
-            proof,
-            throughMembership
-                ? $"is a member of the owner role {owner} of database {database.Trim('"')}."
-                : $"owns database {database.Trim('"')}."
-        );
-    }
-
-    // A schema owner can grant CREATE back to itself, so revoking it doesn't make ownership safe.
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task SchemaOwnership_WithOrWithoutCreatePrivilege_FailsVerification(
-        bool throughMembership,
-        bool createRevoked
-    )
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        string owner = proof.Role;
-        if (throughMembership)
-        {
-            owner += "_schema_owner";
-            string group = proof.Role + "_group";
-            await proof.AdminSqlAsync(
-                $"""
-                CREATE ROLE {owner} NOLOGIN;
-                CREATE ROLE {group} NOLOGIN;
-                GRANT {owner} TO {group};
-                GRANT {group} TO {proof.Role} WITH INHERIT FALSE, SET FALSE;
-                """,
-                Token
-            );
-        }
-
-        await proof.AdminSqlAsync($"ALTER SCHEMA workspace OWNER TO {owner}", Token);
-        if (createRevoked)
-            await proof.AdminSqlAsync($"REVOKE CREATE ON SCHEMA workspace FROM {owner}", Token);
-
-        await using var model = Ledger(proof);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
-        Assert.Contains(
-            throughMembership
-                ? $"role {proof.Role}: is a member of the owner role {owner} of schema workspace."
-                : $"role {proof.Role}: owns schema workspace.",
-            failure.Message,
-            StringComparison.Ordinal
-        );
-        if (createRevoked || throughMembership)
-            Assert.DoesNotContain(
-                "has CREATE on schema",
-                failure.Message,
-                StringComparison.Ordinal
-            );
-    }
-
-    private static async Task AssertRoleViolationAsync(ProofDatabase proof, string reason)
-    {
-        await using var model = Ledger(proof);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
-        Assert.Contains($"role {proof.Role}: {reason}", failure.Message, StringComparison.Ordinal);
+        string Named(string text) =>
+            text.Replace("{role}", proof.Role, StringComparison.Ordinal)
+                .Replace("{database}", database, StringComparison.Ordinal);
     }
 
     [Fact]

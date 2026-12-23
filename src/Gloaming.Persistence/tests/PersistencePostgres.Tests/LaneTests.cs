@@ -192,40 +192,35 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         );
     }
 
-    public static TheoryData<string, string> ExemptFaults =>
+    // What the rules use of the lane's policy, as read: its command, roles, clauses and
+    // neighbours. RlsRulesTests proves the rules themselves.
+    public static TheoryData<string, string[]> ExemptFaults =>
         new()
         {
             {
-                $"DROP POLICY gloaming_tenant_exempt ON {Accounts}",
-                $"{Accounts}: policy gloaming_tenant_exempt is missing."
+                Exempt("FOR SELECT TO accounts_lane USING (tenant_id IS NOT NULL)"),
+                [
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane.",
+                    $"{Accounts}: policy gloaming_tenant_exempt USING (tenant_id IS NOT NULL) is not the unconditional exempt clause.",
+                    $"{Accounts}: policy gloaming_tenant_exempt WITH CHECK (none) is not the unconditional exempt clause.",
+                ]
             },
             {
-                Exempt("FOR ALL TO PUBLIC USING (true) WITH CHECK (true)"),
-                $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for PUBLIC."
-            },
-            {
-                Exempt("FOR SELECT TO accounts_lane USING (true)"),
-                $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane."
+                $$"""
+                CREATE ROLE {role}_other NOLOGIN;
+                {{Exempt("FOR ALL TO accounts_lane, {role}_other USING (true) WITH CHECK (true)")}}
+                CREATE POLICY wide ON {{Accounts}} TO accounts_lane USING (true);
+                """,
+                [
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane, {{role}}_other.",
+                    $"{Accounts}: extra permissive policy wide widens access.",
+                ]
             },
             {
                 Exempt("AS RESTRICTIVE FOR ALL TO accounts_lane USING (true) WITH CHECK (true)"),
-                $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane;"
-            },
-            {
-                $"CREATE ROLE {{role}}_other NOLOGIN; {Exempt("FOR ALL TO accounts_lane, {role}_other USING (true) WITH CHECK (true)")}",
-                $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane, {{role}}_other."
-            },
-            {
-                Exempt("FOR ALL TO accounts_lane USING (tenant_id IS NOT NULL) WITH CHECK (true)"),
-                $"{Accounts}: policy gloaming_tenant_exempt USING (tenant_id IS NOT NULL) is not the unconditional exempt clause."
-            },
-            {
-                Exempt("FOR ALL TO accounts_lane USING (true)"),
-                $"{Accounts}: policy gloaming_tenant_exempt WITH CHECK (none) is not the unconditional exempt clause."
-            },
-            {
-                $"CREATE POLICY wide ON {Accounts} TO accounts_lane USING (true)",
-                $"{Accounts}: extra permissive policy wide widens access."
+                [
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane.",
+                ]
             },
         };
 
@@ -233,7 +228,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     [MemberData(nameof(ExemptFaults))]
     public async Task ExemptTablePolicies_DifferingFromTheModel_FailVerification(
         string fault,
-        string expected
+        string[] expected
     )
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
@@ -245,10 +240,14 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
         );
-        Assert.Contains(
-            expected.Replace("{role}", proof.Role, StringComparison.Ordinal),
-            failure.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            "PostgreSQL tenant row security verification failed:"
+                + string.Concat(
+                    expected.Select(violation =>
+                        "\n- " + violation.Replace("{role}", proof.Role, StringComparison.Ordinal)
+                    )
+                ),
+            failure.Message
         );
     }
 
