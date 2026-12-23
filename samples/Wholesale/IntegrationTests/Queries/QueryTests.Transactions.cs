@@ -2,6 +2,7 @@ using System.Data;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -60,7 +61,7 @@ public sealed partial class QueryTests
         {
             var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var commands = write.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
+            var commands = write.ServiceProvider.GetRequiredService<DraftOrderStaging>();
             Assert.IsType<DraftOrderChangeResult.Changed>(
                 await commands.ChangeLinesAsync(
                     new(Id(20), 1, [new DraftOrderLineChange.Change(Id(1), 4, 10)]),
@@ -105,7 +106,7 @@ public sealed partial class QueryTests
         {
             var database = rejected.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var commands = rejected.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
+            var commands = rejected.ServiceProvider.GetRequiredService<DraftOrderStaging>();
             Assert.Equal(
                 new DraftOrderChangeResult.LimitExceeded(100, 110),
                 await commands.ChangeLinesAsync(

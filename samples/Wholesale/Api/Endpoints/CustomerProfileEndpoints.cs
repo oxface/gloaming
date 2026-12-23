@@ -18,7 +18,6 @@ public static class CustomerProfileEndpoints
     private static async Task<Results<Ok<CustomerProfile>, ProblemHttpResult>> ReadAsync(
         Guid customerId,
         ICustomerProfiles profiles,
-        SalesReadTransaction transactions,
         CancellationToken cancellation
     )
     {
@@ -28,7 +27,6 @@ public static class CustomerProfileEndpoints
                 title: "Invalid customer ID."
             );
 
-        await using var transaction = await transactions.BeginAsync(cancellation);
         CustomerProfile? profile = await profiles.ReadAsync(customerId, cancellation);
         return profile is null
             ? TypedResults.Problem(statusCode: StatusCodes.Status404NotFound)

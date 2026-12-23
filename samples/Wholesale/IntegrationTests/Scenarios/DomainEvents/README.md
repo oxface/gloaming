@@ -13,4 +13,7 @@ accessors, the Sales and Inventory databases, `AddInventoryQueries`, `AddCustome
 
 `Request` builds a one-line draft, and the fixed IDs name the two drafts and their line.
 
+`IDraftOrderCommands` commits itself and returns a rejection as a result. The tests instead stage
+drafts through the module's internal `DraftOrderStaging`, which leaves the save and commit to them.
+
 [`ReactionTests`](../../Reactions/ReactionTests.cs) and its partial classes use the composition. [`DomainTests`](../../Reactions/DomainTests.cs) uses `Request` and the IDs.

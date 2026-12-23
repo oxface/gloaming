@@ -132,7 +132,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             Lines = missing == "sku" ? [new(First, "UNKNOWN", 1, 10)] : NewRequest().Lines,
         };
         var result = await scope
-            .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+            .ServiceProvider.GetRequiredService<DraftOrderStaging>()
             .CreateNewAsync(request, Token);
         if (missing == "customer")
             Assert.IsType<DraftOrderChangeResult.CustomerNotFound>(result);
@@ -232,7 +232,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
 
     private static Task<DraftOrderChangeResult> CreateNewAsync(AsyncServiceScope scope) =>
         scope
-            .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+            .ServiceProvider.GetRequiredService<DraftOrderStaging>()
             .CreateNewAsync(NewRequest(), Token);
 
     private static Task<DraftOrderChangeResult> ChangeAsync(
@@ -241,7 +241,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         IReadOnlyList<DraftOrderLineChange> changes
     ) =>
         scope
-            .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+            .ServiceProvider.GetRequiredService<DraftOrderStaging>()
             .ChangeLinesAsync(new(Id, version, changes), Token);
 
     private async Task<string> SetupAsync()

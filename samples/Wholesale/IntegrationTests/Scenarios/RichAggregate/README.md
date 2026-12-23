@@ -18,15 +18,16 @@ Sales reaches the catalog through `Inventory.Contracts` only.
 
 ## Calling the draft commands
 
-`IDraftOrderCommands` stages a change and leaves the save and the transaction to its caller. The
-customer profile is different: `ICustomerProfiles` owns its save and commit.
+`IDraftOrderCommands` and `ICustomerProfiles` own their save and commit. The tests instead stage
+drafts through the module's internal `DraftOrderStaging`, which leaves the save and the
+transaction to its caller, so that they can hold the transaction open.
 
 ```csharp
 await using var scope = DraftOrderComposition.CreateScope(provider);
 var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 var result = await scope
-    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+    .ServiceProvider.GetRequiredService<DraftOrderStaging>()
     .ChangeLinesAsync(changes, cancellationToken);
 if (result is not DraftOrderChangeResult.Changed)
     return;

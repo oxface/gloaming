@@ -7,6 +7,7 @@ using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Samples.Wholesale.Sales;
 
@@ -30,6 +31,15 @@ public sealed class SalesDbContext(
 
     // Fails an operation without an Organization before it opens a connection or does other work.
     internal void RequireOrganization() => tenancy.Current.RequireTenant();
+
+    // Row security needs a transaction around every command, so a read owns one unless its caller
+    // already began one. A read has nothing to commit.
+    internal async Task<IDbContextTransaction?> BeginReadAsync(
+        CancellationToken cancellationToken
+    ) =>
+        Database.CurrentTransaction is null
+            ? await Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

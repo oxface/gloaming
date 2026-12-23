@@ -17,6 +17,7 @@ internal sealed class CustomerProfiles(
     {
         ArgumentOutOfRangeException.ThrowIfEqual(customerId, Guid.Empty);
         database.RequireOrganization();
+        await using var transaction = await database.BeginReadAsync(cancellationToken);
         return await (
             from customer in database.Customers.AsNoTracking()
             join address in database.Addresses.AsNoTracking()

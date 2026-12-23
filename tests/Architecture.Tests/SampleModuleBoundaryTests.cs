@@ -164,6 +164,20 @@ public sealed class SampleModuleBoundaryTests
     }
 
     [Fact]
+    public void HttpIntegration_InTheApiHost_DependsOnNoModuleImplementation()
+    {
+        var bridges = Types()
+            .That()
+            .ResideInNamespace("Gloaming.Samples.Wholesale.Api.HttpIntegration");
+        Assert.NotEmpty(bridges.GetObjects(Architecture));
+        foreach (ReflectionAssembly forbidden in Modules)
+            bridges
+                .Should()
+                .NotDependOnAny(Types().That().ResideInAssembly(forbidden))
+                .Check(Architecture);
+    }
+
+    [Fact]
     public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationDbContextOrRabbitMq()
     {
         var relays = Types()

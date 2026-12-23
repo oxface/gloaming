@@ -13,8 +13,9 @@ internal sealed class DraftOrderQueries(
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
 
         database.RequireOrganization();
-        var row = await authorization
-            .Allowed(DraftOrderAction.Read)
+        var permitted = authorization.Allowed(DraftOrderAction.Read);
+        await using var transaction = await database.BeginReadAsync(cancellationToken);
+        var row = await permitted
             .AsNoTracking()
             .Include(value => value.Lines)
             .AsSingleQuery()
@@ -42,6 +43,7 @@ internal sealed class DraftOrderQueries(
         if (request.MinimumTotal is { } minimum)
             filtered = filtered.WithTotalAtLeast(minimum);
 
+        await using var transaction = await database.BeginReadAsync(cancellationToken);
         int count = await filtered.CountAsync(cancellationToken);
         var items = await Summaries(
                 filtered

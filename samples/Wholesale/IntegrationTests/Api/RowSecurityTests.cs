@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -273,7 +274,7 @@ public sealed partial class CompositionTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var repeated = Assert.IsType<DraftOrderChangeResult.Changed>(
                 await alpha
-                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                     .SubmitAsync(new(DraftOrderAccessDemoSeed.OrderId, 1, operationId), Token)
             );
             Assert.True(repeated.Proposed.IsSubmitted);
@@ -332,7 +333,7 @@ public sealed partial class CompositionTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.IsType<DraftOrderChangeResult.Changed>(
                 await scope
-                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                     .SubmitAsync(new(DraftOrderAccessDemoSeed.OrderId, 1, operationId), Token)
             );
             await database.SaveChangesAsync(Token);
