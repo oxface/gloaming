@@ -11,6 +11,10 @@ namespace Gloaming.EventSourcing;
 /// </remarks>
 public sealed class FeedCursor : IEquatable<FeedCursor>
 {
+    // Correctness: no feed returns a longer value, so a longer one is refused before it is parsed.
+    // Two 512-byte keys can expand sixfold under JSON escaping, then base64 adds 4/3.
+    private const int MaxValueLength = 16384;
+
     private readonly CursorData data;
     private readonly string? retained;
 
@@ -63,8 +67,7 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
     public static FeedCursor Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
-        // Two 512-byte keys can expand sixfold under JSON escaping, then base64 adds 4/3.
-        if (value.Length > 16384)
+        if (value.Length > MaxValueLength)
             throw new FormatException("Unsupported feed cursor.");
 
         CursorData? data;
@@ -158,21 +161,21 @@ public sealed class FeedCursor : IEquatable<FeedCursor>
 public sealed class FeedLimits
 {
     /// <summary>The largest <see cref="MaxEvents"/> a page accepts.</summary>
+    /// <remarks>Policy, not a database limit: a reader that wants more events reads more
+    /// pages.</remarks>
     public const int MaxPageEvents = 4096;
 
-    /// <summary>The largest <see cref="MaxPayloadBytes"/> a page accepts: 16 MiB.</summary>
-    public const long MaxPagePayloadBytes = 16 * 1024 * 1024;
-
-    /// <summary>Validates one to 4096 events and one byte to 16 MiB of stored envelope bytes.</summary>
+    /// <summary>Validates one to 4096 events and at least one byte of stored envelopes.</summary>
     /// <param name="maxEvents">The most events a page returns.</param>
-    /// <param name="maxPayloadBytes">The most stored envelope bytes a page returns.</param>
+    /// <param name="maxPayloadBytes">The most stored envelope bytes a page returns, which the
+    /// reader holds in memory. An event larger than this stops the read, so it must cover the
+    /// largest envelope the sources can hold.</param>
     /// <exception cref="ArgumentOutOfRangeException">A bound is outside its range.</exception>
     public FeedLimits(int maxEvents, long maxPayloadBytes)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEvents, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxEvents, MaxPageEvents);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxPayloadBytes, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxPayloadBytes, MaxPagePayloadBytes);
 
         MaxEvents = maxEvents;
         MaxPayloadBytes = maxPayloadBytes;

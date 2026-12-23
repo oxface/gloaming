@@ -7,7 +7,12 @@ namespace Gloaming.EventSourcing.Sqlite;
 public static class SqliteEventFeedSchema
 {
     /// <summary>The most sources one feed captures.</summary>
+    /// <remarks>Policy, not a database limit.</remarks>
     public const int MaxSources = 32;
+
+    // Policy: SQLite has no such index limit, but PostgreSQL does, and one bound keeps the keys a
+    // source can use about the same on both. SQLite measures the rendered text.
+    private const int MaxKeyBytes = 512;
 
     private static readonly string[] Failures =
     [
@@ -114,9 +119,9 @@ public static class SqliteEventFeedSchema
             ) STRICT;
             CREATE TABLE {schema}."feed_entries" (
                 position INTEGER PRIMARY KEY CHECK(position > 0), source TEXT NOT NULL,
-                stream_key TEXT NOT NULL CHECK(json_valid(stream_key) AND json_type(stream_key) = 'array' AND length(CAST(stream_key AS BLOB)) <= 512),
+                stream_key TEXT NOT NULL CHECK(json_valid(stream_key) AND json_type(stream_key) = 'array' AND length(CAST(stream_key AS BLOB)) <= {MaxKeyBytes}),
                 version INTEGER NOT NULL CHECK(version > 0),
-                event_key TEXT NOT NULL CHECK(json_valid(event_key) AND json_type(event_key) = 'array' AND length(CAST(event_key AS BLOB)) <= 512),
+                event_key TEXT NOT NULL CHECK(json_valid(event_key) AND json_type(event_key) = 'array' AND length(CAST(event_key AS BLOB)) <= {MaxKeyBytes}),
                 envelope TEXT NOT NULL CHECK(json_valid(envelope) AND json_type(envelope) = 'object'),
                 envelope_bytes INTEGER NOT NULL CHECK(envelope_bytes > 0),
                 UNIQUE(source, event_key), UNIQUE(source, stream_key, version)
@@ -221,9 +226,9 @@ public static class SqliteEventFeedSchema
         )
         + ")";
 
-    // The entries table's key limit: 512 UTF-8 bytes of each rendered JSON array.
+    // The entries table's key limit, in UTF-8 bytes of each rendered JSON array.
     private static string Oversized(string stream, string eventKey) =>
-        $"(length(CAST({stream} AS BLOB)) > 512 OR length(CAST({eventKey} AS BLOB)) > 512)";
+        $"(length(CAST({stream} AS BLOB)) > {MaxKeyBytes} OR length(CAST({eventKey} AS BLOB)) > {MaxKeyBytes})";
 
     // SQLite types values per row, so each declared column's stored value is checked before it
     // is rendered: a null, or a value the rendering accepts.

@@ -28,9 +28,13 @@ public sealed class EventFeedLocation
     /// <summary>Immutable identity retained in the installed head and every cursor.</summary>
     public Guid FeedId { get; }
 
+    // Correctness on PostgreSQL, which truncates a longer identifier. It applies to every feed, so
+    // that one declaration fits each database.
+    private const int MaxIdentifierBytes = 63;
+
     internal static bool IsIdentifier(string value) =>
         !string.IsNullOrWhiteSpace(value)
-        && Encoding.UTF8.GetByteCount(value) <= 63
+        && Encoding.UTF8.GetByteCount(value) <= MaxIdentifierBytes
         && (char.IsAsciiLetter(value[0]) || value[0] == '_')
         && value.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
@@ -97,9 +101,13 @@ public sealed class EventFeedColumn
 public sealed class EventFeedSource
 {
     /// <summary>The most columns one source declares.</summary>
+    /// <remarks>Policy, the same on every database. PostgreSQL itself allows 50, because its feed
+    /// passes each name and value to one function, which takes at most 100 arguments.</remarks>
     public const int MaxColumns = 32;
 
     /// <summary>The most columns one stream or event key holds.</summary>
+    /// <remarks>Policy, not a database limit. The rendered key's size has its own
+    /// limit.</remarks>
     public const int MaxKeyColumns = 8;
 
     /// <summary>Freezes an ordinary table's captured columns and keys; installation verifies

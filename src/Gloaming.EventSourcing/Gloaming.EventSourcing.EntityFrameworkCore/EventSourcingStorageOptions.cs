@@ -22,5 +22,9 @@ public sealed record EventSourcingStorageOptions
     /// anything. It must be positive; otherwise <c>ConfigureEventSourcingStorage</c> throws
     /// <see cref="ArgumentOutOfRangeException"/>.
     /// </summary>
+    /// <remarks>
+    /// Policy: the consumer sets it. A projection over this table needs a feed page byte limit
+    /// that covers the largest envelope the budget admits.
+    /// </remarks>
     public int MaximumPayloadBytes { get; init; } = JsonAdmission.DefaultMaximumBytes;
 }

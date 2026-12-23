@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text;
 using System.Text.Json;
 using Gloaming.EventSourcing.FeedProof;
+using Microsoft.EntityFrameworkCore;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.FeedBehaviour;
@@ -454,5 +455,50 @@ public abstract class FeedReadTests(FeedHarness harness)
         );
         Assert.Equal(2, Assert.Single(second.Events).Version);
         Assert.False(second.HasMore);
+    }
+
+    // A store whose budget admits an event of more than 16 MiB does not strand its projections: a
+    // read whose byte limit is too small names the size it needs, and one with that limit returns
+    // the event.
+    [Fact]
+    public async Task Event_WithAnEnvelopeAbove16MiB_IsReturnedByAReadWhoseLimitCoversIt()
+    {
+        const int bytes = 16 * 1024 * 1024;
+        string connection = await harness.CreateAsync(install: false);
+        await using var database = new JournalStore.Database(
+            harness
+                .Database.Use(new DbContextOptionsBuilder<JournalStore.Database>(), connection)
+                .Options,
+            harness.Database,
+            maximumPayloadBytes: bytes
+        );
+        await harness.SqlAsync(connection, database.Database.GenerateCreateScript());
+        await harness.InstallAsync(connection, [JournalStore.Source(harness.SourceSchema)]);
+
+        // The JSON string is exactly the budget with its two quotes, so its envelope is larger.
+        var store = new JournalStore(
+            database,
+            JsonSerializer.SerializeToElement(new string('x', bytes - 2))
+        );
+        var id = Guid.NewGuid();
+        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
+        {
+            Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
+            await store.AppendAsync(new(id), Token);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        var tooLarge = await Assert.ThrowsAsync<FeedEventTooLargeException>(() =>
+            harness.ReadAsync(connection, harness.Start, new(1, bytes))
+        );
+        Assert.True(tooLarge.Bytes > bytes);
+
+        var page = await harness.ReadAsync(connection, harness.Start, new(1, tooLarge.Bytes));
+        Assert.Equal(
+            bytes - 2,
+            Assert.Single(page.Events).Envelope.GetProperty("payload").GetString()!.Length
+        );
+        Assert.False(page.HasMore);
     }
 }

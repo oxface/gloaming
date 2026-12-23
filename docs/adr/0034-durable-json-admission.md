@@ -217,18 +217,16 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
 - The committed feed keeps its own read-time limits, because it also captures rows that native
   sessions write: a 65-container parser (a 64-level payload inside the envelope object), a
   constant of `EventFeed` in `Gloaming.EventSourcing`, which does not reference `Gloaming.Json`,
-  and a page byte limit of at most 16 MiB. An envelope holds the source's declared columns, so an
-  admitted event's envelope adds the source's other declared columns to its payload, and a
+  and the page byte limit each reader chooses. An envelope holds the source's declared columns, so
+  an admitted event's envelope adds the source's other declared columns to its payload, and a
   projection over an `EventStore` journal needs a page byte limit above the events table's budget
   on every database. Each database stores the envelope differently, so the same event's envelope
   bytes differ by database. SQLite stores the compact `json_object` text that keeps the payload's
   own text without insignificant whitespace. PostgreSQL renders `jsonb`, with a space after each
   separator and every number in positional form, which widens the gap. For payloads without
   exponent notation there, one and a half times the budget plus 2 KiB covers the supplied
-  `StoredEventRecord` columns, plus any consumer columns, so a budget above about 10 MiB can admit
-  events that no page holds. With exponent notation, which renders up to about 7.6 times as long,
-  that threshold falls to about 2 MiB
-  ([PostgreSQL feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)).
+  `StoredEventRecord` columns, plus any consumer columns. Exponent notation renders up to about 7.6
+  times as long ([PostgreSQL feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)).
 - On PostgreSQL the budget bounds the text written, and the expansion bound limits what every
   read renders from it: at most about 7.6 times the text. A store budget above about 134 MiB can
   therefore admit a row whose rendering passes PostgreSQL's 1 GB text limit and fails every read.
