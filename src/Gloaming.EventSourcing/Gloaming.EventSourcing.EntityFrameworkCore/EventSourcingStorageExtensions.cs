@@ -16,6 +16,10 @@ public static class EventSourcingStorageExtensions
     private const string PayloadBudgetAnnotation = "Gloaming:EventPayloadBudget";
 
     /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
+    /// <remarks>
+    /// A later call for the same row types replaces the earlier tables, schema, check constraints
+    /// and payload budget. It must give the same keys.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
     /// </exception>
@@ -36,6 +40,10 @@ public static class EventSourcingStorageExtensions
     /// Registers two consumer row types using native key expressions. Payload/provider mapping,
     /// ownership filters, migrations, value population and saving remain consumer responsibilities.
     /// </summary>
+    /// <remarks>
+    /// A later call for the same row types replaces the earlier tables, schema, check constraints
+    /// and payload budget. It must give the same keys.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
     /// </exception>
@@ -73,6 +81,11 @@ public static class EventSourcingStorageExtensions
         )
             throw new InvalidOperationException("Use ordinary independent single-table row types.");
 
+        // An earlier call named its check constraints after its own tables.
+        stream.Metadata.RemoveCheckConstraint($"ck_{stream.Metadata.GetTableName()}_version");
+        string? earlierEvents = stored.Metadata.GetTableName();
+        stored.Metadata.RemoveCheckConstraint($"ck_{earlierEvents}_stream_version");
+        stored.Metadata.RemoveCheckConstraint($"ck_{earlierEvents}_schema_version");
         stream.ToTable(options.StreamsTable, options.Schema, table =>
             table.HasCheckConstraint($"ck_{options.StreamsTable}_version", "version >= 1")
         );
@@ -117,7 +130,9 @@ public static class EventSourcingStorageExtensions
         stored.Property(row => row.Payload).HasColumnName("payload");
         // Only a budget other than the default is recorded, so a model that keeps the default,
         // and its migration snapshot, don't change.
-        if (options.MaximumPayloadBytes != JsonAdmission.DefaultMaximumBytes)
+        if (options.MaximumPayloadBytes == JsonAdmission.DefaultMaximumBytes)
+            stored.Metadata.RemoveAnnotation(PayloadBudgetAnnotation);
+        else
             stored.HasAnnotation(PayloadBudgetAnnotation, options.MaximumPayloadBytes);
 
         var headerKey = stream.HasKey(streamKey).Metadata;
