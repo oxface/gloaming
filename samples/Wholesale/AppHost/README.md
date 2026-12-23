@@ -77,8 +77,8 @@ parameters. The graph imports the [Keycloak 26.8.0 realm](Keycloak/wholesale-rea
 `/login`. `demo-setup` links `alpha` and `beta` to the seeded users; `unmapped` has no link and
 receives 403 even though its email matches `alpha`. Setup stores the issuer, including its port,
 in Access links, so keep the port stable for retained data. `aspire start --isolated` randomizes
-ports; pair it with `UseDataVolume=false`. Trust the development certificate for browsing and
-browser tests. On Windows and macOS run `dotnet dev-certs https --trust`. On Linux, install
+ports; pair it with `UseDataVolume=false`. Trust the development certificate for browsing,
+`RuntimeTests` and the browser tests. On Windows and macOS run `dotnet dev-certs https --trust`. On Linux, install
 `libnss3-tools` if `certutil` is missing, then run as the test user:
 
 ```bash

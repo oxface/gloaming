@@ -82,6 +82,12 @@ if (builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", 
             ReferenceExpression.Create(
                 $"{api.GetEndpoint("https", KnownNetworkIdentifiers.LocalhostNetwork)}/signin-oidc"
             )
+        )
+        .WithEnvironment(
+            "WHOLESALE_SIGNOUT_CALLBACK",
+            ReferenceExpression.Create(
+                $"{api.GetEndpoint("https", KnownNetworkIdentifiers.LocalhostNetwork)}/signout-callback-oidc"
+            )
         );
     var issuer = ReferenceExpression.Create($"{keycloak.GetEndpoint("http")}/realms/wholesale");
     api.WithReference(keycloak)

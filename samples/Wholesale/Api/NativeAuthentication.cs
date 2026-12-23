@@ -1,4 +1,6 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace Gloaming.Samples.Wholesale.Api;
 
@@ -44,6 +46,18 @@ internal static class NativeAuthentication
                 options.ClaimActions.Remove("iss");
                 options.CallbackPath = "/signin-oidc";
                 options.SaveTokens = false;
+                // Only the ID token is kept, as the id_token_hint of the provider's sign-out.
+                options.Events.OnTokenValidated = context =>
+                {
+                    context.Properties!.StoreTokens([
+                        new AuthenticationToken
+                        {
+                            Name = OpenIdConnectParameterNames.IdToken,
+                            Value = context.TokenEndpointResponse!.IdToken,
+                        },
+                    ]);
+                    return Task.CompletedTask;
+                };
                 options.TokenValidationParameters.NameClaimType = "sub";
             });
     }
