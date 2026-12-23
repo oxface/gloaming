@@ -163,12 +163,8 @@ internal sealed class TenantScope : IAsyncDisposable
             provider.GetRequiredService<TenantContextAccessor>()
         );
         services.AddPostgresTenantRowSecurity<TenantOutboxDatabase>(scope);
-        services.AddDbContext<TenantOutboxDatabase>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(connection)
-                    .UseRls<TenantOutboxDatabase>(provider)
-                    .AddInterceptors(Transactions)
+        services.AddDbContext<TenantOutboxDatabase>(options =>
+            options.UseNpgsql(connection).AddInterceptors(Transactions)
         );
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }

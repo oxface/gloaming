@@ -69,4 +69,4 @@ restrictive policy.
 - The [query tests](../../IntegrationTests/Queries/QueryTests.cs) exercise permitted selection and
   snapshot timing.
 - [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise the restricted role
-  through `UseRls`, including receipt replay.
+  through the module's row-security registration, including receipt replay.

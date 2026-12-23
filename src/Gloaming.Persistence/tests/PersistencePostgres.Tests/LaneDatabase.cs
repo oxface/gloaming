@@ -216,9 +216,7 @@ internal sealed class AccountsOperation : IAsyncDisposable
         );
         services.AddPostgresTenantRowSecurity<AccountsDatabase>(RlsScope.TransactionOrConnection);
         services.AddTenantOwnershipValidation<AccountsDatabase>();
-        services.AddDbContext<AccountsDatabase>(
-            (provider, options) => options.UseNpgsql(connection).UseRls<AccountsDatabase>(provider)
-        );
+        services.AddDbContext<AccountsDatabase>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

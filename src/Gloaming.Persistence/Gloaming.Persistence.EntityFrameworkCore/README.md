@@ -292,9 +292,9 @@ adds `.HasTenantOwnership(...).WithRls()`, under one `HasRlsSetting(settingName)
 for unconverted `string` ownership on `text`
 or `varchar` and `Guid` ownership on `uuid`, policy-only tables, read/write policy
 deployment from the model, a deployed-policy verifier and tenantless lanes.
-`UseRls` and a native interceptor set the tenant transaction-locally by default, with opt-in
-connection scope, and let a selected context adopt another one's transaction for the same
-setting and tenant. Transactions remain caller-owned. This base
+Its registration installs a native interceptor that sets the tenant transaction-locally by
+default, with opt-in connection scope, and lets a selected context adopt another one's transaction
+for the same setting and tenant. Transactions remain caller-owned. This base
 ownership package stays independent of Tenancy and Npgsql; providers read its model metadata
 through the public extensions below.
 
