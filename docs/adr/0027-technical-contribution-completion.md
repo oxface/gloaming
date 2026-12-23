@@ -27,11 +27,10 @@ Every operation writes at once on the caller's transaction and never commits, so
 and the one terminal notice commit together; there is no save guard. The set reaches its notices
 through the module's `IOutbox<TStore>` and its timeout signal through `IDueIntents<TStore>`
 ([0024](0024-finite-due-intent-handoff.md)), on the same transaction. The notice goes first, so an
-outbox that refuses its size leaves nothing written. A signal another writer deleted is found only
-after that, so the closing call throws `InvalidDataException` with the notice in the transaction,
-and the caller rolls back. Receivers check the relevance of an already
-released signal. No worker, clock or generic workflow graph is added. On PostgreSQL adding and
-timing out need ReadCommitted; registration only inserts and accepts any isolation level.
+outbox that refuses its size leaves nothing written. A signal whose row is gone leaves nothing to
+suppress, so the set still closes. Receivers check the relevance of an already released signal. No
+worker, clock or generic workflow graph is added. On PostgreSQL adding and timing out need
+ReadCommitted; registration only inserts and accepts any isolation level.
 
 The roster and original terminal envelopes are stored as versioned JSONB, and registration admits
 them before it writes. Contributions retain an opaque name, version and JSONB payload.
