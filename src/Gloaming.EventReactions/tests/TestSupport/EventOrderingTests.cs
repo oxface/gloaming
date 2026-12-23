@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.TestSupport;
 
-// Event ordering across tracked roots on each database; each database suite derives it once.
+// Event ordering across tracked roots.
 public abstract class EventOrderingTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

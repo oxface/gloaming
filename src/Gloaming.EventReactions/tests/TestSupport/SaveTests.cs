@@ -8,11 +8,8 @@ namespace Gloaming.EventReactions.TestSupport;
 
 // Native EF save integration. Wholesale adds the consumer composition with CommandReceipts and
 // Tenancy ownership validation.
-public abstract class SaveTests(TestDatabase provider)
+public abstract class SaveTests(TestDatabase provider) : SaveProof(provider)
 {
-    private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static readonly Guid First = Guid.Parse("d21a0000-0000-0000-0000-000000000011");
-
     [Theory]
     [InlineData("sync")]
     [InlineData("sync-false")]
@@ -24,7 +21,7 @@ public abstract class SaveTests(TestDatabase provider)
     {
         string connection = await SetupAsync();
         await SubmitAndCommitAsync(connection);
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         object root = await operation.DeleteAsync(First, Token);
         Assert.Equal(EntityState.Deleted, operation.Context.Entry(root).State);
@@ -38,30 +35,16 @@ public abstract class SaveTests(TestDatabase provider)
         Assert.Equal(EntityState.Detached, operation.Context.Entry(root).State);
         Assert.Equal(0, operation.PendingCount);
         await transaction.CommitAsync(Token);
-        await using var observer = new Scenario(provider, connection);
+        await using var observer = new Scenario(Provider, connection);
         Assert.Null(await observer.ReadAsync(First, Token));
         Assert.Equal(new AllowanceState(0, 3, 0, 0), await observer.StateAsync(Token));
-    }
-
-    [Fact]
-    public async Task CallerTransaction_AfterASaveWithReactions_IsNotCommitted()
-    {
-        string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection);
-        await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
-        await operation.SubmitAsync(First, Token);
-        await operation.Context.SaveChangesAsync(Token);
-        Assert.Same(transaction, operation.Context.Database.CurrentTransaction);
-        await AssertStateAsync(connection, false, 0, 1, 0);
-        await transaction.RollbackAsync(CancellationToken.None);
-        await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
     [Fact]
     public async Task PendingEvents_SavedWithoutACallerTransaction_AreRejectedBeforeAnyHandlerAndNothingIsStored()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Context.SaveChangesAsync(Token)
@@ -76,7 +59,7 @@ public abstract class SaveTests(TestDatabase provider)
     public async Task AsyncOnlyHandler_OnSyncSave_IsRejected()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection, asyncOnly: true);
+        await using var operation = new Scenario(Provider, connection, asyncOnly: true);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         Assert.Throws<InvalidOperationException>(() => operation.Context.SaveChanges());
@@ -88,7 +71,7 @@ public abstract class SaveTests(TestDatabase provider)
     public async Task AsyncOnlyHandler_OnAsyncSave_IsAccepted()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection, asyncOnly: true);
+        await using var operation = new Scenario(Provider, connection, asyncOnly: true);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
@@ -100,7 +83,7 @@ public abstract class SaveTests(TestDatabase provider)
     public async Task RaisedEvents_AfterTheirChangesAreAcceptedUnsaved_AreStillDispatched()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         operation.Context.ChangeTracker.DetectChanges();
@@ -115,7 +98,7 @@ public abstract class SaveTests(TestDatabase provider)
     public async Task EmptySave_AcceptedByTheCaller_LetsALaterSaveHandleItsEvents()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         Assert.Equal(0, await operation.Context.SaveChangesAsync(false, Token));
         operation.AcceptAllChanges();
@@ -132,9 +115,9 @@ public abstract class SaveTests(TestDatabase provider)
         // The receipt reaction's insert fails in the database during the native save.
         await ExecuteAsync(
             connection,
-            provider.RejectInsertsSql("direct_orders", "receipts", "reject_receipt")
+            Provider.RejectInsertsSql("direct_orders", "receipts", "reject_receipt")
         );
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         var failure = Assert.Throws<DbUpdateException>(() => operation.Context.SaveChanges());
@@ -151,7 +134,7 @@ public abstract class SaveTests(TestDatabase provider)
         string connection = await SetupAsync();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var probe = new CancelNativeWrite(cancellation);
-        await using var operation = new Scenario(provider, connection, interceptors: [probe]);
+        await using var operation = new Scenario(Provider, connection, interceptors: [probe]);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -173,7 +156,7 @@ public abstract class SaveTests(TestDatabase provider)
     {
         string connection = await SetupAsync();
         await using var operation = new Scenario(
-            provider,
+            Provider,
             connection,
             interceptors: [new RejectCompletion()]
         );
@@ -190,7 +173,7 @@ public abstract class SaveTests(TestDatabase provider)
     public async Task Cascade_OverTheInvocationCeiling_IsRejectedAndRollsBackWithTheCallerTransaction()
     {
         string connection = await SetupAsync();
-        await using var operation = new Scenario(provider, connection, ceiling: 2);
+        await using var operation = new Scenario(Provider, connection, ceiling: 2);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -205,7 +188,7 @@ public abstract class SaveTests(TestDatabase provider)
     {
         string connection = await SetupAsync();
         var probe = new LateFact();
-        await using var operation = new Scenario(provider, connection, interceptors: [probe]);
+        await using var operation = new Scenario(Provider, connection, interceptors: [probe]);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
@@ -215,42 +198,13 @@ public abstract class SaveTests(TestDatabase provider)
         await AssertStateAsync(connection, false, 0, 1, 0);
     }
 
-    private async Task<string> SetupAsync()
-    {
-        string connection = await provider.CreateDatabaseAsync(Token);
-        await using var setup = new Scenario(provider, connection);
-        await setup.Context.Database.EnsureCreatedAsync(Token);
-        setup.Seed(First, 40);
-        await setup.Context.SaveChangesAsync(Token);
-        return connection;
-    }
-
     private async Task SubmitAndCommitAsync(string connection)
     {
-        await using var operation = new Scenario(provider, connection);
+        await using var operation = new Scenario(Provider, connection);
         await using var transaction = await operation.Context.Database.BeginTransactionAsync(Token);
         await operation.SubmitAsync(First, Token);
         await operation.Context.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
-    }
-
-    private async Task AssertStateAsync(
-        string connection,
-        bool submitted,
-        decimal reserved,
-        long version,
-        int count
-    )
-    {
-        await using var observer = new Scenario(provider, connection);
-        var root = await observer.ReadAsync(First, Token);
-        Assert.NotNull(root);
-        Assert.Equal(submitted, root.Submitted);
-        Assert.Equal(submitted ? 2 : 1, root.Version);
-        Assert.Equal(
-            new AllowanceState(reserved, version, count, count),
-            await observer.StateAsync(Token)
-        );
     }
 
     private static Task SaveAsync(DbContext context, string save)
@@ -269,7 +223,7 @@ public abstract class SaveTests(TestDatabase provider)
 
     private async Task ExecuteAsync(string connection, string sql)
     {
-        await using var database = provider.Connect(connection);
+        await using var database = Provider.Connect(connection);
         await database.OpenAsync(Token);
         await using var command = database.CreateCommand();
         command.CommandText = sql;

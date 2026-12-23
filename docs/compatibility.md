@@ -63,14 +63,15 @@ formats are compatible.
 
 ## Database support
 
-The provider-neutral EF packages reference EF Core (Relational, except `Gloaming.EntityFrameworkCore`)
-and no database provider. Each one has a single behaviour suite, written once as abstract xUnit
-classes in the family's `tests/TestSupport` project and derived by one suite per database: the
-family's PostgreSQL suite, `<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. Each
-derived suite supplies a provider harness from
-[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabase.cs). The
-table states what those suites prove. Where a database behaves differently, a proof of its own or a
-branch in the shared proof asserts that, and the difference is listed below the table.
+The provider-neutral EF packages reference EF Core (Relational, except
+`Gloaming.EntityFrameworkCore`) and no database provider. Each one has a single behaviour suite,
+written once as abstract xUnit classes in the family's `tests/TestSupport` project and derived by
+one suite per database: the family's PostgreSQL suite, `<Family>Sqlite.Tests` and
+`<Family>SqlServer.IntegrationTests`. EventReactions, which runs no SQL, has no SQL Server suite.
+Each derived suite supplies a provider harness from
+[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabase.cs). The table
+states what those suites prove. Where a database behaves differently, a proof of its own or a branch
+in the shared proof asserts that, and the difference is listed below the table.
 
 | Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
 | --- | --- | --- |
@@ -78,7 +79,7 @@ branch in the shared proof asserts that, and the difference is listed below the 
 | [`Gloaming.Persistence.EntityFrameworkCore`](../src/Gloaming.Persistence/tests/TestSupport) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/TestSupport) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
-| [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
+| [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, and saves with their rollback. PostgreSQL only: a save with reactions stays in the caller's uncommitted transaction. |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
 | [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the transaction and fresh-context rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment and a turn killed before commit. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |

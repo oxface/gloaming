@@ -116,7 +116,7 @@ public sealed class AdoptionDependencyTests
             packages: ["xunit.v3.mtp-v2"]
         );
 
-    // The reactions behaviour suite is shared by one suite per database; each derives it only.
+    // The reactions behaviour runs on SQLite and its transaction case on PostgreSQL.
     [Fact]
     public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheEventModelTestSupportAndXunit()
     {
@@ -136,14 +136,11 @@ public sealed class AdoptionDependencyTests
             projects: ["EventReactions.TestSupport", "Gloaming.EventReactions"],
             packages: ["xunit.v3.mtp-v2"]
         );
-        foreach (
-            string suite in new[]
-            {
-                "src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj",
-                "src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj",
-            }
-        )
-            Check(suite, projects: ["EventReactions.TestSupport"], packages: ["xunit.v3.mtp-v2"]);
+        Check(
+            "src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj",
+            projects: ["EventReactions.TestSupport"],
+            packages: ["xunit.v3.mtp-v2"]
+        );
 
         // The shared provider harness and container fixtures bring no Gloaming family with them.
         Assert.Equal(

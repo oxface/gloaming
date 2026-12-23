@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.TestSupport;
 
-// Ad hoc event sources on each database; each database suite derives it once.
+// Ad hoc event sources.
 public abstract class AdHocSourceTests(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

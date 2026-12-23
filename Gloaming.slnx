@@ -70,7 +70,6 @@
   <Folder Name="/Libraries/EventReactions/Tests/">
     <Project Path="src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.EventReactions/tests/EventReactionsSqlServer.IntegrationTests/EventReactionsSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj" />
     <Project Path="src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />
   </Folder>
