@@ -6,7 +6,7 @@
   "force-tag-creation": true,
   "always-update": true,
   "commit-search-depth": 1000,
-  "pull-request-header": "Merging this PR publishes the release. Its full validation runs on this PR; after the merge, the Release workflow tags the merge commit, publishes the packages from that tag and then publishes the draft GitHub Release.",
+  "pull-request-header": "Merging this PR starts the release: the Release workflow tags the merge commit and, after the maintainer approves the environment `nuget`, publishes the packages from that tag and then the draft GitHub Release. Its full validation runs on this PR.",
   "packages": {
     ".": {
       "release-type": "go",

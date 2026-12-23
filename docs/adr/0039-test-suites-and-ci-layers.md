@@ -35,10 +35,10 @@ test project in the solution is an Nx project with a `test` target in exactly on
 family suites follow the naming and namespace rules, and that no Fast project declares a fixture
 type more than once.
 
-The workflows are callers of the shared workflows of `oxface/workflows`, pinned to the commit of a
-release:
+There are two workflows:
 
-- [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and every `main` push: jobs
+- [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and every `main` push, calls the shared
+  workflow of `oxface/workflows`, pinned to the commit of a release: jobs
   `checks`, `build`, `test`, `integration`, `app`, `package` and `required`. Each job but
   `required` runs one root npm command, and `checks` first checks the pull request title and
   commit messages with Marketplace actions ([CI](../development.md#ci)). The one required check
@@ -46,7 +46,7 @@ release:
   job changes no ruleset.
   A draft runs nothing and never reports `ci / required`. Runs of `main` pushes are never
   cancelled, so every merge gets a result of its own.
-- [`release.yml`](../../.github/workflows/release.yml) publishes releases; see the
+- [`release.yml`](../../.github/workflows/release.yml) holds the whole release; see the
   [release pipeline](0035-release-pipeline.md).
 
 The `build` job builds the solution once; the test jobs restore its outputs and do not build.
@@ -57,7 +57,7 @@ Wholesale suites in full; the release pull request's run is the release validati
 Nx counts the root build properties, central package versions and SDK pin as inputs of every
 project, and Architecture.Tests, which reads every project file, depends on every project.
 
-Configuration replaces scripts. The repository provides the commands the shared workflows call
+Configuration replaces scripts. The repository provides the commands the shared workflow calls
 (the root `package.json` scripts); pull request titles and commit
 messages are checked by Marketplace actions, and action SHA pins by the repository's Actions
 setting.
