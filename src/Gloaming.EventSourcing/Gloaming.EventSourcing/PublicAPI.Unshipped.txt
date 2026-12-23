@@ -161,7 +161,6 @@ Gloaming.EventSourcing.EventFeedSource.StreamKeyColumns.get -> System.Collection
 Gloaming.EventSourcing.EventFeedSource.Table.get -> string!
 Gloaming.EventSourcing.EventFeedSource.VersionColumn.get -> string!
 const Gloaming.EventSourcing.FeedLimits.MaxPageEvents = 4096 -> int
-const Gloaming.EventSourcing.FeedLimits.MaxPagePayloadBytes = 16777216 -> long
 Gloaming.EventSourcing.FeedCursor
 Gloaming.EventSourcing.FeedCursor.Equals(Gloaming.EventSourcing.FeedCursor? other) -> bool
 Gloaming.EventSourcing.FeedCursor.EventKey.get -> string?

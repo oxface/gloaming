@@ -7,6 +7,7 @@ namespace Gloaming.EventSourcing;
 public sealed class ProjectionGeneration
 {
     /// <summary>The most characters a projection name, generation or definition holds.</summary>
+    /// <remarks>Policy, the same on every database.</remarks>
     public const int MaxIdentityLength = 256;
 
     /// <summary>Selects a fresh output generation and its retained reducer identity.</summary>

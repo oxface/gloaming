@@ -7,7 +7,12 @@ namespace Gloaming.EventSourcing.Postgres;
 public static class PostgresEventFeedSchema
 {
     /// <summary>The most sources one feed captures.</summary>
+    /// <remarks>Policy, not a database limit.</remarks>
     public const int MaxSources = 32;
+
+    // Correctness: the entries' indexes hold both keys, and PostgreSQL refuses an index entry above
+    // 2,704 bytes.
+    private const int MaxKeyBytes = 512;
 
     /// <summary>
     /// Locks all source tables, checks their shape, copies a synthetic historical baseline and
@@ -56,9 +61,9 @@ public static class PostgresEventFeedSchema
             );
             CREATE TABLE {entries} (
                 position bigint NOT NULL CHECK(position > 0), source text COLLATE "C" NOT NULL,
-                stream_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(stream_key) = 'array' AND pg_catalog.pg_column_size(stream_key) <= 512),
+                stream_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(stream_key) = 'array' AND pg_catalog.pg_column_size(stream_key) <= {MaxKeyBytes}),
                 version bigint NOT NULL CHECK(version > 0),
-                event_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(event_key) = 'array' AND pg_catalog.pg_column_size(event_key) <= 512),
+                event_key jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(event_key) = 'array' AND pg_catalog.pg_column_size(event_key) <= {MaxKeyBytes}),
                 stream_sort text COLLATE "C" GENERATED ALWAYS AS (stream_key::text) STORED,
                 event_sort text COLLATE "C" GENERATED ALWAYS AS (event_key::text) STORED,
                 envelope jsonb NOT NULL CHECK(pg_catalog.jsonb_typeof(envelope) = 'object'),

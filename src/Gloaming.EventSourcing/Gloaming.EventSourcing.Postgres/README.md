@@ -140,9 +140,8 @@ be larger than the text the budget measured: admission lets a number render at m
 longer than written, so `1e35`, 4 bytes, renders as 36 digits. An envelope also adds the row's
 other declared columns to the payload. Choose a byte limit that covers the rendered payloads your
 producers write plus those columns; for the supplied `StoredEventRecord` columns and payloads
-without exponent notation, one and a half times the budget plus 2 KiB suffices. The page limit is at
-most 16 MiB, so an events table budget above about 10 MiB can admit events no page holds; with
-exponent notation, which renders up to about 7.6 times as long, a budget above about 2 MiB can.
+without exponent notation, one and a half times the budget plus 2 KiB suffices; exponent notation
+renders up to about 7.6 times as long.
 Other writers, including event rows staged directly through EF, are not admitted; the producer
 must keep their payloads within the same bounds, which
 [`JsonAdmission.Admit` and `JsonAdmission.AdmitSize`](../../Gloaming.Json/README.md) apply, and

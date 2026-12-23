@@ -113,9 +113,11 @@ position. Undeclared columns are not captured.
 **Reads.** `ReadAsync(connection, transaction, cursor, limits)` runs on the caller's open
 connection, optionally inside one of its transactions, and reads head and entries in one
 snapshot. The transaction must not have captured rows it has not committed: PostgreSQL throws
-`InvalidOperationException`, and SQLite returns them. `FeedLimits` bounds a page to 1 to 4,096 events and 1 byte to 16 MiB of envelope text,
-counted in UTF-8, and throws `ArgumentOutOfRangeException` outside those ranges. An oversized
-first event throws `FeedEventTooLargeException` with its identity and size, and no progress.
+`InvalidOperationException`, and SQLite returns them. `FeedLimits` bounds a page to 1 to 4,096
+events and to the envelope text you choose, at least 1 byte, counted in UTF-8; it throws
+`ArgumentOutOfRangeException` outside those ranges. The reader holds a page in memory, so the byte
+limit is your memory decision. An oversized first event throws `FeedEventTooLargeException` with
+its identity and size, and no progress; read again with a limit that covers it.
 Envelopes nest at most 65 containers, a 64-level payload inside the envelope object; a deeper
 retained envelope throws `JsonException`. `FeedCursor.Start(feedId)` starts at the beginning, a
 page's `Next` resumes after it, and `FeedCursor.Parse` restores a persisted `Value`; it throws

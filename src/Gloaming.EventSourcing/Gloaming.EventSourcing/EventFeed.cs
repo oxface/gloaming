@@ -25,7 +25,8 @@ namespace Gloaming.EventSourcing;
 /// </remarks>
 public abstract class EventFeed
 {
-    // One captured source-row object around the ordinary 64-level JSON payload.
+    // Correctness: one captured source-row object around the 64 levels a payload can have. Every
+    // admitted payload fits, and rows that other writers nest deeper are refused.
     private const int MaxEnvelopeDepth = 65;
 
     /// <summary>Called by a database package's feed; see the class remarks.</summary>

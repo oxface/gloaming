@@ -8,7 +8,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Registers explicit native stream/event mappings without choosing consumer ownership, decoding or transactions.</summary>
 public static class EventSourcingStorageExtensions
 {
-    // Column widths the append checks before anything is tracked.
+    // Policy: the column widths this mapping gives both names. The append checks them before
+    // anything is tracked.
     internal const int MaxStreamTypeLength = 100;
     internal const int MaxEventNameLength = 200;
 
