@@ -30,7 +30,6 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
@@ -52,7 +51,6 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // A missing comparison row can be concurrent retention or an RLS-hidden key. Recheck

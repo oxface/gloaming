@@ -145,16 +145,11 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxDeadLetterCall_CancelledOrInvalid_ThrowsBeforeUsingTheTransaction()
+    public async Task OutboxDeadLetterCall_WithAnInvalidArgument_ThrowsBeforeUsingTheTransaction()
     {
         await using var provider = UnavailableReader();
         await using var scope = provider.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
-        using var cancelled = new CancellationTokenSource();
-        await cancelled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            store.ListAsync(new UnusableTransaction(), "exports", new(), cancelled.Token)
-        );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             store.RetryAsync(new UnusableTransaction(), "exports", Guid.Empty, 0, Token)
         );

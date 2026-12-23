@@ -1,9 +1,9 @@
-using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Transactions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging;
 
@@ -31,7 +31,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
     private readonly IMessagePublisher publisher;
     private readonly IOutboxFailurePolicy<TStore>? failurePolicy;
-    private readonly ILogger? logger;
+    private readonly ILogger logger;
     private readonly TimeProvider timeProvider;
 
     /// <summary>Called by a database package's dispatcher; see the class remarks.</summary>
@@ -56,12 +56,11 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     )
     {
         ArgumentNullException.ThrowIfNull(publisher);
-        ArgumentNullException.ThrowIfNull(options);
 
         Options = MessagingStorageRules.AdmitDispatchOptions(options);
         this.publisher = publisher;
         this.failurePolicy = failurePolicy;
-        this.logger = logger;
+        this.logger = logger ?? NullLogger.Instance;
         this.timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -75,10 +74,9 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     )
     {
         ArgumentNullException.ThrowIfNull(connection);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (connection.State != ConnectionState.Open || Transaction.Current is not null)
+        if (Transaction.Current is not null)
             throw new InvalidOperationException(
-                "Dispatch requires an open connection without an ambient transaction; the dispatcher begins its own transactions on it."
+                "Dispatch requires a connection without an ambient transaction; the dispatcher begins its own transactions on it."
             );
 
         // The lease starts on the database clock during the claim, so a local clock started
@@ -157,8 +155,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 // A durable outcome is known, so this is a result: the failure was recorded under
                 // the claim's fence, or the claim was lost and the row is unchanged.
                 attempt.Fail(publicationFailure);
-                if (logger is not null)
-                    AttemptFailed(logger, "dispatch", message.MessageId, publicationFailure);
+                AttemptFailed(logger, "dispatch", message.MessageId, publicationFailure);
 
                 return recorded
                     ? OutboxDispatchResult.FailureRecorded
@@ -190,8 +187,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         catch (Exception failure)
         {
             attempt.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "dispatch", message.MessageId, failure);
+            AttemptFailed(logger, "dispatch", message.MessageId, failure);
 
             throw;
         }
@@ -331,16 +327,14 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 storageFailure
             );
             attempt.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "dispatch", retained.MessageId, null);
+            AttemptFailed(logger, "dispatch", retained.MessageId, null);
 
             throw failure;
         }
 
         attempt.Fail(rebuildFailure);
         // Validation messages can describe retained values; log the identity only.
-        if (logger is not null)
-            AttemptFailed(logger, "dispatch", retained.MessageId, null);
+        AttemptFailed(logger, "dispatch", retained.MessageId, null);
 
         return recorded;
     }

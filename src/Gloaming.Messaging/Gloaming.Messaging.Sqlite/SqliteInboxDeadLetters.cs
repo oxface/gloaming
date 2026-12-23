@@ -26,8 +26,6 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     /// <param name="table">The inbox table.</param>
     public SqliteInboxDeadLetters(StorageTable table)
     {
-        ArgumentNullException.ThrowIfNull(table);
-
         this.table = SqliteSql.Quote(table);
         identity = table;
     }
@@ -54,7 +52,6 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
             query.FailureCode,
             query.After
         );
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
@@ -75,7 +72,6 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
@@ -102,7 +98,6 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = SqliteSql.Command(

@@ -8,10 +8,6 @@ public sealed class OutboxCompletionException : Exception
     public OutboxCompletionException(Guid messageId, Exception completionFailure)
         : base("Outbox completion was not confirmed after publication.", completionFailure)
     {
-        if (messageId == Guid.Empty)
-            throw new ArgumentException("A message identity is required.", nameof(messageId));
-        ArgumentNullException.ThrowIfNull(completionFailure);
-
         MessageId = messageId;
     }
 

@@ -26,8 +26,6 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     /// <param name="table">The outbox table.</param>
     public SqliteOutboxDeadLetters(StorageTable table)
     {
-        ArgumentNullException.ThrowIfNull(table);
-
         this.table = SqliteSql.Quote(table);
         identity = table;
     }
@@ -52,7 +50,6 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
             query.FailureCode,
             query.After
         );
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
@@ -71,7 +68,6 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
@@ -94,7 +90,6 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = SqliteSql.Command(

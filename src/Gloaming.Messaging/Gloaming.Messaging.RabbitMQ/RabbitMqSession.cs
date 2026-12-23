@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using global::RabbitMQ.Client;
 using global::RabbitMQ.Client.Events;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging.RabbitMQ;
 
@@ -14,7 +15,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private readonly SemaphoreSlim acquisition = new(1, 1);
     private readonly IConnection connection;
     private readonly TimeSpan connectionCloseTimeout;
-    private readonly ILogger? logger;
+    private readonly ILogger logger;
     private readonly bool automaticRecovery;
     private readonly List<IChannel> channels = [];
 
@@ -37,7 +38,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         (this.connection, this.connectionCloseTimeout, this.logger, this.automaticRecovery) = (
             connection,
             connectionCloseTimeout,
-            logger,
+            logger ?? NullLogger.Instance,
             automaticRecovery
         );
         if (!automaticRecovery)
@@ -85,8 +86,6 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
                 nameof(connectionCloseTimeout),
                 "Use a positive finite native timer window."
             );
-
-        cancellationToken.ThrowIfCancellationRequested();
 
         bool automaticRecovery = factory.AutomaticRecoveryEnabled;
         return new(
@@ -211,7 +210,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
             first = terminal.TrySetResult(reason);
         }
 
-        if (first && logger is not null)
+        if (first)
             BrokerLost(logger, reason.Initiator, reason.ReplyCode);
 
         return Task.CompletedTask;
@@ -220,7 +219,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private Task OnBlockedAsync(object sender, ConnectionBlockedEventArgs reason)
     {
         if (Diagnosing())
-            BrokerBlocked(logger!, reason.Reason);
+            BrokerBlocked(logger, reason.Reason);
 
         return Task.CompletedTask;
     }
@@ -228,7 +227,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private Task OnUnblockedAsync(object sender, AsyncEventArgs args)
     {
         if (Diagnosing())
-            BrokerUnblocked(logger!);
+            BrokerUnblocked(logger);
 
         return Task.CompletedTask;
     }
@@ -236,7 +235,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private bool Diagnosing()
     {
         lock (gate)
-            return logger is not null && !disposing;
+            return !disposing;
     }
 
     private void DetachNativeHandlersLocked()

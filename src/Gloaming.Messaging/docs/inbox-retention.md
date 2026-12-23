@@ -15,8 +15,8 @@ await transaction.CommitAsync(cancellationToken);
 ```
 
 Authorize the exact subscription/producer lane and maintenance credentials in consumer code.
-The explicit DateTimeOffset cutoff normalizes to UTC and must not be later than the database
-clock checked at operation start. Batch size is admitted by
+The explicit DateTimeOffset cutoff normalizes to UTC. A cutoff in the future is not refused: it
+deletes all the lane's processed receipts, batch by batch. Batch size is admitted by
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules). No retention duration or scheduler
 is supplied. Keep maintenance separate from intake, processing and operator retry authority.
 The library supplies the batch operation, not a command: a consumer invokes it from its own

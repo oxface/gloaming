@@ -15,19 +15,19 @@ await transaction.CommitAsync(cancellationToken);
 The example uses the [PostgreSQL storage package](../Gloaming.Messaging.Postgres/README.md);
 `SqlServerOutboxRetention` and `SqliteOutboxRetention` take the same arguments. Consumer code
 authorizes the exact nonblank route, maintenance credential and evidence window. BatchSize is
-admitted by [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules). CompletedBefore accepts a DateTimeOffset, normalizes it to UTC and rejects a cutoff later
-than the database time checked at operation start. There is no default retention duration or
-automatic scheduler.
+admitted by [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules).
+CompletedBefore accepts a DateTimeOffset and normalizes it to UTC. A cutoff in the future is not
+refused: it deletes all the route's completed work, batch by batch. There is no default retention
+duration or automatic scheduler.
 
 ## Selection and concurrent execution
 
 The operation runs in the caller's open transaction, at the isolation level its storage package's
 README requires, and rejects any other with `InvalidOperationException`. An EF caller can pass a
-transaction it began through a context. After checking the cutoff against the database clock, it
-deletes at most BatchSize rows in dispatched_at then message-ID order (each database's own UUID
-ordering). It deletes only rows with the exact route, dispatched_at strictly before the cutoff,
-no dead letter and no lease token/expiry. Pending, delayed, leased, dead-lettered, boundary-time
-and other-route work are preserved.
+transaction it began through a context. It deletes at most BatchSize rows in dispatched_at then
+message-ID order (each database's own UUID ordering). It deletes only rows with the exact route,
+dispatched_at strictly before the cutoff, no dead letter and no lease token/expiry. Pending,
+delayed, leased, dead-lettered, boundary-time and other-route work are preserved.
 
 DELETE acquires native locks, which the caller's transaction holds until it ends. This requires
 no UPDATE privilege. Zero does not prove exhaustion. On PostgreSQL a materialized candidate

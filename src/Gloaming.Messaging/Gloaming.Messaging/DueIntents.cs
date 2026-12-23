@@ -47,7 +47,6 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         MessagingStorageRules.AdmitInstant(dueAt, nameof(dueAt));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", _maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
 
         await InsertAsync(
             MessagingStorageRules.Connection(transaction),
@@ -68,7 +67,6 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        cancellationToken.ThrowIfCancellationRequested();
         RequireLocking(transaction);
 
         var connection = MessagingStorageRules.Connection(transaction);
@@ -101,7 +99,6 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(scheduleId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
-        cancellationToken.ThrowIfCancellationRequested();
         RequireLocking(transaction);
 
         var connection = MessagingStorageRules.Connection(transaction);
@@ -134,7 +131,6 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         MessagingStorageRules.AdmitInstant(cutoff, nameof(cutoff));
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
-        cancellationToken.ThrowIfCancellationRequested();
         RequireLocking(transaction);
 
         return await ReleaseBatchAsync(

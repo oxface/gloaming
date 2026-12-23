@@ -26,7 +26,6 @@ public static class SqlServerInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         _ = SqlServerSql.Quote(table);
@@ -49,7 +48,6 @@ public static class SqlServerInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
 
         _ = SqlServerSql.Quote(table);
         services.TryAddScoped<IInboxDeadLetters<TStore>>(_ => new SqlServerInboxDeadLetters<TStore>(
@@ -80,8 +78,6 @@ public static class SqlServerInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitProcessingOptions(options);

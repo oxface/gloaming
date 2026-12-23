@@ -8,12 +8,14 @@ public static class PostgresDueIntentRetention
     /// <summary>Deletes at most one bounded batch of released and cancelled occurrences in an exact
     /// scope, on the caller's transaction.</summary>
     /// <remarks>
-    /// The cutoff compares the database time at which the occurrence was released or cancelled, not its
-    /// due instant, and must not be in the database's future. Pending occurrences are kept however old
-    /// they are. After deletion the occurrence key and delivery identity can be staged again, and
-    /// suppression reports the occurrence missing. The caller commits; deletion takes effect then.
-    /// PostgreSQL grants and row-level security apply, not EF query filters. Concurrent calls can wait
-    /// and return fewer rows; zero is not an exhaustion guarantee.
+    /// A cutoff in the future is not refused: it deletes every released and cancelled
+    /// occurrence of the scope, batch by batch. The cutoff compares the database time at which
+    /// the occurrence was released or cancelled, not its due instant. Pending occurrences are
+    /// kept however old they are. After deletion the occurrence key and delivery identity can
+    /// be staged again, and suppression reports the occurrence missing. The caller commits;
+    /// deletion takes effect then. PostgreSQL grants and row-level security apply, not EF query
+    /// filters. Concurrent calls can wait and return fewer rows; zero is not an exhaustion
+    /// guarantee.
     /// </remarks>
     /// <param name="transaction">The caller's open ReadCommitted transaction.</param>
     /// <param name="table">The due-intent table.</param>
@@ -24,8 +26,7 @@ public static class PostgresDueIntentRetention
     /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
     /// <param name="cancellationToken">Cancels the statements.</param>
     /// <returns>The number of rows deleted in the transaction.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range, or the cutoff is in
-    /// the database's future.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">The scope is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
@@ -40,20 +41,12 @@ public static class PostgresDueIntentRetention
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
-        ArgumentNullException.ThrowIfNull(table);
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
 
         string quoted = PostgresSql.Quote(table);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Due-intent retention", readCommitted: true);
         closedBefore = closedBefore.ToUniversalTime();
-        await PostgresMaintenance.RequirePastAsync(
-            transaction,
-            closedBefore,
-            nameof(closedBefore),
-            cancellationToken
-        );
 
         // Only a released or cancelled occurrence has a closing time (ck_due_intent_closed). No
         // operation reopens one or changes that time, so the delete matches the selected keys without

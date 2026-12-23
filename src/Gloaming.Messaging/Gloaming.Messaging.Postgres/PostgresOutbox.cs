@@ -30,7 +30,6 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         this.table = PostgresSql.Quote(table);
@@ -47,7 +46,6 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
         PostgresSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 
         await using var insert = PostgresSql.Command(

@@ -430,10 +430,6 @@ public abstract partial class SchedulingBehaviour<TStore>
                 harness.DeleteClosedAsync(transaction, Scope, now, size)
             );
 
-        // A cutoff the database's clock hasn't reached is refused after reading only that clock.
-        await ArgumentAsync("closedBefore", transaction =>
-            harness.DeleteClosedAsync(transaction, Scope, now.AddMinutes(5), 1)
-        );
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
         Assert.Equal(1L, await harness.CountAsync(harness.DueIntentTable));
 

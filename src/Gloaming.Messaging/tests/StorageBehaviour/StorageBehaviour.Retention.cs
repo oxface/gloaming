@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// Retention deletes finished work of one lane completed strictly before a cutoff that the database
-// clock has passed, and keeps every other row.
+// Retention deletes finished work of one lane completed strictly before a cutoff, and keeps every
+// other row.
 public abstract partial class StorageBehaviour<TStore>
 {
     private const string DeadLettered =
@@ -45,9 +45,6 @@ public abstract partial class StorageBehaviour<TStore>
         foreach (bool commits in new[] { false, true })
         {
             await using var transaction = await harness.BeginAsync();
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>("completedBefore", () =>
-                harness.DeleteCompletedAsync(transaction.Transaction, Route, now.AddMinutes(5))
-            );
             Assert.Equal(
                 1,
                 await harness.DeleteCompletedAsync(transaction.Transaction, Route, cutoff)
@@ -105,14 +102,6 @@ public abstract partial class StorageBehaviour<TStore>
         foreach (bool commits in new[] { false, true })
         {
             await using var transaction = await harness.BeginAsync();
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>("processedBefore", () =>
-                harness.DeleteProcessedAsync(
-                    transaction.Transaction,
-                    Subscription,
-                    Producer,
-                    now.AddMinutes(5)
-                )
-            );
             Assert.Equal(
                 1,
                 await harness.DeleteProcessedAsync(

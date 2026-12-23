@@ -27,8 +27,6 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
     public SqlServerInboxDeadLetters(StorageTable table)
     {
-        ArgumentNullException.ThrowIfNull(table);
-
         this.table = SqlServerSql.Quote(table);
         identity = table;
     }
@@ -55,7 +53,6 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
             query.FailureCode,
             query.After
         );
-        cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
@@ -76,7 +73,6 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
-        cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, subscriptionKey, producerKey);
@@ -104,7 +100,6 @@ public sealed class SqlServerInboxDeadLetters<TStore> : IInboxDeadLetters<TStore
         ArgumentOutOfRangeException.ThrowIfEqual(messageId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfEqual(expectedReceiptId, Guid.Empty);
         ArgumentOutOfRangeException.ThrowIfNegative(expectedRevision);
-        cancellationToken.ThrowIfCancellationRequested();
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = SqlServerSql.Command(

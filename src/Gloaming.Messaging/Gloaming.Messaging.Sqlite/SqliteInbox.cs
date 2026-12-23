@@ -31,7 +31,6 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         storage = new(table);
@@ -53,7 +52,6 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
         JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
-        cancellationToken.ThrowIfCancellationRequested();
         SqliteSql.RequireTransaction(transaction, "Inbox intake");
 
         await using var insert = SqliteSql.Command(

@@ -134,7 +134,7 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         CancellationToken? token = null
     );
 
-    // The database's current time, which retention cutoffs must not pass.
+    // The database's current time.
     public abstract Task<DateTimeOffset> DatabaseNowAsync();
 
     // A retention cutoff strictly after every completion committed before the call. Retention

@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging;
 
@@ -28,7 +29,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
 
     private readonly InboxProcessingOptions options;
     private readonly IInboxFailurePolicy<TStore>? failurePolicy;
-    private readonly ILogger? logger;
+    private readonly ILogger logger;
 
     /// <summary>Called by a database package's processor; see the class remarks.</summary>
     /// <param name="options">The default retry delay when there is no failure policy.</param>
@@ -44,12 +45,11 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ILogger? logger
     )
     {
-        ArgumentNullException.ThrowIfNull(options);
         MessagingStorageRules.AdmitProcessingOptions(options);
 
         this.options = options;
         this.failurePolicy = failurePolicy;
-        this.logger = logger;
+        this.logger = logger ?? NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -63,7 +63,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(handler);
-        cancellationToken.ThrowIfCancellationRequested();
         RequireStep(transaction);
         // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
         // keeps it and refuses the transaction's commands itself.
@@ -110,8 +109,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 );
                 attempt.Fail(materializationFailure);
                 // Validation messages can describe retained values; log the identity only.
-                if (logger is not null)
-                    AttemptFailed(logger, "process", locked.MessageId, null);
+                AttemptFailed(logger, "process", locked.MessageId, null);
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -165,8 +163,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 // The recorded failure is an outcome the caller's commit makes durable: a
                 // result, not an exception.
                 attempt.Fail(processingFailure);
-                if (logger is not null)
-                    AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
+                AttemptFailed(logger, "process", delivery.MessageId, processingFailure);
 
                 return InboxProcessingResult.FailureRecorded;
             }
@@ -183,8 +180,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         catch (Exception failure) when (selectedMessageId is Guid messageId)
         {
             attempt?.Fail(failure);
-            if (logger is not null)
-                AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
+            AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
 
             throw;
         }

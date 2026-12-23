@@ -26,7 +26,6 @@ public static class SqliteInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         services.TryAddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(
@@ -48,7 +47,6 @@ public static class SqliteInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
 
         services.TryAddScoped<IInboxDeadLetters<TStore>>(_ => new SqliteInboxDeadLetters<TStore>(
             table
@@ -79,8 +77,6 @@ public static class SqliteInboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(table);
-        ArgumentNullException.ThrowIfNull(options);
 
         MessagingStorageRules.AdmitProcessingOptions(options);
         if (
