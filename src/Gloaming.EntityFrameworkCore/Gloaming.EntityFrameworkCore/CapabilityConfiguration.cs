@@ -208,34 +208,27 @@ public static class CapabilityConfiguration
             InterceptionResult<int> result
         )
         {
-            var context = (TContext)eventData.Context!;
+            var context = Saving(eventData);
             var operation = Enter(context);
             try
             {
                 var plan = Select(context, result);
-                if (plan.Length == 0)
-                    return result;
-
-                var tracker = context.ChangeTracker;
-                int validate = Array.FindIndex(plan, item =>
-                    item.Phase == CapabilityPhase.Validate
-                );
-                int prepared = validate < 0 ? plan.Length : validate;
-                for (int index = 0; index < prepared; index++)
+                foreach (var capability in plan.Prepare)
                 {
-                    plan[index].Run(context);
+                    capability.Run(context);
                     operation.CheckHealthy();
                 }
 
-                if (prepared == plan.Length)
+                if (plan.Validate.Length == 0)
                     return result;
 
+                var tracker = context.ChangeTracker;
                 bool autoDetect = Detect(tracker);
                 try
                 {
-                    for (int index = prepared; index < plan.Length; index++)
+                    foreach (var capability in plan.Validate)
                     {
-                        plan[index].Run(context);
+                        capability.Run(context);
                         operation.CheckHealthy();
                     }
                 }
@@ -258,36 +251,29 @@ public static class CapabilityConfiguration
             CancellationToken cancellationToken = default
         )
         {
-            var context = (TContext)eventData.Context!;
+            var context = Saving(eventData);
             var operation = Enter(context);
             try
             {
                 var plan = Select(context, result);
-                if (plan.Length == 0)
-                    return result;
-
-                var tracker = context.ChangeTracker;
-                int validate = Array.FindIndex(plan, item =>
-                    item.Phase == CapabilityPhase.Validate
-                );
-                int prepared = validate < 0 ? plan.Length : validate;
-                for (int index = 0; index < prepared; index++)
+                foreach (var capability in plan.Prepare)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await plan[index].RunAsync(context, cancellationToken);
+                    await capability.RunAsync(context, cancellationToken);
                     operation.CheckHealthy();
                 }
 
-                if (prepared == plan.Length)
+                if (plan.Validate.Length == 0)
                     return result;
 
+                var tracker = context.ChangeTracker;
                 bool autoDetect = Detect(tracker);
                 try
                 {
-                    for (int index = prepared; index < plan.Length; index++)
+                    foreach (var capability in plan.Validate)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        await plan[index].RunAsync(context, cancellationToken);
+                        await capability.RunAsync(context, cancellationToken);
                         operation.CheckHealthy();
                     }
                 }
@@ -304,6 +290,12 @@ public static class CapabilityConfiguration
             }
         }
 
+        private static TContext Saving(DbContextEventData eventData) =>
+            eventData.Context as TContext
+            ?? throw new InvalidOperationException(
+                $"Call {nameof(ConfigureGloamingCapabilities)}<{eventData.Context!.GetType().Name}> on the options of {eventData.Context.GetType().Name}, not {nameof(ConfigureGloamingCapabilities)}<{typeof(TContext).Name}>."
+            );
+
         // With automatic detection on, the validators' one full scan: they then read the detected
         // proposal with detection suspended, so Entries() adds none, and EF's own pass runs after
         // the interceptor as usual. With it off, nothing is detected, as in native EF: validators
@@ -319,12 +311,12 @@ public static class CapabilityConfiguration
             return true;
         }
 
-        private ISaveCapability<TContext>[] Select(TContext context, InterceptionResult<int> result)
+        private Plan Select(TContext context, InterceptionResult<int> result)
         {
             var model = context.Model;
             var required = Required(model);
             if (required.Length == 0)
-                return [];
+                return new(model, [], []);
 
             if (result.HasResult)
                 throw new InvalidOperationException(
@@ -334,7 +326,7 @@ public static class CapabilityConfiguration
             // Contexts saving concurrently may each build the plan; any one of them is the same.
             var plan = Volatile.Read(ref _plan);
             if (plan is not null && ReferenceEquals(plan.Model, model))
-                return plan.Items;
+                return plan;
 
             var available = provider.GetServices<ISaveCapability<TContext>>().ToArray();
             foreach (var capability in available)
@@ -365,15 +357,16 @@ public static class CapabilityConfiguration
                     );
             }
 
+            var selected = available
+                .Where(capability => required.Any(item => item.Key == capability.Key))
+                .ToLookup(capability => capability.Phase);
             plan = new(
                 model,
-                available
-                    .Where(capability => required.Any(item => item.Key == capability.Key))
-                    .OrderBy(capability => capability.Phase)
-                    .ToArray()
+                [.. selected[CapabilityPhase.Prepare]],
+                [.. selected[CapabilityPhase.Validate]]
             );
             Volatile.Write(ref _plan, plan);
-            return plan.Items;
+            return plan;
         }
 
         // A pooled instance starts each lease with a new operation. A save that enters while the
@@ -402,7 +395,12 @@ public static class CapabilityConfiguration
             return operation;
         }
 
-        private sealed record Plan(IModel Model, ISaveCapability<TContext>[] Items);
+        // The capabilities the model declares, by phase, in registration order.
+        private sealed record Plan(
+            IModel Model,
+            ISaveCapability<TContext>[] Prepare,
+            ISaveCapability<TContext>[] Validate
+        );
 
         private sealed class Operation(int lease)
         {
