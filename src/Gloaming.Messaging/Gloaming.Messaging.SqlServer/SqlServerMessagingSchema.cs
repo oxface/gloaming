@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>The SQL Server DDL of the provided outbox and inbox tables, as text.</summary>
+/// <summary>The SQL Server DDL of the provided tables, as text.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
@@ -104,4 +104,27 @@ public static class SqlServerMessagingSchema
             CREATE INDEX [ix_processed] ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
             """;
     }
+
+    /// <summary>The DDL of one workflow table.</summary>
+    /// <param name="table">The workflow table.</param>
+    /// <returns>A CREATE TABLE statement.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    public static string CreateWorkflowTableSql(StorageTable table) => $"""
+        CREATE TABLE {SqlServerSql.Quote(table)} (
+            workflow_type nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NOT NULL,
+            id uniqueidentifier NOT NULL,
+            tenant_key nvarchar(256) COLLATE {SqlServerSql.KeyCollation} NULL,
+            definition_version int NOT NULL CHECK (definition_version > 0),
+            version bigint NOT NULL CHECK (version > 0),
+            status int NOT NULL,
+            continuation_name nvarchar(max) NULL,
+            pending_command_id uniqueidentifier NULL,
+            initial_input nvarchar(max) NOT NULL CHECK (ISJSON(initial_input, VALUE) = 1),
+            state nvarchar(max) NOT NULL CHECK (ISJSON(state, VALUE) = 1),
+            operations nvarchar(max) NOT NULL CHECK (ISJSON(operations, VALUE) = 1),
+            PRIMARY KEY (workflow_type, id),
+            CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+            CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL))
+        );
+        """;
 }

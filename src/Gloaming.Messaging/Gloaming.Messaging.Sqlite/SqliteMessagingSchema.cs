@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>The SQLite DDL of the provided outbox and inbox tables, as text.</summary>
+/// <summary>The SQLite DDL of the provided tables, as text.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. A table's schema is a database name on the
@@ -125,4 +125,28 @@ public static class SqliteMessagingSchema
             )} ON {name} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
             """;
     }
+
+    /// <summary>The DDL of one workflow table.</summary>
+    /// <param name="table">The workflow table.</param>
+    /// <returns>A CREATE TABLE statement.</returns>
+    public static string CreateWorkflowTableSql(StorageTable table) => $"""
+        CREATE TABLE {SqliteSql.Quote(table)} (
+            workflow_type TEXT NOT NULL,
+            id TEXT NOT NULL,
+            tenant_key TEXT,
+            definition_version INTEGER NOT NULL,
+            version INTEGER NOT NULL,
+            status INTEGER NOT NULL,
+            continuation_name TEXT,
+            pending_command_id TEXT,
+            initial_input TEXT NOT NULL,
+            state TEXT NOT NULL,
+            operations TEXT NOT NULL,
+            PRIMARY KEY (workflow_type, id),
+            CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+            CONSTRAINT ck_workflow_json CHECK (json_valid(initial_input) AND json_valid(state) AND json_valid(operations)),
+            CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),
+            CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
+        ) STRICT;
+        """;
 }
