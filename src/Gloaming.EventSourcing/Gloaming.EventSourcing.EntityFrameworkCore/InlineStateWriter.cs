@@ -74,25 +74,28 @@ internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
 }
 
 // Keep the state-record type internal to the configured mapping rather than adding
-// another generic argument to EventStore. The concrete binding owns all object casts.
+// another generic argument to EventStore. The concrete binding owns the casts to it.
 internal abstract class InlineAggregatePersistence<TAggregate, TStreamRecord>
     where TAggregate : class
     where TStreamRecord : class, IEventStreamRecord
 {
-    internal abstract Task<(TStreamRecord? Stream, object? State)> FindAsync(
+    internal abstract Task<(TStreamRecord? Stream, IInlineStateRecord? State)> FindAsync(
         Guid id,
         CancellationToken token
     );
-    internal abstract void Validate(TStreamRecord streamRecord, object? state);
-    internal abstract TAggregate ToAggregate(object state);
-    internal abstract object Encode(
+    internal abstract void Validate(TStreamRecord streamRecord, IInlineStateRecord? state);
+    internal abstract TAggregate ToAggregate(IInlineStateRecord state);
+    internal abstract IInlineStateRecord Encode(
         TStreamRecord streamRecord,
-        object? observedRow,
+        IInlineStateRecord? observedRow,
         TAggregate aggregate,
         long version,
         DateTimeOffset recordedAt
     );
-    internal abstract void AddOrUpdate(object? observedRow, object candidate);
+    internal abstract void AddOrUpdate(
+        IInlineStateRecord? observedRow,
+        IInlineStateRecord candidate
+    );
 }
 
 internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInlineStateRecord>
@@ -115,20 +118,20 @@ internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInl
         writer = new(database, reader.StreamForeignKey);
     }
 
-    internal override async Task<(TStreamRecord? Stream, object? State)> FindAsync(
+    internal override async Task<(TStreamRecord? Stream, IInlineStateRecord? State)> FindAsync(
         Guid id,
         CancellationToken token
     ) => await reader.FindWithStreamAsync(id, token);
 
-    internal override void Validate(TStreamRecord streamRecord, object? state) =>
+    internal override void Validate(TStreamRecord streamRecord, IInlineStateRecord? state) =>
         reader.ValidateSnapshot(streamRecord, (TInlineStateRecord?)state);
 
-    internal override TAggregate ToAggregate(object state) =>
+    internal override TAggregate ToAggregate(IInlineStateRecord state) =>
         mapping.ToAggregate((TInlineStateRecord)state);
 
-    internal override object Encode(
+    internal override IInlineStateRecord Encode(
         TStreamRecord streamRecord,
-        object? observedRow,
+        IInlineStateRecord? observedRow,
         TAggregate aggregate,
         long version,
         DateTimeOffset recordedAt
@@ -145,6 +148,8 @@ internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInl
         return candidate;
     }
 
-    internal override void AddOrUpdate(object? observedRow, object candidate) =>
-        writer.AddOrUpdate((TInlineStateRecord?)observedRow, (TInlineStateRecord)candidate);
+    internal override void AddOrUpdate(
+        IInlineStateRecord? observedRow,
+        IInlineStateRecord candidate
+    ) => writer.AddOrUpdate((TInlineStateRecord?)observedRow, (TInlineStateRecord)candidate);
 }

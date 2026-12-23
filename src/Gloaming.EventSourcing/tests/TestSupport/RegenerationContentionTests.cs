@@ -114,17 +114,17 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         };
         await using var container = Services(connection, native).BuildServiceProvider();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var retrying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        // The executor disposes a failed attempt's scope before its retry delay begins.
-        var scopes = new SignalledScopes(container.GetRequiredService<IServiceScopeFactory>(), () =>
-            retrying.TrySetResult()
-        );
-        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(scopes).RegenerateAsync(
+        var clock = new TimerSignallingTimeProvider();
+        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
+            container.GetRequiredService<IServiceScopeFactory>(),
+            clock
+        ).RegenerateAsync(
             id,
             new() { MaxAttempts = 3, RetryDelay = TimeSpan.FromMinutes(1) },
             cancellation.Token
         );
-        await retrying.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        // The delay's timer exists, and the clock never reaches it.
+        await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token);
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             operation.WaitAsync(TimeSpan.FromSeconds(5), Token)
@@ -318,34 +318,6 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
             var timer = base.CreateTimer(callback, state, dueTime, period);
             started.TrySetResult(dueTime);
             return timer;
-        }
-    }
-
-    private sealed class SignalledScopes(IServiceScopeFactory scopes, Action disposed)
-        : IServiceScopeFactory
-    {
-        public IServiceScope CreateScope() => new Scope(scopes.CreateScope(), disposed);
-
-        private sealed class Scope(IServiceScope inner, Action disposed)
-            : IServiceScope,
-                IAsyncDisposable
-        {
-            public IServiceProvider ServiceProvider => inner.ServiceProvider;
-
-            public void Dispose()
-            {
-                inner.Dispose();
-                disposed();
-            }
-
-            public async ValueTask DisposeAsync()
-            {
-                if (inner is IAsyncDisposable asynchronous)
-                    await asynchronous.DisposeAsync();
-                else
-                    inner.Dispose();
-                disposed();
-            }
         }
     }
 

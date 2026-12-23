@@ -76,7 +76,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         loadedStreams.Remove(id);
         // Inline stores read the header and its state together until the observation repeats.
         TStreamRecord? stream;
-        object? state = null;
+        IInlineStateRecord? state = null;
         if (inlineStatePersistence is null)
             stream = await database
                 .Set<TStreamRecord>()
@@ -207,14 +207,14 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         TAggregate? aggregate,
         IDbContextTransaction transaction,
         long? expectation,
-        object? state
+        IInlineStateRecord? state
     )
     {
         internal TStreamRecord ObservedStream { get; } = stream;
         internal TAggregate? Aggregate { get; } = aggregate;
         internal IDbContextTransaction Transaction { get; } = transaction;
         internal long? Expectation { get; } = expectation;
-        internal object? PersistedStateRow { get; } = state;
+        internal IInlineStateRecord? PersistedStateRow { get; } = state;
         internal bool HasAppended { get; set; }
     }
 }
