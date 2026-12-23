@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
@@ -40,6 +42,59 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         // rows stay hidden, and the unselected settings table keeps its own policy.
         Assert.Equal("1 1 1 1 2", await RuntimeCountsAsync(proof, DeploymentDatabase.Alpha));
         Assert.Equal("0 0 0 0 2", await RuntimeCountsAsync(proof, null));
+    }
+
+    // The script is a deployment artefact: a plain command on a connection Gloaming never sees
+    // leaves the same catalog as ApplyAsync, and the verifier accepts it.
+    [Fact]
+    public async Task ApplyScript_ExecutedByAPlainCommand_PassesVerification()
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        await using var deployment = DeploymentDatabase.First(proof.Admin);
+        string script = TenantRowSecurityInventory.GenerateApplyScript(deployment);
+
+        await using (var connection = new NpgsqlConnection(proof.Admin))
+        {
+            await connection.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(script, connection);
+            await command.ExecuteNonQueryAsync(Token);
+        }
+
+        Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
+        Assert.Equal(
+            4,
+            (await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)).Count
+        );
+    }
+
+    // Npgsql's own trace of the commands ApplyAsync sends, so a second rendering of the
+    // deployment can't differ from the script a consumer reviews.
+    [Fact]
+    public async Task ApplyScript_ComparedWithWhatApplyAsyncExecutes_IsTheSameText()
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        await using var deployment = DeploymentDatabase.First(proof.Admin);
+        using var trace = new Activity("apply").Start();
+        var executed = new ConcurrentQueue<string?>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Npgsql",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) =>
+                ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (activity.TraceId == trace.TraceId)
+                    executed.Enqueue(activity.GetTagItem("db.query.text") as string);
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+
+        Assert.Equal(
+            [TenantRowSecurityInventory.GenerateApplyScript(deployment)],
+            executed.Where(text => text?.Contains("POLICY", StringComparison.Ordinal) == true)
+        );
     }
 
     [Fact]
@@ -285,6 +340,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<UnselectedDatabase>().UseNpgsql(proof.Admin).Options
         );
 
+        Assert.Empty(TenantRowSecurityInventory.GenerateApplyScript(unselected));
         await TenantRowSecurityInventory.ApplyAsync(unselected, Token);
 
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));

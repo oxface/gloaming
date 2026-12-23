@@ -42,13 +42,10 @@ public static class TenantRowSecurityInventory
     )
         where TContext : DbContext
     {
-        ArgumentNullException.ThrowIfNull(context);
-
-        var targets = TenantRowSecurityExtensions.Targets(context.Model);
-        if (targets.Count == 0)
+        string sql = GenerateApplyScript(context);
+        if (sql.Length == 0)
             return;
 
-        string sql = string.Join("\n", targets.Select(TenantRowSecurityExtensions.ApplySql));
         var database = context.Database;
         if (database.CurrentTransaction is { } current)
         {
@@ -68,6 +65,34 @@ public static class TenantRowSecurityInventory
                 },
                 cancellationToken
             );
+    }
+
+    /// <summary>Returns the SQL script that <see cref="ApplyAsync"/> executes for the context's
+    /// current model, so that your own migration tooling can deploy the policies.</summary>
+    /// <remarks>It reads only the model and opens no connection. The script is empty when the
+    /// context selects no tables, and running it again leaves the same policies.
+    /// <para>Run it as the owner of the tables, after the migrations are applied, and then run
+    /// <see cref="VerifyAsync"/>. The script contains no transaction control: run it in one
+    /// transaction, because a table has no tenant policy between its <c>DROP POLICY</c> and its
+    /// <c>CREATE POLICY</c>. A table that the model maps without a schema resolves in the search
+    /// path of the session that runs the script.</para>
+    /// <para>Don't make the runtime login the owner of the tables so that it can run the script:
+    /// an owner can remove the policies. Don't call this method from a migration, which would
+    /// then deploy the model of the code that runs it; store the text and generate it again when
+    /// the selected tables, their policy columns, the setting or the exempt roles change.</para></remarks>
+    /// <param name="context">A context of the type that selects the tables. Only its model is
+    /// used.</param>
+    /// <returns>The statements for every selected table, or an empty string.</returns>
+    public static string GenerateApplyScript(DbContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+
+        return string.Join(
+            "\n",
+            TenantRowSecurityExtensions
+                .Targets(context.Model)
+                .Select(TenantRowSecurityExtensions.ApplySql)
+        );
     }
 
     private static async Task ApplyAsync(

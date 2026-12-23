@@ -17,7 +17,7 @@ and rejected alternatives behind this contract.
 | [Transaction-local context](#existing-operation-owner-begins-the-transaction) | Default: `RlsScope.Transaction` | The operation owner begins a transaction around the work | Every command on a selected context, reads included, needs that transaction |
 | [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
 | [Same-tenant adoption](#same-tenant-adoption) | `Database.UseTransaction` on a `UseRls` context | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
-| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync` | After every migration, as the migration authority | Policies are not in migration scripts; a migration that retypes or drops a policy column drops its policy first |
+| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
 | [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
 
@@ -407,10 +407,41 @@ must be a table without RLS.
 `WithRls` and `WithRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
 interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
 
+**Deploy the script with your own tooling.** `GenerateApplyScript` returns the SQL that
+`ApplyAsync` executes, the same text, from the context's model and without a connection. Review
+it, keep it in your repository and run it instead of `ApplyAsync`:
+
+```csharp
+string script = TenantRowSecurityInventory.GenerateApplyScript(notesContext);
+await File.WriteAllTextAsync("policies.sql", script, cancellationToken);
+```
+
+```bash
+psql --single-transaction --set ON_ERROR_STOP=1 --file policies.sql "$MIGRATION_DATABASE"
+```
+
+- Run it in one transaction; it contains no `BEGIN` or `COMMIT`. Statement by statement, a
+  table that already had its policy has none between `DROP POLICY` and `CREATE POLICY`, and stays
+  that way when a statement in between fails. Its rows are then hidden from everyone under row
+  security, not exposed.
+- Run it as the owner of the tables; PostgreSQL refuses it for a login that isn't one. Which
+  owner or superuser runs it doesn't change what the policies protect: a policy has no owner of
+  its own, applies `TO PUBLIC` and, with `FORCE`, covers the table's owner too. But an owner can
+  remove policies and row security, so don't make the runtime login an owner in order to run the
+  script. The [verifier](#verify-the-deployment) refuses such a login.
+- Don't call `GenerateApplyScript` inside a migration. It renders the model of the code that runs
+  it, so replaying old migrations on a fresh database would name tables that don't exist yet. Put
+  the generated text in `migrationBuilder.Sql`, and generate it again in a new migration when the
+  selected tables, their policy columns, the setting or the exempt roles change.
+- A table that the model maps without a schema is unqualified in the script and resolves in the
+  search path of the session that runs it.
+- Run the verifier afterwards, as after `ApplyAsync`. It compares the policies exactly, so a
+  policy you edited fails it.
+
 **What deploying from the model costs:**
 
-- Policies are not in migration scripts. A script from `dotnet ef migrations script` creates the
-  tables but not their policies; the SQL above shows what `ApplyAsync` creates.
+- `dotnet ef` doesn't write policies into migrations. A script from `dotnet ef migrations script`
+  creates the tables but not their policies, unless you added the script above to a migration.
 - A table that a migration creates has no RLS until `ApplyAsync` runs, so data that migration
   seeds is written without a policy. A table that already has its policies keeps them while
   `ApplyAsync` replaces them in its transaction.
