@@ -1,0 +1,284 @@
+using Gloaming.Events.History;
+using Gloaming.Samples.Wholesale.Inventory;
+using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
+using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
+using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
+
+// Composes: EventSourcing history reads, Events serialization and history, and Tenancy.
+// Protects: Inventory as-of reads.
+public sealed class HistoryReadTests(PostgreSqlFixture postgres)
+{
+    private const string Alpha = "wholesale-alpha";
+    private const string Beta = "wholesale-beta";
+    private static string Fixtures => Path.Combine(AppContext.BaseDirectory, "Fixtures");
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task InventoryReconstructsSelectedRangesWithinTheCurrentTenant()
+    {
+        string connection = await SeedAsync();
+        var observation = new QueryObservation(Schema);
+        await using var provider = Provider(connection, observation);
+        foreach (var (owner, factor) in new[] { (Alpha, 1m), (Beta, 2m) })
+        {
+            await using var scope = Scope(provider, owner);
+            Assert.Equal((3, (13m) * factor), Amount(await ReadAsync(scope)));
+            Assert.Equal((2, (10.125m) * factor), Amount(await ReadAsync(scope, version: 2)));
+            Assert.Equal(
+                (2, (10.125m) * factor),
+                Amount(
+                    await ReadAsync(
+                        scope,
+                        cutoff: FixtureHistories.FirstChangeAt.ToOffset(TimeSpan.FromHours(2))
+                    )
+                )
+            );
+            Assert.Equal(
+                (1, 0m),
+                Amount(await ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddSeconds(5)))
+            );
+            Assert.Null(await ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddTicks(-1)));
+            Assert.Null(await ReadAsync(scope, id: Guid.NewGuid()));
+            Assert.Equal((3, (13m) * factor), Amount(await ReadAsync(scope)));
+            {
+                var state = (
+                    await scope
+                        .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
+                        .ReadCurrentAsync(FixtureHistories.StreamId, Token)
+                )!;
+                Assert.Equal(FixtureHistories.StreamId, state.Id);
+                Assert.Equal(Guid.Parse("11111111-1111-1111-1111-111111111111"), state.StockItemId);
+                Assert.Equal(
+                    Guid.Parse("22222222-2222-2222-2222-222222222222"),
+                    state.StockingLocationId
+                );
+                Assert.Equal("EA", state.BaseUnitCode);
+                Assert.Equal("DELIVERY-2", state.LatestDeliveryReference);
+                Assert.Equal(FixtureHistories.LastStockChangeAt, state.RecordedAt);
+            }
+
+            Assert.Empty(Context(scope).ChangeTracker.Entries());
+        }
+
+        // Actual executed predicates, not a full SQL formatting snapshot.
+        var versionQuery = observation.Commands.First(command =>
+            command.Sql.Contains("ORDER BY", StringComparison.Ordinal)
+            && command.Values.Contains(2L)
+        );
+        Assert.Contains("organization_key =", versionQuery.Sql, StringComparison.Ordinal);
+        Assert.Contains("stream_id =", versionQuery.Sql, StringComparison.Ordinal);
+        Assert.Contains("stream_version <=", versionQuery.Sql, StringComparison.Ordinal);
+        Assert.Contains(
+            "stream_version",
+            versionQuery.Sql[(versionQuery.Sql.IndexOf("ORDER BY", StringComparison.Ordinal))..],
+            StringComparison.Ordinal
+        );
+        Assert.Contains(Alpha, versionQuery.Values);
+        Assert.Contains(FixtureHistories.StreamId, versionQuery.Values);
+        var timeQuery = Assert.Single(observation.Commands, command =>
+            command.Sql.Contains("max(", StringComparison.Ordinal)
+            && command.Values.Contains(Alpha)
+            && command.Values.Contains(FixtureHistories.OpenedAt.AddSeconds(5))
+        );
+        Assert.Contains("recorded_at <=", timeQuery.Sql, StringComparison.Ordinal);
+        Assert.Contains("stream_version <=", timeQuery.Sql, StringComparison.Ordinal);
+        Assert.Contains(3L, timeQuery.Values);
+    }
+
+    [Fact]
+    public async Task MissingAndTenantlessContextRejectReadsAndFutureVersionsAreNotClamped()
+    {
+        string connection = await SeedAsync();
+        await using var provider = Provider(connection);
+        await using (var missing = provider.CreateAsyncScope())
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(missing));
+        await using (var tenantless = provider.CreateAsyncScope())
+        {
+            tenantless
+                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+                .Initialize(TenantContext.Tenantless());
+            await Assert.ThrowsAsync<TenantRequiredException>(() => ReadAsync(tenantless));
+        }
+
+        await using var alpha = Scope(provider, Alpha);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ReadAsync(alpha, version: 0));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => ReadAsync(alpha, version: 4));
+        await using var stranger = Scope(provider, "foreign-owner");
+        Assert.Null(await ReadAsync(stranger));
+    }
+
+    [Theory]
+    [InlineData("tail")]
+    [InlineData("sequence")]
+    public async Task DamagedSelectedHistoryFailsAtItsOwnBoundary(string fault)
+    {
+        string connection = await SeedAsync();
+        await Sql.ExecuteAsync(
+            connection,
+            fault == "tail"
+                ? $"DELETE FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 3"
+                : $"UPDATE {Schema}.events SET event_name = (SELECT event_name FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1), payload = (SELECT payload FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1) WHERE organization_key = @owner AND stream_version = 3",
+            Token,
+            new NpgsqlParameter("owner", Alpha)
+        );
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        if (fault == "tail")
+            // A cutoff at or after the header's update time reads to the head, so a missing last
+            // event is not taken for an earlier state.
+            await Assert.ThrowsAsync<EventHistoryException>(() =>
+                ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddMinutes(1))
+            );
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(scope));
+
+        Assert.NotNull(await ReadAsync(scope, version: 2));
+        await using var beta = Scope(provider, Beta);
+        Assert.Equal((3, 26m), Amount(await ReadAsync(beta)));
+    }
+
+    [Fact]
+    public async Task MissingCreationWithinTheStreamLifetimeIsNotABeforeFirstResult()
+    {
+        string connection = await SeedAsync();
+        await Sql.ExecuteAsync(
+            connection,
+            $"DELETE FROM {Schema}.events WHERE organization_key = @owner",
+            Token,
+            new NpgsqlParameter("owner", Alpha)
+        );
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddSeconds(5))
+        );
+    }
+
+    [Fact]
+    public async Task ActualMigrationsEnforceOwnedStreamRelationshipsAndPositivePositions()
+    {
+        string connection = await SeedAsync();
+        string schema = Schema;
+        foreach (
+            var (sql, state) in new[]
+            {
+                (
+                    $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT 'foreign-owner', gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    $"INSERT INTO {schema}.events (organization_key, event_id, stream_id, stream_version, event_name, schema_version, recorded_at, payload) SELECT organization_key, gen_random_uuid(), stream_id, stream_version, event_name, schema_version, recorded_at, payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.UniqueViolation
+                ),
+                (
+                    $"UPDATE {schema}.event_streams SET version = 0 WHERE organization_key = @owner",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    $"UPDATE {schema}.events SET stream_version = 0 WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    $"UPDATE {schema}.events SET schema_version = 0 WHERE organization_key = @owner AND stream_version = 1",
+                    PostgresErrorCodes.CheckViolation
+                ),
+            }
+        )
+        {
+            var failure = await Record.ExceptionAsync(() =>
+                Sql.ExecuteAsync(connection, sql, Token, new NpgsqlParameter("owner", Alpha))
+            );
+            Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
+        }
+
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        Assert.Equal((3, 13m), Amount(await ReadAsync(scope)));
+    }
+
+    private async Task<string> SeedAsync()
+    {
+        string connection = await postgres.CreateDatabaseAsync(Token);
+        await using var provider = Provider(connection);
+        await using (var setup = provider.CreateAsyncScope())
+        {
+            await setup
+                .ServiceProvider.GetRequiredService<InventoryDbContext>()
+                .Database.MigrateAsync(Token);
+        }
+
+        foreach (var (owner, factor) in new[] { (Alpha, 1m), (Beta, 2m) })
+        {
+            await using var scope = Scope(provider, owner);
+            var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+            await using var inventoryTransaction = await inventory.Database.BeginTransactionAsync(
+                Token
+            );
+            InventoryHistorySeed.Add(
+                inventory,
+                FixtureHistories.StreamId,
+                FixtureHistories.Inventory(Fixtures, factor)
+            );
+            await inventory.SaveChangesAsync(Token);
+            await inventoryTransaction.CommitAsync(Token);
+        }
+
+        return connection;
+    }
+
+    private static ServiceProvider Provider(string connection, QueryObservation? observation = null)
+    {
+        var services = DemoComposition.CreateServices(connection);
+        services.AddInventoryQueries();
+        if (observation is not null)
+        {
+            services.AddDbContext<InventoryDbContext>(options =>
+                options.AddInterceptors(observation)
+            );
+        }
+
+        return services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
+        );
+    }
+
+    private static AsyncServiceScope Scope(ServiceProvider provider, string owner)
+    {
+        var scope = provider.CreateAsyncScope();
+        scope
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.ForTenant(new TenantId(owner)));
+        return scope;
+    }
+
+    private static InventoryDbContext Context(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+
+    private const string Schema = "inventory";
+
+    private static async Task<(long Version, decimal Amount)?> ReadAsync(
+        AsyncServiceScope scope,
+        long? version = null,
+        DateTimeOffset? cutoff = null,
+        Guid? id = null
+    )
+    {
+        Guid streamId = id ?? FixtureHistories.StreamId;
+        var query = scope.ServiceProvider.GetRequiredService<StockPositionHistoryReader>();
+        var result =
+            version is { } v ? await query.ReadAtVersionAsync(streamId, v, Token)
+            : cutoff is { } at ? await query.ReadAsOfAsync(streamId, at, Token)
+            : await query.ReadCurrentAsync(streamId, Token);
+        return result is null ? null : (result.Version, result.OnHand);
+    }
+
+    private static (long Version, decimal Amount) Amount((long Version, decimal Amount)? result) =>
+        result ?? throw new InvalidOperationException("Expected a reconstructed history.");
+}

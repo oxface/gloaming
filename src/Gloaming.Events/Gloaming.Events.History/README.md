@@ -29,7 +29,7 @@ The validator receives only positions/timestamps. It has no payload generic, eve
 class, retained collection, selector, decoder or domain reducer. Native EF filtering,
 ordering and materialization belong to the consumer or its explicitly selected EventSourcing
 reader before this call. Wholesale's
-[Inventory history reads](../../../samples/Wholesale/IntegrationTests/EventPersistence/HistoryReadTests.cs)
+[Inventory history reads](../../../samples/Wholesale/Tests/EventPersistence/HistoryReadTests.cs)
 show the EventSourcing reader selecting PostgreSQL rows before validation.
 
 ## Contract and failures

@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;

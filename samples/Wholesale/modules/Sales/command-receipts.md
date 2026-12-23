@@ -66,8 +66,8 @@ draft, allowance reservation and receipt together on recovery and replay. Other 
 failed required reactions, revoked permissions, independent Organizations and incompatible
 result readers. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
-invalid retained states. The [HTTP RLS proof](../../IntegrationTests/Api/RowSecurityTests.cs)
-replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../IntegrationTests/Api/OrderLifecycleTests.cs)
+invalid retained states. The [HTTP RLS proof](../../Tests/Api/RowSecurityTests.cs)
+replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../Tests/Api/OrderLifecycleTests.cs)
 exercise create replay, the stored input, admission, creator scoping, permission checks and the
 409 response for a reused operation ID with different input. The library's
 [behaviour suite](../../../../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs)

@@ -173,6 +173,8 @@
   </Folder>
   <Folder Name="/Samples/">
     <Project Path="samples/Wholesale/Worker/Wholesale.Worker.csproj" />
+    <Project Path="samples/Wholesale/Tests/Wholesale.Tests.csproj" />
+    <Project Path="samples/Wholesale/TestSupport/Wholesale.TestSupport.csproj" />
     <Project Path="samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj" />
     <Project Path="samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj" />
     <Project Path="samples/Wholesale/AppHost/Wholesale.AppHost.csproj" />

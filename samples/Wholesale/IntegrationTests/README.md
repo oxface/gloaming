@@ -48,4 +48,4 @@ injects faults and inspects. A class that inspects process-wide telemetry joins 
 process tests launch the real Api and Worker. Startup refusal tests that must show no connection was
 attempted point the host at a `ConnectionListener` that never answers; a paired control row with
 valid input reaches it. Other refusal tests assert the exit status and unchanged state. The
-[Inventory event literals](Fixtures/Inventory/README.md) are Wholesale-owned payload fixtures.
+[Inventory event literals](../Tests/Fixtures/Inventory/README.md) are Wholesale-owned payload fixtures.

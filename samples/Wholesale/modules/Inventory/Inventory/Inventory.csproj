@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Wholesale.IntegrationTests" />
+    <InternalsVisibleTo Include="Wholesale.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity/Gloaming.ActorIdentity.csproj" />

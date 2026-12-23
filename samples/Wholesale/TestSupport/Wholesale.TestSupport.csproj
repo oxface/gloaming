@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Gloaming.Samples.Wholesale.TestSupport</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wholesale.IntegrationTests" />
+    <InternalsVisibleTo Include="Wholesale.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <ProjectReference Include="../Api/Wholesale.Api.csproj" />
+    <ProjectReference Include="../Worker/Wholesale.Worker.csproj" />
+    <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <ProjectReference Include="../../../src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

@@ -200,14 +200,14 @@ Consumers still bound their own collection sizes and decoder limits. See
 ## Executable examples
 
 - Aggregate writes: [StockPositionCommands](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionCommands.cs)
-  shows load/create, state-dependent decisions and append; [Inventory issue tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.StateDependent.cs)
+  shows load/create, state-dependent decisions and append; [Inventory issue tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.StateDependent.cs)
   supply explicit transactions, save/commit and rollback.
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
   reads that stored state through `InlineStateReader`. This is the single required aggregate,
   not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
-  delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.Rebuilding.cs)
+  delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.Rebuilding.cs)
   run it inside a caller transaction that commits or rolls back.
 - Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/TestSupport/RebuildConsumer.cs)
   and [executable rebuild tests](../tests/TestSupport/RebuildTests.cs).
@@ -562,4 +562,4 @@ presentation.
 
 See the [aggregate core](../Gloaming.EventSourcing/README.md),
 [test-owned counter mapping](../tests/Fixtures/CounterStorage/README.md) and
-[tenant-owned composition](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md).
+[tenant-owned composition](../../../samples/Wholesale/Worker/Maintenance/BusinessOperations.cs).

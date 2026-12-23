@@ -1,0 +1,521 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Gloaming.Samples.Wholesale.Access.Contracts;
+using Gloaming.Samples.Wholesale.Api.Endpoints;
+using Gloaming.Samples.Wholesale.Sales;
+using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Gloaming.Samples.Wholesale.Tests.Api;
+
+// Composes: ActorIdentity, Tenancy, CommandReceipts and EventReactions.
+// Protects: the draft lifecycle and allowance reservation.
+public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ProductApiCreatesChangesAndSubmitsWithRequiredAllowanceRollback()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        await AssertRestrictedRuntimeLoginsAsync(app);
+        await app.StageAllowanceAsync(50);
+
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        var line = Guid.NewGuid();
+        var added = Guid.NewGuid();
+        var path = DraftCollection();
+        var create = NewDraftRequest() with { Lines = [new(line, "DEMO-NOTEBOOK", 2, 20)] };
+        using (var unprotected = app.Request(path, "https://identity.test"))
+        {
+            unprotected.Method = HttpMethod.Post;
+            unprotected.Content = JsonContent.Create(create);
+            using var rejected = await client.SendAsync(unprotected, Token);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        }
+
+        DraftOrder created;
+        using (var request = session.Request(HttpMethod.Post, path, create))
+        using (var response = await client.SendAsync(request, Token))
+        {
+            response.EnsureSuccessStatusCode();
+            created = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+            Assert.Equal(1, created.Version);
+            Assert.NotEqual(Guid.Empty, created.Id);
+            Assert.NotEqual(create.OperationId, created.Id);
+            Assert.False(string.IsNullOrWhiteSpace(created.Code));
+        }
+
+        path += "/" + created.Id.ToString("D");
+        using (
+            var request = session.Request(
+                HttpMethod.Put,
+                path + "/lines",
+                new DraftLinesEdit(1, [new(added, "DEMO-NOTEBOOK", 1, 20)], [], [])
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+        {
+            response.EnsureSuccessStatusCode();
+            Assert.Equal(60, (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!.Total);
+        }
+
+        var replay = await CreateDraftAsync(client, session, create);
+        Assert.Equal(created.Id, replay.Id);
+        Assert.Equal(created.Version, replay.Version);
+        Assert.Equal(created.Total, replay.Total);
+
+        using (var request = session.Request(HttpMethod.Post, path + "/submit", new SubmitDraft(2)))
+        using (var response = await client.SendAsync(request, Token))
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        using (var read = app.Request(path, "https://identity.test"))
+        using (var response = await client.SendAsync(read, Token))
+        {
+            var unchanged = await response.Content.ReadFromJsonAsync<DraftOrder>(Token);
+            Assert.False(unchanged!.IsSubmitted);
+            Assert.Equal(2, unchanged.Version);
+        }
+
+        using (
+            var request = session.Request(
+                HttpMethod.Put,
+                path + "/lines",
+                new DraftLinesEdit(2, [], [], [added])
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+            response.EnsureSuccessStatusCode();
+
+        Guid submissionId = Guid.NewGuid();
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            using (
+                var request = session.Request(
+                    HttpMethod.Post,
+                    path + "/submit",
+                    new SubmitDraft(3, submissionId)
+                )
+            )
+            using (var response = await client.SendAsync(request, Token))
+            {
+                response.EnsureSuccessStatusCode();
+                var submitted = await response.Content.ReadFromJsonAsync<DraftOrder>(Token);
+                Assert.True(submitted!.IsSubmitted);
+                Assert.Equal(4, submitted.Version);
+            }
+        }
+
+        using (
+            var request = session.Request(
+                HttpMethod.Post,
+                path + "/submit",
+                new SubmitDraft(4, submissionId)
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        await using var databaseAfter = app.OwnerSales();
+        Assert.Equal(
+            40,
+            await databaseAfter
+                .Database.SqlQueryRaw<decimal>(
+                    "SELECT reserved AS \"Value\" FROM sales.customer_order_allowances WHERE organization_key = 'wholesale-alpha'"
+                )
+                .SingleAsync(Token)
+        );
+    }
+
+    [Fact]
+    public async Task DraftCreateRejectsClientAssignedIdentityAndLeavesRejectedKeysReusable()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        var create = NewDraftRequest();
+
+        foreach (
+            var (field, value) in new[]
+            {
+                ("id", Guid.NewGuid().ToString("D")),
+                ("code", "LEGACY-CODE"),
+            }
+        )
+        {
+            JsonObject body = JsonSerializer
+                .SerializeToNode(create, JsonSerializerOptions.Web)!
+                .AsObject();
+            body[field] = value;
+            using var request = session.Request(HttpMethod.Post, DraftCollection(), body);
+            using var response = await client.SendAsync(request, Token);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        foreach (
+            var invalid in new[]
+            {
+                create with
+                {
+                    OperationId = Guid.Empty,
+                },
+                create with
+                {
+                    Lines = [create.Lines[0] with { Sku = null! }],
+                },
+                create with
+                {
+                    Lines = [create.Lines[0] with { Sku = "UNKNOWN-SKU" }],
+                },
+            }
+        )
+        {
+            using var request = session.Request(HttpMethod.Post, DraftCollection(), invalid);
+            using var response = await client.SendAsync(request, Token);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        await CreateDraftAsync(client, session, create);
+    }
+
+    [Fact]
+    public async Task SubmitWithoutAnAllowanceInTheDraftCurrencyReturnsConflictWithoutChanges()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        await app.StageAllowanceAsync(50);
+
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        string connection = app.Owner;
+        // Any valid currency may be drafted; only submission requires a matching allowance.
+        var created = await CreateDraftAsync(
+            client,
+            session,
+            NewDraftRequest() with
+            {
+                Currency = "USD",
+            }
+        );
+        Assert.Equal("USD", created.Currency);
+
+        string path = DraftCollection() + "/" + created.Id.ToString("D");
+        Guid submissionId = Guid.NewGuid();
+        using (
+            var request = session.Request(
+                HttpMethod.Post,
+                path + "/submit",
+                new SubmitDraft(1, submissionId)
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType
+            );
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+            Assert.Equal(
+                "No order allowance exists for the draft currency.",
+                problem.GetProperty("title").GetString()
+            );
+        }
+
+        using (var read = app.Request(path, "https://identity.test"))
+        using (var response = await client.SendAsync(read, Token))
+        {
+            var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+            Assert.False(unchanged.IsSubmitted);
+            Assert.Equal(1, unchanged.Version);
+        }
+
+        Assert.Equal(
+            0L,
+            await Sql.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{submissionId:D}'",
+                Token
+            )
+        );
+        Assert.Equal(
+            1L, // The EUR allowance is neither substituted nor reserved.
+            await Sql.CountAsync(
+                connection,
+                "SELECT count(*) FROM sales.customer_order_allowances WHERE organization_key = 'wholesale-alpha' AND reserved = 0",
+                Token
+            )
+        );
+    }
+
+    [Fact]
+    public async Task DraftLineMaximumRejectsCreateAndBatchEditsBeforeAnyChange()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        string connection = app.Owner;
+        const string drafts =
+            "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'";
+        long before = await Sql.CountAsync(connection, drafts, Token);
+        var oversized = NewDraftRequest() with
+        {
+            Lines =
+            [
+                .. Enumerable
+                    .Range(0, 1_001)
+                    .Select(_ => new DraftOrderLine(Guid.NewGuid(), "DEMO-NOTEBOOK", 1, 0)),
+            ],
+        };
+        using (var request = session.Request(HttpMethod.Post, DraftCollection(), oversized))
+        using (var response = await client.SendAsync(request, Token))
+            await AssertLineMaximumProblemAsync(response);
+
+        Assert.Equal(before, await Sql.CountAsync(connection, drafts, Token));
+        Assert.Equal(
+            0L,
+            await Sql.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{oversized.OperationId:D}'",
+                Token
+            )
+        );
+
+        // The rejected create consumed nothing, so its key still creates a draft at the maximum.
+        var created = await CreateDraftAsync(
+            client,
+            session,
+            oversized with
+            {
+                Lines = oversized.Lines[..1_000],
+            }
+        );
+        Assert.Equal(1_000, created.Lines.Count);
+
+        string path = DraftCollection() + "/" + created.Id.ToString("D");
+        using (
+            var request = session.Request(
+                HttpMethod.Put,
+                path + "/lines",
+                new DraftLinesEdit(1, [oversized.Lines[1_000]], [], [])
+            )
+        )
+        using (var response = await client.SendAsync(request, Token))
+            await AssertLineMaximumProblemAsync(response);
+
+        using (var read = app.Request(path, "https://identity.test"))
+        using (var response = await client.SendAsync(read, Token))
+        {
+            var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+            Assert.Equal(1, unchanged.Version);
+            Assert.Equal(1_000, unchanged.Lines.Count);
+        }
+
+        Assert.Equal(
+            1_000L,
+            await Sql.CountAsync(
+                connection,
+                $"SELECT count(*) FROM sales.draft_order_lines WHERE order_id = '{created.Id:D}'",
+                Token
+            )
+        );
+
+        static async Task AssertLineMaximumProblemAsync(HttpResponseMessage response)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(
+                "application/problem+json",
+                response.Content.Headers.ContentType?.MediaType
+            );
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Token);
+            Assert.Equal(
+                "A draft can contain at most 1000 lines.",
+                Assert
+                    .Single(problem.GetProperty("errors").GetProperty("lines").EnumerateArray())
+                    .GetString()
+            );
+        }
+    }
+
+    [Fact]
+    public async Task DraftCreateRetryKeysBelongToTheAdmittedCreatorAndOrganization()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        await app.ExecuteAsync(
+            """
+            INSERT INTO access.memberships (id, organization_id, user_id, status)
+            VALUES (gen_random_uuid(), 'wholesale-alpha', 'application-beta', 1);
+            """
+        );
+        using var client = app.SecureClient();
+        var alpha = await app.IssueTokenAsync(client);
+        var beta = await app.IssueTokenAsync(client, "https://other-identity.test");
+        var create = NewDraftRequest();
+        var alphaDraft = await CreateDraftAsync(client, alpha, create);
+        var betaDraft = await CreateDraftAsync(client, beta, create);
+        Assert.NotEqual(alphaDraft.Id, betaDraft.Id);
+        Assert.NotEqual(alphaDraft.Code, betaDraft.Code);
+        var linked = await app.IssueTokenAsync(client, "https://linked-identity.test");
+        Assert.Equal(alphaDraft.Id, (await CreateDraftAsync(client, linked, create)).Id);
+        Assert.Equal(betaDraft.Id, (await CreateDraftAsync(client, beta, create)).Id);
+
+        // A later release compares a repeated request with this stored text.
+        await using (var sales = app.OwnerSales())
+        {
+            string input = await sales
+                .Database.SqlQuery<string>(
+                    $"""
+                    SELECT DISTINCT input AS "Value" FROM sales.command_receipts
+                    WHERE scope_key = 'wholesale-alpha' AND operation_id = {create.OperationId}
+                    """
+                )
+                .SingleAsync(Token);
+            Assert.Equal(
+                $$"""{"CustomerId":"{{create.CustomerId:D}}","Currency":"EUR","TotalLimit":100,"Lines":[{"Id":"{{create.Lines[0].Id:D}}","Sku":"DEMO-NOTEBOOK","Quantity":1,"UnitPrice":20}]}""",
+                input
+            );
+        }
+
+        using (
+            var read = app.Request(
+                $"{DraftCollection()}/{alphaDraft.Id:D}",
+                "https://other-identity.test"
+            )
+        )
+        using (var denied = await client.SendAsync(read, Token))
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        var southDraft = await CreateDraftAsync(
+            client,
+            alpha,
+            create with
+            {
+                CustomerId = SalesDemoSeed.BetaCustomerId,
+            },
+            "south-supply"
+        );
+        Assert.NotEqual(alphaDraft.Id, southDraft.Id);
+    }
+
+    [Fact]
+    public async Task DraftCreateReplayStillRequiresAdmissionAntiforgeryAndEditGrant()
+    {
+        await using var app = await ApiHost.StartAsync(postgres);
+        await MembershipTests.PrepareMembershipsAsync(app);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        var other = await app.IssueTokenAsync(client, "https://other-identity.test");
+        var create = NewDraftRequest();
+        var draft = await CreateDraftAsync(client, session, create);
+
+        using (
+            var invalidToken = (
+                other with
+                {
+                    AuthenticationCookie = session.AuthenticationCookie,
+                }
+            ).Request(HttpMethod.Post, DraftCollection(), create)
+        )
+        using (var denied = await client.SendAsync(invalidToken, Token))
+            Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await MembershipTests.ChangeMembershipAsync(app, true, 1)
+        );
+        using (var suspended = session.Request(HttpMethod.Post, DraftCollection(), create))
+        using (var denied = await client.SendAsync(suspended, Token))
+            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
+
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await MembershipTests.ChangeMembershipAsync(app, false, 2)
+        );
+        Assert.Equal(draft.Id, (await CreateDraftAsync(client, session, create)).Id);
+
+        await app.ExecuteAsync(
+            """
+            DELETE FROM sales.draft_order_grants
+            WHERE organization_key = 'wholesale-alpha' AND order_id = @draft AND subject_key = 'application-alpha';
+            """,
+            new NpgsqlParameter("draft", draft.Id)
+        );
+        using var revoked = session.Request(HttpMethod.Post, DraftCollection(), create);
+        using var unavailable = await client.SendAsync(revoked, Token);
+        Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
+        Assert.Equal(
+            "application/problem+json",
+            unavailable.Content.Headers.ContentType?.MediaType
+        );
+
+        using var changed = session.Request(
+            HttpMethod.Post,
+            DraftCollection(),
+            create with
+            {
+                TotalLimit = 200,
+            }
+        );
+        using var conflict = await client.SendAsync(changed, Token);
+        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+    }
+
+    // The host's Access and Sales logins are neither superusers nor exempt from row security.
+    private static async Task AssertRestrictedRuntimeLoginsAsync(ApiHost app)
+    {
+        foreach (string name in new[] { "Access", "Sales" })
+        {
+            string? connection = app
+                .Services.GetRequiredService<IConfiguration>()
+                .GetConnectionString(name);
+            Assert.False(string.IsNullOrEmpty(connection), $"The host has no {name} login.");
+            await using var runtime = new NpgsqlConnection(connection);
+            await runtime.OpenAsync(Token);
+            await using var command = new NpgsqlCommand(
+                "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user",
+                runtime
+            );
+            Assert.Equal(false, await command.ExecuteScalarAsync(Token));
+        }
+    }
+
+    internal static string DraftCollection(string organization = "north-supply") =>
+        $"/organizations/{organization}/draft-orders";
+
+    internal static CreateDraftBody NewDraftRequest() =>
+        new(
+            Guid.NewGuid(),
+            SalesDemoSeed.AlphaCustomerId,
+            "EUR",
+            100,
+            [new(Guid.NewGuid(), "DEMO-NOTEBOOK", 1, 20)]
+        );
+
+    internal static async Task<DraftOrder> CreateDraftAsync(
+        HttpClient client,
+        ProtectedSession session,
+        CreateDraftBody create,
+        string organization = "north-supply"
+    )
+    {
+        using var request = session.Request(HttpMethod.Post, DraftCollection(organization), create);
+        using var response = await client.SendAsync(request, Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
+    }
+
+    internal sealed record CreateDraftBody(
+        Guid OperationId,
+        Guid CustomerId,
+        string Currency,
+        decimal TotalLimit,
+        DraftOrderLine[] Lines
+    );
+}
