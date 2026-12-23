@@ -45,7 +45,6 @@ public sealed partial class CompositionTests
                     "setup.checked",
                     "setup",
                     null,
-                    "accepted",
                     1,
                     JsonSerializer.SerializeToElement(new { checkedBy = "test" })
                 )

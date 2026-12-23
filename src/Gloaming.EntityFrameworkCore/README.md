@@ -164,7 +164,7 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's workflows use it; audit uses its transaction check and direct stored reads. Applications
+Messaging's workflows use it; audit uses its transaction check alone. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -310,7 +310,7 @@ Every check can only reject a save. Code that builds its own `StagedParticipatio
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging and Auditing capability suites.
+PostgreSQL stored reads in the Messaging capability suites.
 `StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Workflows and Auditing suites prove the
 transaction check against natively committed, rolled-back and disposed Npgsql transactions. No
 Gloaming capability requires `NativeReadCommitted` today.

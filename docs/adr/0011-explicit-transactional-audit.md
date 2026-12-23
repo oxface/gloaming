@@ -5,8 +5,8 @@ Date: 2026-10-09. Status: Implemented.
 Use an independently adoptable `Gloaming.Auditing.EntityFrameworkCore` package. Consumers
 explicitly construct AuditEntry and call typed IAudit<TDbContext>.Stage within the native
 transaction that owns the selected business effect. The library captures owned JSON and
-immutable ActorIdentity attribution, maps one provided row and validates exact context/
-transaction association in a save guard that the consumer registers and the save coordinator runs.
+immutable ActorIdentity attribution, maps one provided row and keeps it to its staging transaction,
+without edits or deletes, in a save guard that the consumer registers and the save coordinator runs.
 
 Native EF owns atomicity; the library does not create transactions, save, commit, retry or
 publish. Consumer code decides which accepted change requires audit and supplies trusted
@@ -20,11 +20,11 @@ optional initiator without an audit-specific identity model. The package depends
 and EF Relational. Native DI wiring belongs to consumers. PostgreSQL consumers select JSONB with
 native EF mapping; no separate provider convenience package is required.
 
-The guard binds each staged row to its staged envelope and transaction and rejects tracked
-edits/deletes. It cannot detect omitted Stage calls or protect raw/bulk SQL, so consumer workflows
+The guard rejects tracked edits/deletes and an unsaved row outside its staging transaction. It
+cannot detect omitted Stage calls or protect raw/bulk SQL, so consumer workflows
 prove required participation with independent test-only deferred commit constraints. Privileged
-retention and database grants remain separate consumer concerns. The shared staged-participation
-mechanics the guard uses are decided in [0047](0047-shared-staged-participation.md).
+retention and database grants remain separate consumer concerns. What the guard refuses, and why no
+more, is decided in [0047](0047-shared-staged-participation.md#audit).
 
 Consumer-owned scoped wrappers gather established attribution/tenant, generated entry ID
 and clock. Correlation, causation and trace IDs remain separate diagnostic metadata rather than

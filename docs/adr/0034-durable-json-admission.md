@@ -170,9 +170,7 @@ protect only against the consumer's own code.
 
 In `AuditEntry`, JSON `null` details remain an `ArgumentException`. Three admitted text values
 take at most 2,304 bytes of the 2,704-byte B-tree entry in the PostgreSQL subject-timeline index.
-Actor and initiator keys come from `ActorId` values and are not admitted by this rule. The audit
-guard compares pending details by exact text and stored details with `JsonElement.DeepEquals`,
-which ignores the member order JSONB stores; admitted details hold no repeated names to model.
+Actor and initiator keys come from `ActorId` values and are not admitted by this rule.
 
 Both envelopes omit unusable trace context instead of rejecting the message, at construction and
 when a retained envelope is rebuilt. A trace parent is kept only in the 55-character lowercase W3C

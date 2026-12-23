@@ -40,59 +40,11 @@ public sealed class BusinessRow
 
 public sealed class BareDatabase(DbContextOptions<BareDatabase> options) : DbContext(options);
 
-// A consumer that maps columns of its own onto the provided record: two its code assigns and one
-// the database fills in at insert.
-public sealed class ExtendedAuditDatabase(
-    DbContextOptions<ExtendedAuditDatabase> options,
-    TestDatabase provider
-) : DbContext(options)
-{
-    public const string Note = "Note";
-    public const string ObservedAt = "ObservedAt";
-
-    public static ExtendedAuditDatabase Open(TestDatabase provider, string connection) =>
-        new(AuditConsumer.Coordinated<ExtendedAuditDatabase>(provider, connection), provider);
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        var audit = modelBuilder.ConfigureAudit("operations", "extended_log");
-        provider.MapJson(audit.Property(row => row.Details));
-        audit.Property<string>(Note).HasColumnName("note");
-        audit.Property<DateTimeOffset>(ObservedAt).HasColumnName("observed_at");
-        audit
-            .Property<DateTimeOffset>("RecordedAt")
-            .HasColumnName("recorded_at")
-            .HasDefaultValueSql(provider.CurrentTimeSql);
-        var business = modelBuilder.Entity<BusinessRow>();
-        business.ToTable("extended_documents", "operations");
-        business.HasKey(row => row.Id);
-        business.Property(row => row.Id).ValueGeneratedNever();
-    }
-}
-
-public sealed class AlternateAuditDatabase(
-    DbContextOptions<AlternateAuditDatabase> options,
-    TestDatabase provider
-) : DbContext(options)
-{
-    public static AlternateAuditDatabase Open(TestDatabase provider, string connection) =>
-        new(AuditConsumer.Coordinated<AlternateAuditDatabase>(provider, connection), provider);
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        var audit = modelBuilder.ConfigureAudit("operations", "accepted_log");
-        provider.MapJson(audit.Property(row => row.Details));
-        audit.Property(row => row.Id).HasColumnName("audit_id");
-    }
-}
-
 public static class AuditConsumer
 {
     // The audit guard resolves no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
         .AddAuditValidation<AuditDatabase>()
-        .AddAuditValidation<ExtendedAuditDatabase>()
-        .AddAuditValidation<AlternateAuditDatabase>()
         .BuildServiceProvider();
 
     // Each context gets its own options, and so its own save coordinator.
@@ -122,7 +74,6 @@ public static class AuditConsumer
             "document.changed",
             "document",
             subjectKey,
-            "accepted",
             2,
             details ?? JsonSerializer.SerializeToElement(new { Version = 4 }),
             reasonCode: reasonCode
@@ -141,34 +92,4 @@ public static class AuditConsumer
     // {"text":"x…x"}: exactly the given number of UTF-8 bytes of JSON text, at least 11.
     public static JsonElement Sized(int bytes) =>
         JsonSerializer.SerializeToElement(new { text = new string('x', bytes - 11) });
-
-    // Rewrites one stored audit's details behind EF, as another writer could. Only fixed
-    // identifiers and the harness's literal are composed into the statement.
-    public static Task<int> ReplaceStoredDetailsAsync(
-        DbContext database,
-        TestDatabase provider,
-        string table,
-        Guid id,
-        CancellationToken cancellationToken
-    )
-    {
-        string sql =
-            $"UPDATE {provider.Table("operations", table)} SET details = {provider.JsonObjectSql("Version", 5)} WHERE audit_id = {{0}}";
-        return database.Database.ExecuteSqlRawAsync(sql, [id], cancellationToken);
-    }
-
-    // Replaces only a staged row's stored time, inside the caller's transaction.
-    public static Task<int> ReplaceStoredTimeAsync(
-        DbContext database,
-        TestDatabase provider,
-        string table,
-        Guid id,
-        DateTimeOffset occurredAt,
-        CancellationToken cancellationToken
-    )
-    {
-        string sql =
-            $"UPDATE {provider.Table("operations", table)} SET occurred_at = {{0}} WHERE audit_id = {{1}}";
-        return database.Database.ExecuteSqlRawAsync(sql, [occurredAt, id], cancellationToken);
-    }
 }

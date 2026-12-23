@@ -170,9 +170,10 @@ that each `.snupkg` exists or that no other package was packed.
 `npm run package` needs a POSIX shell; on Windows, delete `.artifacts/packages` and run the two
 commands instead.
 
-With `CI_RELEASE_VERSION` set, as in a release run, the smoke requires that version instead of the
-committed one. With `CI_PACKAGES_DIR` set, the archives are then copied to that directory, which is
-where the shared CI and release workflows upload them from.
+With `CI_PACKAGES_DIR` set, the archives are then copied to that directory, which is where the shared
+CI workflow uploads them from. The [release workflow](../.github/workflows/release.yml) calls the two
+commands directly and passes the smoke the version of its tag, with
+`-p:GloamingPackageVersion=VERSION`.
 
 Projects are not packable by default ([`Directory.Build.props`](../Directory.Build.props)).
 [`src/Directory.Build.props`](../src/Directory.Build.props) opts in each project under `src/`

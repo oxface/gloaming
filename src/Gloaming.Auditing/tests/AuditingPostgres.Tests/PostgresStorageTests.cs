@@ -2,11 +2,12 @@ using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Auditing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Gloaming.Auditing.Postgres.Tests;
 
-// What the shared behaviour can't state for every database: PostgreSQL's index definition and
-// its JSONB storage.
+// What the shared behaviour can't state for every database: PostgreSQL's index definition, its
+// JSONB storage and a session it ends.
 public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
 {
     private readonly PostgreSqlDatabase _provider = new(postgres);
@@ -50,6 +51,56 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
             )
             .SingleAsync(Token);
         Assert.Equal(128, rendered);
+    }
+
+    // The shared retry case with Npgsql's own retry and a session the server really ended.
+    [Fact]
+    public async Task StagedAudit_OfAnAttemptWhoseSessionEnded_IsRejectedOnTheRetry()
+    {
+        string connection = await SetupAsync();
+        var options = new DbContextOptionsBuilder<AuditDatabase>(
+            AuditConsumer.Coordinated<AuditDatabase>(_provider, connection)
+        ).UseNpgsql(npgsql => npgsql.EnableRetryOnFailure(1, TimeSpan.Zero, null));
+        await using var database = new AuditDatabase(options.Options, _provider);
+        database.Add(new BusinessRow { Id = Guid.NewGuid(), Name = "Changed once" });
+        int attempts = 0;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database
+                .Database.CreateExecutionStrategy()
+                .ExecuteAsync(async () =>
+                {
+                    attempts++;
+                    await using var transaction = await database.Database.BeginTransactionAsync(
+                        Token
+                    );
+                    new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry());
+                    if (attempts == 1)
+                        await EndSessionAsync(connection, database);
+
+                    await database.SaveChangesAsync(Token);
+                    await transaction.CommitAsync(Token);
+                })
+        );
+
+        Assert.Equal(2, attempts);
+        await using var read = AuditDatabase.Open(_provider, connection);
+        Assert.Empty(await read.Set<AuditRecord>().ToArrayAsync(Token));
+        Assert.Empty(await read.Set<BusinessRow>().ToArrayAsync(Token));
+    }
+
+    // With a timeout, pg_terminate_backend returns true only once the backend has ended.
+    private static async Task EndSessionAsync(string connection, AuditDatabase database)
+    {
+        int session = ((NpgsqlConnection)database.Database.GetDbConnection()).ProcessID;
+        await using var other = new NpgsqlConnection(connection);
+        await other.OpenAsync(Token);
+        await using var terminate = new NpgsqlCommand(
+            "SELECT pg_terminate_backend(@pid, 10000)",
+            other
+        );
+        terminate.Parameters.AddWithValue("pid", session);
+        Assert.True((bool)(await terminate.ExecuteScalarAsync(Token))!);
     }
 
     private async Task<string> SetupAsync()

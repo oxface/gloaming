@@ -76,7 +76,8 @@ The API has two shapes:
 - **Row-keyed:** a capability that keeps its evidence with each staged row keeps that
   association, its own transaction rule and its messages. It checks the transaction with
   `ParticipationTransactions.Current(database, requirement)`, which pins and latches nothing, and
-  verifies its `Unchanged` participants with `StoredParticipants.Verify` or `VerifyAsync`.
+  verifies its `Unchanged` participants with `StoredParticipants.Verify` or `VerifyAsync`. No
+  Gloaming capability has this shape since [audit](#audit) stopped comparing stored values.
 
 Each capability keeps the entity types it owns and its rule against writes no proposal
 explains; its proposal record and allowed transitions; its comparison overrides, which stay in
@@ -87,7 +88,7 @@ is the capability's only save integration.
 | Capability | Package | Shape | Requirement |
 | --- | --- | --- | --- |
 | Workflows | `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context-keyed, default comparison | `Native` |
-| Audit | `Gloaming.Auditing.EntityFrameworkCore` | Row-keyed, `DateTimeOffset` override | `Pinned`, through `ParticipationTransactions.Current` |
+| Audit | `Gloaming.Auditing.EntityFrameworkCore` | `ParticipationTransactions.Current` at staging, and [its own guard](#audit) | `Pinned` |
 
 Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
 `NativeReadCommitted` rejects every SQLite transaction. No Gloaming capability requires it today.
@@ -114,28 +115,37 @@ staged evidence:
 
 ### Audit
 
-Audit verifies a saved row against every stored property, not only the envelope it staged, so a
-column the consumer maps onto `AuditRecord`, such as a shadow property added through the
-`ConfigureAudit` builder, must also read back as tracked. A value the database stores
-differently, such as a rounded `numeric` or a padded `char(n)`, rejects the save; a value the
-database generates at insert reads back as tracked. Its `DateTimeOffset` override accepts a
-stored time less than one microsecond from the tracked one, on every provider, so a database that
-keeps whole microseconds, as PostgreSQL does, matches without a provider check. The
-default comparison ignores the member order JSONB stores. Audit keeps its exact-text check of
-pending details and its check of an `Unchanged` row's tracked values against the staged
-envelope.
+The audit guard refuses exactly two things:
 
-The audit guard binds a staged row to the EF transaction object that staged it, and the row's
-tracked state, not proof of an earlier save, decides whether a later save checks it. While the
-staging transaction is current, a save runs every check above. A still-`Added` audit stays
-bound: a save after its transaction is no longer current rejects while the context still tracks
-it; the caller rolls back and replaces the context. An `Unchanged` audit whose staging
-transaction is no longer current is neither read nor rejected by a later save, in another
-transaction or with none, so a context that saved an audit can run another operation. That
-exemption is also a limit: if EF accepted the audit without saving it (a premature
-`AcceptAllChanges`) and that transaction then ends, a later business save in a new transaction on
-the same context commits without the audit. A wrapper whose native transaction ended underneath
-it still rejects through `ParticipationTransactions.Current`.
+- a tracked audit that is modified or deleted;
+- an unsaved audit when the active transaction is not the one that staged it.
+
+It reads tracked state only and never queries the database. Each staged row holds a reference to
+the EF transaction that staged it, and the guard compares that reference with
+`ParticipationTransactions.Current`, so a transaction that ended underneath EF's wrapper counts as
+ended. It doesn't check a saved audit, so a context that saved one can run another operation.
+
+The event store registers no save guard, because one would protect only against the consumer's own
+code ([0034](0034-durable-json-admission.md)). The same is true of the first refusal. Audit keeps
+it because it is what an audit trail promises: application code does not quietly edit it through
+EF.
+
+The second refusal protects against more than the consumer's own code in its own transaction. The
+trigger can be a lost database session: EF's retry runs the operation again on the same context,
+which still tracks the audit of the failed attempt. The write lands in another transaction, or in
+none. Without the refusal the retry commits two audits for one change, and a context that is used
+again after a rollback stores an audit whose change was never saved. That breaks the promise that an
+entry commits or rolls back with its change.
+
+The guard doesn't check that an added audit came from `Stage` or still equals the staged entry. Only
+the consumer's own code in its own transaction could cause either.
+
+Rejected: reading saved audits back before each later save, to notice that a savepoint rollback
+undid one or that EF accepted one without saving it (a premature `AcceptAllChanges`). Both are the
+consumer's own code in its own transaction. The read needs a `SELECT` grant that a role which only
+writes audits doesn't have, and it costs one query per saved audit per later save. Comparing the
+stored columns as well would turn a legal column type, such as `datetimeoffset(3)` or a rounded
+`numeric`, into a failure of every later save in the transaction.
 
 ### Why the API is public
 

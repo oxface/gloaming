@@ -30,7 +30,6 @@ internal sealed class SalesAudit(
                 "customer-profile.changed",
                 "customer",
                 customerId.ToString("D"),
-                "accepted",
                 ProfileChangedDetailsV1.SchemaVersion,
                 JsonSerializer.SerializeToElement(
                     new ProfileChangedDetailsV1(addressId, previousVersion, version)

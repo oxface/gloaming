@@ -20,9 +20,9 @@ public sealed class EnvelopeTests
                 " Action ",
                 " Subject ",
                 " key ",
-                " Accepted ",
                 1,
                 document.RootElement,
+                " Accepted ",
                 " Reason ",
                 " Tenant "
             );
@@ -39,6 +39,16 @@ public sealed class EnvelopeTests
         Assert.Equal(" Accepted ", entry.Outcome);
         Assert.Equal(" Tenant ", entry.TenantKey);
         Assert.Equal(" Reason ", entry.ReasonCode);
+    }
+
+    [Fact]
+    public void AuditEntry_WithoutOptionalValues_IsAcceptedWithoutAReasonOrTenant()
+    {
+        var entry = AuditConsumer.Entry();
+
+        Assert.Equal("accepted", entry.Outcome);
+        Assert.Null(entry.ReasonCode);
+        Assert.Null(entry.TenantKey);
     }
 
     [Theory]
@@ -66,13 +76,13 @@ public sealed class EnvelopeTests
                 invalid == "action" ? "" : "accepted",
                 invalid == "subject-type" ? " " : "subject",
                 invalid == "subject-key" ? " " : "key",
-                invalid == "outcome" ? " " : "outcome",
                 invalid == "schema-zero" ? 0
                     : invalid == "schema-negative" ? -1
                     : 1,
                 invalid == "undefined"
                     ? default
                     : JsonSerializer.SerializeToElement(invalid == "null" ? null : new object()),
+                invalid == "outcome" ? " " : "outcome",
                 reasonCode: invalid == "reason" ? "" : null,
                 tenantKey: invalid == "tenant" ? " " : null
             )
@@ -165,9 +175,9 @@ public sealed class EnvelopeTests
             field == "action" ? value : "accepted",
             field == "subjectType" ? value : "subject",
             field == "subjectKey" ? value : "key",
-            field == "outcome" ? value : "outcome",
             1,
             JsonSerializer.SerializeToElement(new { version = 1 }),
+            field == "outcome" ? value : "outcome",
             field == "reasonCode" ? value : "reason",
             field == "tenantKey" ? value : "tenant"
         );

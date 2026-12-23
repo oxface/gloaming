@@ -26,7 +26,6 @@ internal sealed class MembershipAudit(
                     : "membership.reactivated",
                 "membership",
                 membership.Id.ToString("D"),
-                "accepted",
                 MembershipChangedV1.SchemaVersion,
                 JsonSerializer.SerializeToElement(
                     new MembershipChangedV1(

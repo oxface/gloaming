@@ -98,8 +98,8 @@ manifest and the repository tool package, share one `npm tools` pull request; ma
 individually. Renovate also proposes the Node.js version in `.node-version` and the `engines`
 ranges, while `@types/node` majors are not proposed: they move with a deliberate Node.js runtime
 upgrade. Actions move in one `github-actions` pull request for minor, patch and digest updates,
-pinned to full commit SHAs. The shared workflows and the publish action of `oxface/workflows` move
-together in an `oxface-workflows` pull request. Their pins need the version comment
+pinned to full commit SHAs. The shared CI workflow of `oxface/workflows` moves in an
+`oxface-workflows` pull request of its own. All these pins need the version comment
 (`@<sha> # vX.Y.Z`), because Renovate does not update a bare SHA.
 
 Renovate does not update CSharpier. A formatter version bump reformats sources, so upgrade it
