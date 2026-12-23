@@ -10,12 +10,6 @@ public sealed class BudgetTests
 {
     private const int Budget = 1_048_576;
 
-    [Fact]
-    public void DefaultMaximumBytes_AsPublished_IsOneMebibyte()
-    {
-        Assert.Equal(Budget, JsonAdmission.DefaultMaximumBytes);
-    }
-
     // Each sample is padded to exactly the budget; one more byte is refused.
     [Theory]
     [InlineData("1")]

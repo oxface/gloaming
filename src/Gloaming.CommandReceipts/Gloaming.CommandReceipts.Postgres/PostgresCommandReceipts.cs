@@ -15,7 +15,6 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly string schema;
     private readonly string table;
-    private readonly string quoted;
 
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would
@@ -32,21 +31,16 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         string table = "command_receipts",
         int maxTextBytes = DefaultMaxTextBytes
     )
-        : base(maxTextBytes)
+        : base(Quote(schema, table), maxTextBytes)
     {
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
-
         this.schema = schema;
         this.table = table;
-        using var identifiers = new NpgsqlCommandBuilder();
-        quoted = identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
     }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
     /// must already exist.</summary>
     public override string CreateTableSql() => $"""
-        CREATE TABLE {quoted} (
+        CREATE TABLE {QuotedTable} (
             scope_key character varying(256) COLLATE "C" NOT NULL,
             operation character varying(128) COLLATE "C" NOT NULL,
             operation_id uuid NOT NULL,
@@ -72,50 +66,14 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
                 "Acquire a command receipt in a ReadCommitted transaction."
             );
 
-        await using var command = Command(
-            connection,
-            transaction,
-            "SELECT pg_advisory_xact_lock(@key)"
-        );
-        Add(command, "key", LockKey(key));
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT pg_advisory_xact_lock(@key)";
+        var lockKey = command.CreateParameter();
+        lockKey.ParameterName = "key";
+        lockKey.Value = LockKey(key);
+        command.Parameters.Add(lockKey);
         await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    protected override DbCommand ReadCommand(
-        DbConnection connection,
-        DbTransaction transaction,
-        CommandReceiptKey key
-    )
-    {
-        var read = Command(
-            connection,
-            transaction,
-            $"SELECT format_version, input, result FROM {quoted} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
-        );
-        AddKey(read, key);
-        return read;
-    }
-
-    /// <inheritdoc />
-    protected override DbCommand InsertCommand(
-        DbConnection connection,
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result
-    )
-    {
-        var insert = Command(
-            connection,
-            transaction,
-            $"INSERT INTO {quoted} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
-        );
-        AddKey(insert, key);
-        Add(insert, "version", result.FormatVersion);
-        Add(insert, "input", input);
-        Add(insert, "result", result.Payload);
-        return insert;
     }
 
     // Protocol v1: fixed prefix, then five UTF-8 strings with signed 32-bit BE byte lengths.
@@ -145,27 +103,14 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         return BinaryPrimitives.ReadInt64BigEndian(hash.GetHashAndReset());
     }
 
-    private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
+    // The base is constructed with the quoted name, so the names are validated here.
+    private static string Quote(string schema, string table)
     {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        return command;
-    }
+        ValidateIdentifier(schema, nameof(schema));
+        ValidateIdentifier(table, nameof(table));
 
-    private static void AddKey(DbCommand command, CommandReceiptKey key)
-    {
-        Add(command, "scope", key.ScopeKey);
-        Add(command, "operation", key.Operation);
-        Add(command, "id", key.OperationId);
-    }
-
-    private static void Add(DbCommand command, string name, object value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value;
-        command.Parameters.Add(parameter);
+        using var identifiers = new NpgsqlCommandBuilder();
+        return identifiers.QuoteIdentifier(schema) + "." + identifiers.QuoteIdentifier(table);
     }
 
     private static void ValidateIdentifier(string identifier, string paramName)

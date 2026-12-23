@@ -37,8 +37,8 @@ it does, like the [JSON size budget](0034-durable-json-admission.md).
 Text outside the
 rule is refused before Acquire can grant execution and before anything is stored, never
 normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
-every store derives, the acquire and retain sequence; each store keeps its own SQL and lock as
-the base's protected steps.
+every store derives, the acquire and retain sequence with its read and insert statements; each
+store keeps its own table DDL, quoting, lock and type mapping.
 
 The fixed six-column table, ordinal key and input meanings and the documented V1 lock frames are
 the current protocol. Each store publishes its table's DDL as text; schema placement, migrations

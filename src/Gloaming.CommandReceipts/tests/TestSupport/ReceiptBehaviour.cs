@@ -327,6 +327,25 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await AssertCountsAsync(keys.Length);
     }
 
+    // Three UTF-8 bytes in one UTF-16 code unit each: as many characters, which PostgreSQL's
+    // varchar(n) counts, and as many UTF-8 bytes as an accepted scope and operation can have.
+    [Fact]
+    public async Task Key_OfMaximumLengthInThreeByteCharacters_IsRetainedAndReplayed()
+    {
+        var key = new CommandReceiptKey(
+            new string('\u20ac', 256),
+            new string('\u20ac', 128),
+            Guid.NewGuid()
+        );
+
+        Assert.Null(await ExecuteAsync(key, "input", new(1, "first")));
+        Assert.Equal(
+            new CommandReceiptContent(1, "first"),
+            await ExecuteAsync(key, "input", new(1, "replay"))
+        );
+        await AssertCountsAsync(1);
+    }
+
     [Fact]
     public async Task WaitingAttempt_WhenTheHolderCommits_ReplaysTheHolderResult()
     {

@@ -173,7 +173,8 @@ and all return its result, equal attempts replay the retained result exactly and
 conflicts, input outside the text rule or over the size budget is refused before anything
 executes and such results before anything is stored, input and result at the budget, default or
 configured, are kept exactly, a result longer than the reading store's budget is replayed,
-rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a waiting
+rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a key of the
+longest scope and operation in three-byte characters is kept, a waiting
 attempt replays what its holder commits, and an ended transaction is refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and

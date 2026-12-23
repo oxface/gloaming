@@ -3,23 +3,29 @@ using System.Data.Common;
 namespace Gloaming.CommandReceipts;
 
 /// <summary>Logical-command receipts in one table, on the caller's transaction. The acquire and
-/// retain sequence is the same on every database and lives here; each database package derives
-/// a sealed store whose protected steps issue that database's statements.</summary>
+/// retain sequence and its read and insert statements are the same on every database and live
+/// here; each database package derives a sealed store that supplies what differs: the quoted
+/// table, its DDL, the lock and how a parameter value is bound.</summary>
 /// <remarks>Gloaming's database packages derive this class; it is not a supported extension
-/// point, and its protected steps may change in any release together with those
+/// point, and its protected members may change in any release together with those
 /// packages.</remarks>
 public abstract class CommandReceiptStore
 {
     private readonly int _maxTextBytes;
 
     /// <summary>Called by a database package's store; see the class remarks.</summary>
+    /// <param name="quotedTable">The store's table, schema-qualified and quoted for its
+    /// database. It is written into the statements as given, so the store validates and quotes
+    /// the names. The table has the columns <c>scope_key</c>, <c>operation</c>,
+    /// <c>operation_id</c>, <c>format_version</c>, <c>input</c> and <c>result</c>.</param>
     /// <param name="maxTextBytes">The store's budget; see <see cref="DefaultMaxTextBytes"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
     /// positive.</exception>
-    protected CommandReceiptStore(int maxTextBytes)
+    protected CommandReceiptStore(string quotedTable, int maxTextBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxTextBytes);
 
+        QuotedTable = quotedTable;
         _maxTextBytes = maxTextBytes;
     }
 
@@ -28,6 +34,10 @@ public abstract class CommandReceiptStore
     /// separately, of the result payload. Larger text is refused before the lock or the insert;
     /// pass a digest or a reference instead.</remarks>
     public const int DefaultMaxTextBytes = 1024 * 1024;
+
+    /// <summary>The table as the store's statements name it, as the constructor received
+    /// it.</summary>
+    protected string QuotedTable { get; }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns.</summary>
     public abstract string CreateTableSql();
@@ -119,24 +129,72 @@ public abstract class CommandReceiptStore
         CancellationToken cancellationToken
     );
 
-    /// <summary>A command on <paramref name="transaction"/> that reads the receipt retained for
-    /// <paramref name="key"/>: no row, or one row of <c>format_version</c> (an integer),
-    /// <c>input</c> and <c>result</c>, in that order. The caller disposes it.</summary>
-    protected abstract DbCommand ReadCommand(
+    /// <summary>Sets the value of a parameter of the read or the insert. A store overrides it
+    /// where its database takes a value in another form or needs the parameter typed.</summary>
+    /// <param name="parameter">A new, named parameter of the command.</param>
+    /// <param name="value">A key's scope or operation (<see cref="string"/>) or operation ID
+    /// (<see cref="Guid"/>), a format version (<see cref="int"/>), or comparison input or a
+    /// result payload (<see cref="string"/>).</param>
+    protected virtual void SetParameterValue(DbParameter parameter, object value) =>
+        parameter.Value = value;
+
+    private DbCommand ReadCommand(
         DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key
-    );
+    )
+    {
+        var read = Command(
+            connection,
+            transaction,
+            $"SELECT format_version, input, result FROM {QuotedTable} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
+        );
+        AddKey(read, key);
+        return read;
+    }
 
-    /// <summary>A command on <paramref name="transaction"/> that inserts the completed receipt.
-    /// The caller disposes it.</summary>
-    protected abstract DbCommand InsertCommand(
+    private DbCommand InsertCommand(
         DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         string input,
         CommandReceiptContent result
-    );
+    )
+    {
+        var insert = Command(
+            connection,
+            transaction,
+            $"INSERT INTO {QuotedTable} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
+        );
+        AddKey(insert, key);
+        Add(insert, "version", result.FormatVersion);
+        Add(insert, "input", input);
+        Add(insert, "result", result.Payload);
+        return insert;
+    }
+
+    private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
+    {
+        var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        return command;
+    }
+
+    private void AddKey(DbCommand command, CommandReceiptKey key)
+    {
+        Add(command, "scope", key.ScopeKey);
+        Add(command, "operation", key.Operation);
+        Add(command, "id", key.OperationId);
+    }
+
+    private void Add(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        SetParameterValue(parameter, value);
+        command.Parameters.Add(parameter);
+    }
 
     // Text a store would not keep exactly, or that exceeds the budget, is refused before the lock
     // and the insert, so no refused input is granted execution or stored: a retry with the same
