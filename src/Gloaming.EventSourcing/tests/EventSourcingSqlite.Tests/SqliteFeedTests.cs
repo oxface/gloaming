@@ -285,13 +285,16 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(Enumerable.Repeat(77, 12), feed.Select(x => x.CommandTimeout));
     }
 
-    // EF's SQLite provider makes its configured timeout the default of a connection it uses, and a
-    // feed command takes its connection's default.
+    // EF's SQLite provider makes its configured timeout the default of a connection passed to
+    // UseSqlite, not of one set with SetDbConnection, and a feed command takes its connection's
+    // default.
     [Theory]
-    [InlineData(5, 5)]
-    [InlineData(null, 77)]
+    [InlineData(5, false, 5)]
+    [InlineData(null, false, 77)]
+    [InlineData(5, true, 77)]
     public async Task FeedCommand_InAnEfRunnerTurn_HasEfsConfiguredTimeoutOrElseTheConnectionStrings(
         int? configured,
+        bool setOnContext,
         int expected
     )
     {
@@ -301,9 +304,18 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
         );
         await using var services = new ServiceCollection()
-            .AddDbContext<Views>(options =>
-                options.UseSqlite(session, ef => ef.CommandTimeout(configured))
-            )
+            .AddScoped(_ =>
+            {
+                var options = new DbContextOptionsBuilder<Views>();
+                if (setOnContext)
+                    options.UseSqlite(ef => ef.CommandTimeout(configured));
+                else
+                    options.UseSqlite(session, ef => ef.CommandTimeout(configured));
+                var context = new Views(options.Options);
+                if (setOnContext)
+                    context.Database.SetDbConnection(session);
+                return context;
+            })
             .BuildServiceProvider();
 
         var turn = await harness
