@@ -1,0 +1,78 @@
+using System.Data.Common;
+using Gloaming.Messaging.Sqlite;
+using Gloaming.Messaging.StorageAuthoring;
+
+namespace Gloaming.Messaging.StorageBehaviour;
+
+// The SQLite part of a scheduling harness: the tables beside SqliteBilling's outbox and the stores
+// bound to them.
+public static class SqliteScheduling
+{
+    // Table names with a double quote prove the package's quoting.
+    public static StorageTable DueIntents { get; } = new("main", "due\"intents");
+    public static StorageTable Sets { get; } = new("main", "contribution\"sets");
+    public static StorageTable Contributions { get; } = new("main", "set\"contributions");
+    public static StorageTable Generations { get; } = new("main", "recurring\"intents");
+
+    // What the consumer's own migration would run after SqliteBilling's.
+    public static string Ddl { get; } = $"""
+        {SqliteMessagingSchema.CreateDueIntentTableSql(DueIntents)}
+        {SqliteMessagingSchema.CreateContributionTablesSql(Sets, Contributions)}
+        {SqliteMessagingSchema.CreateRecurringIntentTableSql(Generations)}
+        """;
+
+    public sealed class Harness<TStore>(StorageHarness<TStore> storage)
+        : SchedulingHarness<TStore>(storage)
+    {
+        public override string DueIntentTable => "\"main\".\"due\"\"intents\"";
+        public override string GenerationTable => "\"main\".\"recurring\"\"intents\"";
+        public override string SetTable => "\"main\".\"contribution\"\"sets\"";
+        public override string ContributionTable => "\"main\".\"set\"\"contributions\"";
+
+        public override RecurringIntents<TStore> Recurrence { get; } =
+            new SqliteRecurringIntents<TStore>(
+                Generations,
+                new SqliteDueIntents<TStore>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
+            );
+
+        public override IDueIntents<TStore> DueIntents(int maximumPayloadBytes) =>
+            new SqliteDueIntents<TStore>(
+                SqliteScheduling.DueIntents,
+                SqliteBilling.Outbox,
+                maximumPayloadBytes
+            );
+
+        public override Task<int> DeleteClosedAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            DateTimeOffset closedBefore,
+            int batchSize
+        ) =>
+            SqliteDueIntentRetention.DeleteClosedBatchAsync(
+                transaction,
+                SqliteScheduling.DueIntents,
+                scopeKey,
+                closedBefore,
+                batchSize,
+                TestContext.Current.CancellationToken
+            );
+
+        public override IContributionSets<TStore> ContributionSets(
+            IOutbox<TStore> outbox,
+            int maximumPayloadBytes,
+            int maximumExpected
+        ) =>
+            new SqliteContributionSets<TStore>(
+                Sets,
+                Contributions,
+                outbox,
+                DueIntents(maximumPayloadBytes),
+                maximumPayloadBytes,
+                maximumExpected
+            );
+
+        // A waiting writer is inside a driver call, which no query shows. It cannot pass the open
+        // transaction, so there is nothing to wait for here.
+        public override Task WaitUntilBlockedAsync() => Task.CompletedTask;
+    }
+}

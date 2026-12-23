@@ -6,10 +6,11 @@ namespace Gloaming.Messaging.Sqlite;
 /// migration or a DbUp script; nothing here runs it. A table's schema is a database name on the
 /// connection: <c>main</c>, <c>temp</c> or an attached database. The statements create a
 /// <c>STRICT</c> table with GUIDs as lowercase text, times as integer Unix milliseconds from the host
-/// clock, JSON payloads as text checked with <c>json_valid</c>, check constraints, and the indexes the
-/// operations rely on: pending claims, dead-letter reads and retention. The indexes are named after the
-/// table with the suffixes <c>_pending</c>, <c>_dead_letters</c> and <c>_completed</c> (outbox) or
-/// <c>_processed</c> (inbox). Journal mode, such as WAL, stays the consumer's.
+/// clock, the caller's due instants as integer Unix microseconds, JSON payloads as text checked with
+/// <c>json_valid</c>, check constraints, and the indexes the operations rely on: pending claims and
+/// releases, dead-letter reads and retention. The indexes are named after the table with the suffixes
+/// <c>_pending</c>, <c>_dead_letters</c> and <c>_completed</c> (outbox), <c>_processed</c> (inbox) or
+/// <c>_closed</c> (due intents). Journal mode, such as WAL, stays the consumer's.
 /// </remarks>
 public static class SqliteMessagingSchema
 {
@@ -58,7 +59,7 @@ public static class SqliteMessagingSchema
             CREATE INDEX {SqliteSql.Index(
                 table,
                 "pending"
-            )} ON {name} (available_at, queued_at, message_id) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
+            )} ON {name} (available_at, queued_at) WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX {SqliteSql.Index(
                 table,
                 "dead_letters"
@@ -123,6 +124,92 @@ public static class SqliteMessagingSchema
                 table,
                 "processed"
             )} ON {name} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
+            """;
+    }
+
+    /// <summary>The DDL of one due-intent table.</summary>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>A CREATE TABLE statement followed by two CREATE INDEX statements.</returns>
+    public static string CreateDueIntentTableSql(StorageTable table)
+    {
+        string quoted = SqliteSql.Quote(table);
+        string name = SqliteSql.Identifier(table.Name);
+        return $"""
+            CREATE TABLE {quoted} (
+                scope_key TEXT NOT NULL,
+                schedule_id TEXT NOT NULL,
+                occurrence_id TEXT NOT NULL,
+                due_at INTEGER NOT NULL,
+                state INTEGER NOT NULL,
+                closed_at INTEGER,
+                message_id TEXT NOT NULL UNIQUE,
+                route_key TEXT NOT NULL,
+                message_name TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                tenant_key TEXT,
+                correlation_id TEXT,
+                causation_id TEXT,
+                trace_parent TEXT,
+                trace_state TEXT,
+                PRIMARY KEY (scope_key, schedule_id, occurrence_id),
+                CONSTRAINT ck_due_intent_closed CHECK ((state = 1) = (closed_at IS NULL)),
+                CONSTRAINT ck_due_intent_payload CHECK (json_valid(payload)),
+                CONSTRAINT ck_due_intent_schema CHECK (schema_version > 0),
+                CONSTRAINT ck_due_intent_state CHECK (state IN (1, 2, 3))
+            ) STRICT;
+            CREATE INDEX {SqliteSql.Index(
+                table,
+                "pending"
+            )} ON {name} (scope_key, due_at, schedule_id, occurrence_id) WHERE state = 1;
+            CREATE INDEX {SqliteSql.Index(
+                table,
+                "closed"
+            )} ON {name} (scope_key, closed_at, schedule_id, occurrence_id) WHERE closed_at IS NOT NULL;
+            """;
+    }
+
+    /// <summary>The DDL of one pair of contribution tables.</summary>
+    /// <param name="sets">The set table.</param>
+    /// <param name="contributions">The contribution table, which references the set table and has the
+    /// same schema.</param>
+    /// <returns>Two CREATE TABLE statements.</returns>
+    /// <exception cref="ArgumentException">Both tables are the same, or their schemas
+    /// differ.</exception>
+    public static string CreateContributionTablesSql(StorageTable sets, StorageTable contributions)
+    {
+        var (quotedSets, quotedContributions) = SqliteSql.QuotePair(sets, contributions);
+        return $"""
+            CREATE TABLE {quotedSets} (
+                scope_key TEXT NOT NULL,
+                work_id TEXT NOT NULL,
+                generation_id TEXT NOT NULL,
+                expected TEXT NOT NULL,
+                completion TEXT NOT NULL,
+                due_at INTEGER,
+                timeout_signal TEXT,
+                timeout_outcome TEXT,
+                state INTEGER NOT NULL,
+                PRIMARY KEY (scope_key, work_id, generation_id),
+                CONSTRAINT ck_contribution_set_json CHECK (json_valid(expected) AND json_valid(completion) AND (timeout_signal IS NULL OR json_valid(timeout_signal)) AND (timeout_outcome IS NULL OR json_valid(timeout_outcome))),
+                CONSTRAINT ck_contribution_set_state CHECK (state IN (1, 2, 3)),
+                CONSTRAINT ck_contribution_set_timeout CHECK ((due_at IS NULL) = (timeout_signal IS NULL) AND (due_at IS NULL) = (timeout_outcome IS NULL))
+            ) STRICT;
+            CREATE TABLE {quotedContributions} (
+                scope_key TEXT NOT NULL,
+                work_id TEXT NOT NULL,
+                generation_id TEXT NOT NULL,
+                contributor_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (scope_key, work_id, generation_id, contributor_id),
+                FOREIGN KEY (scope_key, work_id, generation_id) REFERENCES {SqliteSql.Identifier(
+                sets.Name
+            )},
+                CONSTRAINT ck_contribution_json CHECK (json_valid(payload)),
+                CONSTRAINT ck_contribution_schema CHECK (schema_version > 0)
+            ) STRICT;
             """;
     }
 

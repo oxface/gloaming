@@ -14,14 +14,15 @@ the library owns them. The single-pending-request continuation runner
 
 The contract, `IContributionSets<TStore>`, and the `ContributionSets<TStore>` base with the shared
 sequence live in `Gloaming.Messaging`. A database package derives the sealed store that issues the
-SQL ([0050](0050-messaging-storage-seam.md)). PostgreSQL has one today,
-`PostgresContributionSets<TStore>` in `Gloaming.Messaging.Postgres`; it needs no EF. SQLite follows
-before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). An immutable
-complete work generation retains explicit expected contributor identities, a consumer-selected
-required distinct count and original completion and optional timeout envelopes. Native row locks
-serialize cooperating arrivals and timeout. The selected count enqueues one completion notice; an
-eligible explicit timeout may win first. A technical count is not a weighted, permission or
-approval policy engine.
+SQL ([0050](0050-messaging-storage-seam.md)): `PostgresContributionSets<TStore>` in
+`Gloaming.Messaging.Postgres` and `SqliteContributionSets<TStore>` in `Gloaming.Messaging.Sqlite`.
+Neither needs EF. SQL Server follows after 0.4.0 ([0050](0050-messaging-storage-seam.md#scope)). An
+immutable complete work generation retains explicit expected contributor identities, a
+consumer-selected required distinct count and original completion and optional timeout envelopes.
+The database's own locks, a row lock on PostgreSQL and the write lock on SQLite, serialize
+cooperating arrivals and timeout. The selected count enqueues one completion notice; an eligible
+explicit timeout may win first. A technical count is not a weighted, permission or approval policy
+engine.
 
 Every operation writes at once on the caller's transaction and never commits, so progress, content
 and the one terminal notice commit together; there is no save guard. The set reaches its notices
@@ -32,11 +33,11 @@ suppress, so the set still closes. Receivers check the relevance of an already r
 worker, clock or generic workflow graph is added. On PostgreSQL adding and timing out need
 ReadCommitted; registration only inserts and accepts any isolation level.
 
-The roster and original terminal envelopes are stored as versioned JSONB, and registration admits
-them before it writes. Contributions retain an opaque name, version and JSONB payload.
-Producer payloads and templates pass [durable JSON admission](0034-durable-json-admission.md) before
-they are accepted, so JSONB's collapse of repeated property names cannot make an exact retry
-conflict or invalidate genuine stored evidence.
+The roster and original terminal envelopes are stored as versioned JSON (JSONB on PostgreSQL), and
+registration admits them before it writes. Contributions retain an opaque name, version and JSON
+payload. Producer payloads and templates pass [durable JSON
+admission](0034-durable-json-admission.md) before they are accepted, so JSONB's collapse of repeated
+property names cannot make an exact retry conflict or invalidate genuine stored evidence.
 
 A generation is outside the inbox and outbox recovery for unreadable rows: each operation acts on
 one generation the caller selects, and no intake, publication or release loop passes over

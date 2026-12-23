@@ -1,0 +1,64 @@
+using System.Data.Common;
+
+namespace Gloaming.Messaging.Sqlite;
+
+/// <summary>Explicit SQLite maintenance that deletes released and cancelled due intents.</summary>
+public static class SqliteDueIntentRetention
+{
+    /// <summary>Deletes at most one bounded batch of released and cancelled occurrences in an exact
+    /// scope, on the caller's transaction.</summary>
+    /// <remarks>
+    /// A cutoff in the future is not refused: it deletes every released and cancelled
+    /// occurrence of the scope, batch by batch. The cutoff compares the database time at which
+    /// the occurrence was released or cancelled, not its due instant, at whole milliseconds, rounded
+    /// down. Pending occurrences are kept however old they are. After deletion the occurrence key and
+    /// delivery identity can be staged again, and suppression reports the occurrence missing. The
+    /// delete takes the database write lock; the caller commits, and deletion takes effect then.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="table">The due-intent table.</param>
+    /// <param name="scopeKey">The exact scope whose released and cancelled occurrences are
+    /// deleted.</param>
+    /// <param name="closedBefore">Deletes occurrences released or cancelled before this
+    /// instant.</param>
+    /// <param name="batchSize">The most rows to delete, from 1 through 1000.</param>
+    /// <param name="cancellationToken">Cancels the statements.</param>
+    /// <returns>The number of rows deleted in the transaction.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
+    /// <exception cref="ArgumentException">The scope is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
+    public static async Task<int> DeleteClosedBatchAsync(
+        DbTransaction transaction,
+        StorageTable table,
+        string scopeKey,
+        DateTimeOffset closedBefore,
+        int batchSize,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(transaction);
+        MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
+        MessagingStorageRules.AdmitRetentionBatchSize(batchSize);
+
+        string quoted = SqliteSql.Quote(table);
+        SqliteSql.RequireTransaction(transaction, "Due-intent retention");
+
+        // Only a released or cancelled occurrence has a closing time (ck_due_intent_closed).
+        await using var command = SqliteSql.Command(
+            transaction,
+            $"""
+            DELETE FROM {quoted}
+            WHERE rowid IN (
+                SELECT rowid FROM {quoted}
+                WHERE scope_key = @scope AND closed_at < @cutoff
+                ORDER BY closed_at, schedule_id, occurrence_id LIMIT @batch
+            )
+            """
+        );
+        SqliteSql.Parameter(command, "scope", scopeKey);
+        SqliteSql.Parameter(command, "cutoff", closedBefore);
+        SqliteSql.Parameter(command, "batch", batchSize);
+        return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}

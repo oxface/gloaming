@@ -27,6 +27,17 @@ public sealed class RegistrationTests
         );
 
     [Fact]
+    public void DueIntentsAndContributionSets_RegisteredTwiceForOneStore_AreRefusedNamingTheStore() =>
+        RepeatedRegistration.IsRefusedNaming<Billing>(
+            (services, table) => services.AddSqliteDueIntents<Billing>(table, SqliteBilling.Outbox),
+            (services, table) =>
+                services.AddSqliteContributionSets<Billing>(
+                    table,
+                    new StorageTable(table.Schema, "contributions")
+                )
+        );
+
+    [Fact]
     public void Recurrence_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddSqliteRecurrence<Billing>(table)

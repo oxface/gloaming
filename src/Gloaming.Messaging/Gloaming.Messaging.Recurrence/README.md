@@ -37,8 +37,8 @@ services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
 services.AddPostgresRecurrence<Maintenance>(generationTable);
 ```
 
-On SQLite the same names start with `Sqlite`, and you supply the
-[due intents](../Gloaming.Messaging.Sqlite/README.md#recurrence).
+On SQLite the same names start with `Sqlite`
+([SQLite recurrence](../Gloaming.Messaging.Sqlite/README.md#recurrence)).
 
 `Maintenance` is the module's store key, by convention its context type when it uses EF. A second
 registration for the same key throws `InvalidOperationException`. An EF caller passes

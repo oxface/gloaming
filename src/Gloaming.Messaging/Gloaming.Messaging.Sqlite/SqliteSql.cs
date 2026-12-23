@@ -22,6 +22,24 @@ internal static class SqliteSql
         return Identifier(table.Schema) + "." + Identifier(table.Name);
     }
 
+    // The two tables of one capability. SQLite resolves a foreign key inside one database, so the
+    // referenced table must have the same schema.
+    internal static (string Sets, string Contributions) QuotePair(
+        StorageTable sets,
+        StorageTable contributions
+    )
+    {
+        string quotedSets = Quote(sets);
+        string quotedContributions = Quote(contributions);
+        if (quotedSets == quotedContributions || sets.Schema != contributions.Schema)
+            throw new ArgumentException(
+                "Use different tables of one schema for contribution sets and contributions.",
+                nameof(contributions)
+            );
+
+        return (quotedSets, quotedContributions);
+    }
+
     internal static string Identifier(string name) =>
         "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
@@ -97,6 +115,21 @@ internal static class SqliteSql
         command.Parameters.Add(parameter);
     }
 
+    // Binds the ten envelope columns of a row that stores an outgoing message.
+    internal static void EnvelopeParameters(DbCommand command, OutgoingMessage message)
+    {
+        Parameter(command, "id", message.MessageId);
+        Parameter(command, "route", message.RouteKey);
+        Parameter(command, "name", message.MessageName);
+        Parameter(command, "schema", message.SchemaVersion);
+        Parameter(command, "payload", message.Payload.GetRawText());
+        Parameter(command, "tenant", message.TenantKey);
+        Parameter(command, "correlation", message.CorrelationId);
+        Parameter(command, "causation", message.CausationId);
+        Parameter(command, "traceParent", message.TraceParent);
+        Parameter(command, "traceState", message.TraceState);
+    }
+
     // Binds @code, @deadLetter and @delay for a role's accounting UPDATE.
     internal static void FailureParameters(DbCommand command, AccountedFailure failure)
     {
@@ -118,6 +151,13 @@ internal static class SqliteSql
 
     internal static DateTimeOffset? OptionalTime(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : Time(reader, ordinal);
+
+    // A due instant is the caller's, stored exactly: Unix microseconds, the finest it can have.
+    internal static long Microseconds(DateTimeOffset instant) =>
+        (instant - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
+
+    internal static DateTimeOffset FromMicroseconds(long microseconds) =>
+        DateTimeOffset.UnixEpoch.AddTicks(microseconds * TimeSpan.TicksPerMicrosecond);
 
     // Rounded up, so a positive lease or delay never becomes zero.
     private static long Milliseconds(TimeSpan span) =>

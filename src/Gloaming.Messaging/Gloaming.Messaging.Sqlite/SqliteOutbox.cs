@@ -57,16 +57,7 @@ public sealed class SqliteOutbox<TStore> : IOutbox<TStore>
                     @correlation, @causation, @traceParent, @traceState, 0)
             """
         );
-        SqliteSql.Parameter(insert, "id", message.MessageId);
-        SqliteSql.Parameter(insert, "route", message.RouteKey);
-        SqliteSql.Parameter(insert, "name", message.MessageName);
-        SqliteSql.Parameter(insert, "schema", message.SchemaVersion);
-        SqliteSql.Parameter(insert, "payload", message.Payload.GetRawText());
-        SqliteSql.Parameter(insert, "tenant", message.TenantKey);
-        SqliteSql.Parameter(insert, "correlation", message.CorrelationId);
-        SqliteSql.Parameter(insert, "causation", message.CausationId);
-        SqliteSql.Parameter(insert, "traceParent", message.TraceParent);
-        SqliteSql.Parameter(insert, "traceState", message.TraceState);
+        SqliteSql.EnvelopeParameters(insert, message);
         await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 }

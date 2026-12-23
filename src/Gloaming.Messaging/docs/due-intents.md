@@ -5,7 +5,9 @@ due. A module stages it with its business change, can suppress it while it is pe
 eligible ones into its [outbox](outbox.md). The contract is `IDueIntents<TStore>` in
 [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
 [`Gloaming.Messaging.Postgres`](../Gloaming.Messaging.Postgres/README.md) implements it on
-PostgreSQL as `PostgresDueIntents<TStore>`. SQL Server and SQLite have no implementation.
+PostgreSQL as `PostgresDueIntents<TStore>`, and
+[`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets)
+on SQLite as `SqliteDueIntents<TStore>`. SQL Server has no implementation.
 
 Every operation writes at once on the transaction the caller passes, and never commits. There is no
 worker or publisher: the caller supplies the due instants and release cutoffs, authorizes the scope
@@ -26,6 +28,9 @@ var intents = new PostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 // Or, resolved as IDueIntents<Personnel>:
 services.AddPostgresDueIntents<Personnel>(dueIntentTable, outboxTable);
 ```
+
+On SQLite the same names start with `Sqlite`, and a table's schema is `main` or an attached
+database.
 
 `Personnel` is the module's store key, by convention its context type when it uses EF. A second
 registration for the same key throws `InvalidOperationException`.
@@ -84,15 +89,17 @@ await transaction.CommitAsync(token);
 // The outbox dispatcher publishes them after this commit.
 ```
 
-One statement selects up to `maximum` pending occurrences due at or before `cutoff`, marks
+One database step selects up to `maximum` pending occurrences due at or before `cutoff`, marks
 them released and copies their envelopes into the outbox, ordered by due instant, schedule and
 occurrence. The payload never leaves the database: it is not parsed, and the outbox's payload budget
-is not applied again. `maximum` is at least 1 and has no upper bound: a larger batch holds its row
+is not applied again. `maximum` is at least 1 and has no upper bound: a larger batch holds its
 locks for longer.
 
-`FOR UPDATE SKIP LOCKED` lets several releasers share a scope. An occurrence that another
-transaction holds is skipped, so a short or empty result doesn't prove that none is left, and there
-is no FIFO or fairness promise across releasers.
+On PostgreSQL `FOR UPDATE SKIP LOCKED` lets several releasers share a scope. An occurrence that
+another transaction holds is skipped, so a short or empty result doesn't prove that none is left,
+and there is no FIFO or fairness promise across releasers. On SQLite nothing is skipped: releasers
+wait for the one write lock, and so does every other writer ([SQLite
+limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
 
 A stored envelope that current admission rejects, which only another writer can leave, is released
 like any other. The [dispatcher](outbox-recovery.md) then dead-letters it as
@@ -123,8 +130,9 @@ receiver or the receiver sees the new generation. None of these types is a Gloam
 
 ## Transactions and failures
 
-- Staging accepts any isolation level. Suppression, release and retention require ReadCommitted and
-  throw `InvalidOperationException` otherwise, before any SQL. Every operation refuses an ambient
+- On PostgreSQL staging accepts any isolation level. Suppression, release and retention require
+  ReadCommitted and throw `InvalidOperationException` otherwise, before any SQL. SQLite transactions
+  are serializable, so nothing is required there. Every operation refuses an ambient
   `System.Transactions` transaction.
 - When an operation throws, roll the transaction back and retry the whole decision on a new one.
   Argument and size refusals happen before any SQL, so after one the transaction is still usable.
@@ -159,9 +167,9 @@ The cutoff compares `closed_at`, which the release or cancellation sets from the
 the dispatcher sets the outbox's `dispatched_at`. The due instant plays no part: an occurrence
 released long after it was due is kept as long after its release as any other.
 
-Concurrent calls can select the same rows, wait and delete fewer, so a short batch doesn't prove that
-none is left. Calls with different batch sizes can also deadlock. PostgreSQL then fails one of them;
-roll it back and retry the batch.
+On PostgreSQL concurrent calls can select the same rows, wait and delete fewer, so a short batch
+doesn't prove that none is left. Calls with different batch sizes can also deadlock. PostgreSQL then
+fails one of them; roll it back and retry the batch. On SQLite calls run one after another.
 
 Deleting an occurrence ends the protection its row gave:
 
@@ -173,6 +181,8 @@ Deleting an occurrence ends the protection its row gave:
 forward from its own row, so it does not stage a deleted occurrence again.
 
 ## Operations
+
+The grants and row security here are PostgreSQL's; SQLite has neither.
 
 A releaser needs schema `USAGE`, `SELECT`, `INSERT` and `UPDATE` on the due-intent table and
 `INSERT` on the outbox. Scope parameters do not isolate tenants. To restrict which occurrences a
@@ -193,7 +203,10 @@ into this contract. [Contribution sets](contributions.md) use it for their timeo
 
 The [shared behaviour suite](../tests/StorageBehaviour/SchedulingBehaviour.DueIntents.cs) states the
 contract and runs through
-[plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs). The release plan, row
-security and isolation have their own
-[PostgreSQL tests](../tests/MessagingDueIntentsPostgres.IntegrationTests/PostgresSchedulingTests.cs),
-beside an [EF context's use](../tests/MessagingDueIntentsPostgres.IntegrationTests/EfContextDueIntentTests.cs).
+[plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
+[plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs). The release
+plan, row security and isolation have their own
+[PostgreSQL tests](../tests/MessagingDueIntentsPostgres.IntegrationTests/PostgresSchedulingTests.cs).
+An EF context's use is proven on
+[PostgreSQL](../tests/MessagingDueIntentsPostgres.IntegrationTests/EfContextDueIntentTests.cs) and
+[SQLite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextSchedulingTests.cs).

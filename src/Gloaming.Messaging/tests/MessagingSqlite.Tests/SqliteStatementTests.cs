@@ -17,9 +17,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         var setup = await OpenAsync();
-        await using var command = setup.CreateCommand();
-        command.CommandText = SqliteBilling.Ddl;
-        await command.ExecuteNonQueryAsync(Token);
+        await ExecuteAsync(setup, SqliteBilling.Ddl);
     }
 
     public async ValueTask DisposeAsync()
@@ -37,34 +35,15 @@ public sealed class SqliteStatementTests : IAsyncLifetime
     public async Task BacklogRead_ByItsSqliteQueryPlan_UsesThePendingAndDeadLetterIndexesWithoutATableScan()
     {
         var session = await OpenAsync();
-        var traced = new List<string>();
-        SQLitePCL.raw.sqlite3_trace(
-            session.Handle,
-            (SQLitePCL.strdelegate_trace)((_, statement) => traced.Add(statement)),
-            null
+        var traced = await TraceAsync(session, transaction =>
+            SqliteOutboxDiagnostics.ReadBacklogAsync(transaction, OutboxTable, "route.a", Token)
         );
-        await using (var transaction = session.BeginTransaction(deferred: true))
-        {
-            await SqliteOutboxDiagnostics.ReadBacklogAsync(
-                transaction,
-                OutboxTable,
-                "route.a",
-                Token
-            );
-            await transaction.CommitAsync(Token);
-        }
-
-        SQLitePCL.raw.sqlite3_trace(session.Handle, (SQLitePCL.strdelegate_trace?)null, null);
-        await using var plan = session.CreateCommand();
-        plan.CommandText =
-            "EXPLAIN QUERY PLAN "
-            + Assert.Single(traced, text =>
+        var steps = await PlanAsync(
+            session,
+            Assert.Single(traced, text =>
                 text.Contains("dead_lettered_at IS NOT NULL", StringComparison.Ordinal)
-            );
-        var steps = new List<string>();
-        await using (var reader = await plan.ExecuteReaderAsync(Token))
-            while (await reader.ReadAsync(Token))
-                steps.Add(reader.GetString(3));
+            )
+        );
 
         string table = $"main.{OutboxTable.Name}";
         Assert.Contains(steps, step =>
@@ -80,6 +59,136 @@ public sealed class SqliteStatementTests : IAsyncLifetime
             )
         );
         Assert.DoesNotContain(steps, step => step == $"SCAN {table}");
+    }
+
+    // Each claim takes the first eligible row of the pending index, in that index's order, and sorts
+    // nothing: a sort would cost the whole backlog on every message.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OutboxClaim_ByItsSqliteQueryPlan_WalksThePendingIndexInOrder(
+        bool selectsRoutes
+    )
+    {
+        var session = await OpenAsync();
+        var dispatcher = new SqliteOutboxDispatcher<SqliteStatementTests>(
+            OutboxTable,
+            new RecordingPublisher(),
+            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            {
+                RouteKeys = selectsRoutes ? ["route.a", "route.b"] : null,
+            }
+        );
+        var traced = await TraceAsync(session, () => dispatcher.DispatchNextAsync(session, Token));
+        var steps = await PlanAsync(
+            session,
+            Assert.Single(traced, text => text.StartsWith("UPDATE", StringComparison.Ordinal))
+        );
+
+        Assert.Contains(steps, step =>
+            step.Contains($"USING INDEX {OutboxTable.Name}_pending", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(steps, step =>
+            step.Contains("TEMP B-TREE", StringComparison.Ordinal)
+        );
+    }
+
+    // A releaser polls beside a scope's whole backlog and history, holding the only write lock. Its
+    // statements and retention's walk the partial index in order from the scope's earliest row and
+    // stop at the maximum, so they sort nothing they don't take and scan no table.
+    [Fact]
+    public async Task DueIntentReleaseAndRetention_BySqliteQueryPlan_WalkTheirIndexInOrder()
+    {
+        var session = await OpenAsync();
+        await ExecuteAsync(session, SqliteScheduling.Ddl);
+        var intents = new SqliteDueIntents<SqliteStatementTests>(
+            SqliteScheduling.DueIntents,
+            OutboxTable
+        );
+        var now = DateTimeOffset.UnixEpoch;
+        var release = await TraceAsync(session, transaction =>
+            intents.ReleaseAsync(transaction, "billing", now, 10, Token)
+        );
+        var retention = await TraceAsync(session, transaction =>
+            SqliteDueIntentRetention.DeleteClosedBatchAsync(
+                transaction,
+                SqliteScheduling.DueIntents,
+                "billing",
+                now,
+                10,
+                Token
+            )
+        );
+
+        string[] selections =
+        [
+            .. release.Where(text => text.Contains("due_at <=", StringComparison.Ordinal)),
+            Assert.Single(retention, text =>
+                text.Contains("closed_at <", StringComparison.Ordinal)
+            ),
+        ];
+        Assert.Equal(3, selections.Length);
+        foreach (string statement in selections)
+        {
+            var steps = await PlanAsync(session, statement);
+            int selection = steps.FindIndex(step =>
+                step.Contains("INDEX due\"intents_", StringComparison.Ordinal)
+                && step.EndsWith("_at<?)", StringComparison.Ordinal)
+            );
+            Assert.True(selection >= 0, string.Join('\n', steps));
+            Assert.DoesNotContain(steps, step =>
+                step == $"SCAN {SqliteScheduling.DueIntents.Name}"
+            );
+            Assert.DoesNotContain(steps, step =>
+                step.Contains("TEMP B-TREE", StringComparison.Ordinal)
+            );
+        }
+    }
+
+    // The statements one operation sends, with their values, captured with SQLite's trace hook.
+    private static Task<List<string>> TraceAsync(
+        SqliteConnection session,
+        Func<SqliteTransaction, Task> operation
+    ) => TraceAsync(session, async () =>
+        {
+            await using var transaction = session.BeginTransaction(deferred: true);
+            await operation(transaction);
+            await transaction.CommitAsync(Token);
+        });
+
+    private static async Task<List<string>> TraceAsync(
+        SqliteConnection session,
+        Func<Task> operation
+    )
+    {
+        var traced = new List<string>();
+        SQLitePCL.raw.sqlite3_trace(
+            session.Handle,
+            (SQLitePCL.strdelegate_trace)((_, statement) => traced.Add(statement)),
+            null
+        );
+        await operation();
+        SQLitePCL.raw.sqlite3_trace(session.Handle, (SQLitePCL.strdelegate_trace?)null, null);
+        return traced;
+    }
+
+    private static async Task<List<string>> PlanAsync(SqliteConnection session, string statement)
+    {
+        await using var plan = session.CreateCommand();
+        plan.CommandText = "EXPLAIN QUERY PLAN " + statement;
+        var steps = new List<string>();
+        await using var reader = await plan.ExecuteReaderAsync(Token);
+        while (await reader.ReadAsync(Token))
+            steps.Add(reader.GetString(3));
+
+        return steps;
+    }
+
+    private static async Task ExecuteAsync(SqliteConnection session, string sql)
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
     }
 
     private async Task<SqliteConnection> OpenAsync()

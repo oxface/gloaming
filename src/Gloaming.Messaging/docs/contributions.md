@@ -4,7 +4,9 @@ A contribution set collects named content from expected contributors and enqueue
 enough have arrived, or one other message if it times out first. The contract is
 `IContributionSets<TStore>` in [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
 [`Gloaming.Messaging.Postgres`](../Gloaming.Messaging.Postgres/README.md) implements it on
-PostgreSQL as `PostgresContributionSets<TStore>`. SQL Server and SQLite have no implementation.
+PostgreSQL as `PostgresContributionSets<TStore>`, and
+[`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets)
+on SQLite as `SqliteContributionSets<TStore>`. SQL Server has no implementation.
 
 The required count is technical readiness only. Who may contribute, what a quorum means, approval
 and which generation is current stay with the consumer. There is no worker or clock.
@@ -29,6 +31,9 @@ services.AddPostgresOutbox<Work>(outboxTable);
 services.AddPostgresDueIntents<Work>(dueIntentTable, outboxTable);
 services.AddPostgresContributionSets<Work>(setTable, contributionTable, maximumExpected: 200);
 ```
+
+On SQLite the same names start with `Sqlite`, and both contribution tables have the same schema:
+`main` or one attached database.
 
 ## Register
 
@@ -61,7 +66,7 @@ driver's unique-violation exception. Registering another generation doesn't clos
 ## Add
 
 `AddAsync(transaction, key, contributorId, new ContributionValue(name, schemaVersion, payload), token)`
-locks the set, waiting for another operation on it, and returns:
+locks the set, waiting for another operation on it (on SQLite, for any other writer), and returns:
 
 | Result | Meaning |
 | --- | --- |
@@ -96,9 +101,10 @@ pending is never released, so nothing then prompts the timeout.
 
 ## Transactions and failures
 
-- `RegisterAsync` accepts any isolation level. `AddAsync` and `TimeoutAsync` require ReadCommitted
-  and throw `InvalidOperationException` otherwise, before any SQL. Every operation refuses an
-  ambient `System.Transactions` transaction.
+- On PostgreSQL `RegisterAsync` accepts any isolation level. `AddAsync` and `TimeoutAsync` require
+  ReadCommitted and throw `InvalidOperationException` otherwise, before any SQL. SQLite transactions
+  are serializable, so nothing is required there. Every operation refuses an ambient
+  `System.Transactions` transaction.
 - Contributions and all three messages are bounded by the store's `maximumPayloadBytes` (1 MiB by
   default) where they enter the database. The outbox applies its own budget when a notice is
   enqueued, before the closing operation writes anything, and fails the call with `JsonException`.
@@ -120,15 +126,15 @@ pending is never released, so nothing then prompts the timeout.
 
 ## Operations
 
-A module login needs schema `USAGE`; `SELECT`, `INSERT` and `UPDATE` on the set and due-intent
-tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox. These grants
-are not tenant isolation.
+On PostgreSQL a module login needs schema `USAGE`; `SELECT`, `INSERT` and `UPDATE` on the set and
+due-intent tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox.
+These grants are not tenant isolation.
 
 Keep the set and contribution rows for the module's lifetime: deleting them ends the duplicate and
 conflict protection.
 Before 1.0 a release may change the tables without reading rows stored by an earlier version.
 
 The [shared behaviour suite](../tests/StorageBehaviour/SchedulingBehaviour.Contributions.cs) states
-the contract, with its
-[races](../tests/StorageBehaviour/CompetingSchedulingBehaviour.cs), and runs through
-[plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs).
+the contract, with its [races](../tests/StorageBehaviour/SchedulingBehaviour.Competition.cs), and
+runs through [plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
+[plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs).
