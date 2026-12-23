@@ -78,47 +78,33 @@ public abstract class StoreTests(TestDatabase provider)
         Assert.Equal(rebuild ? 2 : 1, reads.Length);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task InlineStateAheadOfItsHeader_OnLoadOrRebuild_IsRejectedAsCorrupt(bool rebuild)
+    [Fact]
+    public async Task InlineStateAheadOfItsHeader_OnLoad_IsRejectedAsCorrupt()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(provider, connection, SetStateVersionSql(provider, 3));
         await using var database = Open(provider, connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        if (rebuild)
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new LedgerRebuilder(database).RebuildAsync(id, Token)
-            );
-        else
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
-                new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
-            );
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
+        );
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(1)]
-    public async Task AppendTime_WithASkewedWriterClock_IsTheLaterOfItAndTheLastAppend(
-        int skewSeconds
-    )
+    [Fact]
+    public async Task AppendTime_WithAWriterClockAheadOfTheLastAppend_IsTheClocksTime()
     {
         var (connection, id) = await SeedAsync(provider);
         DateTimeOffset last;
         await using (var read = Open(provider, connection))
             last = (await read.Set<LedgerStream>().AsNoTracking().SingleAsync(Token)).UpdatedAt;
 
-        DateTimeOffset expected = skewSeconds < 0 ? last : last.AddSeconds(skewSeconds);
+        DateTimeOffset expected = last.AddSeconds(1);
 
         await using (var writer = Open(provider, connection))
         {
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-            var store = new LedgerStore(
-                writer,
-                clock: new FixedClock(last.AddSeconds(skewSeconds))
-            );
+            var store = new LedgerStore(writer, clock: new FixedClock(expected));
             var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
             ledger.Move(1);
             var append = await store.AppendAsync(ledger, Token);

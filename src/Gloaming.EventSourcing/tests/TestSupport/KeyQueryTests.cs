@@ -75,11 +75,8 @@ public abstract class KeyQueryTests(TestDatabase provider)
         Assert.Equal(4, commands.Items.Count);
         Assert.Single(commands.Items.Select(command => command.Sql).Distinct());
         Assert.Equal(1, compilations);
-        if (history)
-            await Assert.ThrowsAsync<EventHistoryException>(() =>
-                reader.ReadAsync(hidden, cancellationToken: Token)
-            );
-        else
+        // For a history, History_WithAnEventHiddenByAQueryFilter_IsRejected proves this.
+        if (!history)
             await Assert.ThrowsAsync<InvalidDataException>(() => inline.ReadAsync(hidden, Token));
 
         Assert.Empty(database.ChangeTracker.Entries());

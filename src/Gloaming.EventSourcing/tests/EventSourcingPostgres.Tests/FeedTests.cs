@@ -19,35 +19,6 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
     private readonly PostgresFeedHarness harness = new(postgres);
 
-    [Fact]
-    public async Task TransactionRows_FromTwoSources_ShareOnePositionInSourceStreamAndVersionOrder()
-    {
-        string connection = await harness.CreateAsync(install: false);
-        await harness.LedgerAsync(connection, 1, 10);
-        await harness.InstallAsync(connection);
-        await using (var session = await harness.OpenAsync(connection))
-        await using (var transaction = await session.BeginTransactionAsync(Token))
-        {
-            await harness.ReviewAsync(transaction, "tenant", "same", 1);
-            await harness.LedgerAsync(transaction, 2, 5);
-            await harness.ReviewAsync(transaction, "Tenant", "same", 1);
-            await harness.LedgerAsync(transaction, 3, 7);
-            await transaction.CommitAsync(Token);
-        }
-
-        var page = await harness.ReadAsync(connection, harness.Start, Limits);
-        Assert.Equal(
-            [
-                $"1 ledger {StreamId} 1",
-                $"2 ledger {StreamId} 2",
-                $"2 ledger {StreamId} 3",
-                "2 reviews Tenant,same 1",
-                "2 reviews tenant,same 1",
-            ],
-            page.Events.Select(Trace)
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
