@@ -77,7 +77,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
             reader.GetInt64(3),
             reader.GetString(4),
             reader.GetInt32(5),
-            JsonbRendering.Compact(reader.GetString(6)),
+            JsonText.Compact(reader.GetString(6)),
             PostgresSql.Text(reader, 7),
             PostgresSql.Text(reader, 8),
             PostgresSql.Text(reader, 9),

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Gloaming.Json.Tests;
 
-// PostgreSQL jsonb keeps only the last of repeated object keys, compared after decoding escapes.
+// A database can keep only the last of repeated names, compared after decoding escapes.
 public sealed class PropertyNameTests
 {
     [Theory]
@@ -17,10 +17,7 @@ public sealed class PropertyNameTests
         var rejected = Assert.Throws<JsonException>(() =>
             JsonAdmission.Admit(document.RootElement, "value")
         );
-        Assert.Equal(
-            "The value repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
-            rejected.Message
-        );
+        Assert.Equal("The value repeats a property name within one object.", rejected.Message);
         Assert.DoesNotContain("secret", rejected.Message, StringComparison.Ordinal);
     }
 
@@ -55,7 +52,7 @@ public sealed class PropertyNameTests
             StringComparison.Ordinal
         );
         Assert.StartsWith(
-            "The value contains a number outside PostgreSQL's numeric range",
+            "The value contains a number outside the range that can be stored",
             Assert
                 .Throws<JsonException>(() => JsonAdmission.Admit(unstorable.RootElement, "value"))
                 .Message,
@@ -63,7 +60,7 @@ public sealed class PropertyNameTests
         );
         // An unpaired surrogate is unstorable before names are decoded and compared.
         Assert.Equal(
-            "The value contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store.",
+            "The value contains an escaped NUL or unpaired surrogate, which cannot be stored as text.",
             Assert
                 .Throws<JsonException>(() => JsonAdmission.Admit(unpaired.RootElement, "value"))
                 .Message

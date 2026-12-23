@@ -47,7 +47,7 @@ public abstract partial class AppendTests
         );
         if (shape == "repeated")
             Assert.Equal(
-                "The event payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                "The event payload repeats a property name within one object.",
                 failure.Message
             );
 

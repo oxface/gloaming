@@ -2,9 +2,9 @@ using System.Text.Json;
 
 namespace Gloaming.Json.Tests;
 
-// PostgreSQL renders a jsonb value with a space after every ',' and ':'. Compaction removes the
-// whitespace between tokens and copies strings, escapes included, unchanged.
-public sealed class JsonbRenderingTests
+// Compaction removes the whitespace between tokens, such as the space some databases render after
+// every ',' and ':', and copies strings, escapes included, unchanged.
+public sealed class JsonTextTests
 {
     [Theory]
     [InlineData("[0, 1, 2]", "[0,1,2]")]
@@ -14,7 +14,7 @@ public sealed class JsonbRenderingTests
     [InlineData("\"\"", "\"\"")]
     public void Whitespace_BetweenTokens_IsRemoved(string rendered, string compact)
     {
-        Assert.Equal(compact, JsonbRendering.Compact(rendered));
+        Assert.Equal(compact, JsonText.Compact(rendered));
     }
 
     // Whitespace between two escaped quotes: a compactor that ignored escapes would resynchronize
@@ -26,7 +26,7 @@ public sealed class JsonbRenderingTests
     [InlineData("""{"k e y": "\u00e9 \n \/"}""", """{"k e y":"\u00e9 \n \/"}""")]
     public void Strings_WithSpacesAndEscapes_AreCopiedUnchanged(string rendered, string compact)
     {
-        string result = JsonbRendering.Compact(rendered);
+        string result = JsonText.Compact(rendered);
 
         Assert.Equal(compact, result);
         using var before = JsonDocument.Parse(rendered);
@@ -34,19 +34,19 @@ public sealed class JsonbRenderingTests
         Assert.True(JsonElement.DeepEquals(before.RootElement, after.RootElement));
     }
 
-    // Numbers keep the positional form PostgreSQL renders them in.
+    // Numbers keep the form the database rendered them in.
     [Fact]
     public void Numbers_InPositionalForm_AreCopiedUnchanged()
     {
         Assert.Equal(
             "[100000000000000000000000000000000000,-0.00001,1.50]",
-            JsonbRendering.Compact("[100000000000000000000000000000000000, -0.00001, 1.50]")
+            JsonText.Compact("[100000000000000000000000000000000000, -0.00001, 1.50]")
         );
     }
 
     [Fact]
     public void NullText_AsTheRenderedValue_IsRejected()
     {
-        Assert.Throws<ArgumentNullException>(() => JsonbRendering.Compact(null!));
+        Assert.Throws<ArgumentNullException>(() => JsonText.Compact(null!));
     }
 }

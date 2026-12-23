@@ -68,15 +68,15 @@ contribution value or audit entry admits its value when it is constructed, befor
 size. The transport's body limit bounds that work, so set one. A caller that knows the budget calls
 `AdmitSize` first, as above.
 
-## JSONB rendering
+## Compact text
 
-`JsonbRendering.Compact(rendered)` returns JSON text without the whitespace outside its strings.
+`JsonText.Compact(json)` returns JSON text without the whitespace outside its strings.
 Strings, escapes included, and numbers are copied unchanged. The text is not validated; the caller
 parses the result. Use it on a JSON column read as text, before passing the value to another store
 or transport:
 
 ```csharp
-JsonElement payload = JsonElement.Parse(JsonbRendering.Compact(reader.GetString(0)));
+JsonElement payload = JsonElement.Parse(JsonText.Compact(reader.GetString(0)));
 ```
 
 ## Text admission

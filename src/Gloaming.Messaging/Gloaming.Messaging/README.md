@@ -244,12 +244,12 @@ The subscription key is the consumer's configuration; each store admits it with
 ### Payload size across a hop
 
 SQL Server and SQLite stores keep the payload text without its insignificant whitespace (SQL
-Server with [`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering), SQLite with
+Server with [`JsonText.Compact`](../../Gloaming.Json/README.md#compact-text), SQLite with
 `json()`), its strings as written, and hand it on as stored. PostgreSQL stores JSONB, which
 renders a space after every `,` and `:` and every number in positional form.
 The PostgreSQL outbox dispatcher, before the publisher receives the envelope, and the inbox
 processor, before the handler does, remove that whitespace with
-[`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering). A payload without
+[`JsonText.Compact`](../../Gloaming.Json/README.md#compact-text). A payload without
 exponent numbers is therefore handed on no longer than its store measured it, and a receiving
 inbox with the same budget accepts it. Each number written with an exponent, however, arrives up
 to 320 characters longer ([number expansion](../../Gloaming.Json/README.md#admission-rule)), so a

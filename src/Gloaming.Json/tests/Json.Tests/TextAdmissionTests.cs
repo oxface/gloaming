@@ -1,6 +1,6 @@
 namespace Gloaming.Json.Tests;
 
-// PostgreSQL text cannot hold NUL, and Npgsql writes text as strict UTF-8, which has no encoding
+// Stored text cannot hold NUL everywhere, and drivers send strict UTF-8, which has no encoding
 // for an unpaired surrogate. The length bound keeps every admitted value within 768 UTF-8 bytes.
 // The Messaging and Auditing provider suites check the admitted limits against a server.
 public sealed class TextAdmissionTests
@@ -56,10 +56,7 @@ public sealed class TextAdmissionTests
         var rejection = Assert.Throws<ArgumentException>(() => TextAdmission.Admit(value, "key"));
 
         Assert.Equal("key", rejection.ParamName);
-        Assert.StartsWith(
-            "Text cannot contain NUL characters, which PostgreSQL text cannot store.",
-            rejection.Message
-        );
+        Assert.StartsWith("Text cannot contain NUL characters.", rejection.Message);
     }
 
     // Cases are named so the theory data itself stays well-formed.
@@ -86,7 +83,7 @@ public sealed class TextAdmissionTests
 
         Assert.Equal("key", rejection.ParamName);
         Assert.StartsWith(
-            "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding for PostgreSQL text.",
+            "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding.",
             rejection.Message
         );
     }

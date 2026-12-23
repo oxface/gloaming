@@ -155,8 +155,7 @@ internal static class SqlServerSql
     // are copied as written, so the stored text is never longer than the text the store's budget
     // measured; re-serializing with an encoder would escape characters such as emoji, which can
     // triple their length.
-    internal static string Payload(JsonElement payload) =>
-        JsonbRendering.Compact(payload.GetRawText());
+    internal static string Payload(JsonElement payload) => JsonText.Compact(payload.GetRawText());
 
     internal static DateTimeOffset? Time(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetFieldValue<DateTimeOffset>(ordinal);

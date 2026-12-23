@@ -115,7 +115,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
         return new(
             reader.GetString(0),
-            JsonbRendering.Compact(reader.GetString(1)),
+            JsonText.Compact(reader.GetString(1)),
             PostgresSql.Time(reader, 2),
             Notice(reader, 3),
             Notice(reader, 4),
@@ -221,7 +221,7 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     // jsonb renders with whitespace that would count against the outbox's budget.
     private static string? Notice(DbDataReader reader, int ordinal) =>
-        PostgresSql.Text(reader, ordinal) is { } text ? JsonbRendering.Compact(text) : null;
+        PostgresSql.Text(reader, ordinal) is { } text ? JsonText.Compact(text) : null;
 
     private static void KeyParameters(DbCommand command, ContributionSetKey key)
     {
