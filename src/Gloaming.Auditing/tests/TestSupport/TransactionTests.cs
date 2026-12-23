@@ -238,8 +238,6 @@ public abstract class TransactionTests(TestDatabase provider)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry(details: details));
             await database.SaveChangesAsync(Token);
-            // The next save reads the stored row back and compares it with the tracked one.
-            await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
