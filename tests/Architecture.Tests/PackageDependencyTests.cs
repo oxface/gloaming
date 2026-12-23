@@ -234,6 +234,8 @@ public sealed class PackageDependencyTests
     {
         // Several library packages share this one, so it stays a runtime-only leaf.
         ["Gloaming.Json"] = [],
+        // Domain models record pending events without any infrastructure.
+        ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
@@ -260,7 +262,7 @@ public sealed class PackageDependencyTests
     ];
 
     // A vendor's code lives in a package named for the vendor; every other package is neutral.
-    private static readonly string[] VendorPackageSuffixes =
+    internal static readonly string[] VendorPackageSuffixes =
     [
         ".Postgres",
         ".SqlServer",
@@ -269,7 +271,7 @@ public sealed class PackageDependencyTests
     ];
 
     // Database drivers, EF providers and broker clients, by package and assembly name prefix.
-    private static readonly string[] VendorDependencyPrefixes =
+    internal static readonly string[] VendorDependencyPrefixes =
     [
         "Npgsql",
         "Microsoft.Data.SqlClient",

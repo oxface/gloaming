@@ -11,15 +11,6 @@ namespace Gloaming.ArchitectureTests;
 // code. So these facts read each neutral package's compiled string literals and constants.
 public sealed class VendorNeutralityTests
 {
-    // A package whose name ends in one of these is a vendor's package; every other is neutral.
-    private static readonly string[] VendorPackageSuffixes =
-    [
-        ".Postgres",
-        ".SqlServer",
-        ".Sqlite",
-        ".RabbitMQ",
-    ];
-
     // The Vendor words rule of docs/conventions/library-design.md, for public names.
     private static readonly string[] VendorWords =
     [
@@ -30,24 +21,11 @@ public sealed class VendorNeutralityTests
         "RabbitMq",
     ];
 
-    // Database drivers, EF providers and broker clients: package names or name prefixes, matched
-    // anywhere in a compiled string.
-    private static readonly string[] ProviderPackages =
-    [
-        "Npgsql",
-        "Microsoft.Data.SqlClient",
-        "Microsoft.Data.Sqlite",
-        "Microsoft.EntityFrameworkCore.SqlServer",
-        "Microsoft.EntityFrameworkCore.Sqlite",
-        "RabbitMQ",
-        "Confluent",
-    ];
-
     public static TheoryData<string> NeutralPackages =>
         new(
             RepositoryProjects
                 .Packages.Keys.Where(package =>
-                    !VendorPackageSuffixes.Any(suffix =>
+                    !PackageDependencyTests.VendorPackageSuffixes.Any(suffix =>
                         package.EndsWith(suffix, StringComparison.Ordinal)
                     )
                 )
@@ -61,7 +39,9 @@ public sealed class VendorNeutralityTests
     {
         string[] named = CompiledStrings(package)
             .Where(text =>
-                ProviderPackages.Any(name => text.Contains(name, StringComparison.Ordinal))
+                PackageDependencyTests.VendorDependencyPrefixes.Any(name =>
+                    text.Contains(name, StringComparison.Ordinal)
+                )
             )
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
