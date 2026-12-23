@@ -71,7 +71,7 @@ public sealed partial class QueryTests
         {
             var database = readOnly.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var commands = readOnly.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
+            var commands = readOnly.ServiceProvider.GetRequiredService<DraftOrderStaging>();
             var checks = readOnly.ServiceProvider.GetRequiredService<IDraftOrderAuthorization>();
             Assert.True(await checks.IsAllowedAsync(Id(20), DraftOrderAction.Read, Token));
             Assert.False(await checks.IsAllowedAsync(Id(20), DraftOrderAction.Edit, Token));
@@ -99,7 +99,7 @@ public sealed partial class QueryTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.IsType<DraftOrderChangeResult.Changed>(
                 await editor
-                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                     .ChangeLinesAsync(
                         new(Id(20), 1, [new DraftOrderLineChange.Change(Id(1), 4, 10)]),
                         Token
@@ -148,7 +148,7 @@ public sealed partial class QueryTests
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             admitted
-                .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                 .ChangeLinesAsync(
                     new(Id(40), 1, [new DraftOrderLineChange.Change(Id(1), 2, 10)]),
                     Token
@@ -265,7 +265,7 @@ public sealed partial class QueryTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             var draft = CqrsDemoData.Draft(Id(70), 50);
             var created = await create
-                .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                 .CreateNewAsync(
                     new(
                         Guid.NewGuid(),

@@ -1,5 +1,6 @@
 namespace Gloaming.Samples.Wholesale.Sales.Contracts;
 
+// A read uses the caller's Sales transaction, or one of its own.
 public interface IDraftOrderQueries
 {
     Task<DraftOrder?> ReadAsync(Guid id, CancellationToken cancellationToken);

@@ -25,6 +25,7 @@ public static class SalesRegistration
     public static IServiceCollection AddDraftOrderCommands(this IServiceCollection services)
     {
         services.AddDraftOrderAuthorization();
+        services.AddScoped<DraftOrders.DraftOrderStaging>();
         return services.AddScoped<IDraftOrderCommands, DraftOrders.DraftOrderCommands>();
     }
 

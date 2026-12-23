@@ -1,7 +1,7 @@
 namespace Gloaming.Samples.Wholesale.Sales;
 
 // A required local reaction rejected the proposal; roll back and dispose the operation scope.
-public sealed class OrderAllowanceExceededException(
+internal sealed class OrderAllowanceExceededException(
     Guid customerId,
     decimal ceiling,
     decimal requested

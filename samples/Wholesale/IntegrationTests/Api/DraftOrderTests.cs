@@ -7,6 +7,7 @@ using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -143,7 +144,7 @@ public sealed partial class CompositionTests
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.IsType<DraftOrderChangeResult.NotFound>(
                 await direct
-                    .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+                    .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                     .ChangeLinesAsync(
                         new(
                             DraftOrderAccessDemoSeed.OrderId,

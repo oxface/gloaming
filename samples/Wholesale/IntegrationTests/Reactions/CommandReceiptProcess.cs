@@ -1,6 +1,7 @@
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,7 +18,7 @@ internal static class CommandReceiptProcess
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
         var result = await scope
-            .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
+            .ServiceProvider.GetRequiredService<DraftOrderStaging>()
             .SubmitAsync(
                 new(
                     DomainEventComposition.FirstOrderId,

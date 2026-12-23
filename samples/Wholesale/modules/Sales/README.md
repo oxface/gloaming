@@ -17,7 +17,7 @@ capability explicitly and apply the module's migrations in their setup modes.
 versioned edit. It requires a human actor. The service begins its own transaction and commits
 the profile change with its audit entry. A stale version returns Conflict and leaves the
 accepted profile unchanged. A database serialization failure (`40001`) or deadlock (`40P01`) is
-not a Conflict and escapes as an exception, here and in the API's draft saves: `DatabaseFaults`
+not a Conflict and escapes as an exception, here and from the draft commands: `DatabaseFaults`
 recognizes both.
 
 ## Private drafts
@@ -29,11 +29,13 @@ inaccessible draft both return NotFound. The grant table's foreign key includes 
 so a grant cannot point at another Organization's draft. Sales has no grant administration API;
 `DraftOrderAccessDemoSeed` stages the demo grants.
 
-Draft commands require a human actor and a Sales transaction that the caller began. Creating a
-draft also stages an Edit grant for its creator. `Changed` is a proposal until the caller saves
-and commits. Submission raises `DraftSubmitted`, and the `ReserveCustomerAllowance` reaction
-reserves the customer's allowance when the caller saves. A missing or exceeded allowance fails
-the save; rolling back leaves the draft unsubmitted.
+Draft commands require a human actor. Like `ICustomerProfiles`, each command begins its own
+Sales transaction, saves and commits, so call it without one and use a fresh operation scope after
+a rejected command. `Changed` is committed; every other result changed nothing. Creating a draft
+also grants its creator Edit. Submission raises `DraftSubmitted`, and the
+`ReserveCustomerAllowance` reaction reserves the customer's allowance in the same save. A missing
+allowance returns `AllowanceUnavailable` and an exceeded one `LimitExceeded`, and the draft stays
+unsubmitted. Reads use the caller's Sales transaction, or one of their own.
 
 `IDraftOrderAuthorization.IsAllowedAsync` lets a host check a permission itself; the API's
 draft authorization handler uses it. The query and command entry points still check grants.
@@ -43,8 +45,8 @@ Actor and Organization come from the established operation context, never from a
 
 `AddSalesHttpDatabase(connection)` selects PostgreSQL row security for eight tables: customer
 profiles and addresses, drafts, draft lines, draft grants, order allowances, audit entries and
-command receipts. Every EF command, including queries, then needs a transaction that the caller
-began. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
+command receipts. Every EF command, including queries, then needs a transaction: the module's
+commands and reads begin one. The [API](../../Api/README.md#restricted-logins-and-sales-row-security) uses it with its
 restricted Sales login. The Worker's one-Organization operator roles call
 `AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also

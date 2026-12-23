@@ -1,7 +1,8 @@
 namespace Gloaming.Samples.Wholesale.Sales.Contracts;
 
-// New Changed results are proposals; an equal receipted retry returns its original accepted result.
-// The caller owns the native Sales transaction, save and commit.
+// Each command owns its Sales transaction: Changed is committed, and any other result changed
+// nothing. An equal receipted retry returns its original accepted result. Call without a current
+// Sales transaction, and use a fresh operation scope after a rejected command.
 public interface IDraftOrderCommands
 {
     // Sales assigns the resource ID and code. OperationId is scoped to the admitted creator
@@ -16,7 +17,7 @@ public interface IDraftOrderCommands
         CancellationToken cancellationToken
     );
 
-    // Required allowance handling occurs at save; Changed remains an uncommitted proposal.
+    // Submission reserves the customer's allowance in the same transaction.
     Task<DraftOrderChangeResult> SubmitAsync(
         SubmitDraftOrder request,
         CancellationToken cancellationToken

@@ -57,8 +57,6 @@ public static class DemoComposition
         services.AddDraftOrderQueries();
         services.AddDraftOrderCommands();
         services.AddScoped<IAuthorizationHandler, DraftOrderAuthorizationHandler>();
-        services.AddScoped<DraftOrderEdits>();
-        services.AddScoped<SalesReadTransaction>();
         services.AddAntiforgery(options =>
         {
             options.HeaderName = "X-CSRF-TOKEN";

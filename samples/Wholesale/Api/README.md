@@ -203,8 +203,8 @@ It then runs the library's
 [deployment verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 with the Sales login and checks that each login holds exactly its declared privileges; a failed
 check stops startup. Row security enforces tenant equality only; Sales grants still decide which
-drafts a member sees. Direct module callers begin their own Sales transaction around reads,
-resource checks and writes.
+drafts a member sees. The Sales module begins and commits its own transactions, so the host opens
+none; a caller begins one only to read several things from one snapshot.
 
 ## Proofs
 

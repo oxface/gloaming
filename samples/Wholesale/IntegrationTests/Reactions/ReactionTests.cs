@@ -4,6 +4,7 @@ using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -26,8 +27,8 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     private static EventReactionDispatcher<SalesModule> Events(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<EventReactionDispatcher<SalesModule>>();
 
-    private static IDraftOrderCommands Commands(AsyncServiceScope scope) =>
-        scope.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
+    private static DraftOrderStaging Commands(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<DraftOrderStaging>();
 
     // The sample's reaction handles a synchronous save in a method of its own.
     [Theory]

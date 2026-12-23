@@ -28,13 +28,17 @@ public static class DraftOrderEndpoints
 
     private static async Task<
         Results<Ok<DraftOrder>, ProblemHttpResult, ValidationProblem>
-    > CreateAsync(CreateDraft request, DraftOrderEdits edits, CancellationToken cancellationToken)
+    > CreateAsync(
+        CreateDraft request,
+        IDraftOrderCommands commands,
+        CancellationToken cancellationToken
+    )
     {
         if (request.OperationId == Guid.Empty || request.Lines is null)
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         return Result(
-            await edits.CreateAsync(
+            await commands.CreateNewAsync(
                 new(
                     request.OperationId,
                     request.CustomerId,
@@ -54,7 +58,7 @@ public static class DraftOrderEndpoints
     > SubmitAsync(
         Guid draftId,
         SubmitDraft edit,
-        DraftOrderEdits edits,
+        IDraftOrderCommands commands,
         CancellationToken cancellationToken
     )
     {
@@ -67,7 +71,7 @@ public static class DraftOrderEndpoints
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         return Result(
-            await edits.SubmitAsync(
+            await commands.SubmitAsync(
                 new(draftId, edit.ExpectedVersion, edit.OperationId),
                 cancellationToken
             )
@@ -79,7 +83,7 @@ public static class DraftOrderEndpoints
     > ChangeLinesAsync(
         Guid draftId,
         DraftLinesEdit edit,
-        DraftOrderEdits edits,
+        IDraftOrderCommands commands,
         CancellationToken cancellationToken
     )
     {
@@ -105,7 +109,10 @@ public static class DraftOrderEndpoints
             .. edit.Remove.Select(id => new DraftOrderLineChange.Remove(id)),
         ];
         return Result(
-            await edits.ChangeAsync(new(draftId, edit.ExpectedVersion, changes), cancellationToken)
+            await commands.ChangeLinesAsync(
+                new(draftId, edit.ExpectedVersion, changes),
+                cancellationToken
+            )
         );
     }
 
@@ -144,7 +151,6 @@ public static class DraftOrderEndpoints
 
     private static async Task<Results<Ok<DraftOrderPage>, ProblemHttpResult>> SearchAsync(
         IDraftOrderQueries queries,
-        SalesReadTransaction transactions,
         string? customerNameContains,
         string? currency,
         decimal? minimumTotal,
@@ -163,7 +169,6 @@ public static class DraftOrderEndpoints
         if (!search.IsValid)
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
-        await using var transaction = await transactions.BeginAsync(cancellationToken);
         return TypedResults.Ok(await queries.SearchAsync(search, cancellationToken));
     }
 
@@ -172,14 +177,12 @@ public static class DraftOrderEndpoints
         HttpContext http,
         IAuthorizationService authorization,
         IDraftOrderQueries queries,
-        SalesReadTransaction transactions,
         CancellationToken cancellationToken
     )
     {
         if (draftId == Guid.Empty)
             return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
-        await using var transaction = await transactions.BeginAsync(cancellationToken);
         // Kept on purpose: the one route that shows native resource-based authorization
         // (IAuthorizationService with a handler over the module's grant check). The module read
         // below filters by the same grant, so the two agree; mutations authorize only inside
