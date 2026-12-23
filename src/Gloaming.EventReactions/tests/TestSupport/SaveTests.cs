@@ -1,8 +1,11 @@
 using System.Data.Common;
+using Gloaming.EntityFrameworkCore;
+using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.EventReactions.ReactionFacts;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.TestSupport;
 
@@ -283,5 +286,238 @@ public abstract class SaveTests(TestDatabase provider) : SaveProof(provider)
                 .Events.Raise(new OrderSubmitted(First, 40));
             return ValueTask.FromResult(result);
         }
+    }
+
+    [Theory]
+    [InlineData("pool", false)]
+    [InlineData("pool", true)]
+    [InlineData("singleton-factory", false)]
+    [InlineData("pooled-factory", false)]
+    [InlineData("scoped-factory", false)]
+    public async Task PendingEvents_SavedOnAnotherContextThanTheReactionsReceive_AreRejectedAndNothingIsStored(
+        string host,
+        bool synchronous
+    )
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost(host, connection);
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = CreateContext(host, scope.ServiceProvider);
+        (await context.Orders.SingleAsync(row => row.Id == First, Token)).Submit();
+
+        var error = await TrySaveAsync(context, synchronous);
+
+        Assert.IsType<InvalidOperationException>(error);
+        await AssertStateAsync(connection, false, 0, 1, 0);
+    }
+
+    // The save sees the root's events, never a request scope's, so it can't tell an operation with
+    // events from one without.
+    [Theory]
+    [InlineData("pool", false)]
+    [InlineData("pool", true)]
+    [InlineData("singleton-factory", false)]
+    [InlineData("singleton-factory", true)]
+    [InlineData("pooled-factory", false)]
+    [InlineData("pooled-factory", true)]
+    public async Task Save_UnderAPoolOrSingletonFactoryWithNoEventInItsView_IsRejectedAndNothingIsStored(
+        string host,
+        bool raisedInTheRequestScope
+    )
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost(host, connection);
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = CreateContext(host, scope.ServiceProvider);
+        var draft = AddDraft(context);
+        if (raisedInTheRequestScope)
+            RaiseInSink(scope.ServiceProvider);
+
+        var error = await TrySaveAsync(context);
+
+        Assert.IsType<InvalidOperationException>(error);
+        await AssertStateAsync(connection, false, 0, 1, 0);
+        await using var observer = new Scenario(Provider, connection);
+        Assert.Null(await observer.ReadAsync(draft, Token));
+    }
+
+    [Fact]
+    public async Task Save_WithoutPendingEventsOnACreatedContextOfAScopedFactory_IsAccepted()
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost("scoped-factory", connection);
+        await using var scope = provider.CreateAsyncScope();
+        await using var context = CreateContext("scoped-factory", scope.ServiceProvider);
+        var draft = AddDraft(context);
+
+        Assert.Null(await TrySaveAsync(context));
+
+        await using var observer = new Scenario(Provider, connection);
+        Assert.NotNull(await observer.ReadAsync(draft, Token));
+    }
+
+    [Fact]
+    public async Task SinkEvent_RefusedOnACreatedContextOfAScopedFactory_IsHandledByTheScopedContextsSave()
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost("scoped-factory", connection);
+        await using var scope = provider.CreateAsyncScope();
+        await using var created = CreateContext("scoped-factory", scope.ServiceProvider);
+        RaiseInSink(scope.ServiceProvider);
+        Assert.IsType<InvalidOperationException>(await TrySaveAsync(created));
+        var scoped = scope.ServiceProvider.GetRequiredService<DirectOrdersContext>();
+
+        Assert.Null(await TrySaveAsync(scoped));
+
+        await using var observer = new Scenario(Provider, connection);
+        Assert.Equal(1, await observer.Context.Receipts.CountAsync(Token));
+    }
+
+    // Under a pool every scope shares the root's dispatcher.
+    [Fact]
+    public async Task RootContextsSave_AfterARefusedSaveUnderAPool_HandlesItsEvents()
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost("pool", connection);
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var leased = scope.ServiceProvider.GetRequiredService<DirectOrdersContext>();
+            (await leased.Orders.SingleAsync(row => row.Id == First, Token)).Submit();
+            Assert.IsType<InvalidOperationException>(await TrySaveAsync(leased));
+        }
+
+        var context = provider.GetRequiredService<DirectOrdersContext>();
+        (await context.Orders.SingleAsync(row => row.Id == First, Token)).Submit();
+
+        Assert.Null(await TrySaveAsync(context));
+
+        await using var observer = new Scenario(Provider, connection);
+        Assert.Equal(1, await observer.Context.Receipts.CountAsync(Token));
+    }
+
+    [Theory]
+    [InlineData("add-db-context", true)]
+    [InlineData("scoped-factory", false)]
+    public async Task PendingEvents_SavedOnTheContextTheReactionsReceive_AreHandled(
+        string host,
+        bool fromTheRoot
+    )
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost(host, connection);
+        await using var scope = provider.CreateAsyncScope();
+        var operation = fromTheRoot ? provider : scope.ServiceProvider;
+        var context = operation.GetRequiredService<DirectOrdersContext>();
+        (await context.Orders.SingleAsync(row => row.Id == First, Token)).Submit();
+
+        Assert.Null(await TrySaveAsync(context));
+
+        await using var observer = new Scenario(Provider, connection);
+        Assert.Equal(1, await observer.Context.Receipts.CountAsync(Token));
+    }
+
+    [Fact]
+    public async Task Save_OnAHandBuiltContextWhoseTypeIsNotRegistered_IsAccepted()
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost("no-context", connection);
+        await using var context = BuildByHand(connection, provider);
+        var draft = AddDraft(context);
+
+        Assert.Null(await TrySaveAsync(context));
+
+        await using var observer = new Scenario(Provider, connection);
+        Assert.NotNull(await observer.ReadAsync(draft, Token));
+    }
+
+    [Fact]
+    public async Task Save_OnAHandBuiltContextGivenTheRootProvider_IsRejectedAndNothingIsStored()
+    {
+        string connection = await SetupAsync();
+        await using var provider = BuildHost("add-db-context", connection);
+        await using var context = BuildByHand(connection, provider);
+        var draft = AddDraft(context);
+
+        var error = await TrySaveAsync(context);
+
+        Assert.IsType<InvalidOperationException>(error);
+        await using var observer = new Scenario(Provider, connection);
+        Assert.Null(await observer.ReadAsync(draft, Token));
+    }
+
+    // Scope validation is off, as a .NET host has it outside Development.
+    private ServiceProvider BuildHost(string host, string connection)
+    {
+        var services = new ServiceCollection();
+        services.AddEventReactions<DirectOrdersContext, DirectOrdersModule>(events =>
+            events
+                .CollectFrom<DirectOrder>(order => order.Events)
+                .AddReaction<OrderSubmitted, RecordOrderReceipt>()
+        );
+        void Use(DbContextOptionsBuilder options) => Provider.Use(options, connection);
+        switch (host)
+        {
+            case "no-context":
+                break;
+            case "add-db-context":
+                services.AddDbContext<DirectOrdersContext>(Use);
+                break;
+            case "pool":
+                services.AddDbContextPool<DirectOrdersContext>(Use);
+                break;
+            case "singleton-factory":
+                services.AddDbContextFactory<DirectOrdersContext>(Use);
+                break;
+            case "pooled-factory":
+                services.AddPooledDbContextFactory<DirectOrdersContext>(Use);
+                break;
+            default:
+                services.AddDbContextFactory<DirectOrdersContext>(Use, ServiceLifetime.Scoped);
+                break;
+        }
+
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
+    }
+
+    // The context an operation saves under each host: the pool's lease, or one the factory creates.
+    private static DirectOrdersContext CreateContext(string host, IServiceProvider operation) =>
+        host == "pool"
+            ? operation.GetRequiredService<DirectOrdersContext>()
+            : operation
+                .GetRequiredService<IDbContextFactory<DirectOrdersContext>>()
+                .CreateDbContext();
+
+    private DirectOrdersContext BuildByHand(string connection, IServiceProvider provider)
+    {
+        var options = new DbContextOptionsBuilder<DirectOrdersContext>();
+        Provider.Use(options, connection);
+        options.ConfigureGloamingCapabilities(provider);
+        return new(options.Options);
+    }
+
+    private static Guid AddDraft(DirectOrdersContext context)
+    {
+        var id = Guid.NewGuid();
+        context.Orders.Add(DirectOrder.Draft(context.Owner, id, 10));
+        return id;
+    }
+
+    private static void RaiseInSink(IServiceProvider operation) =>
+        operation
+            .GetRequiredService<IEventSink<DirectOrdersModule>>()
+            .Raise(new OrderSubmitted(First, 40));
+
+    // Commits either way, so the database shows what the save wrote, refused or not.
+    private static async Task<Exception?> TrySaveAsync(
+        DirectOrdersContext context,
+        bool synchronous = false
+    )
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(Token);
+        var error = synchronous
+            ? Record.Exception(() => context.SaveChanges())
+            : await Record.ExceptionAsync(() => context.SaveChangesAsync(Token));
+        await transaction.CommitAsync(Token);
+        return error;
     }
 }

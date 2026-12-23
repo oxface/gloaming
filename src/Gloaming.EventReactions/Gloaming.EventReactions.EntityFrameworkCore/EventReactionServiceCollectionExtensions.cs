@@ -43,6 +43,7 @@ public static class EventReactionServiceCollectionExtensions
         configure(registration);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(registration.MaxReactionInvocations);
         services.AddSingleton(new ContextRegistration<TContext>());
+        services.TryAddSingleton(provider => new RootServiceProvider(provider));
         services.AddScoped(registration.CreateDispatcher);
         services.AddScoped<IEventSink<TModule>>(provider => new ModuleSink<TContext, TModule>(
             provider
@@ -68,18 +69,43 @@ public static class EventReactionServiceCollectionExtensions
 
         public CapabilityPhase Phase => CapabilityPhase.Prepare;
 
-        public void Run(TContext context) =>
-            provider
-                .GetRequiredService<EventReactionDispatcher<TModule>>()
-                .Dispatch(new SaveSources<TContext, TModule>(context, provider, registration));
+        public void Run(TContext context)
+        {
+            var sources = Admit(context);
+            provider.GetRequiredService<EventReactionDispatcher<TModule>>().Dispatch(sources);
+        }
 
-        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
-            provider
+        public Task RunAsync(TContext context, CancellationToken cancellationToken)
+        {
+            var sources = Admit(context);
+            return provider
                 .GetRequiredService<EventReactionDispatcher<TModule>>()
-                .DispatchAsync(
-                    new SaveSources<TContext, TModule>(context, provider, registration),
-                    cancellationToken
+                .DispatchAsync(sources, cancellationToken);
+        }
+
+        // The reactions take TContext from this provider, so what they add for a save on another
+        // instance is lost. The root provider doesn't see the events a request scope raised, so
+        // there the save is refused with nothing pending too. This runs before the dispatch: a
+        // failure inside it would mark the dispatcher failed, and the root's serves later saves.
+        private SaveSources<TContext, TModule> Admit(TContext context)
+        {
+            var sources = new SaveSources<TContext, TModule>(context, provider, registration);
+            if (
+                provider.GetService<TContext>() is { } received
+                && !ReferenceEquals(received, context)
+                && (
+                    ReferenceEquals(
+                        provider,
+                        provider.GetRequiredService<RootServiceProvider>().Provider
+                    ) || sources.HasPending()
+                )
+            )
+                throw new InvalidOperationException(
+                    $"Event reactions of {typeof(TContext).Name} would receive another instance of it than the one saving: register it with AddDbContext, context and options both scoped (a singleton factory registered before AddDbContext leaves singleton options), and save the instance that the operation's scope provides."
                 );
+
+            return sources;
+        }
     }
 
     // A save's buffers on each wave: the registration's selected sources. Handling any pending
@@ -94,18 +120,19 @@ public static class EventReactionServiceCollectionExtensions
         public IEnumerable<PendingEvents> Collect()
         {
             var sources = registration.Collect(provider, context).ToArray();
-            if (
-                (
-                    provider.GetRequiredService<EventReactionDispatcher<TModule>>().PendingCount > 0
-                    || sources.Any(source => source.Count > 0)
-                ) && context.Database.CurrentTransaction is null
-            )
+            if (HasPending(sources) && context.Database.CurrentTransaction is null)
                 throw new InvalidOperationException(
                     "Begin the owning transaction before handling domain events."
                 );
 
             return sources;
         }
+
+        internal bool HasPending() => HasPending(registration.Collect(provider, context).ToArray());
+
+        private bool HasPending(PendingEvents[] sources) =>
+            provider.GetRequiredService<EventReactionDispatcher<TModule>>().PendingCount > 0
+            || sources.Any(source => source.Count > 0);
     }
 
     private sealed class ContextRegistration<TContext>

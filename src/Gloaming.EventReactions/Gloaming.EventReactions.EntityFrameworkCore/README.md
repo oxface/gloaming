@@ -53,11 +53,48 @@ context, and one context instance per operation. A second registration for the s
 during service setup, including when it uses a different tag. Put all that context's reactions and
 source selectors in its single registration. Context pooling, context factories, singleton/shared
 options and concurrent operation work are unsupported. Register the context with scoped
-`AddDbContext` and save the injected instance, the one the reactions receive. Under a pool or a
-singleton factory the save fails with `Cannot resolve scoped service … from root provider.` when DI
-scope validation is on. Without validation, or with a scoped factory, the reactions change another
-context instance and their changes are lost without an error. No event service is injected into the context, and no save override
-is needed.
+`AddDbContext` and save the injected instance, the one the reactions receive. No event service is
+injected into the context, and no save override is needed.
+
+A save on another instance would lose what the reactions add to theirs, so it throws an
+`InvalidOperationException` before any reaction runs and before anything is written, also when no
+reaction uses the context:
+
+```text
+Event reactions of OrdersContext would receive another instance of it than the one saving: register it with AddDbContext, context and options both scoped (a singleton factory registered before AddDbContext leaves singleton options), and save the instance that the operation's scope provides.
+```
+
+- Under a pool, a singleton factory or a pooled factory, a save from a request scope is refused
+  with or without events on Microsoft's container, because it cannot see the events that the scope
+  raised.
+- The same holds for `AddDbContext` with singleton options, and for `AddDbContextFactory`, which is
+  singleton by default, registered before `AddDbContext`: EF keeps the first registration of the
+  options. For such a factory, register it with `AddDbContextFactory(…, ServiceLifetime.Scoped)`
+  instead. Swapping the two calls is not enough: a singleton factory cannot use scoped options, and
+  with DI validation on the host does not start.
+- A context that a scoped factory creates is refused when events are pending. Without events it
+  saves. An event raised through the sink stays pending, and saving the scope's own context handles
+  it. A transient context is likewise refused when events are pending, and saves without them.
+- A context built by hand, when DI also registers its type, is refused when events are pending,
+  and with or without them when its options were given the root provider. The save resolves the
+  registered context from the provider it was given, so a registered context that cannot be built
+  there fails even a save without events: give the hand-built context a provider that does not
+  register the type.
+
+These cases still lose an event without an error:
+
+- When the context that the root provider itself holds is the one saved, as with a singleton context
+  or one that a singleton captured, an event raised through `IEventSink` or a scoped source in a
+  request scope is not handled.
+- The refusal of a save without events and of a sink-raised event is proven on Microsoft's container
+  only: under a container whose `IServiceProvider` is a new wrapper for each resolution (Autofac was
+  measured), a pool or a singleton factory is refused for an entity-raised event and not for the
+  others.
+- A context built by hand with options given the root provider, whose type DI does not register,
+  loses an event raised through a scoped `CollectSources` source.
+
+With DI scope validation on, a pool, both singleton factories and singleton options fail earlier,
+with the container's own `Cannot resolve scoped service … from root provider.`
 
 ## Saving and recovery
 
