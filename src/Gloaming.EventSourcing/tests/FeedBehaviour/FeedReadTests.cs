@@ -70,23 +70,28 @@ public abstract class FeedReadTests(FeedHarness harness)
             connection,
             $"ALTER TABLE {harness.Table("ledger")} ADD COLUMN note text NOT NULL DEFAULT 'undeclared'"
         );
+        // Version 1 is in the table before the installation, which copies it; version 2 is captured.
+        await harness.LedgerAsync(connection, 1, 5, stream: stream);
         await harness.InstallAsync(connection);
         await using (var session = await harness.OpenAsync(connection))
         await using (var transaction = await session.BeginTransactionAsync(Token))
         {
-            await harness.LedgerAsync(transaction, 1, 10, stream: stream, id: id);
+            await harness.LedgerAsync(transaction, 2, 10, stream: stream, id: id);
             await transaction.CommitAsync(Token);
         }
 
-        var item = Assert.Single(
-            (await harness.ReadAsync(connection, harness.Start, Limits)).Events
+        var events = (await harness.ReadAsync(connection, harness.Start, Limits)).Events;
+        Assert.Equal([1L, 2L], events.Select(captured => captured.Version));
+        Assert.All(events, captured =>
+            Assert.Equal(
+                ["id", "name", "payload", "recorded_at", "schema", "stream_id", "version"],
+                captured
+                    .Envelope.EnumerateObject()
+                    .Select(member => member.Name)
+                    .Order(StringComparer.Ordinal)
+            )
         );
-        Assert.Equal(
-            ["id", "name", "payload", "recorded_at", "schema", "stream_id", "version"],
-            item.Envelope.EnumerateObject()
-                .Select(member => member.Name)
-                .Order(StringComparer.Ordinal)
-        );
+        var item = events[1];
         Assert.Equal(
             "0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4",
             item.Envelope.GetProperty("id").GetString()
@@ -96,7 +101,7 @@ public abstract class FeedReadTests(FeedHarness harness)
             item.Envelope.GetProperty("stream_id").GetString()
         );
         Assert.Equal(JsonValueKind.Number, item.Envelope.GetProperty("version").ValueKind);
-        Assert.Equal(1, item.Envelope.GetProperty("version").GetInt64());
+        Assert.Equal(2, item.Envelope.GetProperty("version").GetInt64());
         Assert.Equal("ledger.adjusted", item.Envelope.GetProperty("name").GetString());
         Assert.Equal(1, item.Envelope.GetProperty("schema").GetInt32());
         Assert.Equal(
