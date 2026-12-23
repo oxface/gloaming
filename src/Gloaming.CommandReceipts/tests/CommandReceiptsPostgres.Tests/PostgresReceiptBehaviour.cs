@@ -49,6 +49,9 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 
     public override CommandReceiptStore Receipts => Store;
 
+    public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
+        new PostgresCommandReceipts("receipt\"proof", "results", maxTextBytes);
+
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>
         WaitForLockWaiterAsync(connectionString, cancellationToken);
 

@@ -5,18 +5,17 @@ public sealed record CommandReceiptContent
 {
     /// <summary>The library stores text without selecting a serializer or payload semantics.
     /// The payload must be well-formed UTF-16 with no NUL, so that every store returns it
-    /// exactly, and its UTF-8 form at most <see cref="CommandReceiptStore.MaxTextBytes"/>
-    /// bytes.</summary>
+    /// exactly. The store that retains it checks its size.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="formatVersion"/> is less
     /// than 1.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="payload"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="payload"/> contains NUL, is not
-    /// well-formed UTF-16 or exceeds <see cref="CommandReceiptStore.MaxTextBytes"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="payload"/> contains NUL or is not
+    /// well-formed UTF-16.</exception>
     public CommandReceiptContent(int formatVersion, string payload)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(formatVersion, 1);
         ArgumentNullException.ThrowIfNull(payload);
-        CommandReceiptRules.ValidateText(payload, nameof(payload));
+        CommandReceiptRules.RequireStorable(payload, nameof(payload));
 
         FormatVersion = formatVersion;
         Payload = payload;

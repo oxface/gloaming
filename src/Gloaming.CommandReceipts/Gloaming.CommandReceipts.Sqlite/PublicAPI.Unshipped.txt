@@ -1,4 +1,4 @@
 #nullable enable
 Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts
-Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.SqliteCommandReceipts(string! schema, string! table = "command_receipts") -> void
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.SqliteCommandReceipts(string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> void
 override Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.CreateTableSql() -> string!

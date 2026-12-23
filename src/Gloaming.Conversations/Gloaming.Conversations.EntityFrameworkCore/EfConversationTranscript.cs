@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ public sealed class EfConversationTranscript<TContext>
     private readonly IDbContextFactory<TContext> _contexts;
     private readonly string partitionKey;
     private readonly string conversationKey;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Binds the store to one admitted consumer scope and native context.</summary>
     /// <param name="database">The caller-owned context the store reads through; an append uses its connection and current transaction.</param>
@@ -23,22 +25,30 @@ public sealed class EfConversationTranscript<TContext>
     /// </param>
     /// <param name="partitionKey">The trusted opaque partition key.</param>
     /// <param name="conversationKey">The trusted opaque conversation key.</param>
+    /// <param name="maxPayloadBytes">
+    /// The largest UTF-8 byte length of one entry's JSON text. An append with a larger payload is
+    /// refused with <see cref="ArgumentException"/> before it queries or saves anything. Defaults to
+    /// 1 MiB.
+    /// </param>
     public EfConversationTranscript(
         TContext database,
         IDbContextFactory<TContext> contexts,
         string partitionKey,
-        string conversationKey
+        string conversationKey,
+        int maxPayloadBytes = 1024 * 1024
     )
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentNullException.ThrowIfNull(contexts);
         PartitionedRecords.RequireKey(partitionKey, nameof(partitionKey));
         PartitionedRecords.RequireKey(conversationKey, nameof(conversationKey));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         this.database = database;
         _contexts = contexts;
         this.partitionKey = partitionKey;
         this.conversationKey = conversationKey;
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     private IQueryable<ConversationEntry> Query =>
@@ -83,6 +93,12 @@ public sealed class EfConversationTranscript<TContext>
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
         if (type.Length > 100 || payload.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A supported type and defined JSON payload are required.");
+
+        if (JsonMarshal.GetRawUtf8Value(payload).Length > _maxPayloadBytes)
+            throw new ArgumentException(
+                $"The transcript payload exceeds {_maxPayloadBytes} bytes of JSON text.",
+                nameof(payload)
+            );
 
         var transaction = database.Database.CurrentTransaction
             ?? throw new InvalidOperationException(

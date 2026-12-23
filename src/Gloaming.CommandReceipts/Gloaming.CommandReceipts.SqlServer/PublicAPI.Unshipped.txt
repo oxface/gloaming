@@ -1,4 +1,4 @@
 #nullable enable
 Gloaming.CommandReceipts.SqlServer.SqlServerCommandReceipts
-Gloaming.CommandReceipts.SqlServer.SqlServerCommandReceipts.SqlServerCommandReceipts(string! schema, string! table = "command_receipts") -> void
+Gloaming.CommandReceipts.SqlServer.SqlServerCommandReceipts.SqlServerCommandReceipts(string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> void
 override Gloaming.CommandReceipts.SqlServer.SqlServerCommandReceipts.CreateTableSql() -> string!

@@ -26,6 +26,9 @@ public abstract class ReceiptHarness
     /// <summary>The database's store, bound to <see cref="ReceiptTable"/>.</summary>
     public abstract CommandReceiptStore Receipts { get; }
 
+    /// <summary>A store on the same table with its own text budget.</summary>
+    public abstract CommandReceiptStore BudgetedReceipts(int maxTextBytes);
+
     /// <summary>Completes once another connection waits for a receipt lock. SQLite exposes no
     /// lock waits, so its harness waits a fixed time instead, and the SQLite suite adds a
     /// deterministic contention case.</summary>

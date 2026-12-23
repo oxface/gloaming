@@ -110,9 +110,14 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await AssertCountsAsync(1);
     }
 
-    /// <summary>Text every store refuses: text no store keeps exactly (PostgreSQL text can't hold
-    /// NUL, Npgsql refuses an unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace
-    /// it with U+FFFD), and text one UTF-8 byte over the budget.</summary>
+    /// <summary>Text no store keeps exactly: PostgreSQL text can't hold NUL, Npgsql refuses an
+    /// unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with
+    /// U+FFFD.</summary>
+    public static TheoryData<string> UnstorableText =>
+        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
+
+    /// <summary>Text every store refuses: <see cref="UnstorableText"/>, and text one UTF-8 byte
+    /// over the default budget.</summary>
     public static TheoryData<string> RefusedText =>
         ["nul", "unpaired-high", "unpaired-low", "reversed-pair", "over-budget"];
 
@@ -149,10 +154,8 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
     }
 
     [Theory]
-    [MemberData(nameof(RefusedText))]
-    public async Task Result_OutsideTheTextRuleOrOverTheSizeBudget_IsRejectedOnConstruction(
-        string name
-    )
+    [MemberData(nameof(UnstorableText))]
+    public async Task Result_OutsideTheTextRule_IsRejectedOnConstruction(string name)
     {
         var key = Key();
         await using (var connection = await H.OpenAsync(Token))
@@ -183,6 +186,68 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         Assert.Equal(text, replayed?.Payload);
         await AssertCountsAsync(1);
     }
+
+    [Fact]
+    public async Task ReceiptText_AtOrOverAStoresOwnBudget_IsKeptAtTheBudgetAndRefusedOverIt()
+    {
+        const int budget = 4096;
+        var store = H.BudgetedReceipts(budget);
+        string within = new('x', budget);
+        var key = Key();
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var transaction = await H.BeginAsync(connection, Token);
+            Assert.Null(await store.AcquireAsync(transaction, key, within, Token));
+            var result = await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.RetainAsync(transaction, key, within, new(1, new('x', 5 * 1024)), Token)
+            );
+            Assert.Equal("result", result.ParamName);
+            // Two UTF-8 bytes in one UTF-16 code unit, so a length-based measure would admit it.
+            string beyond = within[..^1] + "é";
+            var input = await Assert.ThrowsAsync<ArgumentException>(() =>
+                store.AcquireAsync(transaction, Key(), beyond, Token)
+            );
+            Assert.Equal("input", input.ParamName);
+
+            await store.RetainAsync(transaction, key, within, new(1, within), Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Equal(within, (await ExecuteAsync(key, within, new(1, "second")))?.Payload);
+        Assert.Equal(1, await CountAsync(H.ReceiptTable));
+    }
+
+    /// <summary>A store with a larger budget than the default keeps longer text, and one with a
+    /// smaller budget still replays it: only what a caller passes is measured.</summary>
+    [Fact]
+    public async Task RetainedResult_LongerThanTheReadingStoresBudget_IsReplayed()
+    {
+        string result = AtBudget() + "x";
+        var key = Key();
+        await using (var connection = await H.OpenAsync(Token))
+        {
+            await using var transaction = await H.BeginAsync(connection, Token);
+            await H.BudgetedReceipts(2 * CommandReceiptStore.DefaultMaxTextBytes)
+                .RetainAsync(transaction, key, "input", new(1, result), Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using var fresh = await H.OpenAsync(Token);
+        await using var reading = await H.BeginAsync(fresh, Token);
+        var replayed = await H.BudgetedReceipts(16).AcquireAsync(reading, key, "input", Token);
+        Assert.Equal(result, replayed?.Payload);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void TextBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxTextBytes) =>
+        Assert.Equal(
+            "maxTextBytes",
+            Assert
+                .Throws<ArgumentOutOfRangeException>(() => H.BudgetedReceipts(maxTextBytes))
+                .ParamName
+        );
 
     [Fact]
     public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
@@ -318,17 +383,17 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
             _ => AtBudget() + "x",
         };
 
-    /// <summary>Well-formed text of exactly <see cref="CommandReceiptStore.MaxTextBytes"/> UTF-8
+    /// <summary>Well-formed text of exactly <see cref="CommandReceiptStore.DefaultMaxTextBytes"/> UTF-8
     /// bytes in fewer UTF-16 code units: two-, three- and four-byte characters, padded with
     /// ASCII.</summary>
     protected static string AtBudget()
     {
         const string unit = "é€\uD83D\uDE00"; // 2 + 3 + 4 UTF-8 bytes
-        int repeats = CommandReceiptStore.MaxTextBytes / 9;
+        int repeats = CommandReceiptStore.DefaultMaxTextBytes / 9;
         string text =
             string.Concat(Enumerable.Repeat(unit, repeats))
-            + new string('a', CommandReceiptStore.MaxTextBytes - repeats * 9);
-        Assert.Equal(CommandReceiptStore.MaxTextBytes, Encoding.UTF8.GetByteCount(text));
+            + new string('a', CommandReceiptStore.DefaultMaxTextBytes - repeats * 9);
+        Assert.Equal(CommandReceiptStore.DefaultMaxTextBytes, Encoding.UTF8.GetByteCount(text));
         return text;
     }
 

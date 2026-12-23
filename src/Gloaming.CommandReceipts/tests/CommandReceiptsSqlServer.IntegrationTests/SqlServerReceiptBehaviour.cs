@@ -97,6 +97,9 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
 
     public override CommandReceiptStore Receipts => Store;
 
+    public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
+        new SqlServerCommandReceipts("receipt]proof", "results", maxTextBytes);
+
     public override async Task WaitForLockWaiterAsync(CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

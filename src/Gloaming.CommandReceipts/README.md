@@ -85,11 +85,20 @@ the result. `AcquireAsync` and `RetainAsync` therefore refuse such input with an
 such a payload when it is constructed. Nothing is normalized; U+FFFD, supplementary characters,
 a byte-order mark and trailing spaces are kept exactly.
 
-Comparison input and the result payload are each at most `CommandReceiptStore.MaxTextBytes`,
-1 MiB (1,048,576 bytes) in UTF-8, on every database. Receipts are kept for the module's lifetime
-and every replay reads both back, so the budget bounds what one accepted action can retain.
-Larger text is refused the same way, before the lock, the insert or construction. Bound the
-comparison input yourself, or pass a digest of it, and retain a reference to a large result.
+Comparison input and the result payload are each at most the store's budget in UTF-8, the
+`maxTextBytes` constructor argument: 1 MiB (`CommandReceiptStore.DefaultMaxTextBytes`, 1,048,576
+bytes) unless set. Receipts are kept for the module's lifetime and every replay reads both back,
+so the budget bounds what one accepted action can retain:
+
+```csharp
+var receipts = new PostgresCommandReceipts("orders", "command_results", maxTextBytes: 4 * 1024);
+```
+
+`AcquireAsync` refuses larger input before the lock, and `RetainAsync` larger input or a larger
+result before the insert, with an `ArgumentException`; roll the transaction back, and the key stays
+unclaimed. Pass a digest of a large comparison input and retain a reference to a large result. A
+stored result is not measured when it is replayed, but the input the caller passes always is: after
+the budget is lowered, an action retained with longer input can no longer be replayed.
 
 One transaction holds a key until it ends. A competing same-key attempt waits, then reads in a
 new statement and sees the holder's commit: PostgreSQL and SQL Server require a
@@ -162,10 +171,10 @@ One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) drives each store t
 `CommandReceiptStore` base on every database: eight concurrent attempts on one key execute once
 and all return its result, equal attempts replay the retained result exactly and changed input
 conflicts, input outside the text rule or over the size budget is refused before anything
-executes and such results before anything is stored, input and result at the budget are kept
-exactly, rollback leaves the key unclaimed, owner removal reopens a key,
-key text is ordinal, a waiting attempt replays what its holder commits, and an ended transaction
-is refused. It runs on
+executes and such results before anything is stored, input and result at the budget, default or
+configured, are kept exactly, a result longer than the reading store's budget is replayed,
+rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a waiting
+attempt replays what its holder commits, and an ended transaction is refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
 immediate caller transactions, and on

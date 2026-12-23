@@ -20,7 +20,19 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would
     /// alias differently locked names.</summary>
-    public PostgresCommandReceipts(string schema, string table = "command_receipts")
+    /// <param name="schema">The table's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
+    /// and, separately, of the result payload.</param>
+    /// <exception cref="ArgumentException">A name breaks the rule above.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
+    /// positive.</exception>
+    public PostgresCommandReceipts(
+        string schema,
+        string table = "command_receipts",
+        int maxTextBytes = DefaultMaxTextBytes
+    )
+        : base(maxTextBytes)
     {
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
