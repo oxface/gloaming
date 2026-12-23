@@ -1,12 +1,11 @@
 # Durable continuations
 
-The optional `Gloaming.Messaging.Workflows.EntityFrameworkCore` package supplies definitions
-and native EF execution together, in the `Gloaming.Messaging.Workflows` and
-`Gloaming.Messaging.Workflows.EntityFrameworkCore` namespaces. The storage-neutral contracts
-`IWorkflow<TStart,TState>`, `WorkflowKey`, `WorkflowSnapshot<TState>` and `WorkflowStatus` are
-in `Gloaming.Messaging`, in the same `Gloaming.Messaging.Workflows` namespace, so code that only
-calls a runner needs no EF reference. Definition-only consumers take the EF dependency;
-ordinary messaging/hosting consumers do not depend on this package.
+`Gloaming.Messaging` holds the definitions, the contract `IWorkflow<TStart,TState>` and the rules of
+a turn. The [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#workflows),
+[SQL Server](../Gloaming.Messaging.SqlServer/README.md#workflows) and
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#workflows) packages store the workflow row with SQL
+on the caller's transaction. No package needs EF for it; an EF caller passes its context's
+transaction.
 
 Execute named consumer methods from a stored process. A new reply invokes only its saved
 continuation. Start and earlier methods are not replayed. Business branching and compensation
@@ -38,31 +37,37 @@ Shared native transaction composition has its own atomicity obligations.
 
 ## Setup and execution
 
-A module registers its own typed context, existing typed outbox and built definition. The
+A module registers its outbox and its built definition with the workflow table. The
 definition is built once; every scope's runner uses it. Its start, continuation and signal
 methods can therefore run concurrently in several scopes, so they must be safe to call that way
 and must not capture scoped services:
 
 ```csharp
-using Gloaming.Messaging.Workflows;
+using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
+using Gloaming.Messaging.Workflows;
 
-services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
+public static StorageTable Workflows { get; } = new("orders", "workflow_instances");
+
+services.AddPostgresWorkflow<OrdersDbContext, StartOrder, OrderState>(
+    OrdersDbContext.Workflows,
     new WorkflowBuilder<StartOrder, OrderState>("order", 1, Json)
         .StartWith(Start)
         .OnReply<ReservationReply>("reserved", "stock.reserved", 1, Reserved)
         .OnSignal<RetryReservation>("retry-reservation", Retry)
         .Build());
 
-// OnModelCreating: schema/table belong to this module. JSONB is an explicit provider choice.
-modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
-
-// The runner enqueues through the module's registered outbox, whose table the module's migration
-// creates from the PostgreSQL storage package's DDL.
+// The workflow enqueues through the module's registered outbox.
 services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
-services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
 ```
+
+`OrdersDbContext` is only the key that names the module's outbox; any type works, and the workflow
+never resolves it. The module's migration creates both tables from the storage package's text, such
+as `PostgresMessagingSchema.CreateWorkflowTableSql(OrdersDbContext.Workflows)`; nothing creates or
+checks them at run time. Definitions of one module can share a table, each with its own workflow
+type. A second registration for the same `TStart` and `TState` throws `InvalidOperationException`.
+Without dependency injection, construct `PostgresWorkflow<TStore,TStart,TState>` with the table, the
+outbox and the definition.
 
 `Start` or a continuation returns one of three typed instructions:
 
@@ -96,24 +101,26 @@ Direct starts and operator resumption retain native transaction ownership:
 
 ```csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
-var snapshot = await workflow.StartAsync(new(orderId, admittedTenant), input, token);
-await database.SaveChangesAsync(token);
+var snapshot = await workflow.StartAsync(
+    transaction.GetDbTransaction(), new(orderId, admittedTenant), input, token);
 await transaction.CommitAsync(token);
 ```
 
-The admitted inbox handler, an `EfInboxHandler` on the same context, calls
-`HandleReplyAsync(key, message, token)`. The runner inserts the next outgoing request on the
-delivery's transaction, the handler base saves the process changes, the processing step writes
-inbox completion, and the caller of the step commits them together.
+The turn needs no `SaveChanges`; save before the commit only what your own code changed through the
+context. A caller without EF passes its driver's transaction.
+
+The admitted inbox handler calls `HandleReplyAsync(transaction, key, message, token)` with the
+delivery's transaction. The turn writes the workflow row and the next outgoing request on it, the
+processing step writes inbox completion, and the caller of the step commits them together.
 No new workflow worker is registered. Existing outbox workers publish requests, while the
 consumer receiver durably admits replies and acknowledges transport only after intake commit.
 
 `WorkflowTurn.WaitForInput(state, continueAt)` persists a pause with status `AwaitingInput`.
-`OnSignal<TSignal>` binds typed external input to that named continuation. `SignalAsync(key,
-signal, token)` loads saved state and invokes the **stored** binding with the supplied input.
+`OnSignal<TSignal>` binds typed external input to that named continuation.
+`SignalAsync(transaction, key, signal, token)` loads saved state and invokes the **stored** binding with the supplied input.
 The mechanism can represent operator recovery or a deliberate pause for human approval; Sales
 currently demonstrates compensation retry. The caller owns input admission, authorization and
-save/commit. Retain any input needed later in the consumer state. A returned request receives a
+commit. Retain any input needed later in the consumer state. A returned request receives a
 new technical command ID; stable business resource IDs remain in state.
 
 Signals are explicit calls without a durable signal-deduplication receipt: after an ambiguous
@@ -122,20 +129,21 @@ admitted incoming envelope and matches its causation to the requested outgoing o
 Signals are accepted only while `AwaitingInput`, replies only for their pending/retained
 operations. No approval UI, assignment system or scheduled input worker is supplied.
 
-`ReadAsync` is detached and performs no execution or writes. A returned write snapshot is a
-proposal, not evidence of commit. Scalar provided-row fields are available to native EF queries;
-portable CLR LINQ queries over the typed JSON state are not supplied.
+`ReadAsync` runs and writes nothing and accepts any isolation. It takes a transaction because
+row-level security can read the tenant from a transaction-local setting, and a read without that
+setting finds nothing. A snapshot returned by a turn is not evidence of commit. For other queries
+read the table with SQL, or map your own read-only type and exclude it from migrations.
 
 ## Guaranteed protocol and integration obligations
 
 - One instance has at most one pending request. Its saved continuation binds a stable wire alias,
   schema and exact reply type. No persisted CLR names, reflection discovery or runtime codegen.
 - Instance PK is `(WorkflowType, Id)`. IDs are unique within a type **across tenants**; TenantKey
-  is optional opaque metadata, part of every runner lookup (compared ordinally with the type,
-  whatever the column collation) and an original-value concurrency token. It does not
-  authenticate callers. Configure consumer admission/RLS separately if needed. On SQL Server,
-  types that differ only in case or trailing spaces share the key; see
-  [Databases](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases).
+  is optional opaque metadata and part of every lookup and update. It does not authenticate
+  callers. Configure consumer admission/RLS separately if needed. Type and tenant follow the
+  [shared key rule](../Gloaming.Messaging/README.md#shared-storage-rules) and compare by exact
+  spelling on every database. Starting with an ID that another tenant uses throws
+  `InvalidOperationException`.
 - Equal retained initial input returns current progress without invoking Start again, generating
   business IDs or enqueueing. Different input under the same identity is rejected.
 - Requests retain `WorkflowContext.CommandId`, admitted TenantKey and instance correlation.
@@ -145,29 +153,27 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   delivery ID and trace metadata do not alter a business outcome. Equal older outcomes return
   current progress; conflicting or unrequested outcomes fail. Older refusals cannot replace a
   newer operator retry. Arrays and actual values remain significant.
-- Candidate state is deserialized separately from tracked JSON. The runner validates returned
-  instructions and serializes state/ledger before proposing tracked changes or enqueueing.
-  A consumer method failure does not mutate the loaded process row. Methods must not save,
-  commit, publish or perform external effects; logging observes attempts and may repeat after rollback.
-- Writes require a transaction begun through the context, and it must still be open. Begin no
-  ambient transaction beside it.
-- One accepted turn per instance and context. The runner refuses a process that its context
-  already tracks, because after a rollback that row can hold a turn that was never committed.
-  Run the next turn, and every retry, in a fresh scope; an EF execution strategy that repeats the
-  operation needs a new context for each attempt.
-- Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
-  writers. The loser discards its context/transaction and retries from fresh committed state.
-- A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync` leaves no tracked change. Its request
-  insert may have reached the transaction, so roll back, dispose the scope and retry the whole
-  operation from fresh committed state.
-- EF tracks the process changes; the runner inserts a returned request at once on the
-  transaction, before the save. The caller's save and commit, or the inbox handler's save and
-  the processing caller's commit, provide atomic persistence; commit only after the save
-  succeeded, or the request commits without its process change. There is no distributed
-  transaction or exactly-once external effect claim.
-- Save the context in the transaction of the turn, with no savepoint and no change to the tracked
-  process row in between, and discard the context after a rollback, also one to a savepoint.
-  Nothing reports a breach.
+- State is deserialized for each turn. The returned instruction is checked and the state and ledger
+  are serialized before the first write, so a method, instruction or serializer that fails writes
+  nothing. Methods must not commit, publish or perform external effects; logging observes attempts
+  and may repeat after rollback.
+- A turn requires the caller's open transaction, ReadCommitted on PostgreSQL and SQL Server, with
+  no ambient `System.Transactions` transaction beside it.
+- A turn writes the workflow row first and the request second, both at once. When an operation
+  throws, roll the transaction back: the outbox can refuse the request after the row was written.
+  Commit only when every write in the transaction succeeded. There is no distributed transaction or
+  exactly-once external effect claim.
+- The workflow object keeps nothing between calls, so a scope, and an EF context, can run several
+  turns or repeat one after a rollback. An EF execution strategy can repeat the operation on the
+  same context.
+- Each accepted turn increments scalar Version. Competing operations on one workflow run one after
+  the other: the later one waits until the open turn's transaction ends, then answers as if it had
+  been called after it. An equal start or an equal reply returns the committed progress, a start
+  with other input is rejected, and so is a signal the workflow no longer waits for. When two equal
+  starts compete, the start method can run for both; only the stored one's request is sent. How long
+  a wait lasts is the database's setting, listed in each storage package's README.
+- `System.Data.DBConcurrencyException` means the turn's own transaction changed the workflow row
+  while the method ran.
 
 Consumer JSON options are copied/frozen and bindings are copied at construction/build. Use
 explicit `[JsonRequired]` fields and consumer validation where missing fields would otherwise
@@ -182,29 +188,23 @@ equal version numbers alone do not certify compatible bindings, JSON or business
 
 ## Errors and limits
 
-Argument and definition errors use native argument exceptions. A missing or ended transaction,
-a process the context already tracks, changed start input, invalid returned instructions and
-unavailable operator resumption use InvalidOperationException. Unknown/conflicting
-replies, mismatched metadata, business-validation failure and incompatible stored
-lifecycle/version use InvalidDataException.
-Required fields and serializers may throw JsonException. Cancellation and native EF/provider faults
+Argument and definition errors use native argument exceptions. An ended transaction, any
+isolation other than ReadCommitted on PostgreSQL and SQL Server, changed start input, an ID used
+under another tenant, invalid returned instructions and unavailable operator resumption use
+InvalidOperationException. Unknown/conflicting
+replies, mismatched metadata, business-validation failure and an incompatible stored
+definition version use InvalidDataException.
+Required fields and serializers may throw JsonException. Cancellation and the driver's faults
 propagate; rollback is the owning transaction's responsibility.
 
-The runner is proven on PostgreSQL, SQL Server and SQLite; the
-[package README](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases) lists
-what differs. The EF package has no database driver dependency and takes an explicit JSON column
-type. Consumer migrations own the provided table.
-
-Map the workflow table with `ConfigureWorkflows` and deploy it as mapped. Constructing the runner
-opens no connection and doesn't compare the context's mapping with `ConfigureWorkflows`: the
-mapping is the consumer's code. Keep the converters `ConfigureWorkflows` declares; they set the
-read depths below.
+One [behaviour suite](../tests/WorkflowBehaviour) runs on PostgreSQL, SQL Server and SQLite; the
+storage package READMEs list what differs. Consumer migrations own the table. Its check constraints
+keep the status, the pending command and the continuation consistent, so the package doesn't check a
+stored row's lifecycle again.
 
 The technical JSON operation ledger accommodates the envelope's full 64-level payload depth
 plus its own wrappers. Consumer input and state are read back to 64 levels: a definition whose
-serializer options write deeper saves the process but cannot read it again. All three columns
-store JSON text in the column type the consumer passes, through converters `ConfigureWorkflows`
-declares, so no provider's own `JsonElement` mapping or codec depth applies.
+serializer options write deeper stores the workflow but cannot read it again.
 
 The JSON operation ledger grows with accepted requests and retains outcomes indefinitely. No
 throughput, bounded-history or pruning claim is made. One registered definition version is used
@@ -218,6 +218,6 @@ separate consumer decisions and proofs before runtime expansion.
 ## Executable references
 
 - [Sales bindings](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs) reserve two stock lines and compensate explicitly after refusal.
-- [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator save/commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
+- [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
 - [Workspace consumer](../tests/WorkflowBehaviour/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
 - [Behaviour tests](../tests/WorkflowBehaviour) run on PostgreSQL, SQL Server and SQLite, and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.

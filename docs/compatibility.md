@@ -82,7 +82,6 @@ in the shared proof asserts that, and the difference is listed below the table.
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, and saves with their rollback. PostgreSQL only: a save with reactions stays in the caller's uncommitted transaction. |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
-| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the transaction and fresh-context rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment and a turn killed before commit. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |
 
 **Committed feed.** The feed contract is in `Gloaming.EventSourcing` and is implemented by one
 ADO.NET package per database:
@@ -106,13 +105,10 @@ differently, its README lists the [differences](../src/Gloaming.Messaging/Gloami
 intakes of distinct identities that can deadlock and handler errors that end the whole
 transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
 three databases. The [SQLite package](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)
-states what one database writer changes. The workflow runner has its own
+states what one database writer changes. Workflows have their own
 [behaviour suite](../src/Gloaming.Messaging/tests/WorkflowBehaviour) on the three storage
-packages; `ConfigureWorkflows` maps its JSON columns as text itself, so a consumer passes only
-the column type. On SQL Server, workflow types that differ only in case or trailing spaces share
-a primary key; the
-[package README](../src/Gloaming.Messaging/Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases)
-lists what differs.
+packages, whose READMEs list what differs. PostgreSQL alone proves stored rows continued by a
+replaced deployment and a turn killed before commit.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every database
@@ -449,7 +445,7 @@ Since 0.4.0 the public `Validate…Changes` methods that a context's save overri
 Command receipts and the Messaging outbox, inbox, due intents, contribution sets and recurrence no
 longer take part in a save: their stores write on the caller's transaction
 ([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)).
-Workflows no longer take part either: EF saves the process row without a guard
+Workflows no longer take part either: they write on the caller's transaction too
 ([0014](adr/0014-bounded-durable-continuations.md)). Every other save capability's guard runs only
 where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
 For each context:

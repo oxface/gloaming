@@ -1,7 +1,7 @@
-# SQLite outbox and inbox storage
+# SQLite messaging storage
 
 SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
-over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
+and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, processing steps, dead letters, retention, backlog diagnostics and the tables' DDL. The
 package references only `Gloaming.Messaging`: it uses the base ADO.NET types, and the caller's
 connection supplies the driver, so your project references `Microsoft.Data.Sqlite` itself. It
@@ -62,6 +62,8 @@ readers don't wait for a committing writer. The proofs run in WAL mode.
 | `SqliteOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own `IMMEDIATE` transactions | The dispatcher, per transaction |
 | `SqliteInbox.ReceiveAsync` | The caller's transaction | Its insert takes the write lock | The caller |
 | `SqliteInboxProcessor.ProcessNextAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
+| `SqliteWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
+| `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `RetryAsync` | The caller's transaction | Its update takes the write lock | The caller |
 | `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
@@ -144,6 +146,7 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 | `AddSqliteInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqliteInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqliteWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state. The dispatcher
@@ -168,6 +171,18 @@ and `1.0`) is a conflict, where PostgreSQL's JSONB comparison finds them equal.
 The processing step takes the write lock, selects the oldest eligible delivery of the
 subscription, sets a savepoint and calls the handler, holding the lock until the caller's
 transaction ends.
+
+## Workflows
+
+`SqliteWorkflow` stores [durable continuations](../docs/workflows.md) in the `STRICT` table that
+`SqliteMessagingSchema.CreateWorkflowTableSql(table)` describes: one row per workflow with the
+primary key `(workflow_type, id)` and `TEXT` input, state and operations checked with `json_valid`.
+`status` is 1 while the workflow waits for a reply, 2 when it is completed and 3 while it waits for
+input.
+
+A turn takes the write lock before it reads its row, so while a turn's transaction is open no other
+writer proceeds: it waits up to its connection's default timeout, then fails with `SQLITE_BUSY`. The
+driver waits synchronously, so cancelling the token doesn't end the wait.
 
 ## Dead letters, retention and diagnostics
 

@@ -1,7 +1,7 @@
-# SQL Server outbox and inbox storage
+# SQL Server messaging storage
 
 SQL Server storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
-over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
+and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, locked processing steps, dead letters, retention, backlog diagnostics and the tables'
 DDL. The package references only `Gloaming.Messaging`: it uses the base ADO.NET types, and the
 caller's `Microsoft.Data.SqlClient` connection supplies the driver. It references no EF,
@@ -86,6 +86,8 @@ rejects a longer name with an `ArgumentException` before any database work.
 | `SqlServerOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own ReadCommitted transactions | The dispatcher, per transaction |
 | `SqlServerInbox.ReceiveAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerOutboxRetention.DeleteCompletedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -202,6 +204,28 @@ parameter declarations.
   | `RetryAsync`, inbox or outbox | `ListAsync` of the same role | Off |
   | Inbox processing step | `GetAsync` or `ListAsync`, then `RetryAsync`, in one `SERIALIZABLE` transaction | On or off |
 
+## Workflows
+
+`SqlServerWorkflow` stores [durable continuations](../docs/workflows.md) in the table that
+`SqlServerMessagingSchema.CreateWorkflowTableSql(table)` describes: one row per workflow with the
+primary key `(workflow_type, id)`, both key texts under `Latin1_General_100_BIN2`, and
+`nvarchar(max)` input, state and operations with an `ISJSON` check. `status` is 1 while the workflow
+waits for a reply, 2 when it is completed and 3 while it waits for input.
+
+A turn reads its row `WITH (UPDLOCK, ROWLOCK)`, so a competing turn waits until the open one's
+transaction ends, with `READ_COMMITTED_SNAPSHOT` on or off. `LOCK_TIMEOUT`, the command timeout and
+the cancellation token bound the wait. With the snapshot off, `ReadAsync` waits for an open turn too.
+
+A start inserts only when no row has the ID, checked `WITH (UPDLOCK, HOLDLOCK)`, as
+[intake](#locking) does. Its key-range lock stays until the caller's transaction ends:
+
+- a start waits for another transaction's open start in the same key gap, also when the IDs differ;
+- two transactions that each start several workflows can deadlock. SQL Server ends one with error
+  1205 and rolls its transaction back. Start one workflow per transaction, or retry a 1205 failure
+  with your own policy. The suite proves the deadlock.
+
+The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
+
 ## Differences from PostgreSQL
 
 - **Payload text.** The payload is stored as text: the envelope's JSON text without the
@@ -294,6 +318,7 @@ runs the shared behaviour suite through a SQL Server context, and the
 | `AddSqlServerInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state.

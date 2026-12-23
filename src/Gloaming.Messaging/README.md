@@ -5,15 +5,14 @@ selected sequential workers. Transport configuration and business contracts belo
 
 | Package | Responsibility |
 | --- | --- |
-| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox, inbox, [due-intent](docs/due-intents.md) and [contribution-set](docs/contributions.md) contracts keyed by a store type, the sequences the storage packages derive with their native trace/metric instrumentation, the table identity and failure rules storage packages share, keyed handler and per-store failure-policy registration, and the storage-neutral continuation runner contract. References only Gloaming.Json for payload admission. |
-| [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: enqueue, outbox leases, inbox deduplication, locked local processing, dead letters, retention, backlog diagnostics, due intents, contribution sets and table DDL. References Npgsql. |
-| [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The same storage on SQL Server, without EF: `UPDLOCK, READPAST` claims and processing steps, `HOLDLOCK` intake, `OUTPUT`, dead letters, retention, backlog diagnostics and table DDL. Uses the base ADO.NET types and references no driver. |
+| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox, inbox, [due-intent](docs/due-intents.md) and [contribution-set](docs/contributions.md) contracts keyed by a store type, the sequences the storage packages derive with their native trace/metric instrumentation, the table identity and failure rules storage packages share, keyed handler and per-store failure-policy registration, and the definitions, contract and turn rules of [durable continuations](docs/workflows.md). References only Gloaming.Json for payload admission. |
+| [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: enqueue, outbox leases, inbox deduplication, locked local processing, dead letters, retention, backlog diagnostics, due intents, contribution sets, workflows and table DDL. References Npgsql. |
+| [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The same storage on SQL Server, without EF: `UPDLOCK, READPAST` claims and processing steps, `HOLDLOCK` intake, `OUTPUT`, dead letters, retention, backlog diagnostics, workflows and table DDL. Uses the base ADO.NET types and references no driver. |
 | [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same roles on SQLite, under its one database writer: one dispatcher per database, and a running inbox handler blocks every other writer. Uses the base ADO.NET types and references no driver. |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | The thin EF adapter: opening a context's connection for dispatch, an EF inbox handler base and the Hosting workers' connection and transaction sources; no Npgsql or worker/Hosting dependency. |
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-registered connection and transaction sources, polling options, fresh scopes and native host supervision; no EF dependency. |
 | [Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres](Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) | Optional retained recurring generations, bounded forward calendar planning and finite-intent staging in the caller's transaction. Selects Cronos; no worker. |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | Optional native connection/channel ownership, a connection close window, terminal-shutdown waits and cleanup, and the mapping between message envelopes and AMQP properties; independent of EF/Generic Host. |
-| [Gloaming.Messaging.Workflows.EntityFrameworkCore](Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md) | Optional bounded continuation definitions and native EF execution: provided process table, typed runner, atomic request enqueue and concurrency. |
 
 Each module owns its context or connection, schema/tables, publisher and registrations. The family
 does not supply a global bus, shared DbContext or cross-module transaction. Core publisher code does
@@ -21,7 +20,7 @@ not need EF; the PostgreSQL, SQL Server and SQLite outboxes and inboxes need no 
 EF and plain ADO.NET callers alike; EF adapter code does not reference a database driver. Dispatch,
 intake and processing are supported on PostgreSQL, SQL Server and SQLite, each in its own package
 with its own SQL. Due intents, contribution sets and recurrence run on PostgreSQL only, with and
-without EF; the workflow runner is proven on all three databases. There is no generic provider
+without EF; workflows run on all three databases, with and without EF. There is no generic provider
 dialect.
 
 Start with the [durable delivery example](samples/Delivery/README.md). It keeps module
@@ -47,7 +46,7 @@ tests. Wholesale provides the larger
 | [Worker recovery](docs/worker-recovery.md) | RabbitMQ terminal sessions, fail-stop restart, cancellation and external supervision. |
 | [Due intents](docs/due-intents.md) | Future messages: staging, suppression, release into the outbox and retention. |
 | [Contribution sets](docs/contributions.md) | Named contributions and one completion or timeout notice. |
-| [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | The optional runner, its errors and limits, and retained-instance rollout. |
+| [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | Definitions, turns, their errors and limits, and retained-instance rollout. |
 
 ## Not supported
 

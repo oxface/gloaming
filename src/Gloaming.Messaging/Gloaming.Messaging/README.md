@@ -8,11 +8,10 @@ derive, and their native trace/metric instrumentation. The only package dependen
 registration use the `ILogger` and dependency injection abstractions in the .NET shared
 framework. No EF, hosting, transport, tenancy, actor identity or event-sourcing dependency.
 
-It also holds the storage-neutral runner contract of
-[durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`, `WorkflowKey`,
-`WorkflowSnapshot<TState>` and `WorkflowStatus`, in the `Gloaming.Messaging.Workflows` namespace.
-The EF runner that implements it is
-[Gloaming.Messaging.Workflows.EntityFrameworkCore](../Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md).
+It also holds [durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`,
+`WorkflowBuilder<TStart,TState>` with the other definition types, in the
+`Gloaming.Messaging.Workflows` namespace, and the rules of a turn, which the three database
+packages derive.
 
 ```csharp
 var message = OutgoingMessage.FromPayload(
@@ -112,7 +111,8 @@ global `IMessagePublisher`. The processor registration resolves one optional
 `IInboxFailurePolicy<TStore>` for every subscription of the store and a logger; the processor
 calls the policy after a handler or completion failure and successful rollback to the
 savepoint. A second dispatcher, processor, due-intent or contribution-set registration for the
-same store throws `InvalidOperationException`. Invalid table names and options throw at
+same store, or workflow registration for the same start input and state, throws
+`InvalidOperationException`. Invalid table names and options throw at
 registration.
 
 This package provides the registration methods for the consumer's handlers and failure
