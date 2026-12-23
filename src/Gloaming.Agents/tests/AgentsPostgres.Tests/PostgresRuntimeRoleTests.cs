@@ -7,7 +7,7 @@ using Microsoft.Agents.AI;
 using Npgsql;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.Postgres.Tests;
 
 // PostgreSQL-only: a runtime role granted only SELECT and INSERT. SQL Server could express the
 // same grants through a login and database user; SQLite has no roles or grants.

@@ -5,7 +5,7 @@ using Gloaming.Tests.Infrastructure;
 // Share the container, while each test creates its own database.
 [assembly: AssemblyFixture(typeof(PostgreSqlFixture))]
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.Postgres.Tests;
 
 public sealed class PostgresPersistenceTests(PostgreSqlFixture postgres)
     : ServerPersistenceTests(new PostgreSqlDatabase(postgres))
