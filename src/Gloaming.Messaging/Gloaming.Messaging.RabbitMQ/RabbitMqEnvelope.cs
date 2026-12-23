@@ -85,8 +85,8 @@ public static class RabbitMqEnvelope
     /// <param name="properties">The delivery's native properties.</param>
     /// <param name="body">The delivery's body, which is not used after the call.</param>
     /// <param name="producerKey">
-    /// The key of the only producer the caller trusts on this queue. A delivery that names another
-    /// producer is refused.
+    /// The key of the only producer the caller trusts on this queue. A delivery whose producer
+    /// header is not exactly this text is refused.
     /// </param>
     /// <returns>The envelope, under <paramref name="producerKey"/>.</returns>
     /// <exception cref="RabbitMqEnvelopeException">
@@ -108,7 +108,7 @@ public static class RabbitMqEnvelope
         if (!Guid.TryParse(properties.MessageId, out Guid messageId) || messageId == Guid.Empty)
             throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidMessageId);
 
-        if (Text(properties, Producer) != producerKey)
+        if (Text(properties, Producer, RabbitMqEnvelopeFailure.UnexpectedProducer) != producerKey)
             throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.UnexpectedProducer);
 
         if (Header(properties, SchemaVersion) is not int schemaVersion || schemaVersion <= 0)
@@ -145,7 +145,11 @@ public static class RabbitMqEnvelope
 
     // The broker returns a text header as UTF-8 bytes. Replacing invalid bytes could turn one
     // tenant key into another, so they are refused.
-    private static string? Text(IReadOnlyBasicProperties properties, string name)
+    private static string? Text(
+        IReadOnlyBasicProperties properties,
+        string name,
+        RabbitMqEnvelopeFailure reason = RabbitMqEnvelopeFailure.InvalidText
+    )
     {
         try
         {
@@ -154,12 +158,12 @@ public static class RabbitMqEnvelope
                 null => null,
                 byte[] bytes => StrictUtf8.GetString(bytes),
                 string text => text,
-                _ => throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidText),
+                _ => throw new RabbitMqEnvelopeException(reason),
             };
         }
         catch (DecoderFallbackException failure)
         {
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidText, failure);
+            throw new RabbitMqEnvelopeException(reason, failure);
         }
     }
 

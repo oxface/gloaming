@@ -95,6 +95,8 @@ public sealed class EnvelopeTests
     [InlineData("empty message ID", RabbitMqEnvelopeFailure.InvalidMessageId)]
     [InlineData("no headers", RabbitMqEnvelopeFailure.UnexpectedProducer)]
     [InlineData("other producer", RabbitMqEnvelopeFailure.UnexpectedProducer)]
+    [InlineData("producer not text", RabbitMqEnvelopeFailure.UnexpectedProducer)]
+    [InlineData("producer not UTF-8", RabbitMqEnvelopeFailure.UnexpectedProducer)]
     [InlineData("no version", RabbitMqEnvelopeFailure.InvalidSchemaVersion)]
     [InlineData("version as text", RabbitMqEnvelopeFailure.InvalidSchemaVersion)]
     [InlineData("version zero", RabbitMqEnvelopeFailure.InvalidSchemaVersion)]
@@ -129,6 +131,12 @@ public sealed class EnvelopeTests
                 break;
             case "other producer":
                 headers["producer-module"] = "billing"u8.ToArray();
+                break;
+            case "producer not text":
+                headers["producer-module"] = 7;
+                break;
+            case "producer not UTF-8":
+                headers["producer-module"] = new byte[] { 0xff };
                 break;
             case "no version":
                 headers.Remove("schema-version");
