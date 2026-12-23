@@ -25,7 +25,7 @@ dialect.
 
 Start with the [durable delivery example](samples/Delivery/README.md). It keeps module
 persistence separate, with an API-only producer and explicitly selected worker roles. Additional
-executable [consumer policy and deployment fixtures](tests/Fixtures/README.md) belong to the
+executable [deployment fixtures](tests/Fixtures/README.md) belong to the
 tests. Wholesale provides the larger
 [request/reply composition](../../samples/Wholesale/Worker/Broker/README.md).
 

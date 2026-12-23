@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
-using WorkflowHost = Gloaming.Samples.WorkflowDeploymentDemo.Application;
+using WorkflowHost = Gloaming.Messaging.WorkflowDeploymentProof.Application;
 
 namespace Gloaming.Messaging.WorkflowDeployment.IntegrationTests;
 

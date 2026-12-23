@@ -176,5 +176,8 @@ progress, so it still works.
 - Before 1.0 a release may change the stored form without reading generations stored by an earlier
   version; the changelog's breaking changes state what to do.
 
-The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md) and proven
-by the [recurrence suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceProof.cs).
+The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md). The
+[planner tests](../tests/Messaging.Tests/RecurrencePlannerTests.cs) prove the policies and bounds, the
+[calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) daylight saving and changed
+rules, and the [PostgreSQL suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceTransactionTests.cs)
+competing planners.

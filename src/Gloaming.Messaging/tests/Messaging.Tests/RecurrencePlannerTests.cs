@@ -1,0 +1,225 @@
+using Gloaming.Messaging.Recurrence;
+
+namespace Gloaming.Messaging.Tests;
+
+// What each missed-occurrence policy stages, within its bounds and from retained progress. Every
+// call reads the progress the previous one wrote, as a stored generation does.
+public sealed class RecurrencePlannerTests
+{
+    private static readonly DateTimeOffset Anchor = new(2026, 11, 4, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Planning_RepeatedBeforeAnOccurrenceIsDue_StagesOnlyTheNextFutureOne()
+    {
+        var generation = Interval(MissedOccurrences.CatchUp(2));
+        Assert.Equal(new(1, 0, false), generation.Plan(Anchor));
+        Assert.Equal(new(0, 0, false), generation.Plan(Anchor));
+        Assert.Equal(new(0, 0, false), generation.Plan(Anchor.AddMinutes(4)));
+        Assert.Equal([Anchor.AddMinutes(5)], generation.Staged);
+        Assert.Equal(new(1, 0, false), generation.Plan(Anchor.AddMinutes(5)));
+        Assert.Equal([Anchor.AddMinutes(5), Anchor.AddMinutes(10)], generation.Staged);
+    }
+
+    [Fact]
+    public void CatchUp_OverSeveralMissedOccurrences_StagesAtMostItsBoundPerCallUntilCurrent()
+    {
+        var generation = Interval(MissedOccurrences.CatchUp(2));
+        Assert.Equal(new(2, 2, true), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal([Anchor.AddMinutes(5), Anchor.AddMinutes(10)], generation.Staged);
+        Assert.Equal(new(2, 2, true), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal(new(2, 1, false), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal(new(0, 0, false), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal(
+            Enumerable.Range(1, 6).Select(index => Anchor.AddMinutes(index * 5)),
+            generation.Staged
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Skip_AfterMissedOccurrences_OmitsOnlyThoseNotAlreadyStaged(bool armed)
+    {
+        var generation = Interval(MissedOccurrences.Skip);
+        if (armed)
+            generation.Plan(Anchor);
+
+        Assert.Equal(new(1, 0, false), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal(
+            armed ? [Anchor.AddMinutes(5), Anchor.AddMinutes(30)] : [Anchor.AddMinutes(30)],
+            generation.Staged
+        );
+    }
+
+    [Fact]
+    public void Coalesce_OverSeveralBoundedCalls_StagesNothingUntilItsFrozenWindowIsExamined()
+    {
+        var generation = new Generation(
+            new IntervalRecurrenceCalendar("one-minute-v1", Anchor, TimeSpan.FromMinutes(1)),
+            MissedOccurrences.Coalesce
+        );
+        Assert.Equal(new(0, 3, true), generation.Plan(Anchor.AddMinutes(12), 3));
+        Assert.Equal(new(0, 3, true), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Equal(new(0, 3, true), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Empty(generation.Staged);
+        Assert.Equal(new(1, 3, true), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Equal([Anchor.AddMinutes(12)], generation.Staged);
+        Assert.Equal(new(0, 3, true), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Equal(new(0, 3, true), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Equal(new(2, 2, false), generation.Plan(Anchor.AddMinutes(20), 3));
+        Assert.Equal(
+            [Anchor.AddMinutes(12), Anchor.AddMinutes(20), Anchor.AddMinutes(21)],
+            generation.Staged
+        );
+    }
+
+    [Fact]
+    public void Planning_AtTheFirstOccurrenceExactly_TreatsItAsElapsed()
+    {
+        var skip = Interval(MissedOccurrences.Skip);
+        Assert.Equal(new(1, 0, false), skip.Plan(Anchor.AddMinutes(5)));
+        Assert.Equal([Anchor.AddMinutes(10)], skip.Staged);
+        var coalesce = Interval(MissedOccurrences.Coalesce);
+        Assert.Equal(new(2, 1, false), coalesce.Plan(Anchor.AddMinutes(5)));
+        Assert.Equal([Anchor.AddMinutes(5), Anchor.AddMinutes(10)], coalesce.Staged);
+    }
+
+    [Fact]
+    public void CatchUp_AtEitherBound_LeavesTheRestToTheNextCall()
+    {
+        var examined = Interval(MissedOccurrences.CatchUp(10));
+        Assert.Equal(new(1, 1, true), examined.Plan(Anchor.AddMinutes(10), 1));
+        Assert.Equal([Anchor.AddMinutes(5)], examined.Staged);
+        var staged = Interval(MissedOccurrences.CatchUp(2));
+        Assert.Equal(new(2, 2, true), staged.Plan(Anchor.AddMinutes(10)));
+        Assert.Equal([Anchor.AddMinutes(5), Anchor.AddMinutes(10)], staged.Staged);
+    }
+
+    [Theory]
+    [InlineData("America/New_York", "30 2 * * *", "2026-03-08T00:00:00Z", "2026-03-08T07:00:00Z")]
+    [InlineData("Europe/Kyiv", "30 3 * * *", "2026-03-29T00:00:00Z", "2026-03-29T01:00:00Z")]
+    public void CoalescedOccurrence_InASpringForwardGap_IsDueAtTheFirstInstantAfterTheGap(
+        string zone,
+        string expression,
+        string anchor,
+        string expected
+    )
+    {
+        var gapEnd = DateTimeOffset.Parse(
+            expected,
+            System.Globalization.CultureInfo.InvariantCulture
+        );
+        var generation = new Generation(
+            new CronRecurrenceCalendar(
+                "spring-v1",
+                DateTimeOffset.Parse(anchor, System.Globalization.CultureInfo.InvariantCulture),
+                expression,
+                RecurrenceCronFormat.FiveFields,
+                TimeZoneInfo.FindSystemTimeZoneById(zone),
+                "pinned-test-rules"
+            ),
+            MissedOccurrences.Coalesce
+        );
+
+        Assert.Equal(new(2, 1, false), generation.Plan(gapEnd.AddMinutes(30)));
+        Assert.Equal(gapEnd, generation.Staged[0]);
+    }
+
+    [Fact]
+    public void Planning_AtAnEarlierTimeThanTheLastObservation_ChangesNoProgress()
+    {
+        var generation = Interval(MissedOccurrences.Skip);
+        generation.Plan(Anchor);
+        string progress = generation.Progress;
+
+        Assert.Equal(new(0, 0, false), generation.Plan(Anchor.AddTicks(-10)));
+        Assert.Equal(progress, generation.Progress);
+    }
+
+    [Fact]
+    public void CatchUp_ResumedAtAnEarlierTime_ContinuesThroughTheRetainedObservation()
+    {
+        var generation = Interval(MissedOccurrences.CatchUp(2));
+        Assert.Equal(new(2, 2, true), generation.Plan(Anchor.AddMinutes(25)));
+        Assert.Equal(new(2, 2, true), generation.Plan(Anchor.AddMinutes(1)));
+        Assert.Equal(
+            Enumerable.Range(1, 4).Select(index => Anchor.AddMinutes(index * 5)),
+            generation.Staged
+        );
+    }
+
+    [Fact]
+    public void Planning_BeforeTheAnchor_StagesTheFirstIntervalAfterTheAnchor()
+    {
+        var generation = Interval(MissedOccurrences.CatchUp(2));
+        Assert.Equal(new(1, 0, false), generation.Plan(Anchor.AddMinutes(-12)));
+        Assert.Equal(new(0, 0, false), generation.Plan(Anchor));
+        Assert.Equal([Anchor.AddMinutes(5)], generation.Staged);
+    }
+
+    [Fact]
+    public void IntervalRecurrence_PastTheLastRepresentableInstant_StagesNothingMore()
+    {
+        var anchor = new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var generation = new Generation(
+            new IntervalRecurrenceCalendar("last-v1", anchor, TimeSpan.FromHours(16)),
+            MissedOccurrences.CatchUp(2)
+        );
+        Assert.Equal(new(1, 0, false), generation.Plan(anchor));
+        Assert.Equal(new(0, 0, false), generation.Plan(anchor.AddHours(23)));
+        Assert.Equal([anchor.AddHours(16)], generation.Staged);
+    }
+
+    // Direct SQL can retain progress that planning cannot rebuild.
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("""{"Protocol":2}""")]
+    [InlineData("""{"Protocol":1,"Observed":"2026-11-04T01:10:00+01:00"}""")]
+    [InlineData("""{"Protocol":1,"Candidate":"2026-11-04T00:05:00+00:00"}""")]
+    public void RetainedProgress_ThatIsUnreadableOrInconsistent_IsRejectedAsCorrupt(
+        string progress
+    ) => Assert.Throws<InvalidDataException>(() => RecurrenceCursor.Read(progress));
+
+    // Stored occurrences and progress refer to these, so a release must not change them.
+    [Fact]
+    public void Occurrence_OfOneGenerationAndDueInstant_KeepsItsDerivedIdentities()
+    {
+        var key = new RecurringIntentKey(
+            "maintenance",
+            Guid.Parse("00000000-0000-0000-0000-000000000051"),
+            Guid.Parse("00000000-0000-0000-0000-000000000052")
+        );
+
+        var occurrence = key.Occurrence(Anchor.AddMinutes(5));
+
+        Assert.Equal(Guid.Parse("d9e36c33-cdad-76b7-c7dc-27b1af089f87"), occurrence.MessageId);
+        Assert.Equal(Guid.Parse("a8c130de-fc40-fc6b-1971-075f23057b7d"), occurrence.OccurrenceId);
+        Assert.Equal(Guid.Parse("22409c99-f391-4b7f-97fb-c3fd557bc02a"), key.Schedule);
+    }
+
+    private static Generation Interval(MissedOccurrences missed) =>
+        new(new IntervalRecurrenceCalendar("rotation-v1", Anchor, TimeSpan.FromMinutes(5)), missed);
+
+    private sealed class Generation(IRecurrenceCalendar calendar, MissedOccurrences missed)
+    {
+        public string Progress { get; private set; } = RecurrencePlanner.Start(calendar).Write();
+
+        public List<DateTimeOffset> Staged { get; } = [];
+
+        public RecurrencePlan Plan(DateTimeOffset observedAt, int maximumExamined = 100)
+        {
+            var advance = RecurrencePlanner.Advance(
+                RecurrenceCursor.Read(Progress),
+                calendar,
+                missed,
+                observedAt,
+                maximumExamined,
+                TestContext.Current.CancellationToken
+            );
+            Progress = advance.Cursor.Write();
+            Staged.AddRange(advance.Due);
+            return new(advance.Due.Count, advance.Examined, advance.MoreWork);
+        }
+    }
+}

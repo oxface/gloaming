@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.RecurrenceProof;
+namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 
 public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> options)
     : DbContext(options)
