@@ -16,6 +16,9 @@ namespace Gloaming.Messaging;
 /// <param name="CausationId">The retained causation identity, if any.</param>
 /// <param name="TraceParent">The retained W3C trace parent, if any.</param>
 /// <param name="TraceState">The retained W3C trace state, if any.</param>
+/// <param name="FailureCount">The stored failure count before this attempt.</param>
+/// <param name="FailuresSinceRedrive">The stored failures since the latest operator retry, before
+/// this attempt.</param>
 public sealed record RetainedOutgoing(
     Guid MessageId,
     string RouteKey,
@@ -26,7 +29,9 @@ public sealed record RetainedOutgoing(
     string? CorrelationId,
     string? CausationId,
     string? TraceParent,
-    string? TraceState
+    string? TraceState,
+    long FailureCount,
+    long FailuresSinceRedrive
 )
 {
     // Parses the stored JSON text and runs the envelope's constructor. A JsonException or

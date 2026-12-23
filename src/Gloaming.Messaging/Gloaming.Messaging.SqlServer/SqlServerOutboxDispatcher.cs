@@ -115,7 +115,8 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 attempts = attempts + 1, revision = revision + 1
             OUTPUT inserted.message_id, inserted.route_key, inserted.message_name, inserted.schema_version,
                    inserted.payload, inserted.tenant_key, inserted.correlation_id, inserted.causation_id,
-                   inserted.trace_parent, inserted.trace_state;
+                   inserted.trace_parent, inserted.trace_state,
+                   inserted.failure_count, inserted.failures_since_redrive;
             """;
 
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -132,7 +133,9 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             SqlServerSql.Text(reader, 6),
             SqlServerSql.Text(reader, 7),
             SqlServerSql.Text(reader, 8),
-            SqlServerSql.Text(reader, 9)
+            SqlServerSql.Text(reader, 9),
+            reader.GetInt64(10),
+            reader.GetInt64(11)
         );
     }
 
@@ -165,31 +168,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<FailureCounts?> LockFailureCountsAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        Guid messageId,
-        Guid leaseToken
-    )
-    {
-        await using var command = SqlServerSql.Command(
-            connection,
-            transaction,
-            $"""
-            SELECT failure_count, failures_since_redrive FROM {table} WITH (UPDLOCK, ROWLOCK)
-            WHERE message_id = @id AND lease_token = @token
-            """
-        );
-        SqlServerSql.Parameter(command, "id", messageId);
-        SqlServerSql.Parameter(command, "token", leaseToken);
-        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
-        if (!await reader.ReadAsync(CancellationToken.None))
-            return null;
-
-        return new FailureCounts(reader.GetInt64(0), reader.GetInt64(1));
-    }
-
-    /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -198,7 +176,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         AccountedFailure failure
     )
     {
-        // The row lock keeps the token: a successor's claim skips the locked row.
+        // Fenced by the token alone, as completion is.
         await using var command = SqlServerSql.Command(connection, transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""

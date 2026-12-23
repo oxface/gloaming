@@ -82,7 +82,8 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 attempts = outgoing.attempts + 1, revision = outgoing.revision + 1
             FROM candidate WHERE outgoing.message_id = candidate.message_id
             RETURNING outgoing.message_id, route_key, message_name, schema_version, payload, tenant_key,
-                      correlation_id, causation_id, trace_parent, trace_state
+                      correlation_id, causation_id, trace_parent, trace_state,
+                      failure_count, failures_since_redrive
             """
         );
         PostgresSql.Parameter(command, "token", leaseToken);
@@ -104,7 +105,9 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             PostgresSql.Text(reader, 6),
             PostgresSql.Text(reader, 7),
             PostgresSql.Text(reader, 8),
-            PostgresSql.Text(reader, 9)
+            PostgresSql.Text(reader, 9),
+            reader.GetInt64(10),
+            reader.GetInt64(11)
         );
     }
 
@@ -136,32 +139,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override async Task<FailureCounts?> LockFailureCountsAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        Guid messageId,
-        Guid leaseToken
-    )
-    {
-        await using var command = PostgresSql.Command(
-            connection,
-            transaction,
-            $"""
-            SELECT failure_count, failures_since_redrive FROM {table}
-            WHERE message_id = @id AND lease_token = @token
-            FOR UPDATE
-            """
-        );
-        PostgresSql.Parameter(command, "id", messageId);
-        PostgresSql.Parameter(command, "token", leaseToken);
-        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
-        if (!await reader.ReadAsync(CancellationToken.None))
-            return null;
-
-        return new FailureCounts(reader.GetInt64(0), reader.GetInt64(1));
-    }
-
-    /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -170,7 +147,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         AccountedFailure failure
     )
     {
-        // The row lock keeps the token: a successor's claim skips the locked row.
+        // Fenced by the token alone, as completion is.
         await using var command = PostgresSql.Command(
             connection,
             transaction,

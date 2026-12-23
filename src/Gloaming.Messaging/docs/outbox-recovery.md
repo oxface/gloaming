@@ -80,13 +80,15 @@ store requires native repair.
 
 A publication cancelled by the [publication budget](outbox.md#dispatch) is an ordinary failure,
 so it is charged, the policy decides and the row's availability moves. After a publisher
-exception, a short transaction locks the row that still carries the claim's lease token, reads
-counts and invokes policy, whether or not the lease has expired: the token is the
-[dispatch fence](outbox.md#dispatch), and no successor can claim the row while it is locked. The
-final UPDATE, under the same token, increments failure counts/revision, records safe
-code/database time, sets delayed availability or dead-letter time, and clears the lease
-atomically. A claim whose token a successor replaced makes no accounting change. The dispatcher
-logs the publication failure once, whether the result is `FailureRecorded` or `ClaimLost`.
+exception, the policy decides on the counts the claim returned, which nothing else changes while
+the row carries the claim's lease token. One UPDATE under that token, in a short transaction,
+increments failure counts/revision, records safe code/database time, sets delayed availability or
+dead-letter time, and clears the lease atomically, whether or not the lease has expired: the token
+is the [dispatch fence](outbox.md#dispatch). When a successor has replaced the token, the policy is
+still asked, but its valid decision is dropped, nothing changes and the result is `ClaimLost`; a
+policy that throws or returns no valid decision ends in `OutboxFailureAccountingException` there
+too. The dispatcher logs the publication failure once, whether the result is `FailureRecorded` or
+`ClaimLost`.
 
 A successor can claim the row while completion or accounting waits for its row lock; the waiting
 statement then evaluates the token against the row the successor commits and changes nothing. On
@@ -110,7 +112,7 @@ release a claim early or change this accounting/completion protocol.
 
 ## Accounting and completion faults, supervision
 
-Lock/read, policy/validation, metadata SQL or accounting-commit failure throws
+Policy/validation, metadata SQL or accounting-commit failure throws
 `OutboxFailureAccountingException`. MessageId identifies the retained work; PublicationFailure,
 also the InnerException, preserves the original publisher or rebuild error, AccountingFailure
 preserves the accounting error, and `ToString` describes both. Accounting is unconfirmed, not

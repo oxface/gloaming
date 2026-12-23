@@ -5,7 +5,9 @@ namespace Gloaming.Messaging;
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public interface IOutboxFailurePolicy<TStore>
 {
-    /// <summary>Select eligibility after a publisher exception while its claim remains valid.</summary>
+    /// <summary>Select eligibility after a publisher exception.</summary>
+    /// <remarks>The decision is dropped when another dispatcher has claimed the message
+    /// meanwhile, so do not raise a dead-letter alert or metric here.</remarks>
     /// <param name="failure">The failed publication and its proposed counts.</param>
     /// <returns>The decision to record.</returns>
     OutboxFailureDecision Decide(OutboxFailure failure);

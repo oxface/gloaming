@@ -146,7 +146,7 @@ For Messaging, the outbox dispatch sequence and the inbox processing sequence li
 `InboxProcessor<TStore>`: the base holds
 the control flow, the failure decisions, instrumentation, logging and exception wrapping, and
 each step is one database's statements, for example claiming one row, completing it, or
-reading and recording its failure counts under the row or database lock. Each database
+recording its failure. Each database
 package's dispatcher and processor stays a sealed public class with its own constructor and
 registration, so the consumer constructs and registers the same types; only the steps are
 protected. The receipt sequence (lock, read, compare; retain) lives in
@@ -225,7 +225,7 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
 - the abstract `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` bases that hold the
   shared sequences, and the types their steps exchange: `RetainedOutgoing` and
   `RetainedIncoming` (a claimed or locked row's stored values, the envelope as text, which the
-  base rebuilds through current admission), `FailureCounts` and `AccountedFailure`. The attempt
+  base rebuilds through current admission) and `AccountedFailure`. The attempt
   instrumentation and the normalization of failure decisions are internal to
   `Gloaming.Messaging`, used only by the bases;
 - the abstract `DueIntents<TStore>` ([0024](0024-finite-due-intent-handoff.md)) and

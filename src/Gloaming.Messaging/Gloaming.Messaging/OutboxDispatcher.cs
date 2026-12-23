@@ -96,12 +96,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         }
         catch (Exception rebuildFailure) when (rebuildFailure is JsonException or ArgumentException)
         {
-            return await DeadLetterUnreadableAsync(
-                connection,
-                retained.MessageId,
-                leaseToken,
-                rebuildFailure
-            )
+            return await DeadLetterUnreadableAsync(connection, retained, leaseToken, rebuildFailure)
                 ? OutboxDispatchResult.FailureRecorded
                 : OutboxDispatchResult.ClaimLost;
         }
@@ -144,7 +139,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                     // The failure already happened; cancelling its record would only lose it.
                     recorded = await AccountAsync(
                         connection,
-                        message.MessageId,
+                        retained,
                         leaseToken,
                         message,
                         publicationFailure
@@ -250,34 +245,19 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         Guid leaseToken
     );
 
-    /// <summary>Locks the row on <paramref name="transaction"/> if it still carries
-    /// <paramref name="leaseToken"/>, so no successor can claim it before
-    /// <see cref="RecordFailureAsync"/> writes, and reads its failure counts.</summary>
+    /// <summary>Records <paramref name="failure"/> on <paramref name="transaction"/>, if the
+    /// row still carries <paramref name="leaseToken"/>, waiting for a successor's uncommitted
+    /// claim: adds one to both failure counts and the revision, retains the code and failure time, then
+    /// dead-letters the row when the failure has no retry delay or makes it available after the
+    /// delay, and clears the lease. The dispatcher commits.</summary>
     /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The accounting transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageId">The claimed message.</param>
     /// <param name="leaseToken">The claim's lease token.</param>
-    /// <returns>The stored counts before this failure, or null when another claim had replaced the
-    /// token.</returns>
-    protected abstract Task<FailureCounts?> LockFailureCountsAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        Guid messageId,
-        Guid leaseToken
-    );
-
-    /// <summary>Records <paramref name="failure"/> on <paramref name="transaction"/>, under the
-    /// lock <see cref="LockFailureCountsAsync"/> took and fenced by
-    /// <paramref name="leaseToken"/>: adds one to both failure counts and the revision, retains
-    /// the code and failure time, then dead-letters the row when the failure has no retry delay or
-    /// makes it available after the delay, and clears the lease. The dispatcher commits.</summary>
-    /// <param name="connection">The caller's open connection.</param>
-    /// <param name="transaction">The accounting transaction.</param>
-    /// <param name="messageId">The claimed message.</param>
-    /// <param name="leaseToken">The claim's lease token.</param>
     /// <param name="failure">The normalized decision.</param>
-    /// <returns>True when the row changed.</returns>
+    /// <returns>True when the row changed; false when another claim had replaced the
+    /// token.</returns>
     protected abstract Task<bool> RecordFailureAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -326,18 +306,18 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
 
     private async Task<bool> DeadLetterUnreadableAsync(
         DbConnection connection,
-        Guid messageId,
+        RetainedOutgoing retained,
         Guid leaseToken,
         Exception rebuildFailure
     )
     {
-        using var attempt = MessagingInstrumentation.StartDispatch(messageId);
+        using var attempt = MessagingInstrumentation.StartDispatch(retained.MessageId);
         bool recorded;
         try
         {
             recorded = await AccountAsync(
                 connection,
-                messageId,
+                retained,
                 leaseToken,
                 message: null,
                 rebuildFailure
@@ -346,13 +326,13 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         catch (Exception storageFailure)
         {
             var failure = new OutboxFailureAccountingException(
-                messageId,
+                retained.MessageId,
                 rebuildFailure,
                 storageFailure
             );
             attempt.Fail(failure);
             if (logger is not null)
-                AttemptFailed(logger, "dispatch", messageId, null);
+                AttemptFailed(logger, "dispatch", retained.MessageId, null);
 
             throw failure;
         }
@@ -360,7 +340,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         attempt.Fail(rebuildFailure);
         // Validation messages can describe retained values; log the identity only.
         if (logger is not null)
-            AttemptFailed(logger, "dispatch", messageId, null);
+            AttemptFailed(logger, "dispatch", retained.MessageId, null);
 
         return recorded;
     }
@@ -381,38 +361,29 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         return completed;
     }
 
-    // Reads the counts under the row's lock, takes the decision and writes it in one transaction.
-    // A null message is a retained row that no longer forms an envelope.
+    // Takes the decision on the counts the claim returned, then writes it in one fenced
+    // transaction. While the row carries the token nothing else changes them; once it doesn't, the
+    // write changes no row and the decision is dropped. A null message is a retained row that no
+    // longer forms an envelope.
     private async Task<bool> AccountAsync(
         DbConnection connection,
-        Guid messageId,
+        RetainedOutgoing retained,
         Guid leaseToken,
         OutgoingMessage? message,
         Exception failure
     )
     {
+        var decision = MessagingFailureRules.Normalize(Decide(retained, message, failure));
         await using var transaction = await BeginTransactionAsync(
             connection,
             CancellationToken.None
         );
-        if (
-            await LockFailureCountsAsync(connection, transaction, messageId, leaseToken)
-            is not { } stored
-        )
-            return false;
-
-        var decision = Decide(
-            message,
-            failure,
-            checked(stored.FailureCount + 1),
-            checked(stored.FailuresSinceRedrive + 1)
-        );
         bool recorded = await RecordFailureAsync(
             connection,
             transaction,
-            messageId,
+            retained.MessageId,
             leaseToken,
-            MessagingFailureRules.Normalize(decision)
+            decision
         );
         // Do not issue compensating accounting after a missing commit response.
         await transaction.CommitAsync(CancellationToken.None);
@@ -420,10 +391,9 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     }
 
     private OutboxFailureDecision Decide(
+        RetainedOutgoing retained,
         OutgoingMessage? message,
-        Exception failure,
-        long failureCount,
-        long failuresSinceRedrive
+        Exception failure
     )
     {
         // No envelope exists for the consumer policy to classify, and the same retained values
@@ -438,6 +408,13 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
                 Options.RetryDelay,
                 MessagingFailureCodes.PublicationFailed
             )
-            : failurePolicy.Decide(new(message, failure, failureCount, failuresSinceRedrive));
+            : failurePolicy.Decide(
+                new(
+                    message,
+                    failure,
+                    checked(retained.FailureCount + 1),
+                    checked(retained.FailuresSinceRedrive + 1)
+                )
+            );
     }
 }

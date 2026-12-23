@@ -211,6 +211,55 @@ public abstract partial class StorageBehaviour<TStore>
         AssertRefusedWrite(failure.AccountingFailure);
     }
 
+    // The claim returns both counts, and only a redrive makes them differ.
+    [Fact]
+    public async Task OutboxPolicy_FailureAfterARedrive_SeesTheLifetimeCountAndTheCountSinceTheRedrive()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Message();
+        await EnqueueCommittedAsync(harness, message);
+        List<(long Lifetime, long SinceRedrive)> seen = [];
+        var policy = new OutboxPolicy<TStore>(failure =>
+        {
+            seen.Add((failure.FailureCount, failure.FailuresSinceRedrive));
+            return new OutboxFailureDecision.DeadLetter("billing.stopped");
+        });
+        var dispatcher = harness.Dispatcher(new RecordingPublisher { Failing = true }, policy);
+        var connection = await harness.DispatchConnectionAsync();
+
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var letter = await harness.OutboxDeadLetters.GetAsync(
+                transaction.Transaction,
+                Route,
+                message.MessageId,
+                Token
+            );
+            Assert.NotNull(letter);
+            Assert.Equal(
+                OutboxRetryResult.Retried,
+                await harness.OutboxDeadLetters.RetryAsync(
+                    transaction.Transaction,
+                    Route,
+                    letter.MessageId,
+                    letter.Revision,
+                    Token
+                )
+            );
+            await transaction.CommitAsync();
+        }
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+
+        Assert.Equal([(1L, 1L), (2L, 1L)], seen);
+    }
+
     // A policy that throws, or decides nothing the store can record, leaves the failure uncharged
     // under the committed claim and keeps both errors.
     [Theory]
