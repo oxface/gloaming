@@ -163,7 +163,8 @@ public sealed class HttpActorTests
     [InlineData("/protected", "unknown")]
     [InlineData("/public", "unknown")]
     [InlineData("/public", "anonymous-output")]
-    public async Task UnmappedOrAnonymousResult_ForAnAuthenticatedUser_IsRejectedBeforeTheEndpoint(
+    [InlineData("/permissive", "unknown")]
+    public async Task UnmappedOrAnonymousResult_ForAnAuthenticatedUser_IsRejectedBeforeAnyAuthorizationHandlerOrEndpoint(
         string path,
         string subject
     )
