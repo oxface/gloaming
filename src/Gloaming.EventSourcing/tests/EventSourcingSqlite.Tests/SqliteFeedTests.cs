@@ -242,6 +242,67 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(2, await harness.CountAsync(connection, harness.Table("ledger")));
     }
 
+    // A feed command is a plain ADO.NET command on the caller's connection, so the connection
+    // records each one it creates and the timeout is read without waiting for one.
+    [Fact]
+    public async Task FeedCommand_InATurnActivationOrRead_HasTheConnectionStringsCommandTimeout()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = new RecordingConnection(
+            new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
+        );
+        await session.OpenAsync(Token);
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            var turn = await harness.Feed.ProjectNextAsync(
+                transaction,
+                Ledger(),
+                new NoOutput(),
+                Limits,
+                Token
+            );
+            Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
+            var activation = await harness.Feed.ActivateAsync(
+                transaction,
+                "ledger",
+                "v1",
+                null,
+                Token
+            );
+            Assert.Equal(ActivationStatus.Activated, activation.Status);
+            await transaction.CommitAsync(Token);
+        }
+
+        await harness.Feed.ReadAsync(session, null, harness.Start, Limits, Token);
+
+        Assert.Equal([77], session.Commands.Select(x => x.CommandTimeout).Distinct());
+    }
+
+    // Keeps every command the connection creates, the driver's own BEGIN and COMMIT included.
+    private sealed class RecordingConnection(string connectionString)
+        : SqliteConnection(connectionString)
+    {
+        internal List<SqliteCommand> Commands { get; } = [];
+
+        public override SqliteCommand CreateCommand()
+        {
+            var command = base.CreateCommand();
+            Commands.Add(command);
+            return command;
+        }
+    }
+
+    private sealed class NoOutput : IProjection
+    {
+        public Task ApplyAsync(
+            DbTransaction transaction,
+            string generation,
+            FeedPage page,
+            CancellationToken cancellationToken
+        ) => Task.CompletedTask;
+    }
+
     // Cancellation requested as the last read of an idle turn or a repeated activation ends is
     // thrown, not lost behind an ordinary outcome. The runner's check is the same on every
     // database; SQLite's statement hook makes the moment exact.
