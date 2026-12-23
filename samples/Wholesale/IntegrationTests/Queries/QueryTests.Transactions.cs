@@ -134,28 +134,26 @@ public sealed partial class QueryTests
         Assert.Equal(2, row.LineCount);
     }
 
-    [Theory]
-    [InlineData("missing")]
-    [InlineData("tenantless")]
-    public async Task SearchRequiresAnExplicitSelectedTenant(string establishment)
+    [Fact]
+    public async Task SearchRequiresAnExplicitSelectedTenant()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
-        await using var scope = provider.CreateAsyncScope();
-        if (establishment == "tenantless")
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.Tenantless());
-
-        var queries = scope.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
-        if (establishment == "tenantless")
-            await Assert.ThrowsAsync<TenantRequiredException>(() =>
-                queries.SearchAsync(new(), Token)
-            );
-        else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                queries.SearchAsync(new(), Token)
-            );
+        await using var missing = provider.CreateAsyncScope();
+        await using var tenantless = provider.CreateAsyncScope();
+        tenantless
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.Tenantless());
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            missing
+                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
+                .SearchAsync(new(), Token)
+        );
+        await Assert.ThrowsAsync<TenantRequiredException>(() =>
+            tenantless
+                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
+                .SearchAsync(new(), Token)
+        );
     }
 
     [Theory]

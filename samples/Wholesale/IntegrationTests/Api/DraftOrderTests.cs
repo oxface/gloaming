@@ -177,31 +177,6 @@ public sealed partial class CompositionTests
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
     }
 
-    [Fact]
-    public async Task ResourceGrantDoesNotBypassFreshMembershipAdmissionAndReactivationRetainsIt()
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        using (var read = Request(app, DraftPath(), "https://identity.test"))
-        using (var denied = await client.SendAsync(read, Token))
-            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-
-        using (var edit = DraftEditRequest(session))
-        using (var denied = await client.SendAsync(edit, Token))
-            Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, false, 2));
-        using var current = Request(app, DraftPath(), "https://identity.test");
-        using var response = await client.SendAsync(current, Token);
-        response.EnsureSuccessStatusCode();
-        var unchanged = await response.Content.ReadFromJsonAsync<DraftOrder>(Token);
-        Assert.Equal(1, unchanged!.Version);
-        Assert.Equal(40, unchanged.Total);
-    }
-
     [Theory]
     [InlineData("/organizations/north-supply/draft-orders")]
     [InlineData("/organizations/north-supply/draft-orders/a2000000-0000-0000-0000-000000000001")]

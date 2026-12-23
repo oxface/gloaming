@@ -150,26 +150,25 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         healthy.EnsureSuccessStatusCode();
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task InventoryContractRequiresTenantForCallsOutsideHttp(bool tenantless)
+    [Fact]
+    public async Task InventoryContractRequiresTenantForCallsOutsideHttp()
     {
         await using var app = await StartAsync();
-        using var scope = app.Services.CreateScope();
-        if (tenantless)
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.Tenantless());
-        var catalog = scope.ServiceProvider.GetRequiredService<IStockCatalog>();
-        if (tenantless)
-            await Assert.ThrowsAsync<TenantRequiredException>(() =>
-                catalog.ReadAsync("DEMO-NOTEBOOK", Token)
-            );
-        else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                catalog.ReadAsync("DEMO-NOTEBOOK", Token)
-            );
+        await using var missing = app.Services.CreateAsyncScope();
+        await using var tenantless = app.Services.CreateAsyncScope();
+        tenantless
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.Tenantless());
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            missing
+                .ServiceProvider.GetRequiredService<IStockCatalog>()
+                .ReadAsync("DEMO-NOTEBOOK", Token)
+        );
+        await Assert.ThrowsAsync<TenantRequiredException>(() =>
+            tenantless
+                .ServiceProvider.GetRequiredService<IStockCatalog>()
+                .ReadAsync("DEMO-NOTEBOOK", Token)
+        );
     }
 
     // The table owner sets up and inspects each disposable database; the host itself runs only on

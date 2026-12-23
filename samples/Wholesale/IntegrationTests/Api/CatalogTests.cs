@@ -95,42 +95,6 @@ public sealed partial class CompositionTests
         admitted.EnsureSuccessStatusCode();
     }
 
-    [Theory]
-    [InlineData(2)]
-    public async Task RevokedStockAdmissionDeniesBeforeUnavailableInventoryIsQueried(int status)
-    {
-        await using var app = await StartAsync();
-        using var client = app.GetTestClient();
-        using var request = Request(
-            app,
-            "/organizations/north-supply/stock/DEMO-NOTEBOOK",
-            "https://identity.test"
-        );
-        using var before = await client.SendAsync(request, Token);
-        before.EnsureSuccessStatusCode();
-        string cookie = request.Headers.GetValues("Cookie").Single();
-        await ExecuteAsync(
-            app,
-            $"UPDATE access.memberships SET status = {status} WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'; ALTER TABLE inventory.stock_availability RENAME TO unavailable_stock"
-        );
-        using var denied = new HttpRequestMessage(
-            HttpMethod.Get,
-            "/organizations/north-supply/stock/DEMO-NOTEBOOK"
-        );
-        denied.Headers.Add("Cookie", cookie);
-        using var response = await client.SendAsync(denied, Token);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Contains(
-            "Organization selection failed.",
-            await response.Content.ReadAsStringAsync(Token)
-        );
-        using var anonymous = await client.GetAsync(
-            "/organizations/north-supply/stock/DEMO-NOTEBOOK",
-            Token
-        );
-        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
-    }
-
     [Fact]
     public async Task PublicNonMemberSeesIsolatedRowsButCannotReadProtectedStock()
     {

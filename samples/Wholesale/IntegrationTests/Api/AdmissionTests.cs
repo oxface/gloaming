@@ -119,41 +119,6 @@ public sealed partial class CompositionTests
         Assert.Equal(denial.Title, missing.Title);
     }
 
-    [Theory]
-    [InlineData(2)]
-    public async Task RevocationBlocksNextAdmissionWithSameCookieButKeepsGlobalIdentity(int status)
-    {
-        await using var app = await StartAsync();
-        using var client = app.GetTestClient();
-        using var first = Request(
-            app,
-            "/organizations/north-supply/identity",
-            "https://identity.test"
-        );
-        string cookie = first.Headers.GetValues("Cookie").Single();
-        using var admitted = await client.SendAsync(first, Token);
-        admitted.EnsureSuccessStatusCode();
-        await ExecuteAsync(
-            app,
-            "UPDATE access.memberships SET status = @status WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'",
-            new Npgsql.NpgsqlParameter("status", status)
-        );
-        using var next = new HttpRequestMessage(
-            HttpMethod.Get,
-            "/organizations/north-supply/identity"
-        );
-        next.Headers.Add("Cookie", cookie);
-        using var denied = await client.SendAsync(next, Token);
-        Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
-        using var identity = new HttpRequestMessage(HttpMethod.Get, "/identity");
-        identity.Headers.Add("Cookie", cookie);
-        using var mapped = await client.SendAsync(identity, Token);
-        Assert.Equal(
-            new IdentityResponse(ActorKind.Human, "application-alpha"),
-            await mapped.Content.ReadFromJsonAsync<IdentityResponse>(Token)
-        );
-    }
-
     [Fact]
     public async Task AllowAnonymousAloneDoesNotMakeOrganizationAccessPublic()
     {

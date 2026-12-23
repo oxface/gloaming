@@ -201,18 +201,21 @@ public sealed partial class CompositionTests
         Assert.Equal(2, (await MembershipAuditsAsync(app)).Length);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SelfSuspensionAndLastAdministratorLossAreRejected(bool anotherAdministrator)
+    [Fact]
+    public async Task SelfSuspensionAndLastAdministratorLossAreRejected()
     {
         await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app, anotherAdministrator);
-        var result = await ChangeMembershipAsync(app, true, 1, AdministratorMembership);
-        if (anotherAdministrator)
-            Assert.IsType<MembershipChangeResult.SelfSuspensionNotAllowed>(result);
-        else
-            Assert.IsType<MembershipChangeResult.LastAdministrator>(result);
+        await PrepareMembershipsAsync(app);
+        Assert.IsType<MembershipChangeResult.LastAdministrator>(
+            await ChangeMembershipAsync(app, true, 1, AdministratorMembership)
+        );
+        await ExecuteAsync(
+            app,
+            "UPDATE access.memberships SET can_administer_memberships = true WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'"
+        );
+        Assert.IsType<MembershipChangeResult.SelfSuspensionNotAllowed>(
+            await ChangeMembershipAsync(app, true, 1, AdministratorMembership)
+        );
         Assert.Empty(await MembershipAuditsAsync(app));
         Assert.Equal(1, (await StoredMembershipAsync(app, AdministratorMembership)).Status);
     }
@@ -237,66 +240,71 @@ public sealed partial class CompositionTests
         );
     }
 
-    [Theory]
-    [InlineData("ordinary")]
-    [InlineData("foreign-target")]
-    [InlineData("missing-target")]
-    public async Task UnauthorizedAndForeignTargetsHaveTheSameNonDisclosingOutcome(string scenario)
+    [Fact]
+    public async Task UnauthorizedAndForeignTargetsHaveTheSameNonDisclosingOutcome()
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
         using var client = SecureClient(app);
-        string issuer = scenario == "ordinary" ? OrdinaryIssuer : AdministratorIssuer;
-        var session = await IssueTokenAsync(app, client, issuer);
-        Guid target = scenario switch
+        foreach (
+            var (issuer, target) in new[]
+            {
+                (OrdinaryIssuer, TargetMembership),
+                (
+                    AdministratorIssuer,
+                    await MembershipIdAsync(app, "application-alpha", "wholesale-beta")
+                ),
+                (AdministratorIssuer, Guid.NewGuid()),
+            }
+        )
         {
-            "foreign-target" => await MembershipIdAsync(app, "application-alpha", "wholesale-beta"),
-            "missing-target" => Guid.NewGuid(),
-            _ => TargetMembership,
-        };
-        using var request = MembershipRequest(session, true, 1, target);
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        using var read = Request(app, MembershipPath(target), issuer);
-        using var readResponse = await client.SendAsync(read, Token);
-        Assert.Equal(HttpStatusCode.NotFound, readResponse.StatusCode);
+            var session = await IssueTokenAsync(app, client, issuer);
+            using var request = MembershipRequest(session, true, 1, target);
+            using var response = await client.SendAsync(request, Token);
+            Assert.Equal(
+                (issuer, target, HttpStatusCode.NotFound),
+                (issuer, target, response.StatusCode)
+            );
+            using var read = Request(app, MembershipPath(target), issuer);
+            using var readResponse = await client.SendAsync(read, Token);
+            Assert.Equal(
+                (issuer, target, HttpStatusCode.NotFound),
+                (issuer, target, readResponse.StatusCode)
+            );
+        }
+
         Assert.Equal(1, (await StoredMembershipAsync(app)).Status);
         Assert.Empty(await MembershipAuditsAsync(app));
     }
 
-    [Theory]
-    [InlineData("csrf")]
-    [InlineData("anonymous")]
-    [InlineData("revision-zero")]
-    [InlineData("revision-overflow")]
-    [InlineData("empty-id")]
-    public async Task InvalidAdministrativeHttpRequestsLeaveNoEffects(string scenario)
+    [Fact]
+    public async Task InvalidAdministrativeHttpRequestsLeaveNoEffects()
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
         using var client = SecureClient(app);
         var session = await IssueTokenAsync(app, client, AdministratorIssuer);
-        long revision = scenario switch
+        foreach (
+            var (revision, target, omitted, status) in new (long, Guid, string?, HttpStatusCode)[]
+            {
+                (1, TargetMembership, "X-CSRF-TOKEN", HttpStatusCode.BadRequest),
+                (1, TargetMembership, "Cookie", HttpStatusCode.Unauthorized),
+                (0, TargetMembership, null, HttpStatusCode.BadRequest),
+                (long.MaxValue, TargetMembership, null, HttpStatusCode.BadRequest),
+                (1, Guid.Empty, null, HttpStatusCode.BadRequest),
+            }
+        )
         {
-            "revision-zero" => 0,
-            "revision-overflow" => long.MaxValue,
-            _ => 1,
-        };
-        using var request = MembershipRequest(
-            session,
-            true,
-            revision,
-            scenario == "empty-id" ? Guid.Empty : TargetMembership
-        );
-        if (scenario == "csrf")
-            request.Headers.Remove("X-CSRF-TOKEN");
-        if (scenario == "anonymous")
-            request.Headers.Remove("Cookie");
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(
-            scenario == "anonymous" ? HttpStatusCode.Unauthorized : HttpStatusCode.BadRequest,
-            response.StatusCode
-        );
+            using var request = MembershipRequest(session, true, revision, target);
+            if (omitted is not null)
+                request.Headers.Remove(omitted);
+            using var response = await client.SendAsync(request, Token);
+            Assert.Equal(
+                (revision, target, omitted, status),
+                (revision, target, omitted, response.StatusCode)
+            );
+        }
+
         Assert.Equal(1, (await StoredMembershipAsync(app)).Revision);
         Assert.Empty(await MembershipAuditsAsync(app));
     }

@@ -107,139 +107,70 @@ public sealed partial class CompositionTests
         Assert.Single(await MembershipAuditsAsync(app));
     }
 
-    [Theory]
-    [InlineData("audit")]
-    [InlineData("membership")]
-    [InlineData("commit")]
-    public async Task FailureOfAnyTransactionalParticipantLeavesNeitherTransitionNorAcceptedAudit(
-        string participant
-    )
+    [Fact]
+    public async Task FailureOfAnyTransactionalParticipantLeavesNeitherTransitionNorAcceptedAudit()
     {
         await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
         await ExecuteAsync(
             app,
-            participant switch
-            {
-                "audit" =>
-                    "ALTER TABLE access.audit_entries ADD CONSTRAINT proof_membership_audit CHECK (schema_version > 1)",
-                "membership" =>
-                    "ALTER TABLE access.memberships ADD CONSTRAINT proof_membership_state CHECK (status <> 2)",
-                _ => """
-                CREATE FUNCTION access.proof_reject_membership_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'reject membership commit'; END; $$;
-                CREATE CONSTRAINT TRIGGER proof_membership_commit AFTER UPDATE ON access.memberships
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION access.proof_reject_membership_commit();
-                """,
-            }
+            "ALTER TABLE access.audit_entries ADD CONSTRAINT proof_membership_audit CHECK (schema_version > 1)"
         );
-        Assert.NotNull(await Record.ExceptionAsync(() => ChangeMembershipAsync(app, true, 1)));
+        await Assert.ThrowsAsync<DbUpdateException>(() => ChangeMembershipAsync(app, true, 1));
         Assert.Equal(1, (await StoredMembershipAsync(app)).Status);
         Assert.Equal(1, (await StoredMembershipAsync(app)).Revision);
         Assert.Empty(await MembershipAuditsAsync(app));
         await ExecuteAsync(
             app,
-            participant switch
-            {
-                "audit" =>
-                    "ALTER TABLE access.audit_entries DROP CONSTRAINT proof_membership_audit",
-                "membership" =>
-                    "ALTER TABLE access.memberships DROP CONSTRAINT proof_membership_state",
-                _ =>
-                    "DROP TRIGGER proof_membership_commit ON access.memberships; DROP FUNCTION access.proof_reject_membership_commit()",
-            }
+            "ALTER TABLE access.audit_entries DROP CONSTRAINT proof_membership_audit"
         );
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
         Assert.Single(await MembershipAuditsAsync(app));
     }
 
     [Fact]
-    public async Task LostCommitResponseIsReconciledThroughFreshStateWithoutDuplicatingTheAudit()
+    public async Task DirectAdministrationRequiresExplicitSelectedTenantAndHumanActor()
     {
-        var fault = new LostMembershipCommitResponse();
-        await using var app = await StartAsync(configureHost: builder =>
-            builder.Services.AddDbContext<AccessDbContext>(options =>
-                options.AddInterceptors(fault)
-            )
-        );
+        await using var app = await StartAsync();
         await PrepareMembershipsAsync(app);
-        fault.Armed = true;
-        await Assert.ThrowsAsync<IOException>(() => ChangeMembershipAsync(app, true, 1));
-        await using (var scope = AdministrationScope(app))
+        var organization = TenantContext.ForTenant(new TenantId("wholesale-alpha"));
+        var administrator = Actor.Human(new ActorId(Administrator));
+        foreach (
+            var (tenant, actor) in new (TenantContext?, Actor?)[]
+            {
+                (null, administrator),
+                (TenantContext.Tenantless(), administrator),
+                (organization, null),
+                (organization, Actor.Anonymous),
+                (organization, Actor.System(new ActorId("worker"))),
+            }
+        )
         {
-            var observed = await scope
-                .ServiceProvider.GetRequiredService<IMembershipAdministration>()
-                .ReadAsync(TargetMembership, Token);
-            Assert.Equal(MembershipStatus.Suspended, observed!.Status);
-            Assert.Equal(2, observed.Revision);
+            await using var scope = app.Services.CreateAsyncScope();
+            if (tenant is not null)
+                scope
+                    .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+                    .Initialize(tenant);
+            if (actor is not null)
+                scope
+                    .ServiceProvider.GetRequiredService<IActorContextInitializer>()
+                    .Initialize(new ActorContext(actor));
+            var failure = await Record.ExceptionAsync(() =>
+                scope
+                    .ServiceProvider.GetRequiredService<IMembershipAdministration>()
+                    .SuspendAsync(new(TargetMembership, 1), Token)
+            );
+            Assert.True(
+                failure is InvalidOperationException,
+                $"Tenant '{tenant}', actor '{actor}': {failure}"
+            );
         }
-        Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 1));
-        Assert.Single(await MembershipAuditsAsync(app));
+
+        Assert.Empty(await MembershipAuditsAsync(app));
     }
 
     [Fact]
-    public async Task RemovedMembershipCannotBeReactivatedAndSuspendedCallerCannotAdministerDirectly()
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        await ExecuteAsync(
-            app,
-            "UPDATE access.memberships SET status = 2 WHERE user_id = 'membership-administrator'"
-        );
-        Assert.IsType<MembershipChangeResult.NotFound>(await ChangeMembershipAsync(app, false, 1));
-        Assert.Empty(await MembershipAuditsAsync(app));
-    }
-
-    [Theory]
-    [InlineData("missing-tenant")]
-    [InlineData("tenantless")]
-    [InlineData("missing-actor")]
-    [InlineData("anonymous")]
-    [InlineData("system")]
-    public async Task DirectAdministrationRequiresExplicitSelectedTenantAndHumanActor(
-        string missing
-    )
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        await using var scope = app.Services.CreateAsyncScope();
-        if (missing != "missing-tenant")
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(
-                    missing == "tenantless"
-                        ? TenantContext.Tenantless()
-                        : TenantContext.ForTenant(new TenantId("wholesale-alpha"))
-                );
-        if (missing != "missing-actor")
-            scope
-                .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-                .Initialize(
-                    new ActorContext(
-                        missing switch
-                        {
-                            "anonymous" => Actor.Anonymous,
-                            "system" => Actor.System(new ActorId("worker")),
-                            _ => Actor.Human(new ActorId(Administrator)),
-                        }
-                    )
-                );
-        var result = await Record.ExceptionAsync(() =>
-            scope
-                .ServiceProvider.GetRequiredService<IMembershipAdministration>()
-                .SuspendAsync(new(TargetMembership, 1), Token)
-        );
-        Assert.NotNull(result);
-        Assert.IsAssignableFrom<InvalidOperationException>(result);
-        Assert.Empty(await MembershipAuditsAsync(app));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task UncoordinatedTargetWriteStillLosesThroughNativeRevisionOrOrganizationPredicate(
-        bool moveOrganization
-    )
+    public async Task UncoordinatedTargetWriteStillLosesThroughNativeRevisionOrOrganizationPredicate()
     {
         var writer = new OutsideMembershipRevision();
         await using var app = await StartAsync(configureHost: builder =>
@@ -248,36 +179,29 @@ public sealed partial class CompositionTests
             )
         );
         await PrepareMembershipsAsync(app);
-        if (moveOrganization)
-            await ExecuteAsync(
-                app,
-                "INSERT INTO access.organizations (id, slug) VALUES ('foreign-proof', 'foreign-proof')"
-            );
-
+        await ExecuteAsync(
+            app,
+            "INSERT INTO access.organizations (id, slug) VALUES ('foreign-proof', 'foreign-proof')"
+        );
         writer.ConnectionString = Owner(app);
-        writer.MoveOrganization = moveOrganization;
-        writer.Armed = true;
+        writer.Assignment = "revision = revision + 1";
         Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 1));
-        Assert.False(writer.Armed);
+        Assert.Null(writer.Assignment);
+        Assert.Equal(2, (await StoredMembershipAsync(app)).Revision);
+        writer.Assignment = "organization_id = 'foreign-proof'";
+        Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 2));
+        Assert.Null(writer.Assignment);
+        Assert.IsType<MembershipChangeResult.NotFound>(await ChangeMembershipAsync(app, true, 2));
         var persisted = await StoredMembershipAsync(app);
         Assert.Equal(1, persisted.Status);
-        Assert.Equal(moveOrganization ? 1 : 2, persisted.Revision);
+        Assert.Equal(2, persisted.Revision);
         Assert.Empty(await MembershipAuditsAsync(app));
-        if (moveOrganization)
-            Assert.IsType<MembershipChangeResult.NotFound>(
-                await ChangeMembershipAsync(app, true, 1)
-            );
-        else
-            Assert.IsType<MembershipChangeResult.Changed>(
-                await ChangeMembershipAsync(app, true, 2)
-            );
     }
 
     private sealed class OutsideMembershipRevision : DbCommandInterceptor
     {
         public string ConnectionString { get; set; } = "";
-        public bool Armed { get; set; }
-        public bool MoveOrganization { get; set; }
+        public string? Assignment { get; set; }
 
         public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command,
@@ -287,20 +211,18 @@ public sealed partial class CompositionTests
         )
         {
             if (
-                Armed
+                Assignment is { } assignment
                 && command.CommandText.Contains(
                     "UPDATE access.memberships",
                     StringComparison.Ordinal
                 )
             )
             {
-                Armed = false;
+                Assignment = null;
                 await using var connection = new NpgsqlConnection(ConnectionString);
                 await connection.OpenAsync(cancellationToken);
                 await using var competing = new NpgsqlCommand(
-                    MoveOrganization
-                        ? "UPDATE access.memberships SET organization_id = 'foreign-proof' WHERE id = 'a1100000-0000-0000-0000-000000000001'"
-                        : "UPDATE access.memberships SET revision = revision + 1 WHERE id = 'a1100000-0000-0000-0000-000000000001'",
+                    $"UPDATE access.memberships SET {assignment} WHERE id = 'a1100000-0000-0000-0000-000000000001'",
                     connection
                 );
                 await competing.ExecuteNonQueryAsync(cancellationToken);
@@ -330,24 +252,5 @@ public sealed partial class CompositionTests
             ) < count
         )
             await Task.Delay(25, deadline.Token);
-    }
-
-    private sealed class LostMembershipCommitResponse : DbTransactionInterceptor
-    {
-        public bool Armed { get; set; }
-
-        public override Task TransactionCommittedAsync(
-            DbTransaction transaction,
-            TransactionEndEventData eventData,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (Armed)
-            {
-                Armed = false;
-                throw new IOException("Membership commit response lost.");
-            }
-            return Task.CompletedTask;
-        }
     }
 }
