@@ -59,6 +59,46 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
         await AssertCounterAsync(connection, 2, 17);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SecondLoad_OfAStreamTheContextAppendedTo_IsRejected(bool saved)
+    {
+        string connection = await SeedAsync();
+        await using var database = Database(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new AmountStore(database, new CounterClock());
+        await StageAsync(store);
+        if (saved)
+            await database.SaveChangesAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
+        );
+    }
+
+    // The aggregate moves on to the version it saved and the header is no longer tracked, so only
+    // the store's record of its first append is left to refuse the second.
+    [Fact]
+    public async Task SecondAppend_AfterOneLoad_IsRejected()
+    {
+        string connection = await SeedAsync();
+        await using var database = Database(connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new AmountStore(database, new CounterClock());
+        var aggregate = await StageAsync(store);
+        await database.SaveChangesAsync(Token);
+        database.ChangeTracker.Clear();
+        aggregate.ExpectedVersion = aggregate.Version;
+        aggregate.Version++;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.AppendAsync(aggregate, Token)
+        );
+
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
     // A version 7 id cannot carry a time before the Unix epoch, so a new stream whose recorded
     // time would be earlier fails before anything is tracked.
     [Fact]
@@ -94,6 +134,18 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
         Assert.Throws<InvalidOperationException>(() =>
             new AmountStore(database, new CounterClock())
         );
+    }
+
+    // Loads the seeded counter and appends one fact to it.
+    private static async Task<AggregateProposal> StageAsync(AmountStore store)
+    {
+        var aggregate = (
+            await store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
+        )!;
+        aggregate.Facts = [new(1)];
+        aggregate.Version++;
+        await store.AppendAsync(aggregate, Token);
+        return aggregate;
     }
 
     private sealed class TokenlessContext(
