@@ -64,7 +64,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
             .PublishAsync(message, Token);
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 Token
@@ -114,7 +114,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 Token
@@ -157,7 +157,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, (await proof.StockAsync(first, Token)).Reserved);
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.stock_reservations",
                 Token
@@ -175,7 +175,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         Guid first = await proof.SeedAsync(Token),
             second = await proof.SeedAsync(Token);
         await proof.StartAsync(LocalWorkflowProof.Request(first, second), Token);
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Inventory,
             """
             CREATE FUNCTION public.reject_intake() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -193,7 +193,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 Token
@@ -201,25 +201,27 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Sales,
                 "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NULL",
                 Token
             )
         );
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Inventory,
             "DROP TRIGGER reject_intake ON inventory.inbox_messages",
             Token
         );
-        await LocalWorkflowProof.EventuallyAsync(
-            async () =>
-                await proof.DispatchAsync<SalesDbContext>(Token) == OutboxDispatchResult.Published,
+        await Wait.EventuallyAsync(
+            async waiting =>
+                await proof.DispatchAsync<SalesDbContext>(waiting)
+                == OutboxDispatchResult.Published,
+            TimeSpan.FromSeconds(30),
             Token
         );
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 Token
@@ -255,7 +257,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 Token
@@ -290,17 +292,18 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         await workers.StartAsync(token);
         try
         {
-            await LocalWorkflowProof.EventuallyAsync(
-                async () =>
+            await Wait.EventuallyAsync(
+                async waiting =>
                 {
                     var statuses = new[]
                     {
-                        (await proof.ReadAsync(one.OrderId, token)).Status,
-                        (await proof.ReadAsync(two.OrderId, token)).Status,
+                        (await proof.ReadAsync(one.OrderId, waiting)).Status,
+                        (await proof.ReadAsync(two.OrderId, waiting)).Status,
                     };
                     return statuses.Contains(StockReservationOrderStatus.Reserved)
                         && statuses.Contains(StockReservationOrderStatus.Declined);
                 },
+                TimeSpan.FromSeconds(30),
                 token
             );
         }

@@ -110,7 +110,7 @@ public sealed partial class AppendTests
     public async Task IssueCannotDecideFromADamagedRequiredView(string damage)
     {
         string connection = await SeedAsync();
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             damage switch
             {
@@ -118,7 +118,8 @@ public sealed partial class AppendTests
                 "behind" => "UPDATE inventory.stock_position_current SET version = 2",
                 _ =>
                     "UPDATE inventory.stock_position_current SET recorded_at = recorded_at - interval '1 second'",
-            }
+            },
+            Token
         );
         await using var provider = Provider(connection);
         await using var write = Scope(provider, Alpha);

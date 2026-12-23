@@ -288,7 +288,7 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
             await sales.SaveChangesAsync(Token);
         }
 
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             owner,
             """
             INSERT INTO inventory.stock_availability (id, organization_key, sku, available_quantity) VALUES
@@ -306,7 +306,8 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
                 (gen_random_uuid(), 'wholesale-alpha', 'application-alpha', 1),
                 (gen_random_uuid(), 'wholesale-beta', 'application-alpha', 1),
                 (gen_random_uuid(), 'wholesale-beta', 'application-beta', 1);
-            """
+            """,
+            Token
         );
     }
 
@@ -404,18 +405,5 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         WebApplication app,
         string sql,
         params NpgsqlParameter[] parameters
-    ) => ExecuteAsync(Owner(app), sql, parameters);
-
-    private static async Task ExecuteAsync(
-        string owner,
-        string sql,
-        params NpgsqlParameter[] parameters
-    )
-    {
-        await using var connection = new NpgsqlConnection(owner);
-        await connection.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        command.Parameters.AddRange(parameters);
-        await command.ExecuteNonQueryAsync(Token);
-    }
+    ) => Sql.ExecuteAsync(Owner(app), sql, Token, parameters);
 }

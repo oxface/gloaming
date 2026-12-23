@@ -210,35 +210,5 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
             message.TraceState
         );
 
-    internal static async Task SqlAsync(
-        string connectionString,
-        string sql,
-        CancellationToken token
-    )
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(token);
-    }
-
-    internal static async Task<long> CountAsync(
-        string connectionString,
-        string sql,
-        CancellationToken token
-    )
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (long)(await command.ExecuteScalarAsync(token))!;
-    }
-
-    internal static async Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken token)
-    {
-        while (!await condition())
-            await Task.Delay(50, token);
-    }
-
     public ValueTask DisposeAsync() => services.DisposeAsync();
 }

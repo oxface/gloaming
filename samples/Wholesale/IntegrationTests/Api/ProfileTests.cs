@@ -398,7 +398,12 @@ public sealed partial class CompositionTests
         try
         {
             if (concurrent)
-                await WaitForBlockedUpdatesAsync(app, "customer_profiles", 2);
+                await Wait.UntilBlockedAsync(
+                    Owner(app),
+                    2,
+                    Token,
+                    statement: "%UPDATE sales.customer_profiles%"
+                );
         }
         finally
         {

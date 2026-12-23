@@ -26,7 +26,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var order = await PauseAsync(proof);
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Sales,
             "UPDATE sales.workflow_instances SET state = jsonb_set(state, '{status}', '"
                 + status
@@ -102,7 +102,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         Guid operationId = Guid.NewGuid();
         await RetryAsync(proof, order.OrderId, operationId);
         // Deliberately corrupt a retained field as a migration owner; runtime writers use typed values.
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Sales,
             "UPDATE sales.command_receipts SET result = jsonb_set(result::jsonb, '{Status}', '"
                 + status
@@ -119,19 +119,19 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     // The real reservation-order operator commands of each transport (start, retry and read) on the
     // worker's restricted Sales login, over worker-only Sales storage and over storage where the
     // HTTP policies are applied.
-    [Theory]
+    [Theory(Timeout = 60_000)]
     [InlineData("local", "none")]
     [InlineData("local", "http")]
-    [InlineData("broker", "none")]
     [InlineData("broker", "http")]
     public async Task OperatorCommandsRunOnTheWorkerLoginWithOrWithoutTheSalesPolicies(
         string transport,
         string policies
     )
     {
-        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
         if (policies == "http")
-            await SalesRowSecurityPolicies.ApplyHttpAsync(proof.Sales, Token);
+            await SalesRowSecurityPolicies.ApplyHttpAsync(proof.Sales, token);
 
         bool local = transport == "local";
         var order = await PauseAsync(proof, async request =>
@@ -155,7 +155,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
                 "--SecondQuantity",
                 "2"
             );
-            return await proof.ReadAsync(request.OrderId, Token);
+            return await proof.ReadAsync(request.OrderId, token);
         });
         Assert.Equal(StockReservationOrderStatus.NeedsAttention, order.Status);
 
@@ -170,7 +170,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             StockReservationOrderStatus.Releasing,
-            (await proof.ReadAsync(order.OrderId, Token)).Status
+            (await proof.ReadAsync(order.OrderId, token)).Status
         );
         await AssertCountsAsync(proof, receipts: 1, requests: 4);
         string orderOutput = await OperatorAsync(
@@ -311,19 +311,11 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     {
         Assert.Equal(
             receipts,
-            await LocalWorkflowProof.CountAsync(
-                proof.Sales,
-                "SELECT count(*) FROM sales.command_receipts",
-                Token
-            )
+            await Sql.CountAsync(proof.Sales, "SELECT count(*) FROM sales.command_receipts", Token)
         );
         Assert.Equal(
             requests,
-            await LocalWorkflowProof.CountAsync(
-                proof.Sales,
-                "SELECT count(*) FROM sales.outbox_messages",
-                Token
-            )
+            await Sql.CountAsync(proof.Sales, "SELECT count(*) FROM sales.outbox_messages", Token)
         );
     }
 

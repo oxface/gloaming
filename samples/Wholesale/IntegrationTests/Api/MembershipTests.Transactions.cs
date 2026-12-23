@@ -43,7 +43,12 @@ public sealed partial class CompositionTests
         Task<MembershipChangeResult> second = ChangeMembershipAsync(app, !opposing, 1);
         try
         {
-            await WaitForMembershipLocksAsync(app, 2);
+            await Wait.UntilBlockedAsync(
+                Owner(app),
+                2,
+                Token,
+                statement: "%access.organizations%FOR UPDATE%"
+            );
         }
         finally
         {
@@ -89,7 +94,12 @@ public sealed partial class CompositionTests
         );
         try
         {
-            await WaitForMembershipLocksAsync(app, 2);
+            await Wait.UntilBlockedAsync(
+                Owner(app),
+                2,
+                Token,
+                statement: "%access.organizations%FOR UPDATE%"
+            );
         }
         finally
         {
@@ -229,28 +239,5 @@ public sealed partial class CompositionTests
             }
             return result;
         }
-    }
-
-    private static async Task WaitForMembershipLocksAsync(WebApplication app, int count)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        await using var observer = new NpgsqlConnection(Owner(app));
-        await observer.OpenAsync(deadline.Token);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-              AND pid <> pg_backend_pid() AND state = 'active' AND wait_event_type = 'Lock'
-              AND query LIKE '%access.organizations%' AND query LIKE '%FOR UPDATE%'
-            """,
-            observer
-        );
-        while (
-            Convert.ToInt64(
-                await command.ExecuteScalarAsync(deadline.Token),
-                System.Globalization.CultureInfo.InvariantCulture
-            ) < count
-        )
-            await Task.Delay(25, deadline.Token);
     }
 }

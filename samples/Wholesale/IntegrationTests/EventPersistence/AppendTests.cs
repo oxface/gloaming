@@ -133,9 +133,10 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     {
         string connection = await SeedAsync();
         // Every new event claims a stored position.
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            $"CREATE FUNCTION {Schema}.test_fault() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.stream_version := 3; RETURN NEW; END'; CREATE TRIGGER test_fault BEFORE INSERT ON {Schema}.events FOR EACH ROW EXECUTE FUNCTION {Schema}.test_fault()"
+            $"CREATE FUNCTION {Schema}.test_fault() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.stream_version := 3; RETURN NEW; END'; CREATE TRIGGER test_fault BEFORE INSERT ON {Schema}.events FOR EACH ROW EXECUTE FUNCTION {Schema}.test_fault()",
+            Token
         );
         await using var provider = Provider(connection);
         await using (var write = Scope(provider, Alpha))
@@ -156,9 +157,10 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
 
         await AssertReadAsync(provider, (3, 5m));
         Assert.Equal(3, await EventCountAsync(connection));
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            $"DROP TRIGGER test_fault ON {Schema}.events; DROP FUNCTION {Schema}.test_fault()"
+            $"DROP TRIGGER test_fault ON {Schema}.events; DROP FUNCTION {Schema}.test_fault()",
+            Token
         );
         await using var fresh = Scope(provider, Alpha);
         var freshDatabase = Context(fresh);
@@ -175,7 +177,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     public async Task InlineCommandsDoNotCertifyHistoryThatOnlyLiveReadsInspect()
     {
         string connection = await SeedAsync();
-        await ExecuteAsync(connection, $"DELETE FROM {Schema}.events WHERE stream_version = 2");
+        await Sql.ExecuteAsync(
+            connection,
+            $"DELETE FROM {Schema}.events WHERE stream_version = 2",
+            Token
+        );
         await using var provider = Provider(connection);
         await using (var write = Scope(provider, Alpha))
         {
@@ -346,25 +352,13 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Assert.Equal(expected, await CurrentAsync(read, streamId));
     }
 
-    private static async Task ExecuteAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
-    }
-
-    private static async Task<long> EventCountAsync(string connection)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
+    private static Task<long> EventCountAsync(string connection) =>
+        Sql.CountAsync(
+            connection,
             $"SELECT count(*) FROM {Schema}.events WHERE organization_key = @owner",
-            database
+            Token,
+            new NpgsqlParameter("owner", Alpha)
         );
-        command.Parameters.AddWithValue("owner", Alpha);
-        return (long)(await command.ExecuteScalarAsync(Token))!;
-    }
 
     private static Task FaultAsync(string connection, string fault)
     {
@@ -379,6 +373,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                 $"ALTER TABLE {schema}.events ADD CONSTRAINT test_event_fault CHECK (stream_version <> 5)",
             _ => throw new ArgumentOutOfRangeException(nameof(fault)),
         };
-        return ExecuteAsync(connection, statement);
+        return Sql.ExecuteAsync(connection, statement, Token);
     }
 }

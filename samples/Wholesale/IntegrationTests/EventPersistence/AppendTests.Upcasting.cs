@@ -57,11 +57,16 @@ public sealed partial class AppendTests
         }
 
         if (damage == "missing")
-            await ExecuteAsync(connection, "DELETE FROM inventory.stock_position_current");
-        if (damage == "corrupt")
-            await ExecuteAsync(
+            await Sql.ExecuteAsync(
                 connection,
-                "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+                "DELETE FROM inventory.stock_position_current",
+                Token
+            );
+        if (damage == "corrupt")
+            await Sql.ExecuteAsync(
+                connection,
+                "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+                Token
             );
         await using (var repair = Scope(provider, Alpha))
         {
@@ -120,9 +125,10 @@ public sealed partial class AppendTests
         string connection = await SeedMixedSchemasAsync();
         string originalFacts = await StoredFactsAsync(connection);
         await ReplaceOldPayloadAsync(connection, invalid);
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            Token
         );
         string damagedFacts = await StoredFactsAsync(connection);
         string damagedState = await StoredAggregateAsync(connection);
@@ -164,16 +170,18 @@ public sealed partial class AppendTests
     )
     {
         string connection = await SeedMixedSchemasAsync();
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            Token
         );
         string facts = await StoredFactsAsync(connection);
         string damagedState = await StoredAggregateAsync(connection);
         if (failSave)
-            await ExecuteAsync(
+            await Sql.ExecuteAsync(
                 connection,
-                "ALTER TABLE inventory.stock_position_current ADD CONSTRAINT upcast_repair_fault CHECK (state = '[]'::jsonb) NOT VALID"
+                "ALTER TABLE inventory.stock_position_current ADD CONSTRAINT upcast_repair_fault CHECK (state = '[]'::jsonb) NOT VALID",
+                Token
             );
         await using var provider = RebuildProvider(connection);
         await using (var repair = Scope(provider, Alpha))
@@ -190,9 +198,10 @@ public sealed partial class AppendTests
         Assert.Equal(facts, await StoredFactsAsync(connection));
         Assert.Equal(damagedState, await StoredAggregateAsync(connection));
         if (failSave)
-            await ExecuteAsync(
+            await Sql.ExecuteAsync(
                 connection,
-                "ALTER TABLE inventory.stock_position_current DROP CONSTRAINT upcast_repair_fault"
+                "ALTER TABLE inventory.stock_position_current DROP CONSTRAINT upcast_repair_fault",
+                Token
             );
         await RepairMixedAsync(provider);
         await AssertReadAsync(provider, (4, 15m));
@@ -248,24 +257,18 @@ public sealed partial class AppendTests
     }
 
     private static Task<string> StoredFactsAsync(string connection) =>
-        StoredJsonAsync(
+        Sql.ScalarAsync<string>(
             connection,
-            "SELECT jsonb_agg(to_jsonb(e) ORDER BY stream_version)::text FROM inventory.events AS e"
+            "SELECT jsonb_agg(to_jsonb(e) ORDER BY stream_version)::text FROM inventory.events AS e",
+            Token
         );
 
     private static Task<string> StoredAggregateAsync(string connection) =>
-        StoredJsonAsync(
+        Sql.ScalarAsync<string>(
             connection,
-            "SELECT jsonb_build_object('stream', to_jsonb(s), 'state', to_jsonb(a))::text FROM inventory.event_streams AS s JOIN inventory.stock_position_current AS a ON a.organization_key = s.organization_key AND a.stream_id = s.id"
+            "SELECT jsonb_build_object('stream', to_jsonb(s), 'state', to_jsonb(a))::text FROM inventory.event_streams AS s JOIN inventory.stock_position_current AS a ON a.organization_key = s.organization_key AND a.stream_id = s.id",
+            Token
         );
-
-    private static async Task<string> StoredJsonAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        return (string)(await command.ExecuteScalarAsync(Token))!;
-    }
 
     private static async Task ReplaceOldPayloadAsync(string connection, string json)
     {

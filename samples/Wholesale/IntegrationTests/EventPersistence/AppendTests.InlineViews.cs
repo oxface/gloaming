@@ -19,14 +19,15 @@ public sealed partial class AppendTests
         string connection = await SeedAsync();
         string schema = Schema;
         string role = "inline_writer_" + Guid.NewGuid().ToString("N");
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             $"""
             CREATE ROLE {role} LOGIN PASSWORD 'test-only-inline';
             GRANT USAGE ON SCHEMA {schema} TO {role};
             GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA {schema} TO {role};
             REVOKE SELECT ON {schema}.events FROM {role};
-            """
+            """,
+            Token
         );
         var restricted = new NpgsqlConnectionStringBuilder(connection)
         {
@@ -68,7 +69,7 @@ public sealed partial class AppendTests
         string connection = await SeedAsync();
         string table = CurrentTable;
         string target = $"{Schema}.{table}";
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             damage switch
             {
@@ -77,7 +78,8 @@ public sealed partial class AppendTests
                 "timestamp" =>
                     $"UPDATE {target} SET recorded_at = recorded_at - interval '1 second'",
                 _ => throw new ArgumentOutOfRangeException(nameof(damage)),
-            }
+            },
+            Token
         );
         await using var provider = Provider(connection);
         await using (var write = Scope(provider, Alpha))

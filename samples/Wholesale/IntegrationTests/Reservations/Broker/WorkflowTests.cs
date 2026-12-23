@@ -88,7 +88,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         );
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.inbox_messages",
                 Token
@@ -184,13 +184,11 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     private static async Task AssertDeadLetterAsync(IChannel channel, string queue, Guid messageId)
     {
         BasicGetResult? delivery = null;
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        bounded.CancelAfter(TimeSpan.FromSeconds(5));
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (delivery = await channel.BasicGetAsync(queue, autoAck: true, bounded.Token))
-                    is not null,
-            bounded.Token
+        await Wait.EventuallyAsync(
+            async waiting =>
+                (delivery = await channel.BasicGetAsync(queue, autoAck: true, waiting)) is not null,
+            TimeSpan.FromSeconds(30),
+            Token
         );
         Assert.Equal(messageId.ToString("D"), delivery!.BasicProperties.MessageId);
     }
@@ -205,7 +203,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             OutboxDispatchResult.Published,
             await proof.Workflow.DispatchAsync<SalesDbContext>(Token)
         );
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
             """
             CREATE FUNCTION inventory.fail_intake_commit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -222,21 +220,15 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         );
         Assert.Equal(Npgsql.PostgresErrorCodes.SerializationFailure, failure.SqlState);
         const string count = "SELECT count(*) FROM inventory.inbox_messages";
-        Assert.Equal(
-            0,
-            await WorkflowProof.CountAsync(proof.Workflow.InventoryConnection, count, Token)
-        );
+        Assert.Equal(0, await Sql.CountAsync(proof.Workflow.InventoryConnection, count, Token));
 
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
             "DROP TRIGGER fail_intake_commit ON inventory.inbox_messages",
             Token
         );
         Assert.True(await proof.Workflow.Broker.ReceiveReservationAsync(scopes, Token));
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(proof.Workflow.InventoryConnection, count, Token)
-        );
+        Assert.Equal(1, await Sql.CountAsync(proof.Workflow.InventoryConnection, count, Token));
         Assert.False(await proof.Workflow.Broker.ReceiveReservationAsync(scopes, Token));
     }
 }

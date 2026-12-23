@@ -60,7 +60,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
 
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.InventoryConnection,
                 "SELECT count(*) FROM inventory.event_streams",
                 token
@@ -94,11 +94,12 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             "--role",
             "run"
         );
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (await reservations.ReadAsync(order.OrderId, token))!.Status
+        await Wait.EventuallyAsync(
+            async waiting =>
+                (await reservations.ReadAsync(order.OrderId, waiting))!.Status
                     is StockReservationOrderStatus.Compensated
                         or StockReservationOrderStatus.Declined,
+            TimeSpan.FromSeconds(60),
             token
         );
         await worker.StopAsync(token);
@@ -138,7 +139,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         Assert.NotEqual(0, await child.WaitForExitAsync(token));
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.InventoryConnection,
                 "SELECT count(*) FROM inventory.event_streams",
                 token
@@ -146,7 +147,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         );
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.SalesConnection,
                 "SELECT count(*) FROM sales.workflow_instances",
                 token
@@ -188,24 +189,26 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             ),
             token
         );
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                (await reservations.ReadAsync(started.OrderId, token))!.Status
+        await Wait.EventuallyAsync(
+            async waiting =>
+                (await reservations.ReadAsync(started.OrderId, waiting))!.Status
                 == StockReservationOrderStatus.Declined,
+            TimeSpan.FromSeconds(30),
             token
         );
 
         // No shutdown bound is promised, so the stop waits on the test's own deadline.
         await worker.StopAsync(token);
         const string count = "SELECT count(*) FROM inventory.inbox_messages";
-        Assert.Equal(0, await WorkflowProof.CountAsync(proof.InventoryConnection, count, token));
+        Assert.Equal(0, await Sql.CountAsync(proof.InventoryConnection, count, token));
         await barrier.ReleaseAsync(token);
 
         var scopes = proof.Services.GetRequiredService<IServiceScopeFactory>();
-        await WorkflowProof.EventuallyAsync(
-            () => proof.Broker.ReceiveReservationAsync(scopes, token),
+        await Wait.EventuallyAsync(
+            waiting => proof.Broker.ReceiveReservationAsync(scopes, waiting),
+            TimeSpan.FromSeconds(30),
             token
         );
-        Assert.Equal(1, await WorkflowProof.CountAsync(proof.InventoryConnection, count, token));
+        Assert.Equal(1, await Sql.CountAsync(proof.InventoryConnection, count, token));
     }
 }

@@ -117,7 +117,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.outbox_messages",
                 Token
@@ -125,7 +125,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.workflow_instances, LATERAL jsonb_array_elements(operations) attempt WHERE attempt->>'requestName' = 'inventory.release-reservation'",
                 Token
@@ -149,7 +149,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.outbox_messages",
                 Token
@@ -186,7 +186,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         Assert.Equal(4, (await proof.ReadAsync(order.OrderId, Token))!.Version);
         Assert.Equal(
             3,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.outbox_messages",
                 Token
@@ -318,7 +318,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
 
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
                 Token
@@ -374,7 +374,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         await proof.RetryAsync(order.OrderId, Token);
         // Keep the real first-attempt outcome out of this deliberately simulated policy case.
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
             "DELETE FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
             Token
@@ -446,7 +446,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.outbox_messages",
                 Token
@@ -454,7 +454,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NULL",
                 Token

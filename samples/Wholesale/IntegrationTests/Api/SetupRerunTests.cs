@@ -18,12 +18,13 @@ public sealed partial class CompositionTests
             Username = name,
             Password = "disposable-setup-owner",
         };
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             logins.Owner,
             $"""
             CREATE ROLE {name} LOGIN CREATEROLE PASSWORD 'disposable-setup-owner';
             ALTER DATABASE "{owner.Database}" OWNER TO {name};
-            """
+            """,
+            Token
         );
         var environment = DemoSetupEnvironment(
             logins with
@@ -34,9 +35,10 @@ public sealed partial class CompositionTests
         );
 
         await RunDemoSetupAsync(environment);
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             logins.Owner,
-            "UPDATE sales.customer_profiles SET display_name = 'Edited Customer' WHERE organization_key = 'wholesale-alpha'"
+            "UPDATE sales.customer_profiles SET display_name = 'Edited Customer' WHERE organization_key = 'wholesale-alpha'",
+            Token
         );
         await RunDemoSetupAsync(environment);
 

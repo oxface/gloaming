@@ -191,32 +191,6 @@ internal sealed class WorkflowProof(
         return await scope.ServiceProvider.DispatchNextAsync<TDatabase>(token);
     }
 
-    internal static async Task SqlAsync(string database, string sql, CancellationToken token)
-    {
-        await using var connection = new NpgsqlConnection(database);
-        await connection.OpenAsync(token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(token);
-    }
-
-    internal static async Task<long> CountAsync(
-        string database,
-        string sql,
-        CancellationToken token
-    )
-    {
-        await using var connection = new NpgsqlConnection(database);
-        await connection.OpenAsync(token);
-        await using var command = new NpgsqlCommand(sql, connection);
-        return (long)(await command.ExecuteScalarAsync(token))!;
-    }
-
-    internal static async Task EventuallyAsync(Func<Task<bool>> condition, CancellationToken token)
-    {
-        while (!await condition())
-            await Task.Delay(50, token);
-    }
-
     internal async Task DeleteQueuesAsync(CancellationToken token)
     {
         await using var connection = await new ConnectionFactory

@@ -93,7 +93,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         Assert.Equal(release ? 0 : 2, stock.Reserved);
         Assert.Equal(
             2,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 $"SELECT count(*) FROM inventory.inbox_messages WHERE processed_at IS NOT NULL AND message_name = '{name}'",
                 token
@@ -161,7 +161,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         Assert.Equal(4, (await proof.StockAsync(stock, token)).Reserved);
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.stock_reservations WHERE \"Decision\" = 1",
                 token
@@ -169,7 +169,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.stock_reservations WHERE \"Decision\" = 3",
                 token
@@ -226,7 +226,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         Assert.All(await Task.WhenAll(firstWriter, secondWriter), Assert.Null);
         Assert.Equal(
             0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NULL",
                 token
@@ -239,7 +239,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         Assert.Equal(3, (await proof.ReadAsync(order.OrderId, token))!.Version);
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.workflow_instances, LATERAL jsonb_array_elements(operations) attempt WHERE attempt->>'requestName' = 'inventory.release-reservation'",
                 token
@@ -247,7 +247,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.outbox_messages WHERE message_name = 'inventory.release-reservation'",
                 token

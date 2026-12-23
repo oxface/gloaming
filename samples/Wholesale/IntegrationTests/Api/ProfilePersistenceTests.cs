@@ -19,36 +19,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: Sales profile schema rules.
 public sealed partial class CompositionTests
 {
-    private static async Task WaitForBlockedUpdatesAsync(
-        WebApplication app,
-        string table,
-        int count
-    )
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        // pg_stat_activity must be read outside the lock transaction's cached statistics snapshot.
-        await using var observer = new NpgsqlConnection(Owner(app));
-        await observer.OpenAsync(deadline.Token);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT count(*) FROM pg_stat_activity
-            WHERE datname = current_database() AND pid <> pg_backend_pid()
-                AND state = 'active' AND wait_event_type = 'Lock'
-                AND query LIKE @statement
-            """,
-            observer
-        );
-        command.Parameters.AddWithValue("statement", "%UPDATE sales." + table + "%");
-        while (
-            Convert.ToInt64(
-                await command.ExecuteScalarAsync(deadline.Token),
-                System.Globalization.CultureInfo.InvariantCulture
-            ) < count
-        )
-            await Task.Delay(25, deadline.Token);
-    }
-
     [Fact]
     public async Task SalesMigrationPreservesExistingAccessInventoryRowsAndHistories()
     {

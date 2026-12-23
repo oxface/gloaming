@@ -120,11 +120,13 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     public async Task DamagedSelectedHistoryFailsAtItsOwnBoundary(string fault)
     {
         string connection = await SeedAsync();
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             fault == "tail"
                 ? $"DELETE FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 3"
-                : $"UPDATE {Schema}.events SET event_name = (SELECT event_name FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1), payload = (SELECT payload FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1) WHERE organization_key = @owner AND stream_version = 3"
+                : $"UPDATE {Schema}.events SET event_name = (SELECT event_name FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1), payload = (SELECT payload FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1) WHERE organization_key = @owner AND stream_version = 3",
+            Token,
+            new NpgsqlParameter("owner", Alpha)
         );
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
@@ -146,9 +148,11 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     public async Task MissingCreationWithinTheStreamLifetimeIsNotABeforeFirstResult()
     {
         string connection = await SeedAsync();
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            $"DELETE FROM {Schema}.events WHERE organization_key = @owner"
+            $"DELETE FROM {Schema}.events WHERE organization_key = @owner",
+            Token,
+            new NpgsqlParameter("owner", Alpha)
         );
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
@@ -188,7 +192,9 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
             }
         )
         {
-            var failure = await Record.ExceptionAsync(() => ExecuteAsync(connection, sql));
+            var failure = await Record.ExceptionAsync(() =>
+                Sql.ExecuteAsync(connection, sql, Token, new NpgsqlParameter("owner", Alpha))
+            );
             Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
         }
 
@@ -275,13 +281,4 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
 
     private static (long Version, decimal Amount) Amount((long Version, decimal Amount)? result) =>
         result ?? throw new InvalidOperationException("Expected a reconstructed history.");
-
-    private static async Task ExecuteAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        command.Parameters.AddWithValue("owner", Alpha);
-        await command.ExecuteNonQueryAsync(Token);
-    }
 }

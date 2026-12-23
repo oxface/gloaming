@@ -24,11 +24,12 @@ internal sealed class ConnectionListener : IDisposable
     // even after the child closes it.
     internal bool Reached => listener.Pending();
 
-    internal async Task WaitForConnectionAsync(CancellationToken token)
-    {
-        while (!listener.Pending())
-            await Task.Delay(50, token);
-    }
+    internal Task WaitForConnectionAsync(CancellationToken token) =>
+        Wait.EventuallyAsync(
+            _ => Task.FromResult(listener.Pending()),
+            TimeSpan.FromSeconds(30),
+            token
+        );
 
     public void Dispose() => listener.Stop();
 }

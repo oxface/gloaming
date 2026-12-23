@@ -37,22 +37,6 @@ public sealed partial class CompositionTests
         internal string SalesRole => new NpgsqlConnectionStringBuilder(logins.Sales).Username!;
         internal string AccessRole => new NpgsqlConnectionStringBuilder(logins.Access).Username!;
 
-        internal async Task SqlAsync(string sql)
-        {
-            await using var connection = new NpgsqlConnection(logins.Owner);
-            await connection.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(sql, connection);
-            await command.ExecuteNonQueryAsync(Token);
-        }
-
-        internal async Task<T> ScalarAsync<T>(string sql)
-        {
-            await using var connection = new NpgsqlConnection(logins.Owner);
-            await connection.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(sql, connection);
-            return (T)(await command.ExecuteScalarAsync(Token))!;
-        }
-
         public async ValueTask DisposeAsync()
         {
             if (App is not null)

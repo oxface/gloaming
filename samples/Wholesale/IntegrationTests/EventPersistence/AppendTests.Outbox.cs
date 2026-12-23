@@ -79,9 +79,10 @@ public sealed partial class AppendTests
             "header" => "test_header_fault",
             _ => "test_event_fault",
         };
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
-            $"ALTER TABLE inventory.{table} DROP CONSTRAINT {constraint}"
+            $"ALTER TABLE inventory.{table} DROP CONSTRAINT {constraint}",
+            Token
         );
         await using var fresh = Scope(provider, Alpha);
         var recovered = Context(fresh);
