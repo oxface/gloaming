@@ -512,7 +512,23 @@ however the host does:
 ```csharp
 IReadOnlyList<TenantRowSecurityTable> verified =
     await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
+
+// Or through the runtime login's NpgsqlDataSource, for example one with a password provider.
+verified =
+    await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeDataSource, cancellationToken);
 ```
+
+The data source connects as the runtime login. The verifier opens one connection from it, closes
+that connection and never disposes the data source. One built with `NpgsqlSlimDataSourceBuilder`
+needs `EnableArrays()`; without it `VerifyAsync` fails with Npgsql's `InvalidCastException`.
+
+Either way the verifier checks the one session it gets, which a pool may have used before. By
+default Npgsql resets a connection that returns to its pool, so a role or setting that earlier
+code left is gone. So is what `UsePhysicalConnectionInitializer` set, which leaves a new and a
+reused connection with different verdicts. With `No Reset On Close=true` the state stays and is
+reported: a `SET ROLE` as a switched session user, a tenant setting as a non-empty baseline. A
+session that started before an `ALTER ROLE ... SET` doesn't show it. A pass says nothing about
+the pool's other sessions.
 
 For every table selected with `WithRls` or `WithRlsPolicy`, it checks that:
 
@@ -663,6 +679,9 @@ context uses, beside [`VerifyAsync`](#verify-the-deployment) for the tenant cont
 
 ```csharp
 await TenantRowSecurityInventory.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
+
+// Or through the lane login's NpgsqlDataSource.
+await TenantRowSecurityInventory.VerifyLaneAsync(laneDataSource, "accounts_lane", cancellationToken);
 ```
 
 It refuses an unsupported role name with `ArgumentException` before connecting. It connects
@@ -703,11 +722,12 @@ misconfiguration, under which the exempt policy would show that context every te
 
 **Limits.** Lane code is privileged maintenance. It validates no ownership, so it must set
 ownership explicitly, and it is the only place a tenant transfer can happen. The lane verifier
-checks the role a fresh connection runs as (`current_user`), not the session user behind it: a
+checks the role its connection runs as (`current_user`), not the session user behind it: a
 connection string that logs in as a superuser and starts the session under the lane role
 passes, although that session can `RESET ROLE`, and a `SET ROLE` the lane's code issues later
-isn't detected either. Event-feed tables stay outside tenant row security; lanes don't change
-that.
+isn't detected either. On a reused connection with `No Reset On Close=true`, a `SET ROLE` to the
+exempt role that earlier code left lets a login that doesn't inherit the role pass. Event-feed
+tables stay outside tenant row security; lanes don't change that.
 
 ## Limits and consumer obligations
 

@@ -354,6 +354,32 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         Assert.Equal(LaneFailure("exempt role missing_lane does not exist."), failure.Message);
     }
 
+    // The lane string pools one connection: the second check needs the first one's closed and
+    // the data source still alive.
+    [Fact]
+    public async Task RlsLaneVerification_ThroughADataSource_ReportsWhatTheConnectionStringReports()
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        await using var dataSource = NpgsqlDataSource.Create(proof.Lane);
+        await TenantRowSecurityInventory.VerifyLaneAsync(
+            dataSource,
+            AccountsDatabase.LaneRole,
+            Token
+        );
+
+        await proof.Database.AdminSqlAsync(
+            $"REVOKE {AccountsDatabase.LaneRole} FROM \"{proof.LaneLogin}\"",
+            Token
+        );
+        var expected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
+        );
+        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
+        );
+        Assert.Equal(expected.Message, actual.Message);
+    }
+
     private static AccountsDatabase Model(LaneProof proof) =>
         new(
             new DbContextOptionsBuilder<AccountsDatabase>().UseNpgsql(proof.Database.Admin).Options,
