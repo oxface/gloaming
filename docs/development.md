@@ -51,7 +51,7 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
 | Pack the libraries and run the package smoke | `npm run package` |
 | Run the formatting and tooling checks | `npm run verify` |
-| Start Wholesale with the configured AppHost | `aspire start` |
+| Start Wholesale with the configured AppHost | `DOTNET_ENVIRONMENT=Development aspire start` |
 
 `npm run nx -- show projects -t test` lists the selectable projects. Outside CI, Nx builds a
 selected project's dependencies before its tests. Set `NX_BASE` to a commit, for example

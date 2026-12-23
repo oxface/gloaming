@@ -41,8 +41,9 @@ public static class ApiLogins
         new("sales.command_receipts", "INSERT"),
     ];
 
-    /// <summary>Applies the Sales HTTP policies and creates both logins with their grants. Run it
-    /// once, with the table owner's connection, after the module migrations.</summary>
+    /// <summary>Applies the Sales HTTP policies and creates each missing login with its grants.
+    /// Run it with the table owner's connection, after the module migrations. An existing login is
+    /// not altered; the final verification rejects one that differs.</summary>
     public static async Task CreateAsync(
         string ownerConnection,
         string accessConnection,
@@ -55,20 +56,24 @@ public static class ApiLogins
         {
             await owner.OpenAsync(cancellationToken);
             await using var transaction = await owner.BeginTransactionAsync(cancellationToken);
-            await RuntimeLogin.CreateAsync(
-                owner,
-                transaction,
-                accessConnection,
-                Access,
-                cancellationToken
-            );
-            await RuntimeLogin.CreateAsync(
-                owner,
-                transaction,
-                salesConnection,
-                Sales,
-                cancellationToken
-            );
+            foreach (
+                var (connection, grants) in new[]
+                {
+                    (accessConnection, Access),
+                    (salesConnection, Sales),
+                }
+            )
+            {
+                if (!await ExistsAsync(owner, transaction, connection, cancellationToken))
+                    await RuntimeLogin.CreateAsync(
+                        owner,
+                        transaction,
+                        connection,
+                        grants,
+                        cancellationToken
+                    );
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -86,6 +91,25 @@ public static class ApiLogins
         await SalesRowSecurityPolicies.VerifyHttpAsync(salesConnection, cancellationToken);
         await RuntimeLogin.VerifyAsync(salesConnection, Sales, cancellationToken);
         await RuntimeLogin.VerifyAsync(accessConnection, Access, cancellationToken);
+    }
+
+    private static async Task<bool> ExistsAsync(
+        NpgsqlConnection owner,
+        NpgsqlTransaction transaction,
+        string runtimeConnection,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = @role)",
+            owner,
+            transaction
+        );
+        command.Parameters.AddWithValue(
+            "role",
+            new NpgsqlConnectionStringBuilder(runtimeConnection).Username!
+        );
+        return (bool)(await command.ExecuteScalarAsync(cancellationToken))!;
     }
 
     private static TableGrant[] Writable(string table) =>

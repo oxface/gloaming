@@ -42,8 +42,9 @@ This mode needs no OIDC configuration. It applies the Access, Inventory and Sale
 seeds demonstration rows, then applies the Sales HTTP policies and
 [creates and verifies the two logins](#restricted-logins-and-sales-row-security). It exits
 without starting HTTP. Normal HTTP startup neither migrates nor seeds, and refuses an
-unprovisioned database. Running setup again against seeded rows fails. A login without a name
-or password, or invalid `DemoIdentity` input, fails before any migration. To apply migrations
+unprovisioned database. Running setup again adds only what is missing: it changes no stored row,
+including identity links made from other `DemoIdentity` input, and alters no existing login. A
+login without a name or password, or invalid `DemoIdentity` input, fails before any migration. To apply migrations
 only, run `dotnet ef database update`
 on each module project with `ConnectionStrings__Setup` set; Sales also needs
 `--context SalesDbContext`.
@@ -192,9 +193,9 @@ each have a tenant-equality policy.
 
 `--initialize-demo` migrates and seeds as the table owner, applies the Sales HTTP policies with
 [`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
-then [creates both logins](ApiLogins.cs) and grants their privileges in one transaction through
-the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). A
-failed grant leaves the policies applied and no login. An existing role is never altered, and
+then [creates each missing login](ApiLogins.cs) and grants its privileges in one transaction
+through the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs).
+A failed grant leaves the policies applied and no new login. An existing role is never altered, and
 passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
 Every HTTP start refuses any connection string other than `Access` and `Sales`, and the database

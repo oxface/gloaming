@@ -239,16 +239,6 @@ public sealed partial class BrowserTests : PageTest
             WriteProgress(scenario, $"Keycloak healthy after {elapsed.Elapsed:c}");
             Uri provider = app.GetEndpoint("keycloak", "http");
             Assert.Equal(Uri.UriSchemeHttps, provider.Scheme);
-            await FiniteResource.RunAsync(app, "demo-setup", Token);
-            WriteProgress(scenario, $"demo setup finished after {elapsed.Elapsed:c}");
-            var commands = app.Services.GetRequiredService<ResourceCommandService>();
-            var api = await commands.ExecuteCommandAsync(
-                "api",
-                KnownResourceCommands.StartCommand,
-                Token
-            );
-            Assert.True(api.Success, api.Message);
-
             await app.ResourceNotifications.WaitForResourceHealthyAsync("api", Token);
             WriteProgress(scenario, $"API healthy after {elapsed.Elapsed:c}");
             return app;
