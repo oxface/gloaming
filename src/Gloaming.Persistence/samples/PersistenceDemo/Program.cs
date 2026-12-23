@@ -1,3 +1,4 @@
+using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.PersistenceDemo;
 using Gloaming.Samples.PersistenceDemo.Inventory;
 using Gloaming.Samples.PersistenceDemo.Sales;
@@ -78,4 +79,34 @@ foreach (
 
     var customer = await sales.Customers.AsNoTracking().SingleAsync(row => row.Code == "BUYER");
     Console.WriteLine($"{organization}: BUYER customer={customer.DisplayName}");
+}
+
+// Both tenants now have rows. A scope sees only its own, and ownership validation refuses to
+// save a row for another tenant.
+await using (var scope = provider.CreateAsyncScope())
+{
+    scope
+        .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+        .Initialize(TenantContext.ForTenant(new TenantId("demo-alpha")));
+    var inventory = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+    bool visible = await inventory.Stock.AnyAsync(row => row.OrganizationKey == "demo-beta");
+    Console.WriteLine($"demo-alpha: sees demo-beta stock={visible}");
+
+    inventory.Stock.Add(
+        new StockReference
+        {
+            Id = Guid.NewGuid(),
+            OrganizationKey = "demo-beta",
+            Sku = "GADGET",
+            Quantity = 1,
+        }
+    );
+    try
+    {
+        await inventory.SaveChangesAsync();
+    }
+    catch (TenantOwnershipException refused)
+    {
+        Console.WriteLine($"demo-alpha: refused a demo-beta row: {refused.Reason}");
+    }
 }
