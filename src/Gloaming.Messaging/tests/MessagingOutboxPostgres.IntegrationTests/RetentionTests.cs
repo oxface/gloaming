@@ -15,7 +15,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     private static readonly DateTimeOffset Cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task RetentionBatch_WithEqualCompletionTimes_DeletesInUuidOrderUpToTheBatchSize()
+    public async Task OutboxRetentionBatch_WithEqualCompletionTimes_DeletesInUuidOrderUpToTheBatchSize()
     {
         string connection = await DatabaseAsync(postgres);
         Guid[] ids =
@@ -247,7 +247,7 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(0)]
     [InlineData(1001)]
-    public async Task RetentionBatch_OfZeroOrOneThousandAndOne_IsRejectedBeforeUsingTheTransaction(
+    public async Task OutboxRetentionBatchSize_OfZeroOrOneThousandAndOne_IsRejectedBeforeUsingTheTransaction(
         int batchSize
     )
     {

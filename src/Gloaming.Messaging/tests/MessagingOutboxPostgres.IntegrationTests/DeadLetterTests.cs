@@ -130,7 +130,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     [InlineData(101, null, null)]
     [InlineData(1, " ", null)]
     [InlineData(1, null, "garbage")]
-    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrCursor_IsRejectedBeforeUsingTheTransaction(
+    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrContinuation_IsRejectedBeforeUsingTheTransaction(
         int size,
         string? code,
         string? cursor
