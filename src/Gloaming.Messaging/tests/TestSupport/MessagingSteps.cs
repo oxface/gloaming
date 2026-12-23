@@ -144,9 +144,9 @@ public sealed class CommittedOutboxDeadLetters<TContext>(
     where TContext : DbContext
 {
     /// <summary>Lists one route's dead letters.</summary>
-    public Task<OutboxDeadLetterPage> ListAsync(
+    public Task<DeadLetterPage<OutboxDeadLetter>> ListAsync(
         string routeKey,
-        OutboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     ) =>
         database.InTransactionAsync(
@@ -166,7 +166,7 @@ public sealed class CommittedOutboxDeadLetters<TContext>(
         );
 
     /// <summary>Retries one dead letter.</summary>
-    public Task<OutboxRetryResult> RetryAsync(
+    public Task<DeadLetterRedriveResult> RetryAsync(
         string routeKey,
         Guid messageId,
         long expectedRevision,
@@ -193,10 +193,10 @@ public sealed class CommittedInboxDeadLetters<TContext>(
     where TContext : DbContext
 {
     /// <summary>Lists one subscription and producer's dead letters.</summary>
-    public Task<InboxDeadLetterPage> ListAsync(
+    public Task<DeadLetterPage<InboxDeadLetter>> ListAsync(
         string subscriptionKey,
         string producerKey,
-        InboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     ) =>
         database.InTransactionAsync(
@@ -231,7 +231,7 @@ public sealed class CommittedInboxDeadLetters<TContext>(
         );
 
     /// <summary>Retries one dead letter.</summary>
-    public Task<InboxRetryResult> RetryAsync(
+    public Task<DeadLetterRedriveResult> RetryAsync(
         string subscriptionKey,
         string producerKey,
         Guid messageId,

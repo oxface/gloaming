@@ -31,7 +31,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Equal(2, rest.Items.Count);
         foreach (var row in rest.Items)
             Assert.Equal(
-                OutboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
                     store.RetryAsync("exports", row.MessageId, row.Revision, Token)
                 )
@@ -91,7 +91,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             INSERT INTO messages.pending_archive SELECT * FROM messages.pending;
             """
         );
-        Func<OutboxDeadLetterQuery, Task<OutboxDeadLetterPage>>[] tables =
+        Func<DeadLetterQuery, Task<DeadLetterPage<OutboxDeadLetter>>>[] tables =
         [
             query => ListAsync<OutboxConsumer>(connection, Table, query),
             query => ListAsync<ArchiveSchemaOutbox>(connection, new("archive", "pending"), query),
@@ -102,7 +102,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                     query
                 ),
         ];
-        var firsts = new List<OutboxDeadLetterPage>();
+        var firsts = new List<DeadLetterPage<OutboxDeadLetter>>();
         foreach (var list in tables)
         {
             var first = await list(new(2, "review"));
@@ -234,8 +234,8 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             );
             await transaction.CommitAsync(Token);
             var results = await Task.WhenAll(first, second);
-            Assert.Single(results, result => result == OutboxRetryResult.Retried);
-            Assert.Single(results, result => result == OutboxRetryResult.NotApplied);
+            Assert.Single(results, result => result == DeadLetterRedriveResult.Redriven);
+            Assert.Single(results, result => result == DeadLetterRedriveResult.NotApplied);
         }
         finally
         {
@@ -244,7 +244,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 
         await FailAsync(connection, Stop);
         Assert.Equal(
-            OutboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
                 store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
             )
@@ -307,7 +307,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             (await StoreAsync(authorized, store => store.ListAsync("exports", new(), Token))).Items
         );
         Assert.Equal(
-            OutboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await StoreAsync(authorized, store =>
                 store.RetryAsync("exports", message.MessageId, item.Revision, Token)
             )
@@ -328,10 +328,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<OutboxDeadLetterPage> ListAsync<TDbContext>(
+    private static async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync<TDbContext>(
         string connection,
         StorageTable table,
-        OutboxDeadLetterQuery query
+        DeadLetterQuery query
     )
         where TDbContext : DbContext
     {

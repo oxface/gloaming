@@ -212,7 +212,7 @@ public sealed partial class RetentionTests
                 await using var provider = services.BuildServiceProvider();
                 await using var scope = provider.CreateAsyncScope();
                 Assert.Equal(
-                    InboxRetryResult.Retried,
+                    DeadLetterRedriveResult.Redriven,
                     await scope
                         .ServiceProvider.InboxDeadLetters<InboxConsumer>()
                         .RetryAsync(

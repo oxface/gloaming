@@ -45,7 +45,7 @@ public sealed class FailureAccountingTests(SqlServerFixture sqlServer) : SqlServ
         await Harness
             .Dispatcher(
                 new RecordingPublisher { Failing = true },
-                new OutboxPolicy<Billing>(_ => new OutboxFailureDecision.RetryAfter(
+                new OutboxPolicy<Billing>(_ => new FailureDecision.RetryAfter(
                     delay,
                     "billing.later"
                 ))

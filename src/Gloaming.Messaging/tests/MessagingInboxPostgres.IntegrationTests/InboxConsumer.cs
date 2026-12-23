@@ -49,16 +49,16 @@ public sealed class HandlerScenario
 // The failure policy a test supplies: retries twice, then dead-letters, unless replaced.
 public sealed class FailureScenario
 {
-    public Func<InboxFailure, InboxFailureDecision> Decide { get; set; } =
+    public Func<InboxFailure, FailureDecision> Decide { get; set; } =
         failure =>
             failure.FailuresSinceRedrive < 2
-                ? new InboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(10), "temporary")
-                : new InboxFailureDecision.DeadLetter("review");
+                ? new FailureDecision.RetryAfter(TimeSpan.FromSeconds(10), "temporary")
+                : new FailureDecision.DeadLetter("review");
 }
 
 public sealed class ScenarioPolicy(FailureScenario scenario) : IInboxFailurePolicy<InboxConsumer>
 {
-    public InboxFailureDecision Decide(InboxFailure failure) => scenario.Decide(failure);
+    public FailureDecision Decide(InboxFailure failure) => scenario.Decide(failure);
 }
 
 public sealed class LocalHandler(

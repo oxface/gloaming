@@ -390,7 +390,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         return recorded;
     }
 
-    private OutboxFailureDecision Decide(
+    private FailureDecision Decide(
         RetainedOutgoing retained,
         OutgoingMessage? message,
         Exception failure
@@ -399,12 +399,10 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         // No envelope exists for the consumer policy to classify, and the same retained values
         // fail again on every claim. Stop the row with a fixed technical code.
         if (message is null)
-            return new OutboxFailureDecision.DeadLetter(
-                MessagingFailureCodes.MaterializationFailed
-            );
+            return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
         return failurePolicy is null
-            ? new OutboxFailureDecision.RetryAfter(
+            ? new FailureDecision.RetryAfter(
                 Options.RetryDelay,
                 MessagingFailureCodes.PublicationFailed
             )

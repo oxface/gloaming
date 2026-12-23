@@ -15,8 +15,8 @@ services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 ```
 
 Implement `IInboxFailurePolicy<TStore>.Decide(InboxFailure)`. Return either
-`new InboxFailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
-`new InboxFailureDecision.DeadLetter(safeCode)`. A zero delay makes the delivery eligible again at
+`new FailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
+`new FailureDecision.DeadLetter(safeCode)`. A zero delay makes the delivery eligible again at
 once; under the optional worker it then runs without pause
 ([zero retry delay](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
 The [rendering policy](../samples/Delivery/Rendering/RenderInboxFailurePolicy.cs)
@@ -146,7 +146,7 @@ app.MapPost("/operations/inbox/{messageId:guid}/retry", async (Guid messageId,
     var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(), "rendering.jobs",
         "exports", messageId, expectedReceiptId, expectedRevision, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
-    return result == InboxRetryResult.Retried ? Results.NoContent() : Results.Conflict();
+    return result == DeadLetterRedriveResult.Redriven ? Results.NoContent() : Results.Conflict();
 }).RequireAuthorization("inbox-operator");
 ```
 
@@ -159,9 +159,9 @@ and row security, where the database has them, govern the row. EF query filters 
 SELECT authority suffices for inspection; retry needs UPDATE grants. Authorize every invocation
 and establish admitted tenant context/appropriate credentials before use.
 
-ListAsync returns a detached InboxDeadLetterPage for one exact subscription/producer lane, with an
-optional exact FailureCode. Page size, cursors, ordering and live-state paging follow the
-[dead-letter query contract](outbox-recovery.md#dead-letter-queries); an inbox lane is one
+ListAsync returns a detached `DeadLetterPage<InboxDeadLetter>` for one exact subscription/producer
+lane, with an optional exact FailureCode. Page size, cursors, ordering and live-state paging follow
+the [dead-letter query contract](outbox-recovery.md#dead-letter-queries); an inbox lane is one
 subscription and producer. After a processed receipt
 expires, a later dead letter under the same delivery key belongs to a new ReceiptId; consumers
 distinguish that observed generation rather than treating MessageId as permanent receipt
@@ -174,7 +174,7 @@ correlation/causation, tracing and exception text. Inspection takes no processin
 row lock; its observed revision can become stale immediately.
 
 RetryAsync requires both the observed ReceiptId and revision, so an old request cannot target a
-later receipt generation even when revision values match. Retried means a dead-lettered,
+later receipt generation even when revision values match. Redriven means a dead-lettered,
 unprocessed row at that ReceiptId and revision became eligible at database now. It clears
 dead-letter state, resets only the cycle count, increments revision/redrive count and records
 last-redrive time. Receipt-generation failure history and last-failure diagnostics remain.

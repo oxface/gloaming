@@ -260,10 +260,10 @@ internal sealed class NoteHandling(Exception? failure)
 internal sealed class RecordingFailurePolicy(NoteHandling handling)
     : IInboxFailurePolicy<TenantInboxDatabase>
 {
-    public InboxFailureDecision Decide(InboxFailure failure)
+    public FailureDecision Decide(InboxFailure failure)
     {
         handling.Failures.Add(failure.Exception);
-        return new InboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(30), "temporary");
+        return new FailureDecision.RetryAfter(TimeSpan.FromSeconds(30), "temporary");
     }
 }
 

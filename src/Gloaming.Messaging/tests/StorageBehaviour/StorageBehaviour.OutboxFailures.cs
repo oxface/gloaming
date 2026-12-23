@@ -114,7 +114,7 @@ public abstract partial class StorageBehaviour<TStore>
             new OutboxPolicy<TStore>(failure =>
             {
                 charged = failure;
-                return new OutboxFailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
+                return new FailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
             }),
             new(TimeSpan.FromMinutes(1), TimeSpan.Zero),
             clock
@@ -222,7 +222,7 @@ public abstract partial class StorageBehaviour<TStore>
         var policy = new OutboxPolicy<TStore>(failure =>
         {
             seen.Add((failure.FailureCount, failure.FailuresSinceRedrive));
-            return new OutboxFailureDecision.DeadLetter("billing.stopped");
+            return new FailureDecision.DeadLetter("billing.stopped");
         });
         var dispatcher = harness.Dispatcher(new RecordingPublisher { Failing = true }, policy);
         var connection = await harness.DispatchConnectionAsync();
@@ -241,7 +241,7 @@ public abstract partial class StorageBehaviour<TStore>
             );
             Assert.NotNull(letter);
             Assert.Equal(
-                OutboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await harness.OutboxDeadLetters.RetryAsync(
                     transaction.Transaction,
                     Route,
@@ -282,8 +282,8 @@ public abstract partial class StorageBehaviour<TStore>
             {
                 "throw" => throw classification,
                 "null" => null!,
-                "delay" => new OutboxFailureDecision.RetryAfter(TimeSpan.FromTicks(-1), "invalid"),
-                _ => new OutboxFailureDecision.DeadLetter(new string('c', 129)),
+                "delay" => new FailureDecision.RetryAfter(TimeSpan.FromTicks(-1), "invalid"),
+                _ => new FailureDecision.DeadLetter(new string('c', 129)),
             }
         );
 
@@ -407,7 +407,7 @@ public abstract partial class StorageBehaviour<TStore>
         await EnqueueCommittedAsync(harness, Message());
         var dispatcher = harness.Dispatcher(
             new RecordingPublisher { Failing = true },
-            new OutboxPolicy<TStore>(_ => new OutboxFailureDecision.RetryAfter(
+            new OutboxPolicy<TStore>(_ => new FailureDecision.RetryAfter(
                 TimeSpan.MaxValue,
                 "billing.parked"
             ))

@@ -45,13 +45,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         await using var scope = provider.CreateAsyncScope();
         await using var archiveScope = archives.CreateAsyncScope();
-        Func<InboxDeadLetterQuery, Task<InboxDeadLetterPage>>[] tables =
+        Func<DeadLetterQuery, Task<DeadLetterPage<InboxDeadLetter>>>[] tables =
         [
             List<InboxConsumer>(scope.ServiceProvider),
             List<ArchiveSchemaInbox>(archiveScope.ServiceProvider),
             List<ArchiveTableInbox>(archiveScope.ServiceProvider),
         ];
-        var firsts = new List<InboxDeadLetterPage>();
+        var firsts = new List<DeadLetterPage<InboxDeadLetter>>();
         foreach (var list in tables)
         {
             var first = await list(new(2, "review"));
@@ -121,7 +121,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.DoesNotContain("CorrelationId", json, StringComparison.Ordinal);
         Assert.DoesNotContain("Exception", json, StringComparison.Ordinal);
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -223,7 +223,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Equal(before.ReceivedAt, again.ReceivedAt);
         Assert.True(again.DeadLetteredAt >= before.DeadLetteredAt);
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -235,7 +235,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(again, await letters.GetAsync("render", "exports", message.MessageId, Token));
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -261,7 +261,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.NotNull(page.NextCursor);
         foreach (var item in (await letters.ListAsync("render", "exports", new(), Token)).Items)
             Assert.Equal(
-                InboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await letters.RetryAsync(
                     "render",
                     "exports",
@@ -293,7 +293,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             }
         );
         services.AddSingleton(
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") }
         );
         services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render.other");
@@ -317,7 +317,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static Func<InboxDeadLetterQuery, Task<InboxDeadLetterPage>> List<TDbContext>(
+    private static Func<DeadLetterQuery, Task<DeadLetterPage<InboxDeadLetter>>> List<TDbContext>(
         IServiceProvider services
     )
         where TDbContext : DbContext

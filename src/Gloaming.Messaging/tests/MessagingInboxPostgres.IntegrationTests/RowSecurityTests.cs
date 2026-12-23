@@ -108,8 +108,8 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         Assert.NotNull(await letters.GetAsync("render", "exports", own, Token));
         Assert.Null(await letters.GetAsync("render", "exports", foreign, Token));
 
-        Assert.Equal(InboxRetryResult.NotApplied, await RedriveAsync(foreign));
-        Assert.Equal(InboxRetryResult.Retried, await RedriveAsync(own));
+        Assert.Equal(DeadLetterRedriveResult.NotApplied, await RedriveAsync(foreign));
+        Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync(own));
 
         var redriven = await FailureRecoveryTests.ReadAsync(connection, own);
         Assert.Null(redriven.DeadLetteredAt);
@@ -119,7 +119,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         Assert.Equal((1L, 0L), (hidden.Revision, hidden.RedriveCount));
 
         // The owner reads the receipt and revision, so only the policy can refuse the other tenant.
-        async Task<InboxRetryResult> RedriveAsync(Guid messageId)
+        async Task<DeadLetterRedriveResult> RedriveAsync(Guid messageId)
         {
             var row = await FailureRecoveryTests.ReadAsync(connection, messageId);
             return await letters.RetryAsync(

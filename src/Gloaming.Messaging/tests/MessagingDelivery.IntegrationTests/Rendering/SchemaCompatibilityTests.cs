@@ -57,7 +57,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             Assert.Equal("render-command-conflict", stopped.LastFailureCode);
             if (cycle == 0)
                 Assert.Equal(
-                    InboxRetryResult.Retried,
+                    DeadLetterRedriveResult.Redriven,
                     await RetryAsync(
                         reader,
                         incoming.MessageId,
@@ -139,10 +139,10 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
                 RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision),
                 RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision)
             );
-            Assert.Single(competing, result => result == InboxRetryResult.Retried);
-            Assert.Single(competing, result => result == InboxRetryResult.NotApplied);
+            Assert.Single(competing, result => result == DeadLetterRedriveResult.Redriven);
+            Assert.Single(competing, result => result == DeadLetterRedriveResult.NotApplied);
             Assert.Equal(
-                InboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision)
             );
         }
@@ -302,7 +302,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<InboxRetryResult> RetryAsync(
+    private static async Task<DeadLetterRedriveResult> RetryAsync(
         IServiceProvider services,
         Guid message,
         Guid receiptId,

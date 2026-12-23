@@ -232,7 +232,7 @@ public sealed partial class RetentionTests
             await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
         await ReleaseSqlAsync(gate, 282004);
-        Assert.Equal(InboxRetryResult.Retried, await retry);
+        Assert.Equal(DeadLetterRedriveResult.Redriven, await retry);
         Assert.Equal(
             0,
             await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)

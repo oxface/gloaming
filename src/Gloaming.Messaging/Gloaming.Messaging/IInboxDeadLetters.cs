@@ -18,11 +18,11 @@ public interface IInboxDeadLetters<TStore>
     /// <returns>A detached page.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
-    Task<InboxDeadLetterPage> ListAsync(
+    Task<DeadLetterPage<InboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
-        InboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     );
 
@@ -56,7 +56,7 @@ public interface IInboxDeadLetters<TStore>
     /// <returns>Whether the transition was written in the transaction.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
-    Task<InboxRetryResult> RetryAsync(
+    Task<DeadLetterRedriveResult> RetryAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
@@ -65,14 +65,4 @@ public interface IInboxDeadLetters<TStore>
         long expectedRevision,
         CancellationToken cancellationToken = default
     );
-}
-
-/// <summary>Operator retry outcome in the caller's transaction.</summary>
-public enum InboxRetryResult
-{
-    /// <summary>Dead-letter state cleared and eligibility written for the unchanged delivery.</summary>
-    Retried = 1,
-
-    /// <summary>Missing/invisible, completed, not dead-lettered or stale state; no transition applied.</summary>
-    NotApplied = 2,
 }

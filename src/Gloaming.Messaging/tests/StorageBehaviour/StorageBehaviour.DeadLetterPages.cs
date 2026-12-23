@@ -202,18 +202,24 @@ public abstract partial class StorageBehaviour<TStore>
             );
             Assert.NotNull(letter);
             Assert.Equal(
-                OutboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await RetryAsync(Route, letter.Revision + 1)
             );
             Assert.Equal(
-                OutboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await RetryAsync("billing.other", letter.Revision)
             );
-            Assert.Equal(OutboxRetryResult.Retried, await RetryAsync(Route, letter.Revision));
-            Assert.Equal(OutboxRetryResult.NotApplied, await RetryAsync(Route, letter.Revision));
+            Assert.Equal(
+                DeadLetterRedriveResult.Redriven,
+                await RetryAsync(Route, letter.Revision)
+            );
+            Assert.Equal(
+                DeadLetterRedriveResult.NotApplied,
+                await RetryAsync(Route, letter.Revision)
+            );
             await transaction.CommitAsync();
 
-            Task<OutboxRetryResult> RetryAsync(string route, long revision) =>
+            Task<DeadLetterRedriveResult> RetryAsync(string route, long revision) =>
                 store.RetryAsync(
                     transaction.Transaction,
                     route,
@@ -261,20 +267,20 @@ public abstract partial class StorageBehaviour<TStore>
                 }
             )
                 Assert.Equal(
-                    InboxRetryResult.NotApplied,
+                    DeadLetterRedriveResult.NotApplied,
                     await RetryAsync(subscription, producer, receipt, revision)
                 );
             Assert.Equal(
-                InboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await RetryAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
             );
             Assert.Equal(
-                InboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await RetryAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
             );
             await transaction.CommitAsync();
 
-            Task<InboxRetryResult> RetryAsync(
+            Task<DeadLetterRedriveResult> RetryAsync(
                 string subscription,
                 string producer,
                 Guid receipt,

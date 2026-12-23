@@ -467,7 +467,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             Assert.Equal(1, stopped.FailureCount);
             // This trusted fixture acts as operator; HTTP authorization is exercised separately.
             Assert.Equal(
-                InboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await recoveryScope
                     .ServiceProvider.InboxDeadLetters<RenderDbContext>()
                     .RetryAsync(

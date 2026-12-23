@@ -33,10 +33,10 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<OutboxDeadLetterPage> ListAsync(
+    public async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string routeKey,
-        OutboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     )
     {
@@ -57,8 +57,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
 
         await using var command = DeadLetters(transaction, routeKey);
         command.CommandText += SqliteDeadLetterPages.Page(command, request);
-        var page = await SqliteDeadLetterPages.ReadAsync(command, request, Read, cancellationToken);
-        return new(page.Items, page.NextCursor);
+        return await SqliteDeadLetterPages.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -83,7 +82,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<OutboxRetryResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,
         Guid messageId,
@@ -113,7 +112,7 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
-        return changed == 1 ? OutboxRetryResult.Retried : OutboxRetryResult.NotApplied;
+        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 
     private DbCommand DeadLetters(DbTransaction transaction, string routeKey)

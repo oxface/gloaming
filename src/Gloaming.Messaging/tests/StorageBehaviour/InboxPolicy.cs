@@ -1,11 +1,11 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // Decides each inbox failure with a function, or dead-letters every one under a code.
-public sealed class InboxPolicy<TStore>(Func<InboxFailure, InboxFailureDecision> decide)
+public sealed class InboxPolicy<TStore>(Func<InboxFailure, FailureDecision> decide)
     : IInboxFailurePolicy<TStore>
 {
     public InboxPolicy(string deadLetterCode)
-        : this(_ => new InboxFailureDecision.DeadLetter(deadLetterCode)) { }
+        : this(_ => new FailureDecision.DeadLetter(deadLetterCode)) { }
 
-    public InboxFailureDecision Decide(InboxFailure failure) => decide(failure);
+    public FailureDecision Decide(InboxFailure failure) => decide(failure);
 }

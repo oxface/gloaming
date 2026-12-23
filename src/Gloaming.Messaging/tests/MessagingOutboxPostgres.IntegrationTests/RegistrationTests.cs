@@ -119,8 +119,8 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
 
     public sealed class RegisteredPolicy : IOutboxFailurePolicy<OutboxConsumer>
     {
-        public OutboxFailureDecision Decide(OutboxFailure failure) =>
-            new OutboxFailureDecision.DeadLetter("review");
+        public FailureDecision Decide(OutboxFailure failure) =>
+            new FailureDecision.DeadLetter("review");
     }
 
     [Fact]

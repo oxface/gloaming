@@ -15,8 +15,8 @@ services.AddOutboxFailurePolicy<ExportDbContext, ExportFailurePolicy>();
 ```
 
 Implement `IOutboxFailurePolicy<TStore>.Decide(OutboxFailure)`. Return
-`new OutboxFailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
-`new OutboxFailureDecision.DeadLetter(safeCode)`. One scoped policy belongs to one owning
+`new FailureDecision.RetryAfter(nonnegativeDelay, safeCode)` or
+`new FailureDecision.DeadLetter(safeCode)`. One scoped policy belongs to one owning
 context/table. The input supplies the unchanged envelope, original publisher exception and
 proposed lifetime/cycle counts including this observation. The consumer interprets route, wire
 contract and transport exception types. The registered dispatcher resolves the policy from DI; a
@@ -38,18 +38,18 @@ stop after three observations per cycle:
 ```csharp
 public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 {
-    public OutboxFailureDecision Decide(OutboxFailure failure) =>
+    public FailureDecision Decide(OutboxFailure failure) =>
         failure.Exception switch
         {
-            InvalidDataException => new OutboxFailureDecision.DeadLetter("export-unsupported"),
+            InvalidDataException => new FailureDecision.DeadLetter("export-unsupported"),
             TimeoutException or TaskCanceledException or HttpRequestException
             {
                 StatusCode: null or HttpStatusCode.RequestTimeout
                     or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError,
             } => failure.FailuresSinceRedrive < 3
-                ? new OutboxFailureDecision.RetryAfter(TimeSpan.FromSeconds(1), "export-transient")
-                : new OutboxFailureDecision.DeadLetter("export-retry-limit"),
-            _ => new OutboxFailureDecision.DeadLetter("export-review-required"),
+                ? new FailureDecision.RetryAfter(TimeSpan.FromSeconds(1), "export-transient")
+                : new FailureDecision.DeadLetter("export-retry-limit"),
+            _ => new FailureDecision.DeadLetter("export-review-required"),
         };
 }
 ```
@@ -184,7 +184,7 @@ app.MapPost("/operations/outbox/{messageId:guid}/retry", async (Guid messageId,
     var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(), "exports.render",
         messageId, expectedRevision, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
-    return result == OutboxRetryResult.Retried ? Results.NoContent() : Results.Conflict();
+    return result == DeadLetterRedriveResult.Redriven ? Results.NoContent() : Results.Conflict();
 }).RequireAuthorization("outbox-operator");
 ```
 
@@ -226,7 +226,7 @@ RedriveCount and records LastRedrivenAt. Attempts, lifetime failures, last-failu
 queued time and every envelope field remain unchanged. A subsequent dispatcher repeats
 current publisher validation; operator retry cannot force acceptance or completion.
 
-Retried means eligibility was written in the caller's transaction; it takes effect when the
+Redriven means eligibility was written in the caller's transaction; it takes effect when the
 caller commits. NotApplied covers missing/invisible, wrong-route, active/pending, completed or
 stale work. Ordinary row locking makes qualifying updates wait and recheck; same-revision
 requests apply once. A stale repetition cannot reopen a later dead letter. After response loss,

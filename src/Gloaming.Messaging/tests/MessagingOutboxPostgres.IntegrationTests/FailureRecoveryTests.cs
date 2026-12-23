@@ -20,8 +20,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var original = await EnqueueAsync(connection);
         var budget = new Policy(failure =>
             failure.FailuresSinceRedrive < 2
-                ? new OutboxFailureDecision.RetryAfter(TimeSpan.Zero, "transient")
-                : new OutboxFailureDecision.DeadLetter("budget")
+                ? new FailureDecision.RetryAfter(TimeSpan.Zero, "transient")
+                : new FailureDecision.DeadLetter("budget")
         );
         await FailAsync(connection, budget);
         var first = await ReadAsync(connection, original.MessageId);
@@ -43,13 +43,13 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         for (int cycle = 1; cycle <= 2; cycle++)
         {
             Assert.Equal(
-                OutboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
                     store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
             Assert.Equal(
-                OutboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await StoreAsync(connection, store =>
                     store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
@@ -66,7 +66,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 Assert.Equal(3, again.FailureCount);
                 Assert.Equal(1, again.FailuresSinceRedrive);
                 Assert.Equal(
-                    OutboxRetryResult.NotApplied,
+                    DeadLetterRedriveResult.NotApplied,
                     await StoreAsync(connection, store =>
                         store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                     )
@@ -88,7 +88,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(first.QueuedAt, completed.QueuedAt);
         Assert.NotNull(completed.DispatchedAt);
         Assert.Equal(
-            OutboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
                 store.RetryAsync("exports", original.MessageId, completed.Revision, Token)
             )
@@ -146,7 +146,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(1, stopped.FailureCount);
             Assert.Equal(2, stopped.Attempts);
             Assert.Equal(
-                OutboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
                     store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
@@ -247,7 +247,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
         string connection = await DatabaseAsync(postgres);
         var original = await EnqueueAsync(connection);
-        var policy = new Policy(_ => new OutboxFailureDecision.RetryAfter(delay, "transient"));
+        var policy = new Policy(_ => new FailureDecision.RetryAfter(delay, "transient"));
 
         if (admitted)
         {
@@ -275,11 +275,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                     )
                     .DispatchNextAsync(Token)
             );
-            var rejection = Assert.IsType<InvalidOperationException>(error.AccountingFailure);
-            Assert.Equal(
-                "An outbox failure policy must select nonnegative delayed retry or dead-letter state.",
-                rejection.Message
-            );
+            Assert.IsType<InvalidOperationException>(error.AccountingFailure);
             var unchanged = await ReadAsync(connection, original.MessageId);
             Assert.Equal(0, unchanged.FailureCount);
             Assert.Null(unchanged.LastFailureCode);

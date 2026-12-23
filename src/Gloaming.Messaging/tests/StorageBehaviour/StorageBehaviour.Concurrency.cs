@@ -89,7 +89,7 @@ public abstract partial class StorageBehaviour<TStore>
         var policy = new OutboxPolicy<TStore>(failure =>
         {
             proposed.Add((failure.FailureCount, failure.FailuresSinceRedrive));
-            return new OutboxFailureDecision.DeadLetter("billing.stale");
+            return new FailureDecision.DeadLetter("billing.stale");
         });
 
         Assert.Equal(

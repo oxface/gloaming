@@ -10,5 +10,5 @@ public interface IOutboxFailurePolicy<TStore>
     /// meanwhile, so do not raise a dead-letter alert or metric here.</remarks>
     /// <param name="failure">The failed publication and its proposed counts.</param>
     /// <returns>The decision to record.</returns>
-    OutboxFailureDecision Decide(OutboxFailure failure);
+    FailureDecision Decide(OutboxFailure failure);
 }
