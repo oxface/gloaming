@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Gloaming.Json.Tests;
 
-// PostgreSQL jsonb stores numbers as numeric and strings as text. The Messaging inbox provider
+// The number and string limits of the strictest supported database. The Messaging inbox provider
 // suite checks these limits against an actual server; this suite checks each edge.
 public sealed class StorabilityTests
 {
@@ -33,7 +33,7 @@ public sealed class StorabilityTests
     [InlineData("0e1073741824")]
     [InlineData("-0.0E+1073741823")]
     [InlineData("0e99999999999999999999999999999999")]
-    public void Number_BeyondThePostgresNumericRange_IsRejected(string json)
+    public void Number_BeyondTheStorableRange_IsRejected(string json)
     {
         AssertOutsideNumeric(json);
     }
@@ -202,7 +202,7 @@ public sealed class StorabilityTests
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
         Assert.Equal(
-            "The audit detail contains a number outside PostgreSQL's numeric range: more than 131072 integer digits or 16383 fraction digits, or an exponent beyond 1073741822.",
+            "The audit detail contains a number outside the range that can be stored: more than 131072 integer digits or 16383 fraction digits, or an exponent beyond 1073741822.",
             rejection.Message
         );
     }
@@ -218,7 +218,7 @@ public sealed class StorabilityTests
     [InlineData("\"\\ud800x\"")]
     [InlineData("\"\\ud800\\ud800\"")]
     [InlineData("{\"\\udbff\":1}")]
-    public void EscapedCharacter_PostgresTextCannotStore_IsRejected(string json)
+    public void EscapedCharacter_ThatCannotBeStoredAsText_IsRejected(string json)
     {
         AssertRejected(json);
     }
@@ -229,7 +229,7 @@ public sealed class StorabilityTests
     [InlineData("\"\\uD83D\\uDE00\"")]
     [InlineData("{\"\\udbff\\udfff\":\"\\ud800\\udc00\"}")]
     [InlineData("\"\\uffff\"")]
-    public void EscapedCharacter_PostgresTextCanStore_IsAdmitted(string json)
+    public void EscapedCharacter_ThatCanBeStoredAsText_IsAdmitted(string json)
     {
         AssertAccepted(json);
     }
@@ -243,7 +243,7 @@ public sealed class StorabilityTests
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
         Assert.Equal(
-            "The audit detail contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store.",
+            "The audit detail contains an escaped NUL or unpaired surrogate, which cannot be stored as text.",
             rejection.Message
         );
     }
@@ -265,7 +265,7 @@ public sealed class StorabilityTests
     {
         using var document = JsonDocument.Parse(Encoding.UTF8.GetBytes(json));
         Assert.StartsWith(
-            "The value contains a number outside PostgreSQL's numeric range",
+            "The value contains a number outside the range that can be stored",
             Assert
                 .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
                 .Message,

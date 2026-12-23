@@ -63,7 +63,7 @@ gives the form that is kept.
 `:`, so the PostgreSQL Messaging readers remove it before the publisher, the handler or the outbox
 receives the payload, and the next store measures about what was admitted. SQL Server and SQLite
 store the text without that whitespace. The PostgreSQL and SQL Server packages both use
-`JsonbRendering.Compact` of `Gloaming.Json`; [0049](0049-package-boundaries-without-friend-access.md)
+`JsonText.Compact` of `Gloaming.Json`; [0049](0049-package-boundaries-without-friend-access.md)
 rules out copies. Due-intent release copies columns inside the database and measures nothing.
 
 ## Rejected alternatives

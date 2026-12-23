@@ -99,7 +99,7 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             reader.GetString(1),
             reader.GetString(2),
             reader.GetInt32(3),
-            JsonbRendering.Compact(reader.GetString(4)),
+            JsonText.Compact(reader.GetString(4)),
             PostgresSql.Text(reader, 5),
             PostgresSql.Text(reader, 6),
             PostgresSql.Text(reader, 7),

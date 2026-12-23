@@ -2,7 +2,7 @@ namespace Gloaming.Json;
 
 /// <summary>
 /// Admits identity and label text, such as keys, names and correlation identifiers, for durable
-/// storage as PostgreSQL text: at most 256 UTF-16 code units that PostgreSQL text can store.
+/// storage as text: at most 256 UTF-16 code units that every supported database can store.
 /// </summary>
 public static class TextAdmission
 {
@@ -19,8 +19,8 @@ public static class TextAdmission
 
     /// <summary>
     /// Admits text of at most 256 UTF-16 code units that contains no NUL character and no
-    /// surrogate outside a high-low pair. PostgreSQL text cannot hold NUL, and providers send
-    /// text as strict UTF-8, which has no encoding for an unpaired surrogate. The limit is fixed.
+    /// surrogate outside a high-low pair. Not every supported database can store NUL as text, and
+    /// an unpaired surrogate has no UTF-8 encoding. The limit is fixed.
     /// </summary>
     /// <param name="value">
     /// The text to admit. <see langword="null"/> is admitted, and blank text is not checked;
@@ -50,14 +50,11 @@ public static class TextAdmission
             throw new ArgumentException("Text cannot exceed 256 UTF-16 code units.", paramName);
 
         if (value.Contains('\0', StringComparison.Ordinal))
-            throw new ArgumentException(
-                "Text cannot contain NUL characters, which PostgreSQL text cannot store.",
-                paramName
-            );
+            throw new ArgumentException("Text cannot contain NUL characters.", paramName);
 
         if (!IsWellFormed(value))
             throw new ArgumentException(
-                "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding for PostgreSQL text.",
+                "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding.",
                 paramName
             );
     }

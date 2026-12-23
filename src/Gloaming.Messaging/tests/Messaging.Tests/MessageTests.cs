@@ -91,7 +91,7 @@ public sealed class MessageTests
 
         foreach (var construct in constructions)
             Assert.Equal(
-                "The message payload repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                "The message payload repeats a property name within one object.",
                 Assert.Throws<JsonException>(construct).Message
             );
     }

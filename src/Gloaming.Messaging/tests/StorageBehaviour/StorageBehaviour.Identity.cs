@@ -552,7 +552,7 @@ public abstract partial class StorageBehaviour<TStore>
             string small = Assert.Single(stored, payload => payload.Length < 64);
             Assert.True(JsonElement.DeepEquals(padded, Json(small)), small);
             string large = Assert.Single(stored, payload => payload.Length >= 64);
-            Assert.Equal(unescaped.GetRawText(), JsonbRendering.Compact(large));
+            Assert.Equal(unescaped.GetRawText(), JsonText.Compact(large));
         }
 
         // The retained value still identifies the padded redelivery as the same delivery.

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Depth and PostgreSQL JSONB size admission for JSON values, and length and PostgreSQL text admission for identity text, before durable storage.</Description>
-    <PackageTags>json;jsonb;postgresql</PackageTags>
+    <Description>One fixed rule for JSON values and for identity text that every supported database can store and read back, and a UTF-8 size budget that each store sets.</Description>
+    <PackageTags>json;validation;storage</PackageTags>
   </PropertyGroup>
 </Project>

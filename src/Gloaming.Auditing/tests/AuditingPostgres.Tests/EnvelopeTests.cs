@@ -199,7 +199,7 @@ public sealed class EnvelopeTests
 
         if (limit == "repeated")
             Assert.Equal(
-                "The audit details value repeats a property name within one object, and PostgreSQL JSONB keeps only the last one.",
+                "The audit details value repeats a property name within one object.",
                 failure.Message
             );
     }

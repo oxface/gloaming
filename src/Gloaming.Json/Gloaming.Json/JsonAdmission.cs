@@ -5,9 +5,9 @@ using System.Text.Unicode;
 namespace Gloaming.Json;
 
 /// <summary>
-/// Admits a JSON value for durable storage: within the depth that retained readers parse, and
-/// holding only numbers and strings that PostgreSQL JSONB can store. A store bounds the size of
-/// what it writes with <see cref="AdmitSize"/>, in UTF-8 bytes of the value's JSON text.
+/// Admits a JSON value for durable storage: one that every supported database can store and every
+/// retained reader can parse. A store bounds the size of what it writes with
+/// <see cref="AdmitSize"/>, in UTF-8 bytes of the value's JSON text.
 /// </summary>
 public static class JsonAdmission
 {
@@ -22,9 +22,9 @@ public static class JsonAdmission
     // Any larger exponent is outside the numeric range; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    // PostgreSQL numeric limits, which jsonb applies to every JSON number it stores. Numeric
-    // input also refuses an exponent beyond PG_INT32_MAX / 2 (PostgreSQL 16 and later) or of at
-    // least that magnitude (earlier versions), whatever its digits; this bound holds for both.
+    // The strictest number type of the supported databases, which holds every JSON number stored
+    // there. It also refuses a large exponent whatever the digits; some of its versions refuse
+    // the exponent after this one, others the one after that. ADR 0034 names it.
     private const long MaximumIntegerDigits = 131_072;
     private const long MaximumFractionDigits = 16_383;
     private const long MaximumExponent = 1_073_741_822;
@@ -42,13 +42,8 @@ public static class JsonAdmission
     public static int MaximumDepth => Depth;
 
     /// <summary>
-    /// Admits a value of at most 64 nested JSON containers whose numbers and strings PostgreSQL
-    /// JSONB can store, and in which no object repeats a property name: JSONB keeps only the
-    /// last of repeated names, so a value with them would not be stored as admitted. Each number's
-    /// positional form, the way JSONB stores and renders it, may be at most 320 characters longer
-    /// than its JSON text, which admits every finite <see cref="double"/> and limits what a read
-    /// renders from the text a store measured. These rules are fixed. Admission does not bound the value's size; the store that writes it does, with
-    /// <see cref="AdmitSize"/>.
+    /// Admits a JSON value that every supported database can store and every retained reader can
+    /// parse, or refuses it.
     /// </summary>
     /// <param name="value">
     /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
@@ -67,18 +62,22 @@ public static class JsonAdmission
     /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
     /// </exception>
     /// <exception cref="JsonException">
-    /// <paramref name="value"/> contains invalid UTF-8, nests more than 64 containers,
-    /// contains a number with more than 131,072 integer digits or 16,383 fraction digits in
-    /// positional notation or with an exponent beyond ±1,073,741,822, contains a number whose
-    /// positional form is more than 320 characters longer than its JSON text (such as
-    /// <c>1e400</c>), contains an escaped NUL
-    /// (<c>\u0000</c>) or unpaired surrogate in a string or property name, repeats a property
-    /// name within one object at any nesting level, or cannot be parsed as standard JSON. Names
-    /// are compared ordinally after decoding escapes, as JSONB compares keys; the message does
-    /// not include the name.
+    /// <paramref name="value"/> breaks the rule in the remarks. The message names
+    /// <paramref name="subject"/>, except for a value that is nested too deeply or is not standard
+    /// JSON, where it is the JSON reader's own. It never quotes a property name, a string or a
+    /// number.
     /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
-    /// <remarks>Admission assumes a UTF-8 database encoding.</remarks>
+    /// <remarks>
+    /// The value is standard JSON in valid UTF-8 with at most 64 nested containers. No object
+    /// repeats a property name; names are compared ordinally after decoding escapes. No string or
+    /// name contains an escaped NUL (<c>\u0000</c>) or an unpaired surrogate. A number has at most
+    /// 131,072 integer and 16,383 fraction digits when written without an exponent, an exponent
+    /// within ±1,073,741,822, and grows by at most 320 characters when written without it. That
+    /// last limit is policy: it admits every finite <see cref="double"/> and bounds what a read
+    /// renders from a small text. The limits are fixed. Admission does not bound the value's size;
+    /// the store that writes it does, with <see cref="AdmitSize"/>.
+    /// </remarks>
     public static JsonElement Admit(JsonElement value, string subject)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
@@ -103,9 +102,7 @@ public static class JsonAdmission
         {
             // The token pass has refused every other invalid value. The parser's message names
             // the repeated property, so it is neither repeated nor kept as the inner exception.
-            throw new JsonException(
-                $"The {subject} repeats a property name within one object, and PostgreSQL JSONB keeps only the last one."
-            );
+            throw new JsonException($"The {subject} repeats a property name within one object.");
         }
     }
 
@@ -142,7 +139,7 @@ public static class JsonAdmission
 
     // Reads every token once. The reader enforces standard JSON and the retained readers'
     // default 64-container depth, even when the producer parsed or serialized its document with
-    // a larger limit. A number or string that jsonb cannot store throws when the walk reaches
+    // a larger limit. A number or string that a database cannot store throws when the walk reaches
     // it, before the parser compares repeated names.
     private static void RequireStorableTokens(ReadOnlySpan<byte> utf8, string subject)
     {
@@ -156,8 +153,8 @@ public static class JsonAdmission
         }
     }
 
-    // PostgreSQL text cannot hold NUL, and jsonb accepts an escaped surrogate only as a high-low
-    // pair. Unescaped UTF-8 was validated as a whole, so only escapes need checking.
+    // Stored text cannot hold NUL everywhere, and an escaped surrogate only as a high-low pair.
+    // Unescaped UTF-8 was validated as a whole, so only escapes need checking.
     private static void RequireStorableString(ReadOnlySpan<byte> escaped, string subject)
     {
         for (int index = 0; index < escaped.Length; index++)
@@ -184,7 +181,7 @@ public static class JsonAdmission
 
             if (unit is 0 or (>= 0xD800 and <= 0xDFFF))
                 throw new JsonException(
-                    $"The {subject} contains an escaped NUL or unpaired surrogate, which PostgreSQL text cannot store."
+                    $"The {subject} contains an escaped NUL or unpaired surrogate, which cannot be stored as text."
                 );
         }
     }
@@ -206,10 +203,9 @@ public static class JsonAdmission
             _ => digit - 'A' + 10,
         };
 
-    // PostgreSQL numeric holds a number in positional form: its integer digits without leading
-    // zeros, and a scale that is the mantissa's fraction digit count minus the exponent, at
-    // least zero. numeric stores at most 131,072 integer digits and a scale of at most 16,383,
-    // even for zero, and its input bounds the exponent whatever the digits (see MaximumExponent).
+    // A database that stores decimals holds a number in positional form: its integer digits without
+    // leading zeros, and a scale that is the mantissa's fraction digit count minus the exponent,
+    // at least zero. The limits on both, and on the exponent, apply even to zero.
     private static void RequireNumeric(ReadOnlySpan<byte> number, string subject)
     {
         bool negative = number[0] == (byte)'-';
@@ -256,10 +252,10 @@ public static class JsonAdmission
             || Math.Abs(exponent) > MaximumExponent
         )
             throw new JsonException(
-                $"The {subject} contains a number outside PostgreSQL's numeric range: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits, or an exponent beyond {MaximumExponent}."
+                $"The {subject} contains a number outside the range that can be stored: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits, or an exponent beyond {MaximumExponent}."
             );
 
-        // numeric's text: a sign unless zero, the integer digits or "0", then the scale's digits.
+        // The positional text: a sign unless zero, the integer digits or "0", then the scale's digits.
         long positional = Math.Max(1, integerPart) + (negative && firstNonZero >= 0 ? 1 : 0);
         if (scale > 0)
             positional += scale + 1;
