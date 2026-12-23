@@ -207,8 +207,11 @@ two reasons:
   by an execution strategy on the same context and any later save after a rollback. The context can't
   save again while it tracks the audit: run each attempt, and whatever follows a failure, on a fresh
   context. A transaction that was committed, rolled back or disposed underneath EF, or whose
-  connection closed, is not active
-  ([transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)).
+  connection closed, is not active. The guard learns this from the driver, without a command: a driver
+  that keeps returning the connection and isolation level of an ended transaction passes the check, and
+  its first command fails instead. Npgsql reuses its transaction object for the next transaction begun
+  natively on the same connection, so an ended one then passes as the original; EF itself begins no
+  transaction while its wrapper is current.
 
 The guard reads tracked state only: it needs no grant and runs no query. A saved audit that is not
 edited or deleted never blocks a later save, so a context can run several operations in sequence.

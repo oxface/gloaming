@@ -1,5 +1,4 @@
 using Gloaming.EntityFrameworkCore;
-using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -73,10 +72,7 @@ public static class AuditModelExtensions
             if (
                 tracked.State == EntityState.Added
                 && tracked.Entity.StagingTransaction is { } staging
-                && !ReferenceEquals(
-                    staging,
-                    ParticipationTransactions.Current(database, ParticipationTransaction.Pinned)
-                )
+                && !ReferenceEquals(staging, AuditTransaction.Current(database))
             )
                 throw new InvalidOperationException(
                     "Save audits in the active native transaction that staged them."
