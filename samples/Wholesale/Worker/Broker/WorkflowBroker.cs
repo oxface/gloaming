@@ -297,9 +297,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         catch (Exception failure)
             when (failure
                     is RabbitMqEnvelopeException
-                        or ArgumentException
                         or InvalidDataException
-                        or JsonException
                         or EventDecodingException
             )
         {
