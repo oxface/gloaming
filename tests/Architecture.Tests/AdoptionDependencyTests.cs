@@ -71,6 +71,7 @@ public sealed class AdoptionDependencyTests
         [
             "Gloaming.Messaging.Hosting/",
             "Gloaming.Messaging.RabbitMQ/",
+            "Confluent.Kafka/",
             "Messaging.Rendering/",
             "Messaging.Worker/",
             "RabbitMQ.Client/",
@@ -87,9 +88,13 @@ public sealed class AdoptionDependencyTests
         Assert.Contains(libraries, library =>
             library.Name.StartsWith("Messaging.Exports/", StringComparison.Ordinal)
         );
-        Assert.DoesNotContain(libraries, library =>
-            forbidden.Any(prefix => library.Name.StartsWith(prefix, StringComparison.Ordinal))
-        );
+        string[] found = libraries
+            .Select(library => library.Name)
+            .Where(name =>
+                forbidden.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+            )
+            .ToArray();
+        Assert.Empty(found);
     }
 
     [Fact]
