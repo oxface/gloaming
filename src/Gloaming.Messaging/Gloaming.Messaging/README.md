@@ -159,7 +159,7 @@ through the role interfaces; they never call a step.
 
 Each protected step is one database's statements, such as claiming a message or locking a set. The
 `Retained…` records carry stored rows between a step and its base, with JSON columns as text;
-`FailureCounts` and `AccountedFailure` carry the failure accounting. The bases are not
+`AccountedFailure` carries the decision a failure is recorded with. The bases are not
 a supported extension point: only Gloaming's database packages derive them, and their steps may
 change in any release together with those packages
 ([ADR 0050](../../../docs/adr/0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface)).

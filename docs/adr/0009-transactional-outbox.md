@@ -40,19 +40,20 @@ claim began, the dispatcher requests cancellation of the publisher's token; a bu
 cancels it at once, and one longer than the timer limit (about 49.7 days) sets no deadline. The
 cancellation is a request, not a charge. A publisher that honours it by throwing
 `OperationCanceledException` is recorded as a failure (`TimeoutException`) by fenced accounting,
-like any publication failure: when the fence holds, the policy decides and the result is
-`FailureRecorded`; when the fence is gone, the policy is not consulted, nothing is charged and the
-result is `ClaimLost`. So a cooperating publisher slower than the lease is charged and retried by
-policy instead of republished on every expiry ahead of later work; the last quarter leaves time to
-record the outcome before the row can be claimed again.
+like any publication failure: the policy decides, and the result is `FailureRecorded` when the
+fence holds. When the fence is gone, a valid decision is dropped, nothing is charged and the result
+is `ClaimLost`. A policy that throws or returns no valid decision surfaces as
+`OutboxFailureAccountingException`, whether or not the fence holds, and nothing is charged. So a
+cooperating publisher slower than the lease is charged and retried by policy instead of republished
+on every expiry ahead of later work; the last quarter leaves time to record the outcome before the
+row can be claimed again.
 
 The lease token is the fence; expiry only permits a successor. Every claim writes a fresh token, so
 a matching token proves that no successor has claimed the row. Completion is one UPDATE on identity
 and token; the published recovery-state check allows a token only on an undispatched,
-non-dead-lettered row. Failure accounting locks the row by identity and token in its own short
-transaction to read the policy counts (SQLite takes its write lock), then writes under the same
-predicate. On PostgreSQL and SQL Server a successor's claim skips the locked row; on SQLite it waits
-for the write lock. A statement that waits on a successor's uncommitted claim evaluates the token
+non-dead-lettered row. Failure accounting is one UPDATE under the same predicate, in its own short
+transaction. The claim returns the failure counts the policy needs: nothing changes them while the
+row carries the token. A statement that waits on a successor's uncommitted claim evaluates the token
 against the row that claim commits. A publisher that ignores its token can outlast the lease: its
 outcome still commits while no successor has claimed the row. Once one has, the late outcome
 changes nothing and returns `ClaimLost`, and the successor may publish again.

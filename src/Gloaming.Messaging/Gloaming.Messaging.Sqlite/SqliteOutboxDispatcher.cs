@@ -86,7 +86,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                 LIMIT 1
             )
             RETURNING message_id, route_key, message_name, schema_version, payload, tenant_key,
-                      correlation_id, causation_id, trace_parent, trace_state
+                      correlation_id, causation_id, trace_parent, trace_state,
+                      failure_count, failures_since_redrive
             """
         );
         SqliteSql.Parameter(command, "token", leaseToken);
@@ -108,7 +109,9 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             SqliteSql.Text(reader, 6),
             SqliteSql.Text(reader, 7),
             SqliteSql.Text(reader, 8),
-            SqliteSql.Text(reader, 9)
+            SqliteSql.Text(reader, 9),
+            reader.GetInt64(10),
+            reader.GetInt64(11)
         );
     }
 
@@ -136,32 +139,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         SqliteSql.Parameter(command, "id", messageId);
         SqliteSql.Parameter(command, "token", leaseToken);
         return await command.ExecuteNonQueryAsync(CancellationToken.None) == 1;
-    }
-
-    /// <inheritdoc />
-    protected override async Task<FailureCounts?> LockFailureCountsAsync(
-        DbConnection connection,
-        DbTransaction transaction,
-        Guid messageId,
-        Guid leaseToken
-    )
-    {
-        // The write lock taken at BEGIN keeps the token until this transaction ends.
-        await using var command = SqliteSql.Command(
-            connection,
-            transaction,
-            $"""
-            SELECT failure_count, failures_since_redrive FROM {table}
-            WHERE message_id = @id AND lease_token = @token
-            """
-        );
-        SqliteSql.Parameter(command, "id", messageId);
-        SqliteSql.Parameter(command, "token", leaseToken);
-        await using var reader = await command.ExecuteReaderAsync(CancellationToken.None);
-        if (!await reader.ReadAsync(CancellationToken.None))
-            return null;
-
-        return new FailureCounts(reader.GetInt64(0), reader.GetInt64(1));
     }
 
     /// <inheritdoc />

@@ -125,10 +125,9 @@ parameter declarations.
   PostgreSQL's `FOR UPDATE SKIP LOCKED … RETURNING`. Until it commits, a claim locks only the
   message it takes, whatever the size of the route selection. The suite proves it for up to 200
   routes, with statistics that make a sort look cheaper. A row that another transaction holds is
-  skipped. Completion is one `UPDATE` on the message ID and lease token; failure accounting locks
-  the row by the same pair with `UPDLOCK`, then writes under it, as on PostgreSQL. An `UPDATE`
-  reads its target rows under update locks even with `READ_COMMITTED_SNAPSHOT` on, so completion
-  that waits on a successor's claim sees its token.
+  skipped. Completion and failure accounting are each one `UPDATE` on the message ID and lease
+  token, as on PostgreSQL. An `UPDATE` reads its target rows under update locks even with
+  `READ_COMMITTED_SNAPSHOT` on, so one that waits on a successor's claim sees its token.
 - **Large route selections** can make claims slower. A claim normally reads the index in order and
   stops at the first message it can take. With 65 or more selected routes, SQL Server may instead
   read every pending row and sort the selected ones for each claim: with 100,000 pending rows, a

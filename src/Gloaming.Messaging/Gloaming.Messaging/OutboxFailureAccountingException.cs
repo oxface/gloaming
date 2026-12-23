@@ -29,7 +29,7 @@ public sealed class OutboxFailureAccountingException : Exception
     /// <summary>The original envelope rebuild or publisher error, also the inner exception. A publisher error does not prove transport rejection.</summary>
     public Exception PublicationFailure { get; }
 
-    /// <summary>The accounting lock, policy, SQL or commit error.</summary>
+    /// <summary>The policy, SQL or commit error.</summary>
     public Exception AccountingFailure { get; }
 
     /// <summary>Describes this exception and both errors, so a log keeps the accounting error.</summary>
