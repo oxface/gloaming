@@ -38,7 +38,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     // The scope's backlog stays in the pending index: release walks it in order from the scope's
     // earliest occurrence and stops at the maximum, so it neither sorts nor locks the rest.
     [Fact]
-    public async Task ReleaseReadsOnlyItsBatchFromThePendingIndex()
+    public async Task DueIntentRelease_OverADeepBacklog_ReadsOnlyItsBatchFromThePendingIndex()
     {
         await using var database = await CreateAsync();
         await ExecuteAsync(
@@ -152,7 +152,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RowSecurityHidesOccurrencesBeforeTheLockedBatch()
+    public async Task DueIntentRelease_UnderRowSecurity_FillsItsBatchPastHiddenOccurrences()
     {
         await using var database = await CreateAsync();
         var hidden = Message("hidden");

@@ -24,7 +24,7 @@ public sealed class EfContextDueIntentTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task AnExtensionReplacesTheReminderWithTheBusinessChange()
+    public async Task DueIntent_ReplacedWithTheBusinessChange_ReleasesOnlyTheNewMessage()
     {
         string connection = await SetupAsync();
         var id = await OpenAsync(connection);
@@ -53,7 +53,9 @@ public sealed class EfContextDueIntentTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AFailedBusinessSaveTakesTheDueIntentWritesBack(bool release)
+    public async Task DueIntentReleaseOrSuppression_BeforeAFailedBusinessSave_RollsBackWithTheCallerTransaction(
+        bool release
+    )
     {
         string connection = await SetupAsync();
         var id = await OpenAsync(connection);
