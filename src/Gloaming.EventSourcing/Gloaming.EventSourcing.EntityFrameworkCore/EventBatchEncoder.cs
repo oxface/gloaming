@@ -60,7 +60,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         CancellationToken token
     )
     {
-        // The store checked the observation's identity and that there are pending facts.
+        // The store checked the aggregate against its observation and that there are pending facts.
         var events = aggregate.PendingEvents.ToArray();
         long nextVersion = checked(streamRecord.Version + events.Length);
         if (aggregate.Version != nextVersion)
