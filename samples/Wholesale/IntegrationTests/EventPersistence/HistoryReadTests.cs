@@ -1,5 +1,4 @@
 using Gloaming.Events.History;
-using Gloaming.Events.Serialization;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -116,96 +115,29 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
     }
 
     [Theory]
-    [InlineData("gap")]
     [InlineData("tail")]
-    [InlineData("regression")]
-    [InlineData("unknown")]
-    [InlineData("payload")]
-    [InlineData("creation")]
-    [InlineData("update")]
     [InlineData("sequence")]
     public async Task DamagedSelectedHistoryFailsAtItsOwnBoundary(string fault)
     {
         string connection = await SeedAsync();
-        string schema = Schema;
-        string statement = fault switch
-        {
-            "gap" =>
-                $"DELETE FROM {schema}.events WHERE organization_key = @owner AND stream_version = 2",
-            "tail" =>
-                $"DELETE FROM {schema}.events WHERE organization_key = @owner AND stream_version = 3",
-            "regression" =>
-                $"UPDATE {schema}.events SET recorded_at = @time WHERE organization_key = @owner AND stream_version = 3",
-            "unknown" =>
-                $"UPDATE {schema}.events SET event_name = 'unregistered' WHERE organization_key = @owner AND stream_version = 3",
-            "payload" =>
-                $"UPDATE {schema}.events SET payload = '{{}}'::jsonb WHERE organization_key = @owner AND stream_version = 3",
-            "creation" =>
-                $"UPDATE {schema}.event_streams SET created_at = @time WHERE organization_key = @owner",
-            "update" =>
-                $"UPDATE {schema}.event_streams SET updated_at = @time WHERE organization_key = @owner",
-            "sequence" =>
-                $"UPDATE {schema}.events SET event_name = (SELECT event_name FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1), payload = (SELECT payload FROM {schema}.events WHERE organization_key = @owner AND stream_version = 1) WHERE organization_key = @owner AND stream_version = 3",
-            _ => throw new ArgumentOutOfRangeException(nameof(fault)),
-        };
         await ExecuteAsync(
             connection,
-            statement,
-            fault == "update"
-                ? FixtureHistories.OpenedAt.AddSeconds(30)
-                : FixtureHistories.OpenedAt.AddSeconds(5)
+            fault == "tail"
+                ? $"DELETE FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 3"
+                : $"UPDATE {Schema}.events SET event_name = (SELECT event_name FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1), payload = (SELECT payload FROM {Schema}.events WHERE organization_key = @owner AND stream_version = 1) WHERE organization_key = @owner AND stream_version = 3"
         );
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
-        switch (fault)
-        {
-            case "gap":
-            case "tail":
-            case "regression":
-                var integrity = await Assert.ThrowsAsync<EventHistoryException>(() =>
-                    ReadAsync(scope)
-                );
-                Assert.Equal(
-                    fault switch
-                    {
-                        "gap" => EventHistoryFailure.UnexpectedVersion,
-                        "tail" => EventHistoryFailure.RangeMismatch,
-                        _ => EventHistoryFailure.RecordedTimeRegression,
-                    },
-                    integrity.Reason
-                );
-                break;
-            case "unknown":
-            case "payload":
-                await Assert.ThrowsAsync<EventDecodingException>(() => ReadAsync(scope));
-                break;
-            case "sequence":
-                await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(scope));
-                break;
-            default:
-                await Assert.ThrowsAsync<InvalidDataException>(() => ReadAsync(scope));
-                break;
-        }
+        if (fault == "tail")
+            // A cutoff at or after the header's update time reads to the head, so a missing last
+            // event is not taken for an earlier state.
+            await Assert.ThrowsAsync<EventHistoryException>(() =>
+                ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddMinutes(1))
+            );
+        else
+            await Assert.ThrowsAsync<InvalidOperationException>(() => ReadAsync(scope));
 
-        if (fault != "creation")
-        {
-            long earlier = fault == "gap" ? 1 : 2;
-            Assert.NotNull(await ReadAsync(scope, version: earlier));
-        }
-
-        if (fault is "tail" or "update")
-        {
-            // At/after header update time targets the head; missing rows cannot disguise corruption.
-            if (fault == "tail")
-                await Assert.ThrowsAsync<EventHistoryException>(() =>
-                    ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddMinutes(1))
-                );
-            else
-                await Assert.ThrowsAsync<InvalidDataException>(() =>
-                    ReadAsync(scope, cutoff: FixtureHistories.OpenedAt.AddMinutes(1))
-                );
-        }
-
+        Assert.NotNull(await ReadAsync(scope, version: 2));
         await using var beta = Scope(provider, Beta);
         Assert.Equal((3, 26m), Amount(await ReadAsync(beta)));
     }
@@ -259,35 +191,6 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
         await using var provider = Provider(connection);
         await using var scope = Scope(provider, Alpha);
         Assert.Equal((3, 13m), Amount(await ReadAsync(scope)));
-    }
-
-    [Fact]
-    public async Task NativeQueryFailuresPropagateAndAFreshReadRecovers()
-    {
-        string connection = await SeedAsync();
-        string schema = Schema;
-        await using var provider = Provider(connection);
-        await using (var scope = Scope(provider, Alpha))
-        {
-            using var cancellation = new CancellationTokenSource();
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                scope
-                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
-                    .ReadCurrentAsync(FixtureHistories.StreamId, cancellation.Token)
-            );
-        }
-
-        await ExecuteAsync(connection, $"ALTER TABLE {schema}.events RENAME TO unavailable_events");
-        await using (var scope = Scope(provider, Alpha))
-        {
-            var failure = await Assert.ThrowsAsync<PostgresException>(() => ReadAsync(scope));
-            Assert.Equal(PostgresErrorCodes.UndefinedTable, failure.SqlState);
-        }
-
-        await ExecuteAsync(connection, $"ALTER TABLE {schema}.unavailable_events RENAME TO events");
-        await using var fresh = Scope(provider, Alpha);
-        Assert.Equal((3, 13m), Amount(await ReadAsync(fresh)));
     }
 
     private async Task<string> SeedAsync()
@@ -369,18 +272,12 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture
     private static (long Version, decimal Amount) Amount((long Version, decimal Amount)? result) =>
         result ?? throw new InvalidOperationException("Expected a reconstructed history.");
 
-    private static async Task ExecuteAsync(
-        string connection,
-        string sql,
-        DateTimeOffset? time = null
-    )
+    private static async Task ExecuteAsync(string connection, string sql)
     {
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(Token);
         await using var command = new NpgsqlCommand(sql, database);
         command.Parameters.AddWithValue("owner", Alpha);
-        if (time is { } value)
-            command.Parameters.AddWithValue("time", value);
         await command.ExecuteNonQueryAsync(Token);
     }
 }

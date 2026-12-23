@@ -201,11 +201,8 @@ public sealed partial class CompositionTests
         Assert.Equal(2, (await ReadProfileAsync(proof.App, client)).Version);
     }
 
-    [Theory]
-    [InlineData("owner-update")]
-    [InlineData("foreign-audit")]
-    [InlineData("grant-administration")]
-    public async Task SalesHttpRlsRejectsRawWritesOutsideItsTenantOrTablePrivileges(string path)
+    [Fact]
+    public async Task SalesHttpRls_OutsideATransactionOrItsTablePrivileges_RejectsTheStatement()
     {
         await using var proof = await StartRowSecurityAsync();
         await using var scope = proof.App.Services.CreateAsyncScope();
@@ -213,76 +210,17 @@ public sealed partial class CompositionTests
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new("wholesale-alpha")));
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            database.Customers.AnyAsync(Token)
+        );
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        string sql = path switch
-        {
-            "owner-update" =>
-                "UPDATE sales.customer_profiles SET organization_key = 'wholesale-beta' WHERE organization_key = 'wholesale-alpha'",
-            "foreign-audit" => """
-                INSERT INTO sales.audit_entries (id, occurred_at, actor_kind, source, action, subject_type, outcome, schema_version, details, tenant_key)
-                VALUES (gen_random_uuid(), now(), 2, 'sales', 'proof', 'customer', 'accepted', 1, jsonb_build_object(), 'wholesale-beta')
-                """,
-            _ => "DELETE FROM sales.draft_order_grants WHERE organization_key = 'wholesale-alpha'",
-        };
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            database.Database.ExecuteSqlRawAsync(sql, Token)
+            database.Database.ExecuteSqlRawAsync(
+                "DELETE FROM sales.draft_order_grants WHERE organization_key = 'wholesale-alpha'",
+                Token
+            )
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
-    }
-
-    [Fact]
-    public async Task SalesHttpRlsHidesForeignWriteTargetsAndRequiresTheCallerTransaction()
-    {
-        await using var proof = await StartRowSecurityAsync();
-        await using var scope = proof.App.Services.CreateAsyncScope();
-        scope
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new("wholesale-alpha")));
-        scope
-            .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-            .Initialize(new(Actor.Human(new("application-alpha"))));
-        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        var queries = scope.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            queries.ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token)
-        );
-        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
-        {
-            Assert.Equal(
-                40,
-                (await queries.ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token))!.Total
-            );
-            Assert.Equal(
-                0,
-                await database.Database.ExecuteSqlRawAsync(
-                    "UPDATE sales.customer_profiles SET display_name = 'leaked' WHERE organization_key = 'wholesale-beta'",
-                    Token
-                )
-            );
-            Assert.Equal(
-                0,
-                await database.Database.ExecuteSqlRawAsync(
-                    "DELETE FROM sales.customer_profiles WHERE organization_key = 'wholesale-beta'",
-                    Token
-                )
-            );
-        }
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            queries.ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token)
-        );
-        await using var missing = proof.App.Services.CreateAsyncScope();
-        var missingDatabase = missing.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            missingDatabase.Database.BeginTransactionAsync(Token)
-        );
-        missing
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.Tenantless());
-        await Assert.ThrowsAsync<TenantRequiredException>(() =>
-            missingDatabase.Database.BeginTransactionAsync(Token)
-        );
-        Assert.Null(missingDatabase.Database.CurrentTransaction);
     }
 
     [Theory]

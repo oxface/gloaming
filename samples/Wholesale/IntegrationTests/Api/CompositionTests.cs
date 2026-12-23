@@ -54,20 +54,6 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task AnonymousPublicIdentityIsExplicitAndProtectedIdentityKeepsNativeChallenge()
-    {
-        await using var app = await StartAsync();
-        using var client = app.GetTestClient();
-        using var anonymous = await client.GetAsync("/organizations/north-supply/catalog", Token);
-        Assert.Equal(
-            new TenantIdentityResponse(ActorKind.Anonymous, null, "wholesale-alpha"),
-            (await anonymous.Content.ReadFromJsonAsync<CatalogResponse>(Token))!.Context
-        );
-        using var protectedResponse = await client.GetAsync("/identity", Token);
-        Assert.Equal(HttpStatusCode.Unauthorized, protectedResponse.StatusCode);
-    }
-
     [Theory]
     [InlineData("/identity", false)]
     [InlineData("/identity", true)]

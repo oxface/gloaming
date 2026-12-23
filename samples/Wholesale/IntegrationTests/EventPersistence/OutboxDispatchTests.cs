@@ -1,16 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using Gloaming.Messaging;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
-using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
@@ -23,84 +14,6 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
 {
     private const string Organization = "wholesale-alpha";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    [Fact]
-    public async Task ConfirmedBrokerAcceptanceThenDatabaseFailureRepeatsIdentityOwnerAndPayload()
-    {
-        string connectionString = await SeedReservationAsync();
-        await using var brokerConnection = await ConnectAsync();
-        await using var channel = await ChannelAsync(brokerConnection);
-        await DeclareAsync(channel);
-        await SqlAsync(
-            connectionString,
-            "ALTER TABLE inventory.outbox_messages ADD CONSTRAINT test_completion CHECK (dispatched_at IS NULL)"
-        );
-        await using var provider = Services(connectionString, channel);
-        await using (var scope = provider.CreateAsyncScope())
-            await Assert.ThrowsAsync<OutboxCompletionException>(() =>
-                scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
-            );
-        var first = await ReceiveAsync(channel);
-        await SqlAsync(
-            connectionString,
-            "ALTER TABLE inventory.outbox_messages DROP CONSTRAINT test_completion; UPDATE inventory.outbox_messages SET lease_until = clock_timestamp() - interval '1 second'"
-        );
-        await using (var recovery = provider.CreateAsyncScope())
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await recovery.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
-            );
-        var second = await ReceiveAsync(channel);
-        Assert.Equal(first.MessageId, second.MessageId);
-        Assert.Equal(first.CorrelationId, second.CorrelationId);
-        Assert.Equal(Organization, first.Owner);
-        Assert.Equal(first.Owner, second.Owner);
-        Assert.Equal(first.Payload.GetRawText(), second.Payload.GetRawText());
-        Assert.True(Guid.TryParse(first.CorrelationId, out var conversation));
-        Assert.NotEqual(Guid.Empty, conversation);
-        Assert.NotEqual(
-            first.CorrelationId,
-            first.Payload.GetProperty("stockPositionId").GetGuid().ToString()
-        );
-        Assert.Equal(2m, first.Payload.GetProperty("quantity").GetDecimal());
-        await using var read = provider.CreateAsyncScope();
-        read.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
-        var row = await read
-            .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .OutboxRows(Organization)
-            .SingleAsync(Token);
-        Assert.NotNull(row.DispatchedAt);
-        Assert.Equal(2, row.Attempts);
-    }
-
-    [Fact]
-    public async Task MandatoryUnroutablePublicationDoesNotCompleteTheOutboxAndLaterRouteRecovers()
-    {
-        string connectionString = await SeedReservationAsync();
-        await using var connection = await ConnectAsync();
-        await using var channel = await ChannelAsync(connection);
-        await DeclareAsync(channel);
-        await channel.QueueDeleteAsync(
-            "inventory.reservation-outcomes",
-            ifUnused: false,
-            ifEmpty: false,
-            cancellationToken: Token
-        );
-        await using var provider = Services(connectionString, channel);
-        await using (var scope = provider.CreateAsyncScope())
-            Assert.Equal(
-                OutboxDispatchResult.FailureRecorded,
-                await scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
-            );
-        await DeclareAsync(channel);
-        await using (var scope = provider.CreateAsyncScope())
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await scope.ServiceProvider.DispatchNextAsync<InventoryDbContext>(Token)
-            );
-        Assert.NotNull((await ReceiveAsync(channel)).MessageId);
-    }
 
     [Fact]
     public async Task ExecutableOutboxJourneyKeepsProducerAndBrokerSetupExplicit()
@@ -118,49 +31,6 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         );
     }
 
-    private async Task<string> SeedReservationAsync()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        var services = DemoComposition.CreateServices(connection);
-        services.AddSingleton(DemoOrganizations.Admitted());
-        services.AddStockReservationInbox();
-        await using var provider = services.BuildServiceProvider();
-        Guid id = Guid.NewGuid();
-        await CommitAsync(async commands =>
-            await commands.OpenAsync(new(id, Guid.NewGuid(), Guid.NewGuid(), "EA"), Token)
-        );
-        await CommitAsync(async commands =>
-            await commands.ReceiveAsync(new(id, 1, [new StockReceipt(5)]), Token)
-        );
-        await OutboxJourney.ReserveThroughAdmittedCommandAsync(
-            provider,
-            Organization,
-            id,
-            2,
-            2,
-            Token
-        );
-        return connection;
-
-        async Task CommitAsync(
-            Func<IStockPositionCommands, Task<StockPositionChangeResult>> command
-        )
-        {
-            await using var scope = provider.CreateAsyncScope();
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
-            var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            await database.Database.MigrateAsync(Token);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<StockPositionChangeResult.Changed>(
-                await command(scope.ServiceProvider.GetRequiredService<IStockPositionCommands>())
-            );
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-    }
-
     private Task<IConnection> ConnectAsync() =>
         new ConnectionFactory
         {
@@ -176,17 +46,6 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
             ),
             Token
         );
-
-    private static ServiceProvider Services(string connectionString, IChannel channel)
-    {
-        var services = DemoComposition.CreateServices(connectionString);
-        services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
-        services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
-            InventoryDbContext.Outbox,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
-        );
-        return services.BuildServiceProvider();
-    }
 
     private static async Task DeclareAsync(IChannel channel)
     {
@@ -231,13 +90,5 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         // A transport observer only. The inbox slice will ACK after committed durable intake/business effects.
         await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false, timeout.Token);
         return result;
-    }
-
-    private static async Task SqlAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
     }
 }

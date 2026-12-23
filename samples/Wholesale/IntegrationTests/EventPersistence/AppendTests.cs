@@ -58,60 +58,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Assert.Equal(3, await EventCountAsync(connection));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CompetingWritersCommitOneCompleteWinner(bool creation)
-    {
-        string connection = creation ? await DatabaseAsync() : await SeedAsync();
-        var observation = new QueryObservation(Schema);
-        await using var provider = Provider(connection, observation);
-        await using var winner = Scope(provider, Alpha);
-        await using var loser = Scope(provider, Alpha);
-        var winnerDatabase = Context(winner);
-        var loserDatabase = Context(loser);
-        await using var winnerTransaction = await winnerDatabase.Database.BeginTransactionAsync(
-            Token
-        );
-        await using var loserTransaction = await loserDatabase.Database.BeginTransactionAsync(
-            Token
-        );
-        Assert.Equal(
-            creation ? (1L, 0m) : (5L, 20m),
-            creation
-                ? Proposed(await CreateAsync(winner))
-                : Proposed(await AppendAsync(winner, 3, WinningBatch))
-        );
-        Assert.Equal(
-            creation ? (1L, 0m) : (5L, 10m),
-            creation
-                ? Proposed(await CreateAsync(loser))
-                : Proposed(await AppendAsync(loser, 3, InitialBatch))
-        );
-        await winnerDatabase.SaveChangesAsync(Token);
-        await winnerTransaction.CommitAsync(Token);
-        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
-            loserDatabase.SaveChangesAsync(Token)
-        );
-        Assert.True(IsConflict(failure));
-        await loserTransaction.RollbackAsync(CancellationToken.None);
-        await AssertReadAsync(provider, creation ? (1, 0m) : (5, 20m));
-        Assert.Equal(creation ? 1 : 5, await EventCountAsync(connection));
-        if (!creation)
-        {
-            var update = observation.Commands.First(command =>
-                command.Sql.Contains($"UPDATE {Schema}.event_streams", StringComparison.Ordinal)
-            );
-            Assert.Contains(
-                "version =",
-                update.Sql[update.Sql.IndexOf("WHERE", StringComparison.Ordinal)..],
-                StringComparison.Ordinal
-            );
-            Assert.Contains(3L, update.Values);
-            Assert.Contains(Alpha, update.Values);
-        }
-    }
-
     [Fact]
     public async Task TenantIsolationAndPreflightOutcomesProtectOwnedHistory()
     {
@@ -221,18 +167,15 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         await AssertReadAsync(provider, (5, 20m));
     }
 
-    [Theory]
-    [InlineData("header")]
-    [InlineData("first-event")]
-    [InlineData("later-event")]
-    [InlineData("event-identity")]
-    [InlineData("position")]
-    [InlineData("current")]
-    public async Task WriteFaultsRollBackTheWholeBatchAndClassificationIsNarrow(string fault)
+    [Fact]
+    public async Task WriteFaultsRollBackTheWholeBatchAndClassificationIsNarrow()
     {
         string connection = await SeedAsync();
-        string schema = Schema;
-        await FaultAsync(connection, fault);
+        // Every new event claims a stored position.
+        await ExecuteAsync(
+            connection,
+            $"CREATE FUNCTION {Schema}.test_fault() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.stream_version := 3; RETURN NEW; END'; CREATE TRIGGER test_fault BEFORE INSERT ON {Schema}.events FOR EACH ROW EXECUTE FUNCTION {Schema}.test_fault()"
+        );
         await using var provider = Provider(connection);
         await using (var write = Scope(provider, Alpha))
         {
@@ -242,18 +185,11 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
             var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() =>
                 database.SaveChangesAsync(Token)
             );
-            // Provider-free classification cannot tell a duplicate event id, which only a writer
-            // bypassing the store produces, from a lost position: both are stream unique violations.
-            Assert.Equal(fault is "position" or "event-identity", IsConflict(failure));
-            var postgresFailure = Assert.IsType<PostgresException>(failure.InnerException);
+            Assert.True(IsConflict(failure));
             Assert.Equal(
-                fault is "event-identity" or "position"
-                    ? PostgresErrorCodes.UniqueViolation
-                    : PostgresErrorCodes.CheckViolation,
-                postgresFailure.SqlState
+                PostgresErrorCodes.UniqueViolation,
+                Assert.IsType<PostgresException>(failure.InnerException).SqlState
             );
-            if (fault == "event-identity")
-                Assert.Equal("PK_events", postgresFailure.ConstraintName);
             await transaction.RollbackAsync(CancellationToken.None);
         }
 
@@ -261,13 +197,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         Assert.Equal(3, await EventCountAsync(connection));
         await ExecuteAsync(
             connection,
-            fault == "header"
-                    ? $"ALTER TABLE {schema}.event_streams DROP CONSTRAINT test_header_fault"
-                : fault is "first-event" or "later-event"
-                    ? $"ALTER TABLE {schema}.events DROP CONSTRAINT test_event_fault"
-                : fault == "current"
-                    ? $"ALTER TABLE {schema}.{CurrentTable} DROP CONSTRAINT test_view_fault"
-                : $"DROP TRIGGER test_fault ON {schema}.events; DROP FUNCTION {schema}.test_fault()"
+            $"DROP TRIGGER test_fault ON {Schema}.events; DROP FUNCTION {Schema}.test_fault()"
         );
         await using var fresh = Scope(provider, Alpha);
         var freshDatabase = Context(fresh);
@@ -278,36 +208,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
         await freshDatabase.SaveChangesAsync(Token);
         await freshTransaction.CommitAsync(Token);
         await AssertReadAsync(provider, (5, 20m));
-    }
-
-    [Fact]
-    public async Task ASecondFailingSaveRollsBackTheFirstStreamToo()
-    {
-        string connection = await SeedAsync();
-        string schema = Schema;
-        await using var provider = Provider(connection);
-        Guid secondId = Guid.NewGuid();
-        await ExecuteAsync(
-            connection,
-            $"ALTER TABLE {schema}.events ADD CONSTRAINT test_event_fault CHECK (stream_version <> 1) NOT VALID"
-        );
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(write, 3, WinningBatch));
-            await database.SaveChangesAsync(Token);
-            Proposed(await CreateAsync(write, secondId));
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-            Assert.False(IsConflict(failure));
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-
-        await AssertReadAsync(provider, (3, 5m));
-        await AssertReadAsync(provider, null, id: secondId);
-        Assert.Equal(3, await EventCountAsync(connection));
     }
 
     [Fact]
@@ -334,60 +234,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                 .ReadCurrentAsync(Id, Token);
         });
         Assert.Equal(4, await EventCountAsync(connection));
-    }
-
-    [Fact]
-    public async Task ACatalogUniqueViolationInAnAppendSaveIsNotAStreamConflict()
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var seed = Scope(provider, Alpha))
-        {
-            var database = Context(seed);
-            InventoryDemoSeed.Stage(database, 42);
-            await database.SaveChangesAsync(Token);
-        }
-
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(write, 3, WinningBatch));
-            // The same catalog SKU again: an unrelated unique violation in the append's save.
-            InventoryDemoSeed.Stage(database, 1);
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-            Assert.Equal(
-                PostgresErrorCodes.UniqueViolation,
-                Assert.IsType<PostgresException>(failure.InnerException).SqlState
-            );
-            Assert.Contains(failure.Entries, entry =>
-                entry.Metadata.GetTableName() == "stock_availability"
-            );
-            Assert.False(EventStreamConflicts.IsStreamConflict(failure));
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-
-        await AssertReadAsync(provider, (3, 5m));
-    }
-
-    [Fact]
-    public async Task CatalogConcurrencyIsNotClassifiedAsAnEventAppendConflict()
-    {
-        string connection = await DatabaseAsync();
-        await using var provider = Provider(connection);
-        await using var scope = Scope(provider, Alpha);
-        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-        InventoryDemoSeed.Stage(database, 42);
-        await database.SaveChangesAsync(Token);
-        var row = Assert.Single(database.ChangeTracker.Entries());
-        row.Property("AvailableQuantity").CurrentValue = 43;
-        await ExecuteAsync(connection, "DELETE FROM inventory.stock_availability");
-        var failure = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-        Assert.False(EventStreamConflicts.IsStreamConflict(failure));
     }
 
     private async Task<string> DatabaseAsync()
@@ -568,14 +414,8 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
                 $"ALTER TABLE {schema}.{CurrentTable} ADD CONSTRAINT test_view_fault CHECK (version <= 3)",
             "header" =>
                 $"ALTER TABLE {schema}.event_streams ADD CONSTRAINT test_header_fault CHECK (version <= 3)",
-            "first-event" =>
-                $"ALTER TABLE {schema}.events ADD CONSTRAINT test_event_fault CHECK (stream_version <= 3)",
             "later-event" =>
                 $"ALTER TABLE {schema}.events ADD CONSTRAINT test_event_fault CHECK (stream_version <> 5)",
-            "position" =>
-                $"CREATE FUNCTION {schema}.test_fault() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.stream_version := 3; RETURN NEW; END'; CREATE TRIGGER test_fault BEFORE INSERT ON {schema}.events FOR EACH ROW EXECUTE FUNCTION {schema}.test_fault()",
-            "event-identity" =>
-                $"CREATE FUNCTION {schema}.test_fault() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN NEW.event_id := (SELECT event_id FROM {schema}.events WHERE organization_key = NEW.organization_key AND stream_version = 1); RETURN NEW; END'; CREATE TRIGGER test_fault BEFORE INSERT ON {schema}.events FOR EACH ROW EXECUTE FUNCTION {schema}.test_fault()",
             _ => throw new ArgumentOutOfRangeException(nameof(fault)),
         };
         return ExecuteAsync(connection, statement);

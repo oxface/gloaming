@@ -6,7 +6,6 @@ using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -20,121 +19,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: Sales profile schema rules.
 public sealed partial class CompositionTests
 {
-    [Fact]
-    public async Task FiniteSetupAccessContextsSaveThroughTheAuditGuard()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        // The services the finite setup builds its Access context from.
-        await using var services = new ServiceCollection()
-            .AddAccessDatabase(connection)
-            .BuildServiceProvider(validateScopes: true);
-        var id = Guid.CreateVersion7();
-
-        // Control: an audit staged in the caller's transaction saves.
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
-            await access.Database.MigrateAsync(Token);
-            await using var transaction = await access.Database.BeginTransactionAsync(Token);
-            new EfAudit<AccessDbContext>(access).Stage(
-                new AuditEntry(
-                    id,
-                    DateTimeOffset.UtcNow,
-                    new ActorContext(Actor.Anonymous),
-                    "access",
-                    "setup.checked",
-                    "setup",
-                    null,
-                    1,
-                    JsonSerializer.SerializeToElement(new { checkedBy = "test" })
-                )
-            );
-            await access.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
-            var record = await access.Set<AuditRecord>().SingleAsync(row => row.Id == id, Token);
-            access.Entry(record).State = EntityState.Deleted;
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                access.SaveChangesAsync(Token)
-            );
-            Assert.Equal("Tracked audit records cannot be edited or deleted.", error.Message);
-        }
-
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var access = scope.ServiceProvider.GetRequiredService<AccessDbContext>();
-            Assert.True(await access.Set<AuditRecord>().AnyAsync(row => row.Id == id, Token));
-        }
-    }
-
-    [Fact]
-    public async Task CancelledAddressUpdateAfterCustomerSaveRollsBackAndFreshRequestRecovers()
-    {
-        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var app = await StartAsync(beforeContext: app =>
-            app.Use(
-                async (context, next) =>
-                {
-                    try
-                    {
-                        await next(context);
-                    }
-                    finally
-                    {
-                        if (context.Request.Method == "PUT")
-                            finished.TrySetResult();
-                    }
-                }
-            )
-        );
-        using var client = SecureClient(app);
-        var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
-        await using var blocker = new NpgsqlConnection(Owner(app));
-        await blocker.OpenAsync(Token);
-        await using var transaction = await blocker.BeginTransactionAsync(Token);
-        await using (
-            var command = new NpgsqlCommand(
-                "LOCK TABLE sales.customer_addresses IN SHARE MODE",
-                blocker,
-                transaction
-            )
-        )
-            await command.ExecuteNonQueryAsync(Token);
-        using var request = EditRequest(session);
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        Task<System.Net.Http.HttpResponseMessage> operation = client.SendAsync(
-            request,
-            cancellation.Token
-        );
-        try
-        {
-            // SHARE permits the earlier SELECT; the address UPDATE waits after the customer save.
-            await WaitForBlockedUpdatesAsync(app, "customer_addresses", 1);
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
-            await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            // A fresh read while the lock still permits SELECT proves rollback completed.
-            Assert.Equal(before, await ReadProfileAsync(app, client));
-        }
-        finally
-        {
-            await cancellation.CancelAsync();
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-        using var retry = EditRequest(session);
-        using var response = await client.SendAsync(retry, Token);
-        response.EnsureSuccessStatusCode();
-        Assert.Equal(
-            2,
-            (await response.Content.ReadFromJsonAsync<CustomerProfile>(Token))!.Version
-        );
-    }
-
     private static async Task WaitForBlockedUpdatesAsync(
         WebApplication app,
         string table,

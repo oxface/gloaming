@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
 // Composes: EventSourcing, the Messaging outbox and Tenancy.
-// Protects: which stock issues send a reply.
+// Protects: a direct stock issue commits as one batch and sends no reply.
 public sealed partial class AppendTests
 {
     [Fact]

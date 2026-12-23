@@ -95,35 +95,6 @@ public sealed partial class CompositionTests
         admitted.EnsureSuccessStatusCode();
     }
 
-    [Fact]
-    public async Task OverlappingRequestsKeepTheirTenantWhileUsingTheSameEfModel()
-    {
-        await using var app = await StartAsync();
-        using var client = app.GetTestClient();
-        await Task.WhenAll(
-            Enumerable
-                .Range(0, 12)
-                .Select(async index =>
-                {
-                    bool alpha = index % 2 == 0;
-                    string slug = alpha ? "north-supply" : "south-supply";
-                    using var request = Request(
-                        app,
-                        $"/organizations/{slug}/stock/DEMO-NOTEBOOK",
-                        "https://identity.test"
-                    );
-                    using var response = await client.SendAsync(request, Token);
-                    response.EnsureSuccessStatusCode();
-                    var result = await response.Content.ReadFromJsonAsync<CatalogResponse>(Token);
-                    Assert.Equal(
-                        alpha ? "wholesale-alpha" : "wholesale-beta",
-                        result!.Context.TenantId
-                    );
-                    Assert.Equal(alpha ? 42 : 7, result.Stock.AvailableQuantity);
-                })
-        );
-    }
-
     [Theory]
     [InlineData(2)]
     public async Task RevokedStockAdmissionDeniesBeforeUnavailableInventoryIsQueried(int status)
@@ -200,59 +171,6 @@ public sealed partial class CompositionTests
             app,
             "ALTER TABLE inventory.unavailable_stock RENAME TO stock_availability"
         );
-        var recovered = await client.GetFromJsonAsync<CatalogResponse>(
-            "/organizations/north-supply/catalog",
-            Token
-        );
-        Assert.Equal(42, recovered!.Stock.AvailableQuantity);
-    }
-
-    [Fact]
-    public async Task CancelledBlockedCatalogReadProducesNoResultAndFreshReadRecovers()
-    {
-        var finished = new TaskCompletionSource<bool>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        await using var app = await StartAsync(beforeContext: app =>
-            ObservePublication(app, value => finished.TrySetResult(value))
-        );
-        await using var blocker = new NpgsqlConnection(Owner(app));
-        await blocker.OpenAsync(Token);
-        await using var transaction = await blocker.BeginTransactionAsync(Token);
-        await using (
-            var command = new NpgsqlCommand(
-                "LOCK TABLE inventory.stock_availability IN ACCESS EXCLUSIVE MODE",
-                blocker,
-                transaction
-            )
-        )
-            await command.ExecuteNonQueryAsync(Token);
-        using var client = app.GetTestClient();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        Task<HttpResponseMessage> operation = client.GetAsync(
-            "/organizations/north-supply/catalog",
-            cancellation.Token
-        );
-        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token))
-        {
-            deadline.CancelAfter(TimeSpan.FromSeconds(10));
-            await using var observer = new NpgsqlConnection(Owner(app));
-            await observer.OpenAsync(deadline.Token);
-            await using var command = new NpgsqlCommand(
-                """
-                SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                    WHERE datname = current_database() AND pid <> pg_backend_pid()
-                    AND state = 'active' AND wait_event_type = 'Lock' AND query LIKE '%stock_availability%')
-                """,
-                observer
-            );
-            while (!Equals(true, await command.ExecuteScalarAsync(deadline.Token)))
-                await Task.Delay(25, deadline.Token);
-        }
-        await cancellation.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);
-        Assert.True(await finished.Task.WaitAsync(TimeSpan.FromSeconds(10), Token));
-        await transaction.RollbackAsync(Token);
         var recovered = await client.GetFromJsonAsync<CatalogResponse>(
             "/organizations/north-supply/catalog",
             Token

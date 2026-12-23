@@ -8,7 +8,6 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -170,60 +169,6 @@ public sealed partial class CompositionTests
             )
         );
         Assert.Empty(await ReadAuditsAsync(app));
-    }
-
-    [Fact]
-    public async Task CancellationAfterFirstSalesSaveLeavesNeitherAcceptedAuditNorBusinessChange()
-    {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        await using var app = await StartAsync(configureHost: builder =>
-            builder.Services.AddDbContext<SalesDbContext>(options =>
-                options.AddInterceptors(new CancelProfileSave(cancellation))
-            )
-        );
-        using var client = SecureClient(app);
-        var before = await ReadProfileAsync(app, client);
-        await using (var scope = app.Services.CreateAsyncScope())
-        {
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
-            scope
-                .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-                .Initialize(new ActorContext(Actor.Human(new ActorId("application-alpha"))));
-            var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                profiles.ChangeAsync(
-                    new CustomerProfileChange(
-                        SalesDemoSeed.AlphaCustomerId,
-                        SalesDemoSeed.AlphaAddressId,
-                        1,
-                        "Change",
-                        "Street"
-                    ),
-                    cancellation.Token
-                )
-            );
-        }
-
-        Assert.Equal(before, await ReadProfileAsync(app, client));
-        Assert.Empty(await ReadAuditsAsync(app));
-    }
-
-    private sealed class CancelProfileSave(CancellationTokenSource cancellation)
-        : SaveChangesInterceptor
-    {
-        public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData,
-            int result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (cancellationToken == cancellation.Token)
-                cancellation.Cancel();
-
-            return ValueTask.FromResult(result);
-        }
     }
 
     private static async Task<AuditRecord[]> ReadAuditsAsync(

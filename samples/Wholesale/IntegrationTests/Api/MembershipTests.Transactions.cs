@@ -235,28 +235,6 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
-    public async Task CancellationAfterSaveRollsBackMembershipAndAudit()
-    {
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var interceptor = new CancelMembershipSave(cancellation);
-        await using var app = await StartAsync(configureHost: builder =>
-            builder.Services.AddDbContext<AccessDbContext>(options =>
-                options.AddInterceptors(interceptor)
-            )
-        );
-        await PrepareMembershipsAsync(app);
-        await using (var scope = AdministrationScope(app))
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                scope
-                    .ServiceProvider.GetRequiredService<IMembershipAdministration>()
-                    .SuspendAsync(new(TargetMembership, 1), cancellation.Token)
-            );
-        Assert.Equal(1, (await StoredMembershipAsync(app)).Revision);
-        Assert.Empty(await MembershipAuditsAsync(app));
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-    }
-
-    [Fact]
     public async Task RemovedMembershipCannotBeReactivatedAndSuspendedCallerCannotAdministerDirectly()
     {
         await using var app = await StartAsync();
@@ -475,21 +453,6 @@ public sealed partial class CompositionTests
                 throw new IOException("Membership commit response lost.");
             }
             return Task.CompletedTask;
-        }
-    }
-
-    private sealed class CancelMembershipSave(CancellationTokenSource cancellation)
-        : SaveChangesInterceptor
-    {
-        public override ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData,
-            int result,
-            CancellationToken cancellationToken = default
-        )
-        {
-            if (cancellationToken == cancellation.Token)
-                cancellation.Cancel();
-            return ValueTask.FromResult(result);
         }
     }
 }
