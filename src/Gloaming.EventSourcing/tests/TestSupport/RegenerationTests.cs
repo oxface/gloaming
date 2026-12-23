@@ -94,19 +94,12 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
         await AssertCommittedAsync(Provider, connection, id, 99);
     }
 
-    // Cancellation that interrupts the commit leaves the same uncertainty as a lost response.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CommitAcknowledgment_LostOrCancelled_IsThrownAsUnconfirmedWithoutRetry(
-        bool cancelled
-    )
+    [Fact]
+    public async Task CommitAcknowledgment_WhenLost_IsThrownAsUnconfirmedWithoutRetry()
     {
         var (connection, id) = await SeedAsync(Provider);
         await ExecuteAsync(Provider, connection, SetStateSql(Provider, """{"Amount":99}"""));
-        Exception loss = cancelled
-            ? new OperationCanceledException("Injected cancellation after the real commit.")
-            : new IOException("Injected acknowledgment loss after the real commit.");
+        var loss = new IOException("Injected acknowledgment loss after the real commit.");
         var transactions = new TransactionObservation { AcknowledgmentLoss = loss };
         await using var container = Services(connection, transactions).BuildServiceProvider();
         var uncertain = await Assert.ThrowsAsync<CommitNotConfirmedException>(() =>

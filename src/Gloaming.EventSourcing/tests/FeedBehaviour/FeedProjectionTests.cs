@@ -223,6 +223,46 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         );
     }
 
+    // Cancelled after the reducer returned, a turn either stops with nothing committed or, once
+    // its commit has begun, finishes it: the caller always knows which.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Turn_CancelledAfterItsReducer_StopsBeforeTheCommitOrFinishesIt(
+        bool committing
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        await using (
+            var cancelling = harness.Services(
+                connection,
+                new CancelAfterReducer(cancellation, committing)
+            )
+        )
+        {
+            var turn = harness
+                .Runner(cancelling)
+                .ProjectNextAsync(Ledger(), LedgerProjection, Limits, cancellation.Token);
+            if (committing)
+                Assert.Equal(ProjectionTurnStatus.Applied, (await turn).Status);
+            else
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => turn);
+        }
+
+        Assert.True(cancellation.IsCancellationRequested);
+        Assert.Equal(
+            committing ? 1 : 0,
+            await harness.CountAsync(connection, harness.Table("ledger_view"))
+        );
+        await using var services = harness.Services(connection);
+        Assert.Equal(
+            committing ? ProjectionTurnStatus.NoWork : ProjectionTurnStatus.Applied,
+            (await LedgerTurnAsync(harness.Runner(services))).Status
+        );
+    }
+
     [Fact]
     public async Task NewGeneration_DuringLiveAppends_IsActivatedOnlyWhenCaughtUpAndThePointerIsAsExpected()
     {
@@ -824,6 +864,37 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             Task.FromException(
                 new IOException("Commit acknowledgment lost after provider completion.")
             );
+    }
+
+    // Cancels the caller's token once the turn's save has returned, or once its commit has begun.
+    private sealed class CancelAfterReducer(CancellationTokenSource cancellation, bool committing)
+        : DbTransactionInterceptor,
+            ISaveChangesInterceptor
+    {
+        public async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (!committing)
+                await cancellation.CancelAsync();
+
+            return result;
+        }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction,
+            TransactionEventData eventData,
+            InterceptionResult result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (committing)
+                await cancellation.CancelAsync();
+
+            return result;
+        }
     }
 
     // The turn trusts the context's save. It refuses only one that returns with the staged writes

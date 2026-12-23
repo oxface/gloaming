@@ -6,8 +6,8 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// </summary>
 /// <remarks>
 /// Read the current state in a fresh context before deciding to repeat the operation. The
-/// <see cref="Exception.InnerException"/> is what the commit threw; it is an
-/// <see cref="OperationCanceledException"/> when cancellation interrupted the commit.
+/// <see cref="Exception.InnerException"/> is what the commit threw. The caller's cancellation is
+/// not a cause: it no longer applies once the commit begins.
 /// </remarks>
 public sealed class CommitNotConfirmedException : Exception
 {

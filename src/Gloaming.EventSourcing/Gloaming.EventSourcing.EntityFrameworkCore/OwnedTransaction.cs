@@ -7,14 +7,13 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 // How an operation that owns its scope and transaction commits and cleans up.
 internal static class OwnedTransaction
 {
-    internal static async Task CommitAsync(
-        IDbContextTransaction transaction,
-        CancellationToken cancellationToken
-    )
+    // Takes no token: callers check theirs first, and a commit that has begun runs to its outcome,
+    // so only a failure leaves that outcome unknown.
+    internal static async Task CommitAsync(IDbContextTransaction transaction)
     {
         try
         {
-            await transaction.CommitAsync(cancellationToken);
+            await transaction.CommitAsync(CancellationToken.None);
         }
         catch (Exception failure)
         {

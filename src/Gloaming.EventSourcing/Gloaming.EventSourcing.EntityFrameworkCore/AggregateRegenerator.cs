@@ -140,7 +140,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                 result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
             else
             {
-                await OwnedTransaction.CommitAsync(transaction, cancellationToken);
+                await OwnedTransaction.CommitAsync(transaction);
 
                 result = new(AggregateRegenerationStatus.Completed, attempt, capturedHead, null);
             }

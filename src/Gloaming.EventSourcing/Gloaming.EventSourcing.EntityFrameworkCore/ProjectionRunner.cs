@@ -168,7 +168,7 @@ public sealed class ProjectionRunner<TContext>
             // The feed can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
             if (commit)
-                await OwnedTransaction.CommitAsync(transaction, token);
+                await OwnedTransaction.CommitAsync(transaction);
         }
         catch
         {

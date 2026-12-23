@@ -328,11 +328,12 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 | Exception | Meaning |
 | --- | --- |
 | `OperationCanceledException` | Cancellation before entering commit, also before the first attempt, during a retry delay, or before a rebuild that would end NotFound or Conflict has ended; work/context discarded. |
-| `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed or was cancelled; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
+| `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
 | Any other | The original pre-commit failure, including integrity, scope creation or SQL errors. |
 
-Cancellation surfaces as the provider reports it: on SQL Server, a save cancelled while it waits
-on a lock can throw SqlClient's DbUpdateException instead of OperationCanceledException.
+Cancellation requested once commit has begun is not observed: the commit runs to its outcome.
+Earlier cancellation surfaces as the provider reports it: on SQL Server, a save cancelled while it
+waits on a lock can throw SqlClient's DbUpdateException instead of OperationCanceledException.
 
 The result carries Attempts, CapturedHead once Completed, and CleanupFailure. The executor attempts
 both transaction and scope disposal, and failed cleanup prevents automatic retry. After an
@@ -515,8 +516,9 @@ own fan-out; page limits do not bound how many output rows a reducer stages.
 Poison input, native constraint, checkpoint or save failures and other exceptions are thrown as they
 occurred, once the transaction and scope are disposed, and so is cancellation before commit,
 including cancellation requested before a turn or activation that commits nothing has ended. Once
-commit starts, a missing or cancelled acknowledgment throws `CommitNotConfirmedException`, whose
-InnerException is what the commit threw. Inspect retained state before deciding whether to resume
+commit starts, cancellation no longer applies, and a missing acknowledgment throws
+`CommitNotConfirmedException`, whose InnerException is what the commit threw. Inspect retained
+state before deciding whether to resume
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
 [SQLite](../Gloaming.EventSourcing.Sqlite/README.md#inspect-state-after-an-indeterminate-commit)).
 Never automatically repeat external work. If cleanup fails after an acknowledged commit, the
