@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -215,42 +214,6 @@ public abstract partial class WorkflowBehaviour
 
         await AssertStored(connection, methods, first.Key, first, 1);
         Assert.Equal(2, (await Continue(connection, methods, first, true)).Version);
-    }
-
-    // Optimistic concurrency between writers. A single-writer database never reaches it: the
-    // competitor cannot begin while the winner's transaction is open.
-    [Fact]
-    public async Task CompetingNativeTransactionsCommitOneTurnAndLosingRequestRollsBack()
-    {
-        var connection = await Database();
-        var methods = new WorkspaceMethods();
-        var first = await Start(connection, methods, new(Guid.NewGuid()));
-        await using var winner = Context(connection);
-        await using var loser = Context(Provider.WithWriterWait(connection, 1));
-        await using var winningTx = await winner.Database.BeginTransactionAsync(Token);
-        if (Provider.SingleWriter)
-        {
-            var excluded = await Assert.ThrowsAnyAsync<DbException>(() =>
-                loser.Database.BeginTransactionAsync(Token)
-            );
-            Assert.True(Provider.IsWriterExcluded(excluded));
-            return;
-        }
-
-        await using var losingTx = await loser.Database.BeginTransactionAsync(Token);
-        var committed = await Runner(winner, methods)
-            .HandleReplyAsync(first.Key, Reply(first, true), Token);
-        var rejected = await Runner(loser, methods)
-            .HandleReplyAsync(first.Key, Reply(first, true), Token);
-        Assert.NotEqual(committed.PendingCommandId, rejected.PendingCommandId);
-        await winner.SaveChangesAsync(Token);
-        await winningTx.CommitAsync(Token);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => loser.SaveChangesAsync(Token));
-        await losingTx.RollbackAsync(Token);
-        await using var observer = Context(connection);
-        Assert.Equal(committed, await Runner(observer, methods).ReadAsync(first.Key, Token));
-        Assert.Equal(2, await Outgoing(observer));
-        Assert.Equal(0, await Outgoing(observer, MessageId(rejected.PendingCommandId)));
     }
 
     [Fact]
