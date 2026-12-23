@@ -158,7 +158,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         };
         services.AddSingleton(publisher);
         services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
-            new OutboxRecoveryProof.Policy(_ => new OutboxFailureDecision.RetryAfter(
+            new OutboxRecoveryProof.Policy(_ => new FailureDecision.RetryAfter(
                 TimeSpan.FromMinutes(1),
                 "withheld"
             ))

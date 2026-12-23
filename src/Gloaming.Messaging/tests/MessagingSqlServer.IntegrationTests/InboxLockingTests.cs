@@ -153,9 +153,9 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             )
         );
         var receipt = await ScalarAsync<Guid>("SELECT receipt_id FROM billing.inbox");
-        Assert.Equal(InboxRetryResult.Retried, await RetryAsync());
+        Assert.Equal(DeadLetterRedriveResult.Redriven, await RetryAsync());
 
-        Task<InboxRetryResult>? stale = null;
+        Task<DeadLetterRedriveResult>? stale = null;
         var step = await ProcessAsync(async _ =>
         {
             stale = RetryAsync();
@@ -164,14 +164,14 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
 
         Assert.Equal(InboxProcessingResult.Processed, step);
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await stale!.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
         Assert.Equal(1, await CountAsync("billing.inbox", "processed_at IS NOT NULL"));
         Assert.Equal(1, await CountAsync("billing.invoices"));
 
         // The operator's call, with the receipt and revision of the dead letter both times.
-        async Task<InboxRetryResult> RetryAsync()
+        async Task<DeadLetterRedriveResult> RetryAsync()
         {
             await using var transaction = await Harness.BeginAsync();
             var result = await Harness.InboxDeadLetters.RetryAsync(

@@ -94,7 +94,7 @@ public sealed class KeyRuleTests
         );
         // A policy's decision that carries such a code fails its accounting.
         var refusal = Assert.Throws<InvalidOperationException>(() =>
-            MessagingFailureRules.Normalize(new InboxFailureDecision.DeadLetter(code))
+            MessagingFailureRules.Normalize(new FailureDecision.DeadLetter(code))
         );
         Assert.IsType<ArgumentException>(refusal.InnerException);
         MessagingFailureRules.AdmitCode(new string('c', 128), "failureCode");

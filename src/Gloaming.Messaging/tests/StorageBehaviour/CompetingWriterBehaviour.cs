@@ -248,7 +248,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
                 )
             );
             Assert.Equal(
-                InboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await ReadAsync(harness, transaction =>
                     harness.InboxDeadLetters.RetryAsync(
                         transaction,

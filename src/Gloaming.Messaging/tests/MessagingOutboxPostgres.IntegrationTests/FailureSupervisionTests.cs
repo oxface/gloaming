@@ -52,7 +52,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
             new Policy(_ =>
                 sqlFails
-                    ? new OutboxFailureDecision.DeadLetter("review")
+                    ? new FailureDecision.DeadLetter("review")
                     : throw new InvalidOperationException("policy unavailable")
             )
         );
@@ -160,7 +160,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 await Dispatcher(successor, new()).DispatchNextAsync(Token)
             );
             Assert.Equal(
-                OutboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await StoreAsync(connection, store =>
                     store.RetryAsync("exports", stopped.MessageId, 1, Token)
                 )

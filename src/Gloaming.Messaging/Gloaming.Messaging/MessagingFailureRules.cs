@@ -53,46 +53,33 @@ public static class MessagingFailureRules
     // Turns a policy's decision into the code and delay a store records; a null retry delay
     // dead-letters. A null or unknown decision, a negative delay or an invalid code throws
     // InvalidOperationException.
-    internal static AccountedFailure Normalize(InboxFailureDecision? decision) =>
-        decision switch
-        {
-            InboxFailureDecision.RetryAfter retry => Retry("inbox", retry.Delay, retry.Code),
-            InboxFailureDecision.DeadLetter deadLetter => Accept("inbox", deadLetter.Code, null),
-            _ => throw InvalidDecision("inbox"),
-        };
-
-    internal static AccountedFailure Normalize(OutboxFailureDecision? decision) =>
-        decision switch
-        {
-            OutboxFailureDecision.RetryAfter retry => Retry("outbox", retry.Delay, retry.Code),
-            OutboxFailureDecision.DeadLetter deadLetter => Accept("outbox", deadLetter.Code, null),
-            _ => throw InvalidDecision("outbox"),
-        };
-
-    private static AccountedFailure Retry(string role, TimeSpan delay, string code) =>
-        AdmitsRetryDelay(delay) ? Accept(role, code, delay) : throw InvalidDecision(role);
-
-    private static AccountedFailure Accept(string role, string code, TimeSpan? delay)
+    internal static AccountedFailure Normalize(FailureDecision? decision)
     {
+        AccountedFailure accounted = decision switch
+        {
+            FailureDecision.RetryAfter retry when AdmitsRetryDelay(retry.Delay) => new(
+                retry.Code,
+                retry.Delay
+            ),
+            FailureDecision.DeadLetter deadLetter => new(deadLetter.Code, null),
+            _ => throw new InvalidOperationException(
+                "A failure policy must select nonnegative delayed retry or dead-letter state."
+            ),
+        };
         try
         {
-            AdmitCode(code, nameof(code));
+            AdmitCode(accounted.Code, nameof(decision));
         }
         catch (ArgumentException failure)
         {
             throw new InvalidOperationException(
-                $"An {role} failure code must be nonblank and at most {MaximumCodeLength} characters.",
+                $"A failure code must be nonblank and at most {MaximumCodeLength} characters.",
                 failure
             );
         }
 
-        return new(code, delay);
+        return accounted;
     }
-
-    private static InvalidOperationException InvalidDecision(string role) =>
-        new(
-            $"An {role} failure policy must select nonnegative delayed retry or dead-letter state."
-        );
 }
 
 /// <summary>A normalized failure decision, ready for a store's accounting statement.</summary>

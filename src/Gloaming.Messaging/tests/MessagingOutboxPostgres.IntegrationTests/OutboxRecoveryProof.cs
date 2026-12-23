@@ -9,13 +9,13 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 internal static class OutboxRecoveryProof
 {
-    internal sealed class Policy(Func<OutboxFailure, OutboxFailureDecision> decide)
+    internal sealed class Policy(Func<OutboxFailure, FailureDecision> decide)
         : IOutboxFailurePolicy<OutboxConsumer>
     {
-        public OutboxFailureDecision Decide(OutboxFailure failure) => decide(failure);
+        public FailureDecision Decide(OutboxFailure failure) => decide(failure);
     }
 
-    internal static readonly Policy Stop = new(_ => new OutboxFailureDecision.DeadLetter("review"));
+    internal static readonly Policy Stop = new(_ => new FailureDecision.DeadLetter("review"));
 
     internal static async Task<OutboxRow> ReadAsync(string connection, Guid id)
     {

@@ -33,11 +33,11 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<InboxDeadLetterPage> ListAsync(
+    public async Task<DeadLetterPage<InboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
-        InboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     )
     {
@@ -59,8 +59,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
 
         await using var command = DeadLetters(transaction, subscriptionKey, producerKey);
         command.CommandText += SqliteDeadLetterPages.Page(command, request);
-        var page = await SqliteDeadLetterPages.ReadAsync(command, request, Read, cancellationToken);
-        return new(page.Items, page.NextCursor);
+        return await SqliteDeadLetterPages.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -87,7 +86,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<InboxRetryResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RetryAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
@@ -122,7 +121,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         SqliteSql.Parameter(command, "receipt", expectedReceiptId);
         SqliteSql.Parameter(command, "revision", expectedRevision);
         int changed = await command.ExecuteNonQueryAsync(cancellationToken);
-        return changed == 1 ? InboxRetryResult.Retried : InboxRetryResult.NotApplied;
+        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 
     private DbCommand DeadLetters(

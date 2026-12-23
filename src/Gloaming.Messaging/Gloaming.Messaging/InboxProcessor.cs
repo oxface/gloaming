@@ -296,7 +296,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         }
     }
 
-    private InboxFailureDecision Decide(
+    private FailureDecision Decide(
         string subscriptionKey,
         RetainedIncoming locked,
         IncomingMessage? delivery,
@@ -304,10 +304,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     )
     {
         if (delivery is null)
-            return new InboxFailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
+            return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
         return failurePolicy is null
-            ? new InboxFailureDecision.RetryAfter(
+            ? new FailureDecision.RetryAfter(
                 options.RetryDelay,
                 MessagingFailureCodes.ProcessingFailed
             )

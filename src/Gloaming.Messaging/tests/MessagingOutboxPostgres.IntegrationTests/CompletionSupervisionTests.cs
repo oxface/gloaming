@@ -123,7 +123,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Equal(commitResponseLost, row.DispatchedAt is not null);
         Assert.Equal(!commitResponseLost, row.LeaseToken is not null);
         Assert.Equal(
-            OutboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
                 store.RetryAsync("exports", message.MessageId, row.Revision, Token)
             )

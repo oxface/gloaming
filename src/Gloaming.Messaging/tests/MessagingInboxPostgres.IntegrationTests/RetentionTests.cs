@@ -24,7 +24,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         };
         var services = Services(connection, scenario);
         services.AddSingleton(
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") }
         );
         services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
         services.AddPostgresInboxDeadLetters<InboxConsumer>(Inbox);
@@ -36,7 +36,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
         var original = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -63,7 +63,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         Assert.NotEqual(original.ReceiptId, recreated.ReceiptId);
         Assert.NotEqual(Guid.Empty, recreated.ReceiptId);
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -74,7 +74,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await letters.RetryAsync(
                 "render",
                 "exports",
@@ -85,7 +85,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await letters.RetryAsync(
                 "render",
                 "exports",

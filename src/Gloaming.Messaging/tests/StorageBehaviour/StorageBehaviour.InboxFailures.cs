@@ -187,7 +187,7 @@ public abstract partial class StorageBehaviour<TStore>
         await using var harness = await HarnessAsync();
         await ReceiveCommittedAsync(harness, Incoming());
         var processor = harness.Processor(
-            new InboxPolicy<TStore>(_ => new InboxFailureDecision.RetryAfter(
+            new InboxPolicy<TStore>(_ => new FailureDecision.RetryAfter(
                 TimeSpan.MaxValue,
                 "billing.parked"
             ))
@@ -235,9 +235,9 @@ public abstract partial class StorageBehaviour<TStore>
             {
                 "throw" => throw classification,
                 "null" => null!,
-                "delay" => new InboxFailureDecision.RetryAfter(TimeSpan.FromTicks(-1), "invalid"),
-                "code" => new InboxFailureDecision.DeadLetter(new string('c', 129)),
-                _ => new InboxFailureDecision.DeadLetter("review"),
+                "delay" => new FailureDecision.RetryAfter(TimeSpan.FromTicks(-1), "invalid"),
+                "code" => new FailureDecision.DeadLetter(new string('c', 129)),
+                _ => new FailureDecision.DeadLetter("review"),
             }
         );
 
@@ -346,7 +346,7 @@ public abstract partial class StorageBehaviour<TStore>
             );
             Assert.Equal(unreadable.MessageId, letter.MessageId);
             Assert.Equal(
-                OutboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await harness.OutboxDeadLetters.RetryAsync(
                     transaction.Transaction,
                     Route,
@@ -437,7 +437,7 @@ public abstract partial class StorageBehaviour<TStore>
             );
             Assert.Equal(unreadable.MessageId, letter.MessageId);
             Assert.Equal(
-                InboxRetryResult.Retried,
+                DeadLetterRedriveResult.Redriven,
                 await harness.InboxDeadLetters.RetryAsync(
                     transaction.Transaction,
                     Subscription,

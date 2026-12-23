@@ -17,10 +17,10 @@ public interface IOutboxDeadLetters<TStore>
     /// <returns>A detached page.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
-    Task<OutboxDeadLetterPage> ListAsync(
+    Task<DeadLetterPage<OutboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string routeKey,
-        OutboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     );
 
@@ -50,21 +50,11 @@ public interface IOutboxDeadLetters<TStore>
     /// <returns>Whether the transition was written in the transaction.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
-    Task<OutboxRetryResult> RetryAsync(
+    Task<DeadLetterRedriveResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,
         Guid messageId,
         long expectedRevision,
         CancellationToken cancellationToken = default
     );
-}
-
-/// <summary>Observed operator retry outcome in the caller's transaction.</summary>
-public enum OutboxRetryResult
-{
-    /// <summary>Eligibility was written for the unchanged retained message.</summary>
-    Retried = 1,
-
-    /// <summary>Missing/invisible, wrong route, completed, active/pending or stale state; no transition applied.</summary>
-    NotApplied = 2,
 }

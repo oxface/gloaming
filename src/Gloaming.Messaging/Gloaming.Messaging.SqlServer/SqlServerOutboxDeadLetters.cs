@@ -34,10 +34,10 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    public async Task<OutboxDeadLetterPage> ListAsync(
+    public async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string routeKey,
-        OutboxDeadLetterQuery query,
+        DeadLetterQuery query,
         CancellationToken cancellationToken = default
     )
     {
@@ -58,8 +58,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
 
         await using var command = Lane(transaction, routeKey);
         command.CommandText = DeadLetterPager.Page(command, request, Columns, table, LaneFilter);
-        var page = await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
-        return new(page.Items, page.NextCursor);
+        return await DeadLetterPager.ReadAsync(command, request, Read, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -85,7 +84,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    public async Task<OutboxRetryResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RetryAsync(
         DbTransaction transaction,
         string routeKey,
         Guid messageId,
@@ -115,7 +114,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         SqlServerSql.Parameter(command, "id", messageId);
         SqlServerSql.Parameter(command, "revision", expectedRevision);
         int changed = await SqlServerSql.ExecuteCountAsync(command, cancellationToken);
-        return changed == 1 ? OutboxRetryResult.Retried : OutboxRetryResult.NotApplied;
+        return changed == 1 ? DeadLetterRedriveResult.Redriven : DeadLetterRedriveResult.NotApplied;
     }
 
     private const string LaneFilter =

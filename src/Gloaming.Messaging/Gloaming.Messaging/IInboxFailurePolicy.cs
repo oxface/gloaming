@@ -12,5 +12,5 @@ public interface IInboxFailurePolicy<TStore>
     /// <summary>Select retry eligibility or dead-letter state after local work has rolled back.</summary>
     /// <param name="failure">The failed delivery and its proposed counts.</param>
     /// <returns>The decision to record.</returns>
-    InboxFailureDecision Decide(InboxFailure failure);
+    FailureDecision Decide(InboxFailure failure);
 }

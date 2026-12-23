@@ -35,7 +35,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<InboxRetryResult> RetryAsync(
+    private static async Task<DeadLetterRedriveResult> RetryAsync(
         ServiceProvider provider,
         IncomingMessage message,
         Guid receiptId,
@@ -106,11 +106,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             ReceiveAsync(restarted, Message(message.MessageId, "{\"changed\":true}"))
         );
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await RetryAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
         );
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await RetryAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
         );
         var retried = await ReadAsync(connection, message.MessageId);
@@ -123,7 +123,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         // A different consumer decision after deployment can stop immediately; stale retry stays stale.
         var stop = new FailureScenario
         {
-            Decide = _ => new InboxFailureDecision.DeadLetter("permanent"),
+            Decide = _ => new FailureDecision.DeadLetter("permanent"),
         };
         await using var changed = RecoveryProvider(connection, handler, stop);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(changed));
@@ -131,11 +131,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(3, again.FailureCount);
         Assert.Equal(1, again.FailuresSinceRedrive);
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await RetryAsync(changed, message, stopped.ReceiptId, stopped.Revision)
         );
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await RetryAsync(changed, message, again.ReceiptId, again.Revision)
         );
         handler.OnHandle = null;
@@ -158,7 +158,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(message.TraceState, completed.TraceState);
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(changed, message));
         Assert.Equal(
-            InboxRetryResult.NotApplied,
+            DeadLetterRedriveResult.NotApplied,
             await RetryAsync(changed, message, completed.ReceiptId, completed.Revision)
         );
         await using var read = Context(connection);
@@ -172,10 +172,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         var message = Message();
         var handler = new HandlerScenario { OnHandle = SaveThenFail() };
-        var policy = new FailureScenario
-        {
-            Decide = _ => new InboxFailureDecision.DeadLetter("review"),
-        };
+        var policy = new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") };
         await using var provider = RecoveryProvider(connection, handler, policy);
         await ReceiveAsync(provider, message);
         await using var barrier = new NpgsqlConnection(connection);
@@ -227,7 +224,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
             // A row that is not dead-lettered is inapplicable; no authority to interrupt its processor.
             Assert.Equal(
-                InboxRetryResult.NotApplied,
+                DeadLetterRedriveResult.NotApplied,
                 await RetryAsync(
                     provider,
                     message,
@@ -263,7 +260,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var provider = RecoveryProvider(
             connection,
             new HandlerScenario { OnHandle = SaveThenFail() },
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") }
         );
         await ReceiveAsync(provider, message);
         Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
@@ -277,8 +274,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
         await transaction.CommitAsync(Token);
         var results = await Task.WhenAll(first, second);
-        Assert.Equal(1, results.Count(result => result == InboxRetryResult.Retried));
-        Assert.Equal(1, results.Count(result => result == InboxRetryResult.NotApplied));
+        Assert.Equal(1, results.Count(result => result == DeadLetterRedriveResult.Redriven));
+        Assert.Equal(1, results.Count(result => result == DeadLetterRedriveResult.NotApplied));
         var retried = await ReadAsync(connection, message.MessageId);
         Assert.Equal(stopped.Revision + 1, retried.Revision);
         Assert.Equal(1, retried.RedriveCount);
@@ -296,7 +293,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         string connection = await DatabaseAsync(postgres);
         var policy = new FailureScenario
         {
-            Decide = _ => new InboxFailureDecision.RetryAfter(delay, "transient"),
+            Decide = _ => new FailureDecision.RetryAfter(delay, "transient"),
         };
         await using var provider = RecoveryProvider(
             connection,
@@ -332,7 +329,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var provider = RecoveryProvider(
             connection,
             handler,
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") },
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") },
             new LostCommitResponse()
         );
         // The commit is the caller's, so its lost response reaches the caller unchanged.
@@ -430,7 +427,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var provider = RecoveryProvider(
             connection,
             handler,
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("new-attempt") }
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("new-attempt") }
         );
         var message = Message();
         await ReceiveAsync(provider, message);
@@ -493,7 +490,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var provider = RecoveryProvider(
             connection,
             handler,
-            new FailureScenario { Decide = _ => new InboxFailureDecision.DeadLetter("review") }
+            new FailureScenario { Decide = _ => new FailureDecision.DeadLetter("review") }
         );
         var message = Message();
         await ReceiveAsync(provider, message);
@@ -514,7 +511,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(0, unchanged.RedriveCount);
         await SqlAsync(connection, "ALTER TABLE receiver.inbox DROP CONSTRAINT reject_redrive");
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
         );
 

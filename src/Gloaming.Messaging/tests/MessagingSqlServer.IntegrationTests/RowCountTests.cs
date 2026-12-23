@@ -99,7 +99,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             message.MessageId
         );
         Assert.Equal(
-            InboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await InTransactionAsync(session, transaction =>
                 Harness.InboxDeadLetters.RetryAsync(
                     transaction,
@@ -159,7 +159,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
             message.MessageId
         );
         Assert.Equal(
-            OutboxRetryResult.Retried,
+            DeadLetterRedriveResult.Redriven,
             await InTransactionAsync(session, transaction =>
                 Harness.OutboxDeadLetters.RetryAsync(
                     transaction,
