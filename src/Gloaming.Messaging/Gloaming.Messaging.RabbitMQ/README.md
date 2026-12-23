@@ -132,10 +132,12 @@ still performs its own recovery of previously declared topology.
 
 `Connection` is the session's native connection, for what the session does not wrap, such as
 `UpdateSecretAsync`, `IsOpen`, server properties and your own event handlers. The session owns it:
-closing or disposing it is session loss. A channel you create on it is yours. Dispose it yourself;
-the session does not observe it, so it can close without being session loss. Use one for a
-short-lived task, such as a passive declare, after which the broker closes the channel with 404 when
-the queue is missing:
+on a nonrecovering session, closing or disposing it is session loss. Do not dispose the session from
+a native event handler: the close then waits for a timeout. Dispose it outside the handler, on a
+nonrecovering session after `WaitForTerminalShutdownAsync`. A channel you create on the connection
+is yours. Dispose it yourself; the session does not observe it, so it can close without being
+session loss. Use one for a short-lived task, such as a passive declare, after which the broker
+closes the channel with 404 when the queue is missing:
 
 ```csharp
 await using IChannel probe = await session.Connection.CreateChannelAsync(cancellationToken: token);
