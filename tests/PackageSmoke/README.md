@@ -10,9 +10,9 @@ under `src/Gloaming.*/`, at exactly the version in [`src/Version.props`](../../s
 Its [NuGet configuration](nuget.config) maps `Gloaming.*` to `.artifacts/packages` only and
 everything else to NuGet.org. It restores into its own packages folder,
 `.artifacts/package-smoke`, and empties that folder before each restore, so neither the machine's
-NuGet cache nor an earlier run can stand in for a missing archive. One thing still can: a folder
-named by the environment variable `NUGET_FALLBACK_PACKAGES`, which the NuGet configuration cannot
-clear. Leave it unset; the CI and release workflows do not set it.
+NuGet cache nor an earlier run stands in for a missing archive by default. Environment variables
+that redirect the restore still can, such as `NUGET_FALLBACK_PACKAGES`. Leave them unset, as the CI
+and release workflows do.
 
 [`Consumer.cs`](Consumer.cs) registers the PostgreSQL outbox and builds a message from a payload
 that `Gloaming.Json` admitted, without EF.
