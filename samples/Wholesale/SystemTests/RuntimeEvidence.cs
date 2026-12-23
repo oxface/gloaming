@@ -12,7 +12,9 @@ internal sealed class RuntimeEvidence(DistributedApplication app, string scenari
     [
         "postgres",
         "wholesale",
-        "keycloak",
+        "logto-db",
+        "logto",
+        "logto-provisioning",
         "demo-setup",
         "api",
     ];

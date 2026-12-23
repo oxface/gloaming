@@ -1,5 +1,6 @@
 using Aspire.Hosting.ApplicationModel;
 using Gloaming.Samples.Wholesale.AppHost;
+using Gloaming.Samples.Wholesale.AppHost.Logto;
 using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -60,46 +61,59 @@ var setup = builder
     .WaitFor(database);
 api.WaitForCompletion(setup);
 
-if (builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", false))
+// Nothing provisions Logto when the graph is published, so publishing takes the external provider.
+if (
+    builder.ExecutionContext.IsRunMode
+    && builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", false)
+)
 {
-    var adminPassword = builder.AddParameter("keycloak-password", secret: true);
-    var clientSecret = builder.AddParameter("oidc-client-secret", secret: true);
     var userPassword = builder.AddParameter("demo-user-password", secret: true);
-    var keycloak = builder
-        .AddKeycloak(
-            "keycloak",
-            builder.Configuration.GetValue("LocalDevelopment:KeycloakPort", 58081),
-            adminPassword: adminPassword
+    var logtoDatabase = postgres.AddDatabase("logto-db", "logto");
+    var logto = builder
+        .AddLogto(
+            "logto",
+            postgres,
+            logtoDatabase.Resource.DatabaseName,
+            port: builder.Configuration.GetValue("LocalDevelopment:LogtoPort", 58081)
         )
         .WithPinnedImage(
-            "quay.io/keycloak/keycloak:26.8.0@sha256:27b3230fbabb8c9ff3c66c864cf09dcd8a41aca82e5100679d109ef0eeb05741"
+            "svhd/logto:1.47.0@sha256:178f43826ac7fca253e1bb730ad6b18a969bec17894fd462ad655f8de4cd8bbf"
         )
-        .WithRealmImport("./Keycloak")
-        .WithEnvironment("WHOLESALE_CLIENT_SECRET", clientSecret)
-        .WithEnvironment("WHOLESALE_USER_PASSWORD", userPassword)
-        .WithEnvironment(
-            "WHOLESALE_CALLBACK",
-            ReferenceExpression.Create(
-                $"{api.GetEndpoint("https", KnownNetworkIdentifiers.LocalhostNetwork)}/signin-oidc"
-            )
-        )
-        .WithEnvironment(
-            "WHOLESALE_SIGNOUT_CALLBACK",
-            ReferenceExpression.Create(
-                $"{api.GetEndpoint("https", KnownNetworkIdentifiers.LocalhostNetwork)}/signout-callback-oidc"
-            )
-        );
-    var issuer = ReferenceExpression.Create($"{keycloak.GetEndpoint("http")}/realms/wholesale");
-    api.WithReference(keycloak)
-        .WithEnvironment("Oidc__Authority", issuer)
-        .WithEnvironment("Oidc__ClientId", "wholesale-bff")
-        .WithEnvironment("Oidc__ClientSecret", clientSecret)
-        .WaitFor(keycloak);
+        .WithDatabaseSeeding()
+        .WithLocalHttps()
+        // The resource checks its main server; the admin one starts last.
+        .WithHttpHealthCheck("/api/status", 204, "admin")
+        .WaitFor(logtoDatabase);
+    var provisioning = builder.AddLogtoProvisioning(
+        "logto-provisioning",
+        logto,
+        logtoDatabase,
+        LogtoExtensions.HostUrl(api, "https"),
+        userPassword
+    );
+    var issuer = ReferenceExpression.Create($"{LogtoExtensions.HostUrl(logto, "http")}/oidc");
+    api.WithEnvironment("Oidc__Authority", issuer)
+        .WithEnvironment(async context =>
+        {
+            var client = await provisioning.Resource.Client.WaitAsync(context.CancellationToken);
+            context.EnvironmentVariables["Oidc__ClientId"] = client.Id;
+            // Aspire redacts a value only when it comes from a secret parameter.
+            context.EnvironmentVariables["Oidc__ClientSecret"] = new ParameterResource(
+                "oidc-client-secret",
+                _ => client.Secret,
+                secret: true
+            );
+        })
+        // Logto puts "email" and "roles" in the ID token only when they are requested.
+        .WithEnvironment("Authentication__Schemes__oidc__Scope__0", "openid")
+        .WithEnvironment("Authentication__Schemes__oidc__Scope__1", "profile")
+        .WithEnvironment("Authentication__Schemes__oidc__Scope__2", "email")
+        .WithEnvironment("Authentication__Schemes__oidc__Scope__3", "roles")
+        .WaitForCompletion(provisioning);
     setup
         .WithEnvironment("DemoIdentity__Issuer", issuer)
-        .WithEnvironment("DemoIdentity__AlphaSubject", "20000000-0000-0000-0000-000000000001")
-        .WithEnvironment("DemoIdentity__BetaSubject", "20000000-0000-0000-0000-000000000002")
-        .WaitFor(keycloak);
+        .WithEnvironment("DemoIdentity__AlphaSubject", LogtoProvisioner.AlphaId)
+        .WithEnvironment("DemoIdentity__BetaSubject", LogtoProvisioner.BetaId);
 }
 else
 {

@@ -46,7 +46,7 @@ public sealed partial class BrowserTests
         Assert.Equal(401, (await FetchAsync(page, "/identity")).Status);
         // The provider asks for credentials again, so its session ended too.
         await page.GotoAsync(new Uri(endpoint, "/login").ToString()).WaitAsync(token);
-        await Assertions.Expect(page.Locator("#username")).ToBeVisibleAsync().WaitAsync(token);
+        await Assertions.Expect(page.Locator(UsernameField)).ToBeVisibleAsync().WaitAsync(token);
         BrowserAppHost.WriteProgress(scenario, "assertions passed");
     }
 }

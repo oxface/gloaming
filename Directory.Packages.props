@@ -46,7 +46,6 @@
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
     <PackageVersion Include="Aspire.Hosting.Testing" Version="17.0.2" />
-    <PackageVersion Include="Aspire.Hosting.Keycloak" Version="17.0.2-preview.1.26615.6" />
     <PackageVersion Include="CommunityToolkit.Aspire.Hosting.Logto" Version="17.0.0" />
     <PackageVersion Include="Microsoft.Playwright.Xunit.v3" Version="1.66.1" />
     <PackageVersion Include="Npgsql.OpenTelemetry" Version="11.0.0" />
