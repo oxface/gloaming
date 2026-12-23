@@ -29,6 +29,8 @@ public static class InboxServiceCollectionExtensions
     /// <param name="subscriptionKey">The subscription to process.</param>
     /// <param name="options">The polling delays.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><see cref="MessagingStorageRules.AdmitKey"/> refuses
+    /// <paramref name="subscriptionKey"/>.</exception>
     public static IServiceCollection AddInboxWorker<TStore>(
         this IServiceCollection services,
         string subscriptionKey,
@@ -36,7 +38,7 @@ public static class InboxServiceCollectionExtensions
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(options);
 
         var delays = PollingDelays.Create(options.IdleDelay, options.FailureDelay, nameof(options));
