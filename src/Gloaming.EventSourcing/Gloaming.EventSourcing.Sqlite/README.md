@@ -58,8 +58,8 @@ source, stream-key, version and event-key order. An empty baseline leaves positi
   a deferred transaction takes it at the turn's first statement. Either way the lock is held until
   the caller's transaction ends, so every writer, business writes included, waits for as long as the
   reducer runs. Keep reducers short. A writer or a competing turn waits up to its command timeout,
-  which defaults to the connection string's `Default Timeout` (30 seconds), and then fails with the
-  driver's `SQLITE_BUSY` error; a SQLite turn or activation never returns `Busy`.
+  which defaults to its connection's default timeout (below), and then fails with the driver's
+  `SQLITE_BUSY` error; a SQLite turn or activation never returns `Busy`.
 - **Transactions are serializable.** Microsoft.Data.Sqlite runs a transaction serializably whatever
   isolation level is requested, except read-uncommitted on a shared-cache connection. A read inside
   a transaction that wrote source rows returns its own uncommitted captures; read outside such a
@@ -68,7 +68,12 @@ source, stream-key, version and event-key order. An empty baseline leaves positi
   processes on one host. Row-level security, roles and grants do not exist: any connection that can
   write the file can write or drop the feed's tables and triggers.
 
-Feed commands set no timeout of their own; they inherit the connection string's `Default Timeout`.
+Feed commands set no timeout of their own; each inherits its connection's default timeout. That is
+the connection string's `Default Timeout` (30 seconds unless set), except on a connection EF uses
+with its `CommandTimeout` option set: EF's SQLite provider makes that value the connection's
+default, so feed commands take it too. `SetCommandTimeout` on an open context leaves the default
+unchanged.
+
 Envelope bytes are the UTF-8 length of the stored JSON text in a UTF-8 database, Microsoft.Data.Sqlite's
 default; a UTF-16 database is not supported. The
 [contract's limits](../Gloaming.EventSourcing/README.md#committed-event-feed-contract) apply

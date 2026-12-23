@@ -340,11 +340,13 @@ Every package that issues raw SQL follows these rules:
    Driver types appear only where the base API cannot express the need: error codes (rule 4),
    and PostgreSQL mechanisms such as RLS, where `NpgsqlCommand` and `NpgsqlDbType` are
    legitimate.
-2. **One timeout rule.** Storage never sets `CommandTimeout`, so every command inherits the
-   driver's connection-string default (`Command Timeout` in Npgsql and SqlClient, `Default
-   Timeout` in Microsoft.Data.Sqlite). Commands that EF itself issues, such as a projection's
-   output save, keep EF's timeout. An EF consumer that sets EF's timeout sets the connection
-   string too.
+2. **One timeout rule.** Storage never sets `CommandTimeout`, so every command inherits its
+   connection's default: the connection string's `Command Timeout` in Npgsql and SqlClient, and
+   `SqliteConnection.DefaultTimeout` in Microsoft.Data.Sqlite, which starts as the connection
+   string's `Default Timeout`. EF's SQLite provider writes its `CommandTimeout` option into that
+   property on a connection it uses, so on SQLite the option reaches storage commands too.
+   Commands that EF itself issues, such as a projection's output save, keep EF's timeout. On
+   PostgreSQL and SQL Server, an EF consumer that sets EF's timeout sets the connection string too.
 3. **One quoting rule per database**, applied to a validated table identity by every package on
    that database: `NpgsqlCommandBuilder.QuoteIdentifier` on PostgreSQL, brackets with `]`
    doubled on SQL Server, double quotes with `"` doubled on SQLite. Each SQL Server and SQLite
@@ -395,9 +397,9 @@ function (`PostgresFeedSql.Quote`, which calls `NpgsqlCommandBuilder.QuoteIdenti
 `NpgsqlDbType`. Apart from that quoting, driver types appear only in each package's check that the
 caller's connection and transaction are its driver's (`NpgsqlConnection` and `NpgsqlTransaction`,
 `SqliteConnection` and `SqliteTransaction`).
-The feed's reads and checkpoint statements take the driver's timeout, which
-matters to a consumer who sets only EF's timeout; a projection's output save through
-`SaveChanges` in the EF projection runner and any EF work in the consumer's reducer keep EF's.
+The feed's reads and checkpoint statements take the connection's default timeout (rule 2);
+a projection's output save through `SaveChanges` in the EF projection runner and any EF work in
+the consumer's reducer keep EF's.
 Neither feed package classifies database errors.
 
 ### Provider test seam
