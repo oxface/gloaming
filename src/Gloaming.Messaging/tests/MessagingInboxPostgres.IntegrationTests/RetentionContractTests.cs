@@ -116,7 +116,8 @@ public sealed partial class RetentionTests
         Assert.Equal(0, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
     }
 
-    // The batch rule itself is StorageRulesTests.RetentionBatchesHoldOneThroughOneThousandRows.
+    // The batch rule itself is
+    // StorageRulesTests.RetentionBatchSize_AtOrOutsideTheLimits_IsAdmittedOnlyFromOneThroughOneThousand.
     [Fact]
     public async Task InboxRetentionBatchSize_OfOneThousandAndOne_IsRejectedBeforeUsingTheTransaction() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
