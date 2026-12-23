@@ -379,6 +379,41 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
     }
 
+    // The other half of the same rule: a connection string's Command Timeout does end a
+    // deployment command that waits.
+    [Fact]
+    public async Task ConnectionStringCommandTimeout_WhenDeployingPolicies_IsApplied()
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        string admin = new NpgsqlConnectionStringBuilder(proof.Admin)
+        {
+            CommandTimeout = 1,
+        }.ConnectionString;
+        try
+        {
+            await using var deployment = DeploymentDatabase.First(admin);
+            await using var holder = new NpgsqlConnection(proof.Admin);
+            await holder.OpenAsync(Token);
+            await using var transaction = await holder.BeginTransactionAsync(Token);
+            await using (
+                var exclusive = new NpgsqlCommand($"LOCK TABLE {Notes}", holder, transaction)
+            )
+                await exclusive.ExecuteNonQueryAsync(Token);
+
+            var failure = await Assert.ThrowsAsync<NpgsqlException>(() =>
+                TenantRowSecurityInventory
+                    .ApplyAsync(deployment, Token)
+                    .WaitAsync(TimeSpan.FromSeconds(15), Token)
+            );
+            Assert.IsType<TimeoutException>(failure.InnerException);
+        }
+        finally
+        {
+            using var pool = new NpgsqlConnection(admin);
+            NpgsqlConnection.ClearPool(pool);
+        }
+    }
+
     // Waits until a session of the proof database waits for a lock.
     private static async Task WaitLockedAsync(string connection)
     {
