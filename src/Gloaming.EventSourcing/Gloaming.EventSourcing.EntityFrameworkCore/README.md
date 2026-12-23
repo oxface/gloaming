@@ -529,8 +529,10 @@ operation's own failure, and it is thrown when nothing was committed. The feed's
 the context's connection under that connection's default timeout; the runner's save takes EF's
 command timeout. On PostgreSQL the default is the connection string's `Command Timeout`, not EF's.
 On SQLite, EF's `CommandTimeout` option
-[sets the default](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract), so the
-feed's SQL takes it too. Hosts own polling, supervision and retry presentation.
+[sets the default](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract) of a
+connection that EF creates or that you pass to `UseSqlite`, so the feed's SQL takes it there too;
+a connection set with `SetDbConnection` keeps its own. Hosts own polling, supervision and retry
+presentation.
 
 ## Not supported
 

@@ -69,10 +69,11 @@ source, stream-key, version and event-key order. An empty baseline leaves positi
   write the file can write or drop the feed's tables and triggers.
 
 Feed commands set no timeout of their own; each inherits its connection's default timeout. That is
-the connection string's `Default Timeout` (30 seconds unless set), except on a connection EF uses
-with its `CommandTimeout` option set: EF's SQLite provider makes that value the connection's
-default, so feed commands take it too. `SetCommandTimeout` on an open context leaves the default
-unchanged.
+the connection string's `Default Timeout` (30 seconds unless set), until
+`SqliteConnection.DefaultTimeout` is set. You can set it, and so does EF's SQLite provider: with
+its `CommandTimeout` option set, it writes that value to a connection that EF creates or that you
+pass to `UseSqlite`, so feed commands take it too. A connection set with `SetDbConnection` keeps
+its own default, and `SetCommandTimeout` on an open context leaves the default unchanged.
 
 Envelope bytes are the UTF-8 length of the stored JSON text in a UTF-8 database, Microsoft.Data.Sqlite's
 default; a UTF-16 database is not supported. The

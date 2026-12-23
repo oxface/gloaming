@@ -117,7 +117,7 @@ gives the reasons and the details per database. **Check:** review.
 
 - **Base types.** Commands come from `DbConnection.CreateCommand()` with `DbParameter`s. Name a
   driver type only for what the base types cannot express.
-- **Timeouts.** Never set `CommandTimeout`; the consumer's connection string decides.
+- **Timeouts.** Never set `CommandTimeout`; the consumer's connection default decides.
 - **Quoting.** Each database package quotes identifiers in one function and applies it to a
   validated table identity.
 - **Driver errors.** A database package that classifies driver errors does so in one public type,

@@ -344,9 +344,11 @@ Every package that issues raw SQL follows these rules:
    connection's default: the connection string's `Command Timeout` in Npgsql and SqlClient, and
    `SqliteConnection.DefaultTimeout` in Microsoft.Data.Sqlite, which starts as the connection
    string's `Default Timeout`. EF's SQLite provider writes its `CommandTimeout` option into that
-   property on a connection it uses, so on SQLite the option reaches storage commands too.
-   Commands that EF itself issues, such as a projection's output save, keep EF's timeout. On
-   PostgreSQL and SQL Server, an EF consumer that sets EF's timeout sets the connection string too.
+   property on a connection that EF creates or that the consumer passes to `UseSqlite`, so there
+   the option reaches storage commands too. A connection set with `SetDbConnection` keeps its own
+   default. Commands that EF itself issues, such as a projection's output save, keep EF's
+   timeout. On PostgreSQL and SQL Server, an EF consumer that sets EF's timeout sets the
+   connection string too.
 3. **One quoting rule per database**, applied to a validated table identity by every package on
    that database: `NpgsqlCommandBuilder.QuoteIdentifier` on PostgreSQL, brackets with `]`
    doubled on SQL Server, double quotes with `"` doubled on SQLite. Each SQL Server and SQLite

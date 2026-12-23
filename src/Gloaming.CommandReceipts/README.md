@@ -112,8 +112,9 @@ that its work failed. Connection or process death releases the lock and rolls ba
 leaves no receipt. A lost commit response is recovered by an equal attempt in a new transaction.
 External provider calls are outside the database transaction; no exactly-once external effect is
 promised. The stores never set a command timeout: each command takes its connection's default,
-which is the connection string's. On SQLite, EF's `CommandTimeout` option replaces that default on
-a connection EF uses.
+which is the connection string's unless something sets it on the connection. On SQLite, EF's
+`CommandTimeout` option replaces it on a connection that EF creates or that you pass to
+`UseSqlite`, not on one set with `SetDbConnection`.
 
 ## Retention and authorization contract
 

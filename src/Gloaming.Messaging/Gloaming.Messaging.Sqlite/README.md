@@ -83,8 +83,10 @@ in a new transaction. Begin `IMMEDIATE`, or call the store before reading.
 
 Commands set no `CommandTimeout`, so each inherits its connection's default timeout, which also
 bounds every wait for the write lock. That is the connection string's `Default Timeout` (30 seconds
-by default), except on a connection EF uses with its `CommandTimeout` option set: EF's SQLite
-provider makes that value the connection's default, so the package's commands take it too.
+by default), until `SqliteConnection.DefaultTimeout` is set. You can set it, and so does EF's
+SQLite provider: with its `CommandTimeout` option set, it writes that value to a connection that EF
+creates or that you pass to `UseSqlite`, so the package's commands take it too. A connection set
+with `SetDbConnection` keeps its own default.
 
 Microsoft.Data.Sqlite stores an unpaired UTF-16 surrogate as U+FFFD, which would make two
 different keys equal. Such text never reaches it: keys, route selections and failure codes follow
@@ -182,8 +184,8 @@ The outbox and inbox guarantees of the shared guides hold on SQLite, within thes
   the one database lock, so dispatchers serialize and one can take all the work. Run one
   dispatcher per database.
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
-  business writes and dispatch included. A blocked writer waits up to its connection's
-  `Default Timeout`, then fails with `SQLITE_BUSY`. Keep handlers short.
+  business writes and dispatch included. A blocked writer waits up to its connection's default
+  timeout, then fails with `SQLITE_BUSY`. Keep handlers short.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
 - **A deferred caller that read first can fail closed** with `SQLITE_BUSY_SNAPSHOT`, as described
   under [Transactions](#transactions).
