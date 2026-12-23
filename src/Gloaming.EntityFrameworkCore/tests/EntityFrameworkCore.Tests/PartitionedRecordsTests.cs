@@ -77,22 +77,18 @@ public sealed class PartitionedRecordsTests
     }
 
     [Fact]
-    public void Registration_RepeatedForAContext_KeepsTheFirstSelector()
+    public void PartitionSelector_OnASecondRegistrationForOneContext_IsRefusedNamingTheContext()
     {
-        using var database = Context();
-        database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
-        var services = new ServiceCollection()
-            .AddPartitionedRecordsValidation<RecordsContext>(_ => "alpha")
-            .AddPartitionedRecordsValidation<RecordsContext>(_ => "beta");
+        var services = new ServiceCollection();
+        services.AddPartitionedRecordsValidation<RecordsContext>(_ => "alpha");
+        var registered = services.ToArray();
 
-        var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
-            Assert
-                .Single(services, item =>
-                    item.ServiceType == typeof(ISaveCapability<RecordsContext>)
-                )
-                .ImplementationInstance
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            services.AddPartitionedRecordsValidation<RecordsContext>(_ => "beta")
         );
-        guard.Run(database);
+
+        Assert.Contains(typeof(RecordsContext).FullName!, refusal.Message);
+        Assert.Equal(registered, services);
     }
 
     [Fact]

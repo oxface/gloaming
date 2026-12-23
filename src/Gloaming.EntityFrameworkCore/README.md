@@ -155,9 +155,10 @@ declaration's annotation value. A save of a model that declares a key with no ca
 context fails before any preparation runs, with
 `Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
 registration uses native `TryAddEnumerable`: registering the same capability type again for a
-context is ignored. Two capability types with one key for a context, a blank key or an undefined
-phase fail every save of a model that declares a capability. Unselected capabilities are not
-run. The save coordinator reads the model's declarations once per model and caches them on it.
+context is ignored, and with another lifetime it throws `InvalidOperationException`. Two
+capability types with one key for a context, a blank key or an undefined phase fail every save of
+a model that declares a capability. Unselected capabilities are not run. The save coordinator reads
+the model's declarations once per model and caches them on it.
 `RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
 refuse work its context's model doesn't select.
 

@@ -107,11 +107,13 @@ public static class CapabilityConfiguration
     /// scoped services.
     /// </param>
     /// <returns><paramref name="services"/>.</returns>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TCapability"/> is already
+    /// registered for <typeparamref name="TContext"/> with another lifetime.</exception>
     /// <remarks>
     /// Registers <typeparamref name="TCapability"/> as <see cref="ISaveCapability{TContext}"/> with
-    /// <c>TryAddEnumerable</c>: registering the same capability type again for the context is
-    /// ignored, even with another lifetime. Two capability types of one context with the same key
-    /// fail every save of a model that declares a capability.
+    /// <c>TryAddEnumerable</c>: registering the same capability type again for the context with the
+    /// same lifetime is ignored. Two capability types of one context with the same key fail every
+    /// save of a model that declares a capability.
     /// <para>
     /// The save coordinator is installed through EF's <c>ConfigureDbContext</c>, so it applies to
     /// <c>AddDbContext</c>, a pool or a factory of <typeparamref name="TContext"/>, but not to options
@@ -130,6 +132,18 @@ public static class CapabilityConfiguration
         ArgumentNullException.ThrowIfNull(services);
         if (!Enum.IsDefined(lifetime))
             throw new ArgumentOutOfRangeException(nameof(lifetime));
+        // TryAddEnumerable would drop the other lifetime.
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(ISaveCapability<TContext>)
+                && !item.IsKeyedService
+                && item.ImplementationType == typeof(TCapability)
+                && item.Lifetime != lifetime
+            )
+        )
+            throw new InvalidOperationException(
+                $"{typeof(ISaveCapability<TContext>)} is already registered by {typeof(TCapability)} with another lifetime; register it once."
+            );
 
         services.TryAddEnumerable(
             ServiceDescriptor.Describe(

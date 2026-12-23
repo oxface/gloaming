@@ -22,8 +22,8 @@ public sealed class CompositionTests
         AddCallback<ProbeContext>(services, "unselected", CapabilityPhase.Prepare, (_, _) =>
             throw new InvalidOperationException("Unselected work must not run.")
         );
-        // The same capability type again is ignored, whatever its lifetime.
-        services.TryAddGloamingCapability<ProbeContext, CountingProbe>();
+        // The same capability type with the same lifetime again is ignored.
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
         services.AddDbContext<ProbeContext>(
             (provider, options) =>
                 options
@@ -74,6 +74,21 @@ public sealed class CompositionTests
         await SaveAsync(scope.ServiceProvider.GetRequiredService<ProbeContext>(), synchronous);
         Assert.Equal(after ? 0 : 1, seen);
         Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+    }
+
+    [Fact]
+    public void Capability_RegisteredAgainWithAnotherLifetime_IsRefusedNamingTheContext()
+    {
+        var services = new ServiceCollection();
+        services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+        var registered = services.ToArray();
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            services.TryAddGloamingCapability<ProbeContext, CountingProbe>()
+        );
+
+        Assert.Contains(typeof(ProbeContext).FullName!, refusal.Message);
+        Assert.Equal(registered, services);
     }
 
     // An asynchronous save of a capability that implements only Run runs Run.

@@ -1,7 +1,6 @@
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EntityFrameworkCore;
 
@@ -17,8 +16,7 @@ public static class PartitionedRecordsCapabilityRegistration
     /// </summary>
     /// <remarks>
     /// Every partitioned record the context inserts must belong to the one partition
-    /// <paramref name="partitionKey"/> returns, and no tracked one may be modified or deleted. The
-    /// first registration for a context wins; later calls are ignored.
+    /// <paramref name="partitionKey"/> returns, and no tracked one may be modified or deleted.
     /// </remarks>
     /// <typeparam name="TContext">The saving context.</typeparam>
     /// <param name="services">The application's service collection.</param>
@@ -28,6 +26,8 @@ public static class PartitionedRecordsCapabilityRegistration
     /// <see cref="PartitionedRecords.RequireKey"/>.
     /// </param>
     /// <returns><paramref name="services"/>.</returns>
+    /// <exception cref="InvalidOperationException">The validation is already registered for
+    /// <typeparamref name="TContext"/>.</exception>
     public static IServiceCollection AddPartitionedRecordsValidation<TContext>(
         this IServiceCollection services,
         Func<TContext, string> partitionKey
@@ -36,12 +36,17 @@ public static class PartitionedRecordsCapabilityRegistration
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(partitionKey);
-
-        services.TryAddEnumerable(
-            ServiceDescriptor.Singleton<ISaveCapability<TContext>>(
-                new Guard<TContext>(partitionKey)
+        // A dropped second call would hide another selector.
+        if (
+            services.Any(item =>
+                !item.IsKeyedService && item.ImplementationInstance is Guard<TContext>
             )
-        );
+        )
+            throw new InvalidOperationException(
+                $"{typeof(ISaveCapability<TContext>)} is already registered for partitioned records; register it once."
+            );
+
+        services.AddSingleton<ISaveCapability<TContext>>(new Guard<TContext>(partitionKey));
         return services.InstallSaveCoordinator<TContext>();
     }
 
