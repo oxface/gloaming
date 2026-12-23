@@ -7,7 +7,7 @@ public abstract class ServerSchedulingHarness<TStore>(StorageHarness<TStore> sto
     // Counts this database's sessions that wait for another session's lock.
     protected abstract string BlockedSessionsSql { get; }
 
-    public async Task WaitForBlockedSessionAsync()
+    public sealed override async Task WaitUntilBlockedAsync()
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
