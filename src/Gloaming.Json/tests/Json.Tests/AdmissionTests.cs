@@ -64,6 +64,25 @@ public sealed class AdmissionTests
         Assert.Throws<ObjectDisposedException>(() => JsonAdmission.Admit(value, "value"));
     }
 
+    // The parser's own exception quotes the repeated name, so admission does not keep it.
+    [Theory]
+    [InlineData("""{"a":1,"\u0061":2}""")]
+    [InlineData("""{"secret":1,"\u0073ecret":2}""")]
+    public void RepeatedNameRejection_ForAnEscapedDuplicate_HasNoInnerException(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        var rejection = Assert.Throws<JsonException>(() =>
+            JsonAdmission.Admit(document.RootElement, "value")
+        );
+        Assert.StartsWith(
+            "The value repeats a property name",
+            rejection.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Null(rejection.InnerException);
+    }
+
     [Fact]
     public void JsonNull_AsTheWholeValue_IsAdmitted()
     {

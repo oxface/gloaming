@@ -90,6 +90,11 @@ own budget, `JsonAdmission.DefaultMaximumBytes` (1 MiB, 1,048,576 bytes) unless 
 | `EfAudit` staging | the `maximumDetailsBytes` constructor argument |
 | Due intents and contribution sets on PostgreSQL | the `maximumPayloadBytes` argument of the store's constructor and registration |
 
+Admission reads the whole value and copies it once, whatever a store's budget is: a message
+envelope, contribution value or audit entry admits its value when it is constructed, before a
+store checks the size. The transport's body limit bounds that work, so set one. A caller that
+knows the budget calls `AdmitSize` first, as in the example above; it reads only the length.
+
 Readers of stored rows don't measure size, so lowering a budget doesn't make retained rows
 unreadable.
 
