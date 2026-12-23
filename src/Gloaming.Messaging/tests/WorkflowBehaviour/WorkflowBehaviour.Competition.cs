@@ -98,16 +98,94 @@ public abstract partial class WorkflowBehaviour
         await AssertStored(connection, methods, paused.Key, stored, 4);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task Turn_BesideAnOpenStart_WaitsAndRunsOnlyIfThatCommits(
+        bool signal,
+        bool startCommits
+    )
+    {
+        var connection = await Database();
+        await AssertTurnWaitsForAnOpenStart(
+            connection,
+            connection,
+            new(Guid.NewGuid()),
+            signal,
+            startCommits
+        );
+    }
+
+    // The turn runs on its own connection string, which can name another login, and after a step
+    // that prepares its transaction.
+    protected async Task AssertTurnWaitsForAnOpenStart(
+        string connection,
+        string turnConnection,
+        WorkflowKey key,
+        bool signal,
+        bool startCommits,
+        Func<DbTransaction, Task>? prepareTurn = null
+    )
+    {
+        var methods = new WorkspaceMethods { PauseAtStart = signal };
+        var workflow = Runner(methods);
+        var (_, turn) = await Compete(
+            connection,
+            turnConnection,
+            startCommits,
+            transaction => workflow.StartAsync(transaction, key, new("workspace"), Token),
+            async (transaction, started) =>
+            {
+                if (prepareTurn is not null)
+                    await prepareTurn(transaction);
+
+                return signal
+                    ? await workflow.SignalAsync(transaction, key, new RetryRelease(), Token)
+                    : await workflow.HandleReplyAsync(
+                        transaction,
+                        key,
+                        Reply(started, true),
+                        Token
+                    );
+            }
+        );
+
+        if (!startCommits)
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => turn);
+            Assert.Equal(["start"], methods.Invocations);
+            await AssertStored(connection, methods, key, null, 0);
+            return;
+        }
+
+        var second = await turn;
+        Assert.Equal(2, second.Version);
+        await AssertStored(connection, methods, key, second, signal ? 1 : 2);
+    }
+
     // Waits until the competitor waits for the open transaction.
     protected virtual Task WaitUntilBlocked(string connection) =>
         Provider.WaitForBlockedSessionAsync(connection, Token);
 
     // Ends the first transaction once the second operation waits for it. The second commits even
     // after a refusal, so anything a refused operation wrote would be stored.
-    private async Task<(T First, Task<T> Competitor)> Compete<T>(
+    private Task<(T First, Task<T> Competitor)> Compete<T>(
         string connection,
         bool firstCommits,
         Func<DbTransaction, Task<T>> operation
+    ) =>
+        Compete(connection, connection, firstCommits, operation, (transaction, _) =>
+            operation(transaction)
+        );
+
+    private async Task<(T First, Task<T> Competitor)> Compete<T>(
+        string connection,
+        string competitorConnection,
+        bool firstCommits,
+        Func<DbTransaction, Task<T>> operation,
+        Func<DbTransaction, T, Task<T>> competing
     )
     {
         await using var plain = Provider.Connect(connection);
@@ -117,11 +195,11 @@ public abstract partial class WorkflowBehaviour
         var competitor = Task.Run(
             async () =>
             {
-                await using var db = Context(connection);
+                await using var db = Context(competitorConnection);
                 await using var tx = await db.Database.BeginTransactionAsync(Token);
                 try
                 {
-                    return await operation(tx.GetDbTransaction());
+                    return await competing(tx.GetDbTransaction(), first);
                 }
                 finally
                 {

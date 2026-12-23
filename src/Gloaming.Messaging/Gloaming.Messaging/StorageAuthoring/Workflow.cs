@@ -230,6 +230,26 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         CancellationToken cancellationToken
     );
 
+    /// <summary>Waits for another transaction's open start of the workflow that the locking read
+    /// could not see.</summary>
+    /// <remarks>Called when a reply or signal found no row, never for a start. A store whose
+    /// locking read already waits for an open start returns false without a statement. Any other
+    /// store waits until no transaction has the start open, and leaves nothing behind that the end
+    /// of the caller's transaction does not release.</remarks>
+    /// <param name="connection">The transaction's connection.</param>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="workflowType">The definition's workflow type.</param>
+    /// <param name="key">The workflow's identity.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>Whether the row can have appeared, so that the turn reads it once more.</returns>
+    protected abstract Task<bool> WaitForOpenStartAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string workflowType,
+        WorkflowKey key,
+        CancellationToken cancellationToken
+    );
+
     /// <summary>Inserts the row unless its type and ID exist under any tenant, waiting for a
     /// transaction that has inserted them.</summary>
     /// <param name="connection">The transaction's connection.</param>
@@ -327,9 +347,23 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken
-    ) =>
-        await LockAsync(connection, transaction, key, cancellationToken)
-        ?? throw new InvalidDataException("No workflow exists for this admitted key.");
+    )
+    {
+        var row = await LockAsync(connection, transaction, key, cancellationToken);
+        if (
+            row is null
+            && await WaitForOpenStartAsync(
+                connection,
+                transaction,
+                _definition.WorkflowType,
+                key,
+                cancellationToken
+            )
+        )
+            row = await LockAsync(connection, transaction, key, cancellationToken);
+
+        return row ?? throw new InvalidDataException("No workflow exists for this admitted key.");
+    }
 
     // Checks the returned instruction and serializes everything before the first write, so a bad
     // instruction or serializer writes nothing.

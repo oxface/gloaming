@@ -26,6 +26,9 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     private const string Identity =
         "workflow_type = @type AND id = @id AND tenant_key IS NOT DISTINCT FROM @tenant";
 
+    // Held until the transaction ends. A hash collision only makes two transactions wait.
+    private const string StartLock = "pg_advisory_xact_lock(hashtextextended(@lock, 0))";
+
     private readonly string _table;
 
     /// <summary>Binds the definition to its table and outbox without opening a connection.</summary>
@@ -61,7 +64,8 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     {
         PostgresSql.RequireTransaction(transaction, "A workflow read", readCommitted: false);
 
-        // FOR UPDATE waits for a competing turn and then reads the row it committed.
+        // FOR UPDATE waits for a competing turn on a committed row and then reads the row it
+        // committed. It can't see an uncommitted start's row; WaitForOpenStartAsync waits for that.
         await using var command = PostgresSql.Command(
             connection,
             transaction,
@@ -92,6 +96,27 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     }
 
     /// <inheritdoc />
+    protected override async Task<bool> WaitForOpenStartAsync(
+        DbConnection connection,
+        DbTransaction transaction,
+        string workflowType,
+        WorkflowKey key,
+        CancellationToken cancellationToken
+    )
+    {
+        // Exclusive, so that a transaction refused here can still start the workflow: two holders
+        // of a shared lock would deadlock on their inserts.
+        await using var command = PostgresSql.Command(
+            connection,
+            transaction,
+            $"SELECT {StartLock}"
+        );
+        StartLockParameter(command, workflowType, key.Id);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        return true;
+    }
+
+    /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
         DbConnection connection,
         DbTransaction transaction,
@@ -99,19 +124,23 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         CancellationToken cancellationToken
     )
     {
+        // The row comes from the lock's result, so the lock is held before the row exists and a
+        // reply or signal that doesn't see the row waits for the lock.
         await using var command = PostgresSql.Command(
             connection,
             transaction,
             $"""
             INSERT INTO {_table} ({Columns})
-            VALUES (@type, @id, @tenant, @definition, @version, @status, @continuation,
-                    CAST(@command AS uuid), CAST(@input AS jsonb), CAST(@state AS jsonb),
-                    CAST(@operations AS jsonb))
+            SELECT @type, @id, @tenant, @definition, @version, @status, @continuation,
+                   CAST(@command AS uuid), CAST(@input AS jsonb), CAST(@state AS jsonb),
+                   CAST(@operations AS jsonb)
+            FROM {StartLock}
             ON CONFLICT (workflow_type, id) DO NOTHING
             """
         );
         IdentityParameters(command, workflow.WorkflowType, workflow.Id, workflow.TenantKey);
         ProgressParameters(command, workflow);
+        StartLockParameter(command, workflow.WorkflowType, workflow.Id);
         PostgresSql.Parameter(command, "definition", workflow.DefinitionVersion);
         PostgresSql.Parameter(command, "input", workflow.InitialInput);
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
@@ -139,6 +168,11 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         ProgressParameters(command, workflow);
         return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
     }
+
+    // The table and the primary key. The quoted name ends itself and the ID has a fixed length, so
+    // two workflows never make the same text.
+    private void StartLockParameter(DbCommand command, string workflowType, Guid id) =>
+        PostgresSql.Parameter(command, "lock", $"{_table}:{id:D}:{workflowType}");
 
     private static void IdentityParameters(
         DbCommand command,

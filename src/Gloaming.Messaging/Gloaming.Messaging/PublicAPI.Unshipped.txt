@@ -26,6 +26,7 @@ abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.Fi
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryInsertAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryUpdateAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.WaitForOpenStartAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 const Gloaming.Messaging.DeadLetterPageRequest.MaximumPageSize = 100 -> int
 const Gloaming.Messaging.MessagingFailureCodes.MaterializationFailed = "materialization-failed" -> string!
 const Gloaming.Messaging.MessagingFailureCodes.ProcessingFailed = "processing-failed" -> string!
