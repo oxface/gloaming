@@ -65,7 +65,7 @@ restrictive policy.
 
 - [HTTP draft permissions](../../Api/README.md#private-draft-permissions) composes admission,
   late resource checks, queries and antiforgery-protected versioned edits.
-- The [query tests](../../IntegrationTests/Queries/QueryTests.cs) exercise permitted selection and
+- The [query tests](../../Tests/Queries/QueryTests.cs) exercise permitted selection and
   snapshot timing.
-- [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise the restricted role
+- [HTTP RLS proofs](../../Tests/Api/RowSecurityTests.cs) exercise the restricted role
   through the module's row-security registration, including receipt replay.

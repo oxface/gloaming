@@ -3,6 +3,8 @@
     <ProjectReference Include="../../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <InternalsVisibleTo Include="Wholesale.IntegrationTests" />
+    <InternalsVisibleTo Include="Wholesale.Tests" />
+    <InternalsVisibleTo Include="Wholesale.TestSupport" />
   </ItemGroup>
   <PropertyGroup>
     <RootNamespace>Gloaming.Samples.Wholesale.Sales</RootNamespace>

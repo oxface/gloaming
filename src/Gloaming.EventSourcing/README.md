@@ -15,7 +15,7 @@ public contract and dependencies; the family is not an umbrella runtime package.
 | [Gloaming.EventSourcing.Sqlite](Gloaming.EventSourcing.Sqlite/README.md) | Optional committed feed on SQLite, for single-node and test use: trigger capture with one position per row, and turns that hold the single database writer. References the core and Microsoft.Data.Sqlite. |
 
 Each package README states its setup, errors, consumer obligations and what it does not support.
-The [Wholesale Inventory tests](../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md) demonstrate adoption.
+The [Wholesale Inventory tests](../../samples/Wholesale/Tests/EventPersistence/AppendTests.cs) demonstrate adoption.
 Its separate [regeneration command](../../samples/Wholesale/Worker/Maintenance/stock-regeneration.md)
 demonstrates finite consumer maintenance, native conflicts, cancellation and restart.
 

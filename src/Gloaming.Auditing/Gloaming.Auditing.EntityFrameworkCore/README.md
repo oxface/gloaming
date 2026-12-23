@@ -280,5 +280,5 @@ dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationT
 The [database support table](../../../docs/compatibility.md#database-support) states what it proves
 on each database. The Wholesale integration tests check the audit of each sample change, and that a
 change whose audit fails is rolled back:
-[profile changes](../../../samples/Wholesale/IntegrationTests/Api/ProfileAuditTests.cs) and
-[membership changes](../../../samples/Wholesale/IntegrationTests/Api/MembershipTests.Transactions.cs).
+[profile changes](../../../samples/Wholesale/Tests/Api/ProfileAuditTests.cs) and
+[membership changes](../../../samples/Wholesale/Tests/Api/MembershipTests.Transactions.cs).

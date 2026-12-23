@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;

@@ -152,7 +152,7 @@ PostgreSQL/HTTP/RabbitMQ and deployment/rollback boundaries.
 
 Wholesale uses this codec for event-store envelope encoding and explicit historical decoding.
 It maps each exact durable name/schema pair back to the concrete registered CLR fact shape; its
-[PostgreSQL replay tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.Upcasting.cs)
+[PostgreSQL replay tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.Upcasting.cs)
 read and rebuild mixed-schema history without rewriting stored facts. The provided event store
 does not depend on this package: direct JSON or other explicit encoders remain possible.
 

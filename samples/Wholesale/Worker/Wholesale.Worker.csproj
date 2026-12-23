@@ -3,7 +3,7 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Wholesale.IntegrationTests" />
+    <InternalsVisibleTo Include="Wholesale.Tests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />

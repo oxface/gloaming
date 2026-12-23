@@ -18,5 +18,5 @@ levels and exporter settings use native OpenTelemetry configuration. This follow
 [native ServiceDefaults pattern](https://aspire.dev/get-started/csharp-service-defaults/) and
 needs no AppHost at run time.
 
-The [telemetry tests](../IntegrationTests/Api/TelemetryTests.cs) exercise it with in-memory
+The [telemetry tests](../Tests/Api/TelemetryTests.cs) exercise it with in-memory
 exporters around a catalog request and its PostgreSQL commands.

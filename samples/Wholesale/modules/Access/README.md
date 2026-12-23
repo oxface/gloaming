@@ -104,6 +104,6 @@ other memberships remain. Reactivation updates the same membership row.
 The [HTTP endpoints](../../Api/README.md#membership-administration) expose the read, suspend and
 reactivate operations. The demo seed grants Alpha administration in North (`wholesale-alpha`)
 and Beta administration in South (`wholesale-beta`); Alpha also has a plain South membership.
-[Membership proofs](../../IntegrationTests/Api/MembershipTests.cs) and
-[transaction proofs](../../IntegrationTests/Api/MembershipTests.Transactions.cs) cover these
+[Membership proofs](../../Tests/Api/MembershipTests.cs) and
+[transaction proofs](../../Tests/Api/MembershipTests.Transactions.cs) cover these
 outcomes.
