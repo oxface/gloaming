@@ -3,8 +3,8 @@
 `IAudit<TDbContext>.Stage(AuditEntry)` tracks an explicitly selected audit entry in the same
 typed EF context and active native transaction as its business change, so the entry commits or
 rolls back with that change. It performs no I/O, save, commit, retry or publication;
-`EfAudit<TDbContext>` implements it. A save guard rejects a save whose tracked audits don't match
-what was staged in that context and transaction.
+`EfAudit<TDbContext>` implements it. A save guard rejects a save that edits or deletes a tracked
+audit, or writes one outside the transaction that staged it.
 
 Dependencies are `Gloaming.ActorIdentity`, `Gloaming.EntityFrameworkCore`, `Gloaming.Json` and EF
 Core Relational. The library resolves no actor, clock, tenant, codec, provider, host or bus.
@@ -199,37 +199,20 @@ has no audit codec, upcasting registry or payload rewrite.
 
 ## Errors and supported contract
 
-The guard checks every tracked `AuditRecord` on each synchronous or asynchronous save and throws
-before EF writes anything:
+The guard runs on each synchronous or asynchronous save and throws before EF writes anything, for
+two reasons:
 
-- A staged audit is bound to the context lease and the EF transaction object that were current at
-  `Stage`. Every save of it, while EF still reports it as added, must run in that transaction, and
-  the native transaction must still be active. A native transaction committed, rolled back or
-  disposed underneath EF's wrapper, or whose connection closed, has ended
+- A tracked `AuditRecord` is modified or deleted, whether it was staged or queried.
+- An unsaved audit's staging transaction is not the active one. A save that failed, or that ran with
+  `acceptAllChangesOnSuccess: false`, leaves its audit unsaved in the context, so this covers a retry
+  by an execution strategy on the same context and any later save after a rollback. The context can't
+  save again while it tracks the audit: run each attempt, and whatever follows a failure, on a fresh
+  context. A transaction that was committed, rolled back or disposed underneath EF, or whose
+  connection closed, is not active
   ([transaction requirement](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors)).
-- While the staging transaction stays current, each later save rereads every saved audit by key in
-  that transaction and compares every mapped column with its tracked value. This tells a real save
-  apart from a premature `AcceptAllChanges` or a save that a savepoint rollback undid. It costs one
-  key lookup per saved audit per save. The read ignores query filters, but database grants and row
-  security apply: the saving role needs `SELECT` on every mapped column and must see its own rows.
-- Once EF no longer has the staging transaction current, because it committed, rolled back or
-  disposed it, later saves neither read nor reject the audits it saved, so a context can run
-  several operations in sequence. The guard tells transactions apart by EF's transaction object:
-  after `UseTransaction(null)` and a later `UseTransaction` of the same native transaction, a saved
-  audit counts as no longer current and an added one is rejected.
 
-Stored values must read back as tracked. JSON compares structurally, ignoring the member order
-JSONB stores. `DateTimeOffset` values, the envelope's and any you map, match when the stored value
-is less than one microsecond from the tracked one, the same rule on every database: PostgreSQL
-keeps whole microseconds, and SQL Server and SQLite keep every tick. On a
-lower-precision column such as `datetimeoffset(3)`, a time a microsecond or more from what the
-column holds therefore
-reads back changed and, while the staging transaction is current, rejects the next save. Columns
-you map onto
-`AuditRecord` beyond the envelope, such as shadow properties added through the `ConfigureAudit`
-builder, are compared too. A value the database generates at insert reads back as tracked; a value
-it stores differently, such as a `numeric` rounded to its scale, padded `char(n)` text or a value a
-trigger rewrites, rejects every later save in the transaction.
+The guard reads tracked state only: it needs no grant and runs no query. A saved audit that is not
+edited or deleted never blocks a later save, so a context can run several operations in sequence.
 
 | Exception and message | Meaning |
 | --- | --- |
@@ -237,9 +220,7 @@ trigger rewrites, rejects every later save in the transaction.
 | `InvalidOperationException`: `Audit staging requires an active native EF transaction.` | `Stage` ran with no current EF transaction, or its native transaction had ended. |
 | `InvalidOperationException`: `Register the 'audit' capability for <Context> with services.AddAuditValidation.` | The model calls `ConfigureAudit` but the context has no `AddAuditValidation` registration. The save coordinator throws it before any capability runs. |
 | `InvalidOperationException`: `Tracked audit records cannot be edited or deleted.` | A tracked audit is modified or deleted. |
-| `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An added audit that `Stage` didn't create in this context lease, such as a queried row added again; an added audit saved outside its staging transaction; or any save while the staging transaction is current but its native transaction has ended. |
-| `InvalidOperationException`: `Do not change a staged audit envelope.` | A tracked audit differs from its staged entry: any change while added, including the exact details JSON text, or a difference under the comparison above once saved. |
-| `InvalidOperationException`: `An unchanged audit participant must already match stored values in the original transaction.` | A saved audit's stored row is missing or differs: EF accepted it without saving it, a savepoint rollback undid it, or the database stores a value differently. |
+| `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An unsaved audit is saved outside its staging transaction: in a retry or a later operation on the same context, without a transaction, through another context, or after the native transaction ended. |
 | `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maximumDetailsBytes` is not positive. |
 | `ArgumentException` or a subclass | An `AuditEntry` value is missing, blank, out of range or JSON `null`, or text fails the text rule; the exception names the parameter. |
 | `JsonException` | `details` fails [details admission](#details-admission), or `Stage` finds its JSON text longer than the budget: `The audit details value exceeds <n> bytes of JSON text.` |
@@ -252,14 +233,19 @@ installed.
 - The guard sees only tracked audits. It cannot detect a business change that omitted `Stage`,
   check raw or bulk SQL, prove that details are true, prevent privileged SQL, grant permissions or
   make records tamper-evident.
-- An added audit that no save reached stays bound to its transaction. Once that transaction is no
-  longer current, every save of the context is rejected while it tracks the audit; roll back and
-  replace the context.
-- Because saved audits are checked only while their staging transaction is current, an audit EF
-  accepted without saving it (a premature `AcceptAllChanges`) is not caught once that transaction
-  ends: a later business save in a new transaction on the same context commits without it.
-- The guard doesn't detect that a rollback removed a saved audit: a tracked unchanged audit is not
-  evidence that it persisted, or that a rolled-back operation can reuse its context.
+- The guard doesn't compare a staged audit with its entry: a change your code makes to it through EF
+  before the save is stored.
+- An audit your code adds to the context without `Stage`, such as a copy of a queried one, is stored
+  without any of these checks unless its ID is already in the table.
+- Rolling back to a savepoint undoes saved changes but leaves an audit that is not saved yet in the
+  context. The next save in that transaction stores it, although the change it describes may be
+  undone.
+- The guard doesn't check that a saved audit is still stored: a tracked unchanged audit is not
+  evidence that it persisted, or that a rolled-back operation can reuse its context. After a
+  rollback, a rollback to a savepoint before the audit's save, or a premature `AcceptAllChanges`,
+  later saves succeed without the audit. If an attempt fails after a successful save and is retried
+  on the same context, EF takes the change as already saved, and the retry stores its new audit
+  without the change.
 - An entry commits or rolls back with its owning transaction, so an audit that must persist when
   the business change doesn't, such as a durable denial record, is not supported.
 - One owning context and transaction: atomic audit across modules or over a shared connection is
