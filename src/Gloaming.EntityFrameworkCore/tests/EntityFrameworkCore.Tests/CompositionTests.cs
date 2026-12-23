@@ -140,6 +140,24 @@ public sealed class CompositionTests
         Assert.Equal(0, scope.ServiceProvider.GetRequiredService<Counter>().Count);
     }
 
+    // An options builder accepts the save coordinator of any context type; the save refuses it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SaveCoordinator_InstalledForAnotherContextType_RejectsTheSave(
+        bool synchronous
+    )
+    {
+        await using var provider = new ServiceCollection().BuildServiceProvider();
+        var options = new DbContextOptionsBuilder<PlainContext>();
+        options
+            .UseNpgsql("Host=unused;Database=unused;Username=unused")
+            .ConfigureGloamingCapabilities<ProbeContext>(provider);
+        await using var plain = new PlainContext(options.Options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(plain, synchronous));
+    }
+
     [Fact]
     public void Model_AskedForACapability_ReportsOnlyTheOnesItDeclares()
     {
