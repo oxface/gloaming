@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Microsoft.EntityFrameworkCore;
@@ -82,9 +81,7 @@ public sealed class ExportRequestCommands(ExportDbContext database, IOutbox<Expo
                 "exports.render",
                 1,
                 new RenderExportV1(request.Id, request.Pages),
-                WireJson,
-                traceParent: Activity.Current?.Id,
-                traceState: Activity.Current?.TraceStateString
+                WireJson
             ),
             cancellationToken
         );

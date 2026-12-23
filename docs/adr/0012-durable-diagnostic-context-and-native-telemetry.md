@@ -11,10 +11,11 @@ on each publication, including repeated delivery of the same retained message.
 
 ## Decision
 
-Retain explicitly supplied optional W3C TraceParent/TraceState on incoming/outgoing envelopes
-and provided durable rows. These are diagnostic metadata, separate from business identities
-and admission. Core references only the .NET shared framework and `Gloaming.Json`; no ambient capture or mandatory
-OTel runtime is added.
+Retain optional W3C TraceParent/TraceState on incoming/outgoing envelopes
+and provided durable rows. `OutgoingMessage.FromPayload` takes them from the current activity unless
+the caller supplies them; the envelopes' constructors read no activity. These are diagnostic
+metadata, separate from business identities and admission. Core references only the .NET shared
+framework and `Gloaming.Json`; no mandatory OTel runtime is added.
 Malformed diagnostic parents cannot reject otherwise valid business work.
 Only trace context that native diagnostics can use and the database can store is retained;
 other values are omitted

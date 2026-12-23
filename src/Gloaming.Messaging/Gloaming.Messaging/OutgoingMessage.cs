@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Json;
 
@@ -70,6 +71,9 @@ public sealed class OutgoingMessage
     }
 
     /// <summary>Serializes a typed payload using explicit consumer options and returns a non-generic envelope.</summary>
+    /// <remarks>Without <paramref name="traceParent"/>, the envelope takes its trace context from
+    /// <see cref="Activity.Current"/>, when there is one. The constructor reads no activity, so use it
+    /// for a message that must carry no trace context.</remarks>
     /// <typeparam name="TPayload">The producer's wire payload type; it does not propagate into storage or dispatch.</typeparam>
     /// <param name="messageId">Delivery identity retained unchanged across publication retries.</param>
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
@@ -80,8 +84,10 @@ public sealed class OutgoingMessage
     /// <param name="tenantKey">Optional opaque tenant metadata; grants no authority.</param>
     /// <param name="correlationId">Optional conversation identity.</param>
     /// <param name="causationId">Optional identity of the immediate cause.</param>
-    /// <param name="traceParent">Optional explicitly supplied context of the selected producer activity.</param>
-    /// <param name="traceState">Optional opaque vendor state accompanying that context.</param>
+    /// <param name="traceParent">The W3C context of another producer activity than the current one, or
+    /// null for the current one.</param>
+    /// <param name="traceState">The opaque vendor state of <paramref name="traceParent"/>; ignored
+    /// without it.</param>
     public static OutgoingMessage FromPayload<TPayload>(
         Guid messageId,
         string routeKey,
@@ -97,6 +103,9 @@ public sealed class OutgoingMessage
     )
     {
         ArgumentNullException.ThrowIfNull(serializerOptions);
+
+        if (traceParent is null)
+            (traceParent, traceState) = (Activity.Current?.Id, Activity.Current?.TraceStateString);
 
         return new(
             messageId,
@@ -136,7 +145,7 @@ public sealed class OutgoingMessage
     /// <summary>Optional identity of the immediate cause, usually the preceding MessageId.</summary>
     public string? CausationId { get; }
 
-    /// <summary>Explicitly supplied W3C upstream context; diagnostic only and independent of business identity.</summary>
+    /// <summary>W3C context of the producer activity; diagnostic only and independent of business identity.</summary>
     public string? TraceParent { get; }
 
     /// <summary>Opaque vendor state accompanying TraceParent; interpreted by native diagnostics.</summary>
