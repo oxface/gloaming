@@ -18,6 +18,8 @@
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <!-- The generic host of the Delivery sample worker, which needs no web framework. -->
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <!-- The fake TimeProvider of the timeout tests. -->
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
     <PackageVersion Include="RabbitMQ.Client" Version="7.3.1" />

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Gloaming.Messaging;
+using Gloaming.Messaging.RabbitMQ;
 using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
@@ -20,35 +21,9 @@ public sealed class InventoryRabbitMqPublisher(IChannel channel) : IMessagePubli
             throw new InvalidDataException(
                 "This publisher accepts tenant-scoped stock issue recorded/declined v1 only."
             );
-        var properties = new BasicProperties
-        {
-            Persistent = true,
-            ContentType = "application/json",
-            MessageId = message.MessageId.ToString(),
-            Type = message.MessageName,
-            // Preserve the producer's conversation identity across native publication/retries.
-            CorrelationId = message.CorrelationId,
-            Headers = new Dictionary<string, object?>
-            {
-                ["schema-version"] = message.SchemaVersion,
-                ["owner-key"] = message.TenantKey,
-                ["producer-module"] = "inventory",
-            },
-        };
-        if (message.CausationId is not null)
-            properties.Headers["causation-id"] = message.CausationId;
 
-        // Prefer the active publication context as one coherent parent/state pair. The
-        // native client can replace the parent with its child send span, which inherits
-        // the same state. Without an activity, fall back to explicitly retained context.
-        var current = Activity.Current;
-        string? traceParent = current?.Id ?? message.TraceParent;
-        string? traceState = current is null ? message.TraceState : current.TraceStateString;
-        if (traceParent is not null)
-            properties.Headers["traceparent"] = traceParent;
-        if (traceState is not null)
-            properties.Headers["tracestate"] = traceState;
-
+        // The native client can replace the active context with its child send span.
+        var properties = RabbitMqEnvelope.ToProperties(message, "inventory", Activity.Current);
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         bounded.CancelAfter(TimeSpan.FromSeconds(5));
         // The owning host enables confirmation tracking; native BasicPublishAsync then awaits acceptance

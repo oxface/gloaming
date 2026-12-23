@@ -2,6 +2,7 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.RabbitMQ;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Gloaming.Samples.Messaging.ServiceDefaults;
@@ -46,12 +47,12 @@ builder
 
 // Each long-lived transport belongs to this process. Scoped dispatch/intake operations
 // reuse its channel sequentially; they do not create a broker connection per message.
-await using var broker = role is "dispatch" or "receive"
-    ? await BrokerSession.OpenAsync(builder.Configuration, createQueue: false, startup.Token)
-    : null;
-if (broker is not null)
+// It opens after the host is built, because it logs through the host, which also disposes it.
+bool usesBroker = role is "dispatch" or "receive";
+BrokerSession? broker = null;
+if (usesBroker)
 {
-    builder.Services.AddSingleton(broker);
+    builder.Services.AddSingleton(_ => broker!);
     builder.Services.AddHostedService<BrokerSupervisor>();
 }
 
@@ -71,10 +72,7 @@ switch (role)
         builder.Services.AddDbContext<ExportDbContext>(options =>
             ExportDbContext.Configure(options, connection)
         );
-        builder.Services.AddScoped(provider => new WorkerPublisher(
-            broker!,
-            provider.GetRequiredService<ILogger<WorkerPublisher>>()
-        ));
+        builder.Services.AddScoped<WorkerPublisher>();
         builder.Services.AddPostgresOutboxDispatcher<ExportDbContext, WorkerPublisher>(
             ExportDbContext.Outbox,
             new(
@@ -117,6 +115,14 @@ switch (role)
 }
 
 using var host = builder.Build();
+if (usesBroker)
+    broker = await BrokerSession.OpenAsync(
+        builder.Configuration,
+        createQueue: false,
+        host.Services.GetRequiredService<ILogger<RabbitMqSession>>(),
+        startup.Token
+    );
+
 BackgroundService[] workers =
 [
     .. host.Services.GetServices<IHostedService>().OfType<BackgroundService>(),

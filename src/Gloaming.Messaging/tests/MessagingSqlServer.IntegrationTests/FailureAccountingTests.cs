@@ -1,0 +1,84 @@
+using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
+using Microsoft.Data.SqlClient;
+
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
+
+// What SQL Server's transaction-ending errors and date arithmetic do to a recorded failure.
+public sealed class FailureAccountingTests(SqlServerFixture sqlServer) : SqlServerProof(sqlServer)
+{
+    // Documented limit: an error that SQL Server ends the whole transaction for leaves no savepoint,
+    // so the failure is not charged and the delivery stays pending for the next step.
+    [Fact]
+    public async Task AHandlerErrorThatEndsTheTransactionIsNotCharged()
+    {
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(Incoming()));
+
+        await using (var step = await Harness.BeginAsync())
+        {
+            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                Harness
+                    .Processor()
+                    .ProcessNextAsync(step.Transaction, Subscription, new AbortingHandler(), Token)
+            );
+            Assert.IsType<SqlException>(failure.ProcessingFailure);
+        }
+
+        Assert.Equal(
+            1,
+            await CountAsync(
+                "billing.inbox",
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0"
+            )
+        );
+        Assert.Equal(0, await CountAsync("billing.invoices"));
+    }
+
+    // DATEADD takes an int, so a delay is added in parts: whole days, milliseconds and the
+    // remaining ticks each reach the stored time.
+    [Fact]
+    public async Task RetryDelay_DaysToTicks_IsAddedExactly()
+    {
+        var delayed = Message();
+        await EnqueueAsync(delayed);
+        var delay = new TimeSpan(1, 2, 3, 4, 567) + TimeSpan.FromTicks(89);
+        await Harness
+            .Dispatcher(
+                new RecordingPublisher { Failing = true },
+                new OutboxPolicy<Billing>(_ => new OutboxFailureDecision.RetryAfter(
+                    delay,
+                    "billing.later"
+                ))
+            )
+            .DispatchNextAsync(await Harness.OpenAsync(), Token);
+
+        Assert.Equal(
+            delay,
+            await ScalarAsync<DateTimeOffset>(
+                "SELECT available_at FROM billing.[outbox]]messages] WHERE message_id = @id",
+                delayed.MessageId
+            )
+                - await ScalarAsync<DateTimeOffset>(
+                    "SELECT last_failed_at FROM billing.[outbox]]messages] WHERE message_id = @id",
+                    delayed.MessageId
+                )
+        );
+    }
+
+    // Writes, then fails with XACT_ABORT ON, which makes SQL Server roll back the whole
+    // transaction for the error instead of only the statement.
+    private sealed class AbortingHandler : IInboxHandler<Billing>
+    {
+        public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
+        {
+            await using var command = delivery.Transaction.Connection!.CreateCommand();
+            command.Transaction = delivery.Transaction;
+            command.CommandText = """
+                SET XACT_ABORT ON;
+                INSERT INTO billing.invoices (id) VALUES ('00000000-0000-0000-0000-000000000001');
+                INSERT INTO billing.invoices (id) VALUES ('00000000-0000-0000-0000-000000000001');
+                """;
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+    }
+}

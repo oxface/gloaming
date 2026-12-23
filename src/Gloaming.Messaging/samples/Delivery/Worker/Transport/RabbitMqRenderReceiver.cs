@@ -1,7 +1,7 @@
-using System.Text;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.RabbitMQ;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -18,34 +18,12 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
     /// </summary>
     public static IncomingMessage Parse(BasicGetResult delivery)
     {
-        var properties = delivery.BasicProperties;
-        if (
-            !Guid.TryParse(properties.MessageId, out Guid id)
-            || Header(properties, "producer-module") != "exports"
-            || properties.Headers is null
-            || !properties.Headers.TryGetValue("schema-version", out var schema)
-            || schema is not int version
-        )
-            throw new InvalidDataException("Export transport metadata is invalid.");
-
         IncomingMessage message;
         try
         {
-            using var document = JsonDocument.Parse(delivery.Body);
-            message = new IncomingMessage(
-                id,
-                "exports",
-                properties.Type!,
-                version,
-                document.RootElement,
-                Header(properties, "tenant-key"),
-                properties.CorrelationId,
-                Header(properties, "causation-id"),
-                DiagnosticHeader(properties, "traceparent"),
-                DiagnosticHeader(properties, "tracestate")
-            );
+            message = RabbitMqEnvelope.Read(delivery.BasicProperties, delivery.Body, "exports");
         }
-        catch (Exception failure) when (failure is JsonException or ArgumentException)
+        catch (RabbitMqEnvelopeException failure)
         {
             throw new InvalidDataException("The export delivery envelope is malformed.", failure);
         }
@@ -117,32 +95,5 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
             cancellationToken: cancellationToken
         );
         return result;
-    }
-
-    // Diagnostic metadata must not reject an otherwise valid business delivery.
-    private static string? DiagnosticHeader(IReadOnlyBasicProperties properties, string key)
-    {
-        if (properties.Headers is null || !properties.Headers.TryGetValue(key, out var value))
-            return null;
-
-        return value switch
-        {
-            byte[] bytes => Encoding.UTF8.GetString(bytes),
-            string text => text,
-            _ => null,
-        };
-    }
-
-    private static string? Header(IReadOnlyBasicProperties properties, string key)
-    {
-        if (properties.Headers is null || !properties.Headers.TryGetValue(key, out var value))
-            return null;
-
-        return value switch
-        {
-            byte[] bytes => Encoding.UTF8.GetString(bytes),
-            string text => text,
-            _ => throw new InvalidDataException("A textual export header was expected."),
-        };
     }
 }

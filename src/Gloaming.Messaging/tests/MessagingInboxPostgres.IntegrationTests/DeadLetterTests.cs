@@ -73,98 +73,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PagesUseDatabaseUuidOrderAtTiedTimesAndFilterExactLaneAndCode()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await using var provider = DeadLetterProvider(connection);
-        Guid[] ids =
-        [
-            Guid.Parse("ffffffff-0000-0000-0000-000000000001"),
-            Guid.Parse("00000001-0000-0000-0000-000000000001"),
-            Guid.Parse("10000000-0000-0000-0000-000000000001"),
-            Guid.Parse("000000ff-0000-0000-0000-000000000001"),
-            Guid.Parse("80000000-0000-0000-0000-000000000001"),
-        ];
-        foreach (Guid id in ids)
-            await RetainFailureAsync(provider, Message(id));
-
-        await RetainFailureAsync(provider, Message(producer: "other"));
-        await RetainFailureAsync(provider, Message(), "render.other");
-        provider.GetRequiredService<FailureScenario>().Decide =
-            _ => new InboxFailureDecision.DeadLetter("Review");
-        await RetainFailureAsync(provider, Message());
-        await SqlAsync(
-            connection,
-            "UPDATE receiver.inbox SET dead_lettered_at = '2026-10-01T00:00:00Z'"
-        );
-        await using var scope = provider.CreateAsyncScope();
-        var letters = scope.ServiceProvider.InboxDeadLetters<InboxConsumer>();
-        var first = await letters.ListAsync("render", "exports", new(2, "review"), Token);
-        Assert.Equal(
-            ids.OrderBy(id => id.ToString("D"), StringComparer.Ordinal).Take(2),
-            first.Items.Select(item => item.MessageId)
-        );
-        Assert.NotNull(first.NextCursor);
-        var second = await letters.ListAsync(
-            "render",
-            "exports",
-            new(2, "review", first.NextCursor),
-            Token
-        );
-        var third = await letters.ListAsync(
-            "render",
-            "exports",
-            new(2, "review", second.NextCursor),
-            Token
-        );
-        Assert.Single(third.Items);
-        Assert.Null(third.NextCursor);
-        var all = first.Items.Concat(second.Items).Concat(third.Items).ToArray();
-        Assert.Equal(
-            ids.OrderBy(id => id.ToString("D"), StringComparer.Ordinal),
-            all.Select(item => item.MessageId)
-        );
-        Assert.Equal(5, all.Select(item => item.MessageId).Distinct().Count());
-        Assert.All(all, item => Assert.Equal("review", item.LastFailureCode));
-        Assert.Single(
-            (await letters.ListAsync("render", "exports", new(50, "Review"), Token)).Items
-        );
-        Assert.Empty((await letters.ListAsync("Render", "exports", new(), Token)).Items);
-        Assert.Empty(
-            (await letters.ListAsync("render", "exports", new(50, "missing"), Token)).Items
-        );
-        Assert.Single((await letters.ListAsync("render.other", "exports", new(), Token)).Items);
-        Assert.Single((await letters.ListAsync("render", "other", new(), Token)).Items);
-        Assert.Empty(
-            scope.ServiceProvider.GetRequiredService<InboxConsumer>().ChangeTracker.Entries()
-        );
-
-        // A position can change page size but cannot be reused for another lane/filter.
-        Assert.Equal(
-            3,
-            (
-                await letters.ListAsync(
-                    "render",
-                    "exports",
-                    new(100, "review", first.NextCursor),
-                    Token
-                )
-            )
-                .Items
-                .Count
-        );
-        // The store builds the lane from both keys; DeadLetterPageRequestTests proves the rest.
-        var otherSubscription = await Assert.ThrowsAsync<ArgumentException>(() =>
-            letters.ListAsync("other", "exports", new(2, "review", first.NextCursor), Token)
-        );
-        Assert.Equal("after", otherSubscription.ParamName);
-        var otherProducer = await Assert.ThrowsAsync<ArgumentException>(() =>
-            letters.ListAsync("render", "other", new(2, "review", first.NextCursor), Token)
-        );
-        Assert.Equal("after", otherProducer.ParamName);
-    }
-
-    [Fact]
     public async Task InspectionSelectsDetachedMetadataAndExcludesOtherLifecycleStates()
     {
         string connection = await DatabaseAsync(postgres);
@@ -245,7 +153,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReadsRejectAnAmbientTransactionAndObserveCancellation()
+    public async Task InboxDeadLetterReads_CancelledTokenOrEmptyMessageId_AreRefused()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -254,16 +162,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         var letters = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
         await using var owned = await database.Database.BeginTransactionAsync(Token);
         var transaction = owned.GetDbTransaction();
-        using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.ListAsync(transaction, "render", "exports", new(), Token)
-            );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), Token)
-            );
-        }
-
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -271,9 +169,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), cancelled.Token)
-        );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            letters.ListAsync(transaction, " ", "exports", new(), Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
             letters.GetAsync(transaction, "render", "exports", Guid.Empty, Token)

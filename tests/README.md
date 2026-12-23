@@ -115,9 +115,8 @@ as `provider.SingleWriter`, is the same question. Where databases differ, the ha
 value or a step that every run uses, or the case belongs to that database's own suite.
 
 Some shared bodies still branch, and some guarantees still have a copy per database.
-[#420](https://github.com/oxface/gloaming/issues/420) corrects the event sourcing suites and
-[#374](https://github.com/oxface/gloaming/pull/374) the Messaging suites. The agent and auditing
-suites also branch in a few places.
+[#420](https://github.com/oxface/gloaming/issues/420) corrects the event sourcing suites. The
+agent, auditing and workflow suites also branch in a few places.
 
 ### Assert the type and the state
 

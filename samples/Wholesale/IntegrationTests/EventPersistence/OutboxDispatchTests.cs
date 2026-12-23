@@ -226,7 +226,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         var result = (
             delivery.BasicProperties.MessageId!,
             delivery.BasicProperties.CorrelationId,
-            Encoding.UTF8.GetString((byte[])delivery.BasicProperties.Headers!["owner-key"]!),
+            Encoding.UTF8.GetString((byte[])delivery.BasicProperties.Headers!["tenant-key"]!),
             payload.RootElement.Clone()
         );
         // A transport observer only. The inbox slice will ACK after committed durable intake/business effects.

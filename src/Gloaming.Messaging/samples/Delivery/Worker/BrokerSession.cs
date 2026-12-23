@@ -1,7 +1,7 @@
 using Gloaming.Messaging.RabbitMQ;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
 
 namespace Gloaming.Samples.Messaging.Worker;
 
@@ -12,13 +12,13 @@ internal sealed class BrokerSession(RabbitMqSession session, IChannel channel, s
     internal IChannel Channel => channel;
     internal string Queue => queue;
 
-    internal Task<ShutdownEventArgs> WaitForTerminalShutdownAsync(
-        CancellationToken intentionalStop
-    ) => session.WaitForTerminalShutdownAsync(intentionalStop);
+    internal Task WaitForTerminalShutdownAsync(CancellationToken intentionalStop) =>
+        session.WaitForTerminalShutdownAsync(intentionalStop);
 
     internal static async Task<BrokerSession> OpenAsync(
         IConfiguration configuration,
         bool createQueue,
+        ILogger? logger,
         CancellationToken cancellation
     )
     {
@@ -36,7 +36,8 @@ internal sealed class BrokerSession(RabbitMqSession session, IChannel channel, s
                 ContinuationTimeout = TimeSpan.FromSeconds(5),
             },
             TimeSpan.FromSeconds(5),
-            cancellationToken: cancellation
+            logger,
+            cancellation
         );
         try
         {

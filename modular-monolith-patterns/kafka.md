@@ -6,9 +6,10 @@ trusted producer mapping, consumer group, bootstrap position and poison-record p
 This recipe adds no Gloaming package, runtime or reusable library mechanism. The existing
 transport seam already has native adapters: RabbitMQ and Kafka in the Delivery sample. Whether a `Gloaming.Messaging.Kafka` package is worth having is
 decided after a consumer's adoption shows what is reusable. Confluent's client owns most of its
-own lifecycle, so the reusable part would be the adapters themselves rather than a session
-wrapper like the
-[RabbitMQ package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
+own lifecycle, so the reusable part would be the mapping between an envelope and a
+record, like the one between an envelope and AMQP properties in the
+[RabbitMQ package](../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md), and not that
+package's session.
 
 The adapter pair is compiled code in the
 [Delivery sample](../src/Gloaming.Messaging/samples/Delivery/README.md),
