@@ -1,4 +1,4 @@
 using Gloaming.Tests.Infrastructure;
 
-// Share the container, while each test creates its own database.
+// For the save transaction case; the other reaction cases run on SQLite or no database.
 [assembly: AssemblyFixture(typeof(PostgreSqlFixture))]

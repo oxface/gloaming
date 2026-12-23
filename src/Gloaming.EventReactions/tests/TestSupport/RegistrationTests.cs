@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventReactions.TestSupport;
 
-// Registration on each database's EF provider; no database is opened.
+// Registration; no database is opened.
 public abstract class RegistrationTests(TestDatabase database)
 {
     private sealed class FirstModule { }

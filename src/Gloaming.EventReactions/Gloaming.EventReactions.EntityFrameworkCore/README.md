@@ -2,7 +2,8 @@
 
 Preparation for the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
 Dependencies are Gloaming.EventReactions, Gloaming.EntityFrameworkCore, EF Relational and DI
-Abstractions. PostgreSQL, SQL Server and SQLite are the verified providers
+Abstractions. SQLite tests prove its behaviour, and a PostgreSQL test proves that a save stays in
+the caller's transaction. It is not tested on SQL Server, because the package runs no SQL
 ([database support](../../../docs/compatibility.md#database-support)).
 
 ## Registration and sources
