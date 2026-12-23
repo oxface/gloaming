@@ -13,8 +13,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 // Composes: the Messaging inbox and outbox, RabbitMQ and EventSourcing across processes.
 // Protects: the finite setup, restricted roles and shutdown of the workflow host.
 public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<RabbitMqFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

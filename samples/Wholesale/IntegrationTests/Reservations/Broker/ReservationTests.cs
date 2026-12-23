@@ -15,8 +15,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 // Composes: Messaging workflows with EventSourcing and Tenancy.
 // Protects: stock reservation and compensation.
 public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<RabbitMqFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

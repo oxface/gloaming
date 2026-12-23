@@ -7,7 +7,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 // Composes: Messaging workflows, inbox and outbox with EventSourcing across a killed process.
 // Protects: Worker startup rules.
 public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     public enum CrashCut
     {

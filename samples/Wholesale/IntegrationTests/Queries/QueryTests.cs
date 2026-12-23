@@ -14,7 +14,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 // Composes: ActorIdentity and Tenancy.
 // Protects: draft-order queries.
 public sealed partial class QueryTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static Guid OtherCustomer => Guid.Parse("c1000000-0000-0000-0000-000000000200");

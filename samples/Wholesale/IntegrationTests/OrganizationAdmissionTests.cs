@@ -19,7 +19,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests;
 // Composes: Tenancy and Messaging workflow admission.
 // Protects: configured Organization admission.
 public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     // Neither the demonstration Organizations nor this one are compiled into admission.
     private const string Configured = "acme-north";
