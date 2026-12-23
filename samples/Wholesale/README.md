@@ -13,7 +13,9 @@ migrations.
 | [Worker](Worker/README.md) | Worker and operations executable: the reservation workflow over a broker (default) or a local transport, Inventory operator commands and stock regeneration. |
 | [AppHost](AppHost/README.md) | Aspire local runtime: PostgreSQL, the API, optional Keycloak and explicit demo setup. |
 | [ServiceDefaults](ServiceDefaults/README.md) | Native telemetry and liveness wiring shared by the API and Worker. |
-| [IntegrationTests](IntegrationTests/README.md) | Application integration and capability scenarios. |
+| [Tests](IntegrationTests/README.md#start-reading-here) | In-process tests on one PostgreSQL container. The three journey tests are the place to start reading. |
+| [IntegrationTests](IntegrationTests/README.md) | Tests that start processes or use RabbitMQ, and the guide to both test projects. |
+| [TestSupport](TestSupport/Wholesale.TestSupport.csproj) | Helpers that both test projects use. |
 | SystemTests | Aspire, Keycloak and Chromium runtime and browser tests. |
 
 ## Vocabulary

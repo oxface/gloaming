@@ -1,12 +1,32 @@
-# Wholesale integration tests
+# Wholesale tests
+
+Wholesale has two test projects below the browser. They share the helpers in
+[`TestSupport`](../TestSupport/Wholesale.TestSupport.csproj), and this guide covers both.
+
+| Project | Contents | Needs |
+| --- | --- | --- |
+| [`Wholesale.Tests`](../Tests/Wholesale.Tests.csproj) | Domain rules in memory, and the Api, the modules and local delivery in process. | One PostgreSQL container. |
+| `Wholesale.IntegrationTests` | Classes that start a child process or use RabbitMQ: crash and restart, setup, operator commands and broker delivery. | One PostgreSQL and one RabbitMQ container. |
 
 ```bash
+dotnet test --project samples/Wholesale/Tests/Wholesale.Tests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-The suite needs Docker Engine for PostgreSQL and RabbitMQ through Testcontainers; see
-[development setup](../../../docs/development.md). Shared PostgreSQL, RabbitMQ and process
-helpers come from the [test support projects](../../../tests/Support/).
+Both need Docker Engine for Testcontainers; see [development setup](../../../docs/development.md).
+The container fixtures and the process helper come from the
+[test support projects](../../../tests/Support/).
+
+## Start reading here
+
+Each journey takes one module through its main path on the application's real registration:
+
+- [Access](../Tests/Journeys/AccessTests.cs): an administrator suspends a member and reactivates
+  them.
+- [Sales](../Tests/Journeys/SalesTests.cs): a draft order is created, changed and submitted
+  against the customer's allowance.
+- [Inventory](../Tests/Journeys/InventoryTests.cs): received stock is reserved for an order that
+  Sales starts.
 
 ## What belongs here
 
@@ -16,7 +36,7 @@ reservation rules. A `// Composes:` comment, a `// Protects:` comment, or both, 
 test class:
 
 ```csharp
-// Composes: ActorIdentity and Tenancy.
+// Composes: ActorIdentity, Tenancy and Persistence RLS.
 // Protects: draft-order queries.
 public sealed partial class QueryTests(...)
 ```
@@ -25,23 +45,29 @@ A test that composes nothing and protects no sample policy restates a single fam
 guarantee. It belongs in that family's suite; the [test map](../../../tests/README.md) lists
 them.
 
-| Folder | Families composed |
-| --- | --- |
-| `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
-| `Domain` | None: Sales profile and reservation-state rules, in memory. |
-| `DraftOrders`, `Queries` | ActorIdentity, Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
-| `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
-| `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
-| `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
-| `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals, and the worker's login check. |
-| Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
+| Folder | Project | Families composed |
+| --- | --- | --- |
+| `Journeys` | Tests | One main path per module, as listed above. |
+| `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
+| `Api` | IntegrationTests | The Api's finite setup command, as a process. |
+| `Domain` | Tests | None: Sales profile and reservation-state rules, in memory. |
+| `DraftOrders`, `Queries` | Tests | ActorIdentity, Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
+| `Reactions` | Both | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts, Tenancy ownership validation and Persistence RLS. Tests holds the domain rules, IntegrationTests the saves and the crash cuts. |
+| `EventPersistence` | Both | EventSourcing with Events serialization, Tenancy and the Messaging outbox. IntegrationTests holds stock regeneration. |
+| `Reservations/Broker` | IntegrationTests | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
+| `Reservations/Local` | Both | The same reservation flow without a broker. IntegrationTests adds CommandReceipts for operator signals, process recovery and the worker's login check. |
+| Root | Both | Worker settings in Tests. In IntegrationTests, Tenancy and Messaging workflow admission for the configured Organizations, and the Worker's Inventory operator commands. |
 
-The project starts one PostgreSQL and one RabbitMQ container. Every test creates its own databases,
-logins and queues in them, so classes run in parallel. `Api/ApiHost` runs the host that the Api's
+A class that uses `ChildHost` or RabbitMQ belongs in `Wholesale.IntegrationTests`, with all its
+cases. Every other class belongs in `Wholesale.Tests`.
+
+Each project shares its containers between all its classes. Every test creates its own databases,
+logins and queues in them, so classes run in parallel. `ApiHost` runs the host that the Api's
 `Program` runs, on a test server. A test of the Sales module without HTTP uses `SalesComposition`:
 the Api's registration on its two restricted logins, under row security. The table owner seeds,
 injects faults and inspects. A class that inspects process-wide telemetry joins the
 `Native telemetry` collection, which runs alone.
+
 `TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They hold the logins in
 `ConnectionStrings__Access` and `ConnectionStrings__Sales` and have a 60-second deadline. Other

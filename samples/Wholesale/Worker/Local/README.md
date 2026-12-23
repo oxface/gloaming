@@ -72,9 +72,10 @@ which must be admitted and defaults to the first one; every Sales transaction ca
 also work where the API's HTTP policies apply. `LeaseSeconds` sets the outbox lease and defaults
 to 10.
 
-The integration suite's local proofs use PostgreSQL only and launch the Worker executable to show
-recovery after process death:
+The local tests use PostgreSQL only. `Wholesale.Tests` runs the workflow in process, and
+`Wholesale.IntegrationTests` launches the Worker executable to show recovery after process death:
 
 ```sh
+dotnet test --project samples/Wholesale/Tests/Wholesale.Tests.csproj
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
