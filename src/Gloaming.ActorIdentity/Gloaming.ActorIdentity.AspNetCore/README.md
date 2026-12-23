@@ -69,6 +69,7 @@ See [native request features](https://learn.microsoft.com/en-us/aspnet/core/fund
 | Authenticated, mapped | Publish the context from one successful resolution into each request scope's holder, preserving explicit actor kind and optional initiator. |
 | Authenticated, unmapped or mapped to anonymity | Throw the typed mapping failure; do not invoke downstream authorization/business work. |
 | Resolution fault or cancellation | Propagate without retry or partial publication. |
+| Principal replaced during resolution | Reject with `InvalidOperationException` without publishing an actor. |
 | Principal replaced after establishment in the same request scope | Reject reuse rather than retain a stale actor. |
 
 Native `RequireAuthorization`, `[Authorize]`, named/default/fallback policies and anonymous
