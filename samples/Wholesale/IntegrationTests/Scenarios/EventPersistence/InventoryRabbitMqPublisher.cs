@@ -12,14 +12,14 @@ public sealed class InventoryRabbitMqPublisher(IChannel channel) : IMessagePubli
     public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
     {
         if (
-            message.RouteKey != "inventory.stock-issues"
+            message.RouteKey != "inventory.reservation-outcomes"
             || message.MessageName
-                is not ("inventory.stock-issue-recorded" or "inventory.stock-issue-declined")
+                is not ("inventory.reservation-decided" or "inventory.reservation-released")
             || message.SchemaVersion != 1
             || message.TenantKey is null
         )
             throw new InvalidDataException(
-                "This publisher accepts tenant-scoped stock issue recorded/declined v1 only."
+                "This publisher accepts tenant-scoped reservation outcomes v1 only."
             );
 
         // The native client can replace the active context with its child send span.

@@ -25,12 +25,10 @@ public static class WorkflowComposition
         services.AddTenantContext();
         services.AddActorContext();
         services.AddInventoryDatabase(inventoryConnection);
-        services.AddStockIssueRequests();
         services.AddStockReservationOrders();
         services.AddStockPositionCommands();
         services.AddStockPositionQueries();
         services.AddStockPositionHistory();
-        services.AddStockIssueInbox();
         services.AddStockReservationInbox();
         return services;
     }

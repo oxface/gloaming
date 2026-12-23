@@ -1,16 +1,15 @@
 # Sales module
 
-Sales owns customer profiles, private draft orders, customer order allowances, stock-issue
-requests and compensating stock reservations. Its tables live in the tenant-owned `sales`
-schema. Hosts register each capability explicitly and apply the module's migrations in their
-setup modes.
+Sales owns customer profiles, private draft orders, customer order allowances and compensating
+stock reservations. Its tables live in the tenant-owned `sales` schema. Hosts register each
+capability explicitly and apply the module's migrations in their setup modes.
 
 | Registration | Capability | Gloaming library |
 | --- | --- | --- |
 | `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save validation; the last two add [row security](#row-security) | [Persistence](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
 | `AddCustomerProfiles` | Versioned profile edits with an audit entry | [Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | `AddDraftOrderQueries`, `AddDraftOrderCommands` | Private drafts and submission with an allowance reaction | [Event reactions](../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md), [command receipts](command-receipts.md) |
-| `AddStockIssueRequests`, `AddStockReservationOrders` | Durable stock-issue requests and the compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
+| `AddStockReservationOrders` | The compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
 
 ## Customer profiles
 

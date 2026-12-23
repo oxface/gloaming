@@ -8,7 +8,7 @@ does not prescribe them.
 | Module | Owns | Schema |
 | --- | --- | --- |
 | [Access](Access/README.md) | Users, external identity links, Organizations, memberships and membership administration. | Global `access`, read before a tenant is selected. |
-| [Sales](Sales/README.md) | Customer profiles, private draft orders, order allowances, stock-issue requests and compensating reservations. | Tenant-owned `sales`. |
+| [Sales](Sales/README.md) | Customer profiles, private draft orders, order allowances and compensating reservations. | Tenant-owned `sales`. |
 | Inventory | The stock availability catalog and event-sourced stock positions with receipts, issues and reservations. | Tenant-owned `inventory`. |
 
 ## Boundaries
@@ -46,11 +46,10 @@ Inventory shows the event-sourcing libraries:
   [event persistence proofs](../IntegrationTests/Scenarios/EventPersistence/README.md).
 - Ordinary commands do not repair inline state. The
   [regeneration command](../Worker/Maintenance/stock-regeneration.md) repairs one stock position.
-- The stock-issue inbox handler admits known producers and admitted Organizations, then calls
-  the issue command. It enqueues a recorded-issue message for an accepted issue and a decline
-  for a business refusal. See the
-  [intake proofs](../IntegrationTests/Scenarios/EventPersistence/README.md#durable-stock-issue-command-intake)
-  and the [inbox contract](../../../src/Gloaming.Messaging/docs/inbox.md).
+- The [reservation inbox handler](Inventory/Inventory/Reservations/StockReservationHandler.cs)
+  admits commands from Sales for admitted Organizations, then reserves or releases stock. It
+  enqueues the outcome, including a business refusal, in the same transaction. See the
+  [inbox contract](../../../src/Gloaming.Messaging/docs/inbox.md).
 
 Sales and Inventory expose their inbox and outbox identities as `StorageTable` properties on
 `SalesDbContext` and `InventoryDbContext`. Their module migrations create the tables from the
@@ -61,4 +60,4 @@ not from EF entity mappings.
 
 [Broker workers](../Worker/Broker/README.md) and [local workers](../Worker/Local/README.md) run
 the same Sales and Inventory reservation policy through Contracts, with a separate native commit
-in each module. Compensation, deadlines and operator retry are Sales policy.
+in each module. Compensation and operator retry are Sales policy.

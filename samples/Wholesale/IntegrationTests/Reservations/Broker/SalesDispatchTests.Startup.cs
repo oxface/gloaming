@@ -195,7 +195,7 @@ public sealed partial class SalesDispatchTests
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token);
         string role = await RoleSnapshotAsync();
         await using (
             var setup = new ChildHost(
@@ -228,7 +228,7 @@ public sealed partial class SalesDispatchTests
         await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
         var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
             channel.QueueDeclarePassiveAsync(
-                proof.Environment["QueuePrefix"] + ".inventory.issue-stock",
+                proof.Environment["QueuePrefix"] + ".inventory.reserve-stock",
                 token
             )
         );

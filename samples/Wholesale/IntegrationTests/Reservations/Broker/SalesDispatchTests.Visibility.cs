@@ -12,8 +12,8 @@ public sealed partial class SalesDispatchTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
-        await proof.Workflow.StartAsync(Request(), token, WorkflowProof.Beta);
+        await proof.Reservations.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token, WorkflowProof.Beta);
         var environment = proof.Environment;
         environment.Remove("ConnectionStrings__RabbitMq");
         await using var inspection = new ChildHost(
@@ -25,8 +25,7 @@ public sealed partial class SalesDispatchTests
         Assert.True(await inspection.WaitForExitAsync(token) == 0, inspection.Output);
         var expected = new Dictionary<string, long>(StringComparer.Ordinal)
         {
-            ["inventory.issue-stock"] = 2,
-            ["inventory.reserve-stock"] = 0,
+            ["inventory.reserve-stock"] = 2,
             ["inventory.release-reservation"] = 0,
         };
 

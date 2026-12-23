@@ -430,63 +430,6 @@ partial class InitialSales
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
         });
 
-        modelBuilder.Entity(
-            "Gloaming.Samples.Wholesale.Sales.StockIssues.StockIssueRequestRow",
-            b =>
-            {
-                b.Property<string>("OrganizationKey")
-                    .IsConcurrencyToken()
-                    .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
-
-                b.Property<Guid>("Id").HasColumnType("uuid");
-
-                b.Property<decimal?>("AvailableQuantity").HasColumnType("numeric");
-
-                b.Property<Guid>("CommandMessageId").HasColumnType("uuid");
-
-                b.Property<long>("ExpectedStockVersion").HasColumnType("bigint");
-
-                b.Property<decimal>("Quantity").HasColumnType("numeric");
-
-                b.Property<DateTimeOffset?>("RecordedAt").HasColumnType("timestamp with time zone");
-
-                b.Property<long?>("RecordedStockVersion").HasColumnType("bigint");
-
-                b.Property<int?>("Refusal").HasColumnType("integer");
-
-                b.Property<decimal?>("RemainingQuantity").HasColumnType("numeric");
-
-                b.Property<DateTimeOffset>("ReplyDeadline")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<decimal?>("RequestedQuantity").HasColumnType("numeric");
-
-                b.Property<int>("Status").HasColumnType("integer");
-
-                b.Property<Guid>("StockPositionId").HasColumnType("uuid");
-
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
-
-                b.HasKey("OrganizationKey", "Id");
-
-                b.HasIndex("CommandMessageId").IsUnique();
-
-                b.HasIndex("OrganizationKey", "Status", "ReplyDeadline");
-
-                b.ToTable("stock_issue_requests", "sales", t =>
-                {
-                    t.HasCheckConstraint(
-                        "valid_request",
-                        "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
-                    );
-                });
-
-                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "TenantOwnership")
-                    .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
-            }
-        );
-
         modelBuilder.Entity("Gloaming.Samples.Wholesale.Sales.AddressRow", b =>
         {
             b.HasOne("Gloaming.Samples.Wholesale.Sales.CustomerRow", null)

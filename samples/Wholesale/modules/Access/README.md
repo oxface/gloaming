@@ -42,10 +42,9 @@ Access, EF or each other.
 ## Admitted Organizations
 
 `AdmittedOrganizations` in Access.Contracts is the deployment's set of exact Organization IDs
-admitted to workflow messages, workflow scheduling and the Worker's workflow operator roles.
-Sales and Inventory refuse any other Organization on those paths, and the stock-issue deadline
-worker scans each admitted Organization. The set grants no membership: human operations still
-pass membership admission.
+admitted to workflow messages and the Worker's workflow operator roles. Sales and Inventory
+refuse any other Organization on those paths. The set grants no membership: human operations
+still pass membership admission.
 
 The Worker binds the set from the `AdmittedOrganizations` configuration array through
 [`AdmittedOrganizationsConfiguration`](../../Worker/AdmittedOrganizationsConfiguration.cs).

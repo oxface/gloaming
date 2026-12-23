@@ -34,8 +34,8 @@ refuses any other connection string and the PostgreSQL administrator password, a
 grants are verified before any business work. `dispatch-sales` and `process-sales-replies` keep
 their own logins and setup roles.
 
-The workflow operator roles (`seed`, `start`, `read`, `retry-compensation`, and the broker's
-`reserve-order` and `read-order`) serve one Organization, which must be admitted; otherwise they
+The workflow operator roles (`seed`, `retry-compensation`, the broker's `reserve-order` and
+`read-order`, and the local `start` and `read`) serve one Organization, which must be admitted; otherwise they
 exit nonzero before opening a database connection. They register Sales with
 `AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
 transaction and every connection EF opens for a read outside one, so they also work where the
@@ -72,5 +72,5 @@ entries with `quantity`; receipts may add `deliveryReference`. See the
 Each write commits in its own Inventory transaction and prints JSON with `committed`, `outcome`
 and `result`. Exit code 0 means the write committed or the read found its target; 2 means a
 business rejection, which saves nothing, or a missing read target. After a provider or commit
-exception, read the current version before repeating. An operator issue sends no stock-issue
-reply; only inbox workflow commands do.
+exception, read the current version before repeating. An operator command sends no reply; only
+inbox workflow commands do.

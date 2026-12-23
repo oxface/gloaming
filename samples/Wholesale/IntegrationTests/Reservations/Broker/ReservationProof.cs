@@ -138,6 +138,58 @@ internal sealed class ReservationProof(WorkflowProof workflow) : IAsyncDisposabl
         return message;
     }
 
+    // An Inventory outcome for the order's first line, without an Inventory decision behind it.
+    internal async Task<IncomingMessage> FirstOutcomeAsync(
+        Guid order,
+        StockReservationDecision decision,
+        CancellationToken token,
+        Guid? messageId = null,
+        string organization = WorkflowProof.Alpha
+    )
+    {
+        await using var scope = workflow.Scope(organization);
+        string correlation = order.ToString("D");
+        var command = await scope
+            .ServiceProvider.GetRequiredService<SalesDbContext>()
+            .OutboxRows(organization)
+            .SingleAsync(row => row.CorrelationId == correlation, token);
+        var reserve = command.Payload.Deserialize<ReserveStockV1>(WorkflowProof.Json)!;
+        return new(
+            messageId ?? Guid.NewGuid(),
+            "inventory",
+            "inventory.reservation-decided",
+            1,
+            JsonSerializer.SerializeToElement(
+                new StockReservationDecidedV1(
+                    reserve.ReservationId,
+                    reserve.StockPositionId,
+                    reserve.ExpectedVersion,
+                    reserve.Quantity,
+                    decision
+                ),
+                WorkflowProof.Json
+            ),
+            command.TenantKey,
+            correlation,
+            command.MessageId.ToString("D")
+        );
+    }
+
+    internal Task PublishOutcomeAsync(IncomingMessage message, CancellationToken token) =>
+        workflow.Broker.PublishReplyAsync(
+            new(
+                message.MessageId,
+                "inventory.reservation-outcomes",
+                message.MessageName,
+                message.SchemaVersion,
+                message.Payload,
+                message.TenantKey,
+                message.CorrelationId,
+                message.CausationId
+            ),
+            token
+        );
+
     internal async Task<ReserveStockV1> PendingReserveAsync(CancellationToken token)
     {
         await using var scope = workflow.Scope();

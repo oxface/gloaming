@@ -1,10 +1,10 @@
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 // Composes: Messaging outbox route selection with the Sales outbox the Worker shares.
-// Protects: the restricted broker Worker claims stock-issue work, not an unselected route.
+// Protects: the restricted broker Worker claims reservation work, not an unselected route.
 public sealed partial class SalesDispatchTests
 {
-    // The unselected row is older than the stock-issue command, so a dispatcher registered
+    // The unselected row is older than the reservation command, so a dispatcher registered
     // without its route keys claims it first.
     [Fact(Timeout = 60_000)]
     public async Task RestrictedBrokerExecutableLeavesUnselectedRouteUnclaimedWhileStockPublicationProgresses()
@@ -18,12 +18,12 @@ public sealed partial class SalesDispatchTests
             """,
             token
         );
-        await proof.Workflow.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token);
         await using var worker = proof.StartWorker();
         await WorkflowProof.EventuallyAsync(
             async () =>
                 await proof.CountAsync(
-                    "SELECT count(*) FROM sales.outbox_messages WHERE route_key = 'inventory.issue-stock' AND dispatched_at IS NOT NULL",
+                    "SELECT count(*) FROM sales.outbox_messages WHERE route_key = 'inventory.reserve-stock' AND dispatched_at IS NOT NULL",
                     token
                 ) == 1,
             token

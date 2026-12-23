@@ -21,8 +21,8 @@ public sealed partial class SalesDispatchTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
-        await proof.Workflow.StartAsync(Request(), token, WorkflowProof.Beta);
+        await proof.Reservations.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token, WorkflowProof.Beta);
         await SalesRowSecurityPolicies.ApplyReplyAsync(proof.Workflow.SalesConnection, token);
         var services = new ServiceCollection();
         services.AddDbContext<SalesOutboxDbContext>(options => options.UseNpgsql(proof.Runtime));
@@ -93,7 +93,7 @@ public sealed partial class SalesDispatchTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token);
         using var identifiers = new NpgsqlCommandBuilder();
         string login = identifiers.QuoteIdentifier(
             new NpgsqlConnectionStringBuilder(proof.Runtime).Username!

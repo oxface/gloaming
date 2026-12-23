@@ -7,4 +7,4 @@
 The package needs no Tenancy, Persistence, Events, EventSourcing, Messaging, web, hosting or
 provider package. The [package README](Gloaming.Auditing.EntityFrameworkCore/README.md) states
 the contract: setup, the envelope rules, the save guard's errors, limits, consumer policy and
-tests. The Wholesale Sales, Inventory and Access modules are its executable consumers.
+tests. The Wholesale Sales and Access modules are its executable consumers.

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -98,38 +97,17 @@ internal sealed class SalesReplyProof(WorkflowProof workflow, string runtime) : 
     internal static StartStockReservationOrder Request() =>
         new(Guid.NewGuid(), new(Guid.NewGuid(), 2, 1), new(Guid.NewGuid(), 2, 1));
 
-    internal async Task<IncomingMessage> ReplyAsync(
+    internal Task<IncomingMessage> ReplyAsync(
         Guid order,
         CancellationToken token,
         string organization = WorkflowProof.Alpha
-    )
-    {
-        await using var scope = workflow.Scope(organization);
-        var row = await scope
-            .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .OutboxRows(organization)
-            .SingleAsync(row => row.CorrelationId == order.ToString("D"), token);
-        var request = row.Payload.Deserialize<ReserveStockV1>(WorkflowProof.Json)!;
-        return new(
-            Guid.NewGuid(),
-            "inventory",
-            "inventory.reservation-decided",
-            1,
-            JsonSerializer.SerializeToElement(
-                new StockReservationDecidedV1(
-                    request.ReservationId,
-                    request.StockPositionId,
-                    request.ExpectedVersion,
-                    request.Quantity,
-                    StockReservationDecision.Reserved
-                ),
-                WorkflowProof.Json
-            ),
-            organization,
-            order.ToString("D"),
-            row.MessageId.ToString("D")
+    ) =>
+        Reservations.FirstOutcomeAsync(
+            order,
+            StockReservationDecision.Reserved,
+            token,
+            organization: organization
         );
-    }
 
     internal Task IntakeAsync(IncomingMessage message, CancellationToken token) =>
         Reservations.IntakeAsync<SalesDbContext>(

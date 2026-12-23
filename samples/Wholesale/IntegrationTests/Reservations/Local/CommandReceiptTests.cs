@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Globalization;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Workflows;
@@ -118,9 +117,9 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         await AssertCountsAsync(proof, receipts: 1, requests: 4);
     }
 
-    // The real reservation-order operator commands of each transport (start, retry and read) and
-    // the broker's stock-issue start and read, on the worker's restricted Sales login, over
-    // worker-only Sales storage and over storage where the HTTP or reply policies are applied.
+    // The real reservation-order operator commands of each transport (start, retry and read) on the
+    // worker's restricted Sales login, over worker-only Sales storage and over storage where the
+    // HTTP or reply policies are applied.
     [Theory]
     [InlineData("local", "none")]
     [InlineData("local", "http")]
@@ -193,37 +192,6 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
                 .GetProperty(nameof(StockReservationOrder.OrderId))
                 .GetGuid()
         );
-        if (local)
-            return;
-
-        // The broker's stock-issue request commands share the operator registration.
-        Guid requestId = Guid.NewGuid();
-        await OperatorAsync(
-            proof,
-            transport,
-            "start",
-            "--RequestId",
-            requestId.ToString("D"),
-            "--StockId",
-            Guid.NewGuid().ToString("D"),
-            "--ReplyDeadline",
-            DateTimeOffset.UtcNow.AddMinutes(5).ToString("O", CultureInfo.InvariantCulture)
-        );
-        string requestOutput = await OperatorAsync(
-            proof,
-            transport,
-            "read",
-            "--RequestId",
-            requestId.ToString("D")
-        );
-        Assert.Equal(
-            requestId,
-            JsonSerializer
-                .Deserialize<JsonElement>(requestOutput)
-                .GetProperty(nameof(StockIssueRequest.RequestId))
-                .GetGuid()
-        );
-        await AssertCountsAsync(proof, receipts: 1, requests: 5);
     }
 
     private static async Task<string> OperatorAsync(

@@ -16,8 +16,8 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
 {
-    private static StartStockIssueRequest Request() =>
-        new(Guid.NewGuid(), Guid.NewGuid(), 2, 1, DateTimeOffset.UtcNow.AddHours(1));
+    private static StartStockReservationOrder Request() =>
+        ReservationTests.Request(Guid.NewGuid(), Guid.NewGuid());
 
     // The dispatch login delivers committed commands for every tenant through a context that maps
     // no entities. The Routes proof runs the `dispatch-sales` executable itself.
@@ -26,8 +26,8 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        var alpha = await proof.Workflow.StartAsync(Request(), token);
-        var beta = await proof.Workflow.StartAsync(Request(), token, WorkflowProof.Beta);
+        var alpha = await proof.Reservations.StartAsync(Request(), token);
+        var beta = await proof.Reservations.StartAsync(Request(), token, WorkflowProof.Beta);
         long tables = await proof.CountAsync(
             "SELECT count(*) FROM pg_tables WHERE schemaname = 'sales'",
             token
@@ -56,7 +56,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
 
         foreach (int _ in new[] { 1, 2 })
             Assert.True(
-                await proof.Workflow.Broker.ReceiveCommandAsync(
+                await proof.Workflow.Broker.ReceiveReservationAsync(
                     proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
                     token
                 )
@@ -66,26 +66,26 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         {
             await connection.OpenAsync(token);
             await using var command = new NpgsqlCommand(
-                "SELECT message_id, tenant_key FROM inventory.inbox_messages ORDER BY tenant_key",
+                "SELECT correlation_id, tenant_key FROM inventory.inbox_messages ORDER BY tenant_key",
                 connection
             );
             await using var rows = await command.ExecuteReaderAsync(token);
             Assert.True(await rows.ReadAsync(token));
-            Assert.Equal(alpha.CommandMessageId, rows.GetGuid(0));
+            Assert.Equal(alpha.OrderId.ToString("D"), rows.GetString(0));
             Assert.Equal(WorkflowProof.Alpha, rows.GetString(1));
             Assert.True(await rows.ReadAsync(token));
-            Assert.Equal(beta.CommandMessageId, rows.GetGuid(0));
+            Assert.Equal(beta.OrderId.ToString("D"), rows.GetString(0));
             Assert.Equal(WorkflowProof.Beta, rows.GetString(1));
             Assert.False(await rows.ReadAsync(token));
         }
 
         Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.Workflow.ReadAsync(alpha.RequestId, token))!.Status
+            StockReservationOrderStatus.AwaitingFirst,
+            (await proof.Reservations.ReadAsync(alpha.OrderId, token))!.Status
         );
         Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.Workflow.ReadAsync(beta.RequestId, token, WorkflowProof.Beta))!.Status
+            StockReservationOrderStatus.AwaitingFirst,
+            (await proof.Reservations.ReadAsync(beta.OrderId, token, WorkflowProof.Beta))!.Status
         );
         Assert.Equal(
             tables,
@@ -101,7 +101,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token);
         await using (var services = proof.DispatchServices())
         await using (var scope = services.CreateAsyncScope())
         {
@@ -136,7 +136,6 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
                     "draft_order_grants",
                     "audit_entries",
                     "inbox_messages",
-                    "stock_issue_requests",
                     "workflow_instances",
                 }
             )
@@ -197,7 +196,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        var started = await proof.Workflow.StartAsync(Request(), token);
+        var started = await proof.Reservations.StartAsync(Request(), token);
         await using var services = proof.DispatchServices();
         await using var brokerConnection = await new ConnectionFactory
         {
@@ -206,7 +205,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
         await using var channel = await brokerConnection.CreateChannelAsync(
             cancellationToken: token
         );
-        string queue = proof.Environment["QueuePrefix"] + ".inventory.issue-stock";
+        string queue = proof.Environment["QueuePrefix"] + ".inventory.reserve-stock";
         await channel.QueueDeleteAsync(queue, cancellationToken: token);
         var failure = Assert.IsType<PublishReturnException>(
             await RecordedFailures.OfAsync(() => SalesDispatchProof.DispatchAsync(services, token))
@@ -228,7 +227,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             await SalesDispatchProof.DispatchAsync(services, token)
         );
         Assert.True(
-            await proof.Workflow.Broker.ReceiveCommandAsync(
+            await proof.Workflow.Broker.ReceiveReservationAsync(
                 proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
                 token
             )
@@ -237,7 +236,7 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
             1,
             await WorkflowProof.CountAsync(
                 proof.Workflow.InventoryConnection,
-                $"SELECT count(*) FROM inventory.inbox_messages WHERE message_id = '{started.CommandMessageId}'",
+                $"SELECT count(*) FROM inventory.inbox_messages WHERE correlation_id = '{started.OrderId:D}'",
                 token
             )
         );

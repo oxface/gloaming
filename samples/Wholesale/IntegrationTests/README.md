@@ -16,9 +16,8 @@ reservation rules. A `// Composes:` comment, a `// Protects:` comment, or both, 
 test class:
 
 ```csharp
-// Composes: the Messaging inbox and outbox, EventSourcing, Auditing, Tenancy and
-// ActorIdentity in one transaction.
-public sealed class InboxDispatchTests(...)
+// Composes: the Messaging outbox and RabbitMQ transport, EventSourcing and Tenancy.
+public sealed class OutboxDispatchTests(...)
 ```
 
 A test that composes nothing and protects no sample policy restates a single family's
@@ -30,7 +29,7 @@ them.
 | `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
 | `Domain`, `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around Sales profile and draft-order policy. |
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
-| `EventPersistence` | EventSourcing with Events serialization, Tenancy, Auditing, the Messaging inbox and outbox, and RabbitMQ. |
+| `EventPersistence` | EventSourcing with Events serialization, Tenancy, the Messaging outbox and RabbitMQ. |
 | `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, and the Sales tables under Persistence RLS with restricted logins. |
 | `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
 | Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |

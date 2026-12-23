@@ -10,20 +10,19 @@ namespace Gloaming.Samples.Wholesale.Worker;
 // roles keep their own logins.
 public static class WorkerLogins
 {
-    // Workflow state, stock issue requests, both messaging tables and command receipts. The
-    // workflows never delete, and receipts are append-only.
+    // Workflow state, both messaging tables and command receipts. The workflows never delete, and
+    // receipts are append-only.
     internal static readonly TableGrant[] Sales =
     [
         .. Writable("sales.workflow_instances"),
-        .. Writable("sales.stock_issue_requests"),
         .. Writable("sales.inbox_messages"),
         .. Writable("sales.outbox_messages"),
         new("sales.command_receipts", "SELECT"),
         new("sales.command_receipts", "INSERT"),
     ];
 
-    // Stock position events and their inline views, reservations, both messaging tables and the
-    // audit trail. Events and audit entries are append-only.
+    // Stock position events and their inline views, reservations and both messaging tables. Events
+    // are append-only.
     internal static readonly TableGrant[] Inventory =
     [
         .. Writable("inventory.event_streams"),
@@ -34,8 +33,6 @@ public static class WorkerLogins
         .. Writable("inventory.stock_reservations"),
         .. Writable("inventory.inbox_messages"),
         .. Writable("inventory.outbox_messages"),
-        new("inventory.audit_entries", "SELECT"),
-        new("inventory.audit_entries", "INSERT"),
     ];
 
     /// <summary>Creates the Sales login with the table owner's connection, after the Sales

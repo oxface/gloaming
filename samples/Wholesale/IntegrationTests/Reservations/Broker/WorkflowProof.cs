@@ -6,13 +6,11 @@ using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -173,42 +171,6 @@ internal sealed class WorkflowProof(
         return stock;
     }
 
-    internal async Task<StockIssueRequest> StartAsync(
-        StartStockIssueRequest request,
-        CancellationToken token,
-        string owner = Alpha
-    )
-    {
-        await using var scope = Scope(owner, actor: true);
-        return await scope
-            .ServiceProvider.GetRequiredService<IStockIssueRequests>()
-            .StartAsync(request, token);
-    }
-
-    internal async Task<StockIssueRequest?> ReadAsync(
-        Guid id,
-        CancellationToken token,
-        string owner = Alpha
-    )
-    {
-        await using var scope = Scope(owner);
-        return await scope
-            .ServiceProvider.GetRequiredService<IStockIssueRequests>()
-            .ReadAsync(id, token);
-    }
-
-    internal async Task<int> ExpireAsync(
-        CancellationToken token,
-        string owner = Alpha,
-        int size = 64
-    )
-    {
-        await using var scope = Scope(owner);
-        return await scope
-            .ServiceProvider.GetRequiredService<StockIssueDeadlines>()
-            .MarkOverdueAsync(size, token);
-    }
-
     internal async Task<InboxProcessingResult> ProcessAsync<TDatabase>(
         string subscription,
         CancellationToken token
@@ -225,116 +187,6 @@ internal sealed class WorkflowProof(
         await using var scope = services.CreateAsyncScope();
         return await scope.ServiceProvider.DispatchNextAsync<TDatabase>(token);
     }
-
-    internal async Task<IncomingMessage> InventoryReplyAsync(CancellationToken token)
-    {
-        await using var scope = Scope();
-        var outgoing = await scope
-            .ServiceProvider.GetRequiredService<InventoryDbContext>()
-            .OutboxRows(Alpha)
-            .SingleAsync(token);
-        return new(
-            outgoing.MessageId,
-            "inventory",
-            outgoing.MessageName,
-            outgoing.SchemaVersion,
-            outgoing.Payload,
-            outgoing.TenantKey,
-            outgoing.CorrelationId,
-            outgoing.CausationId,
-            outgoing.TraceParent,
-            outgoing.TraceState
-        );
-    }
-
-    internal async Task<InboxReceiveResult> IntakeAsync(
-        IncomingMessage message,
-        CancellationToken token
-    )
-    {
-        // Deliberately bypass transport admission in some negative tests to verify handler admission too.
-        await using var scope = services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var result = await scope
-            .ServiceProvider.GetRequiredService<IInbox<SalesDbContext>>()
-            .ReceiveAsync(
-                transaction.GetDbTransaction(),
-                StockIssueReplyAdmission.Subscription,
-                message,
-                token
-            );
-        await transaction.CommitAsync(token);
-        return result;
-    }
-
-    internal async Task DeliverCommandAsync(CancellationToken token)
-    {
-        Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync<SalesDbContext>(token));
-        Assert.True(
-            await broker.ReceiveCommandAsync(
-                services.GetRequiredService<IServiceScopeFactory>(),
-                token
-            )
-        );
-        Assert.Equal(
-            InboxProcessingResult.Processed,
-            await ProcessAsync<InventoryDbContext>(StockIssueMessageAdmission.Subscription, token)
-        );
-    }
-
-    internal static IncomingMessage Recorded(
-        StockIssueRequest progress,
-        Guid? id = null,
-        string owner = Alpha,
-        decimal? remaining = null,
-        DateTimeOffset? recordedAt = null
-    )
-    {
-        Guid messageId = id ?? Guid.NewGuid();
-        return new(
-            messageId,
-            "inventory",
-            "inventory.stock-issue-recorded",
-            1,
-            JsonSerializer.SerializeToElement(
-                new StockIssueRecordedV1(
-                    messageId,
-                    owner,
-                    progress.StockPositionId,
-                    progress.ExpectedStockVersion + 1,
-                    progress.Quantity,
-                    remaining ?? 5 - progress.Quantity,
-                    recordedAt
-                        ?? DateTimeOffset
-                            .Parse(
-                                "2026-10-10T12:00:00Z",
-                                System.Globalization.CultureInfo.InvariantCulture
-                            )
-                            .AddTicks(7)
-                ),
-                Json
-            ),
-            owner,
-            progress.RequestId.ToString("D"),
-            progress.CommandMessageId.ToString("D")
-        );
-    }
-
-    internal Task PublishStockIssueReplyAsync(IncomingMessage message, CancellationToken token) =>
-        broker.PublishReplyAsync(
-            new(
-                message.MessageId,
-                "inventory.stock-issues",
-                message.MessageName,
-                message.SchemaVersion,
-                message.Payload,
-                message.TenantKey,
-                message.CorrelationId,
-                message.CausationId
-            ),
-            token
-        );
 
     internal static async Task SqlAsync(string database, string sql, CancellationToken token)
     {

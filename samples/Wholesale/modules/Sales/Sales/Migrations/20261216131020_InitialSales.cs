@@ -206,47 +206,6 @@ public partial class InitialSales : Migration
         );
 
         migrationBuilder.CreateTable(
-            name: "stock_issue_requests",
-            schema: "sales",
-            columns: table => new
-            {
-                OrganizationKey = table.Column<string>(
-                    type: "character varying(256)",
-                    maxLength: 256,
-                    nullable: false
-                ),
-                Id = table.Column<Guid>(type: "uuid", nullable: false),
-                CommandMessageId = table.Column<Guid>(type: "uuid", nullable: false),
-                StockPositionId = table.Column<Guid>(type: "uuid", nullable: false),
-                ExpectedStockVersion = table.Column<long>(type: "bigint", nullable: false),
-                Quantity = table.Column<decimal>(type: "numeric", nullable: false),
-                ReplyDeadline = table.Column<DateTimeOffset>(
-                    type: "timestamp with time zone",
-                    nullable: false
-                ),
-                Status = table.Column<int>(type: "integer", nullable: false),
-                Version = table.Column<long>(type: "bigint", nullable: false),
-                RecordedStockVersion = table.Column<long>(type: "bigint", nullable: true),
-                RemainingQuantity = table.Column<decimal>(type: "numeric", nullable: true),
-                RecordedAt = table.Column<DateTimeOffset>(
-                    type: "timestamp with time zone",
-                    nullable: true
-                ),
-                Refusal = table.Column<int>(type: "integer", nullable: true),
-                AvailableQuantity = table.Column<decimal>(type: "numeric", nullable: true),
-                RequestedQuantity = table.Column<decimal>(type: "numeric", nullable: true),
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_stock_issue_requests", x => new { x.OrganizationKey, x.Id });
-                table.CheckConstraint(
-                    "valid_request",
-                    "\"Quantity\" > 0 AND \"ExpectedStockVersion\" >= 1 AND \"Version\" >= 1 AND \"Status\" BETWEEN 1 AND 4"
-                );
-            }
-        );
-
-        migrationBuilder.CreateTable(
             name: "workflow_instances",
             schema: "sales",
             columns: table => new
@@ -535,21 +494,6 @@ public partial class InitialSales : Migration
             columns: ["organization_key", "code"],
             unique: true
         );
-
-        migrationBuilder.CreateIndex(
-            name: "IX_stock_issue_requests_CommandMessageId",
-            schema: "sales",
-            table: "stock_issue_requests",
-            column: "CommandMessageId",
-            unique: true
-        );
-
-        migrationBuilder.CreateIndex(
-            name: "IX_stock_issue_requests_OrganizationKey_Status_ReplyDeadline",
-            schema: "sales",
-            table: "stock_issue_requests",
-            columns: ["OrganizationKey", "Status", "ReplyDeadline"]
-        );
     }
 
     /// <inheritdoc />
@@ -569,8 +513,6 @@ public partial class InitialSales : Migration
         migrationBuilder.DropTable(name: "draft_order_grants", schema: "sales");
 
         migrationBuilder.DropTable(name: "draft_order_lines", schema: "sales");
-
-        migrationBuilder.DropTable(name: "stock_issue_requests", schema: "sales");
 
         migrationBuilder.DropTable(name: "workflow_instances", schema: "sales");
 

@@ -64,8 +64,8 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         await using var barrier = await WorkflowBarrier.HoldAsync(
             proof.Workflow.InventoryConnection,
             false,
-            token,
-            "inventory.event_streams"
+            "inventory.event_streams",
+            token
         );
         var firstWriter = CaptureAsync(() =>
             proof.Workflow.ProcessAsync<InventoryDbContext>(
@@ -134,8 +134,8 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         await using var barrier = await WorkflowBarrier.HoldAsync(
             proof.Workflow.InventoryConnection,
             false,
-            token,
-            "inventory.event_streams"
+            "inventory.event_streams",
+            token
         );
         var firstWriter = CaptureAsync(() =>
             proof.Workflow.ProcessAsync<InventoryDbContext>(
@@ -206,8 +206,8 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         await using var barrier = await WorkflowBarrier.HoldAsync(
             proof.Workflow.SalesConnection,
             false,
-            token,
-            "sales.workflow_instances"
+            "sales.workflow_instances",
+            token
         );
         var firstWriter = CaptureAsync(() =>
             proof.Workflow.ProcessAsync<SalesDbContext>(

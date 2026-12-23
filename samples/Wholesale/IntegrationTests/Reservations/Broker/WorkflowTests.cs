@@ -1,7 +1,5 @@
 using System.Text;
-using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -15,77 +13,18 @@ using RabbitMQ.Client;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 // Composes: the Messaging inbox and outbox, RabbitMQ, EventSourcing, Tenancy and ActorIdentity.
-// Protects: stock-issue requests, replies and deadlines.
+// Protects: the workflow intake of the RabbitMQ transport.
 public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private Task<WorkflowProof> ProofAsync() => WorkflowProof.CreateAsync(postgres, rabbit, Token);
+    private async Task<ReservationProof> ProofAsync() =>
+        new(await WorkflowProof.CreateAsync(postgres, rabbit, Token));
 
-    private static StartStockIssueRequest Request(
-        Guid stock,
-        decimal quantity = 1,
-        long version = 2,
-        bool expired = false
-    ) =>
-        new(
-            Guid.NewGuid(),
-            stock,
-            version,
-            quantity,
-            DateTimeOffset.UtcNow.AddMinutes(expired ? -5 : 5)
-        );
-
-    [Theory]
-    [InlineData(1, 2, StockIssueRequestStatus.Issued, null)]
-    [InlineData(6, 2, StockIssueRequestStatus.Declined, StockIssueRefusal.InsufficientStock)]
-    [InlineData(1, 1, StockIssueRequestStatus.Declined, StockIssueRefusal.Conflict)]
-    [InlineData(1, 2, StockIssueRequestStatus.Declined, StockIssueRefusal.NotFound)]
-    public async Task RealBrokerJourneyResolvesActualInventoryDecision(
-        int quantity,
-        long version,
-        StockIssueRequestStatus expected,
-        StockIssueRefusal? refusal
-    )
-    {
-        await using var proof = await ProofAsync();
-        Guid stock =
-            refusal == StockIssueRefusal.NotFound ? Guid.NewGuid() : await proof.SeedAsync(Token);
-        var started = await proof.StartAsync(Request(stock, quantity, version), Token);
-        await proof.DeliverCommandAsync(Token);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await proof.DispatchAsync<InventoryDbContext>(Token)
-        );
-        Assert.True(
-            await proof.Broker.ReceiveReplyAsync(
-                proof.Services.GetRequiredService<IServiceScopeFactory>(),
-                Token
-            )
-        );
-        Assert.Equal(
-            InboxProcessingResult.Processed,
-            await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
-        );
-
-        var final = await proof.ReadAsync(started.RequestId, Token);
-        Assert.Equal(expected, final!.Status);
-        Assert.Equal(refusal, final.Refusal);
-        Assert.Equal(2, final.Version);
-        if (expected == StockIssueRequestStatus.Issued)
-        {
-            Assert.Equal(3, final.RecordedStockVersion);
-            Assert.Equal(4m, final.RemainingQuantity);
-            await using var scope = proof.Scope();
-            var actual = await scope
-                .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                .ReadCurrentAsync(stock, Token);
-            Assert.Equal(3, actual!.Version);
-            Assert.Equal(4m, actual.OnHand);
-        }
-    }
+    private static StartStockReservationOrder Request() =>
+        ReservationTests.Request(Guid.NewGuid(), Guid.NewGuid());
 
     [Theory]
     [InlineData("unknown-alias")]
@@ -104,10 +43,15 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             ),
             Token
         );
-        string queue = proof.Environment["QueuePrefix"] + ".inventory.stock-issues";
+        string queue =
+            proof.Workflow.Environment["QueuePrefix"] + ".inventory.reservation-outcomes";
         string deadLetters = await BindDeadLettersAsync(channel, queue);
-        var started = await proof.StartAsync(Request(Guid.NewGuid()), Token);
-        var valid = WorkflowProof.Recorded(started);
+        var started = await proof.StartAsync(Request(), Token);
+        var valid = await proof.FirstOutcomeAsync(
+            started.OrderId,
+            StockReservationDecision.Reserved,
+            Token
+        );
         var properties = new BasicProperties
         {
             MessageId = valid.MessageId.ToString("D"),
@@ -133,21 +77,21 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
         };
         await channel.BasicPublishAsync("", queue, mandatory: true, properties, body, Token);
         Assert.True(
-            await proof.Broker.ReceiveReplyAsync(
-                proof.Services.GetRequiredService<IServiceScopeFactory>(),
+            await proof.Workflow.Broker.ReceiveReservationReplyAsync(
+                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
                 Token
             )
         );
         Assert.False(
-            await proof.Broker.ReceiveReplyAsync(
-                proof.Services.GetRequiredService<IServiceScopeFactory>(),
+            await proof.Workflow.Broker.ReceiveReservationReplyAsync(
+                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
                 Token
             )
         );
         Assert.Equal(
             0,
             await WorkflowProof.CountAsync(
-                proof.SalesConnection,
+                proof.Workflow.SalesConnection,
                 "SELECT count(*) FROM sales.inbox_messages",
                 Token
             )
@@ -159,33 +103,48 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     public async Task IncompatibleBrokerReplayLeavesTheOriginalReceiptAndEquivalentReplayAcknowledges()
     {
         await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(Request(Guid.NewGuid()), Token);
-        var original = WorkflowProof.Recorded(started);
-        var incompatible = WorkflowProof.Recorded(started, original.MessageId, remaining: 3);
-        var scopes = proof.Services.GetRequiredService<IServiceScopeFactory>();
+        var started = await proof.StartAsync(Request(), Token);
+        var original = await proof.FirstOutcomeAsync(
+            started.OrderId,
+            StockReservationDecision.Reserved,
+            Token
+        );
+        var incompatible = await proof.FirstOutcomeAsync(
+            started.OrderId,
+            StockReservationDecision.NotFound,
+            Token,
+            original.MessageId
+        );
+        var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();
         await using var connection = await ConnectAsync();
         await using var channel = await connection.CreateChannelAsync(cancellationToken: Token);
         string deadLetters = await BindDeadLettersAsync(
             channel,
-            proof.Environment["QueuePrefix"] + ".inventory.stock-issues"
+            proof.Workflow.Environment["QueuePrefix"] + ".inventory.reservation-outcomes"
         );
 
-        await proof.PublishStockIssueReplyAsync(original, Token);
-        Assert.True(await proof.Broker.ReceiveReplyAsync(scopes, Token));
-        await proof.PublishStockIssueReplyAsync(incompatible, Token);
-        Assert.True(await proof.Broker.ReceiveReplyAsync(scopes, Token));
-        Assert.False(await proof.Broker.ReceiveReplyAsync(scopes, Token));
+        await proof.PublishOutcomeAsync(original, Token);
+        Assert.True(await proof.Workflow.Broker.ReceiveReservationReplyAsync(scopes, Token));
+        await proof.PublishOutcomeAsync(incompatible, Token);
+        Assert.True(await proof.Workflow.Broker.ReceiveReservationReplyAsync(scopes, Token));
+        Assert.False(await proof.Workflow.Broker.ReceiveReservationReplyAsync(scopes, Token));
         await AssertDeadLetterAsync(channel, deadLetters, original.MessageId);
-        await proof.PublishStockIssueReplyAsync(original, Token);
-        Assert.True(await proof.Broker.ReceiveReplyAsync(scopes, Token));
-        Assert.False(await proof.Broker.ReceiveReplyAsync(scopes, Token));
+        await proof.PublishOutcomeAsync(original, Token);
+        Assert.True(await proof.Workflow.Broker.ReceiveReservationReplyAsync(scopes, Token));
+        Assert.False(await proof.Workflow.Broker.ReceiveReservationReplyAsync(scopes, Token));
         Assert.Null(await channel.BasicGetAsync(deadLetters, autoAck: true, Token));
 
         Assert.Equal(
             InboxProcessingResult.Processed,
-            await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
+            await proof.Workflow.ProcessAsync<SalesDbContext>(
+                StockReservationReplyAdmission.Subscription,
+                Token
+            )
         );
-        Assert.Equal(4m, (await proof.ReadAsync(started.RequestId, Token))!.RemainingQuantity);
+        Assert.Equal(
+            StockReservationOrderStatus.AwaitingSecond,
+            (await proof.ReadAsync(started.OrderId, Token))!.Status
+        );
     }
 
     private Task<IConnection> ConnectAsync() =>
@@ -242,14 +201,14 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     public async Task FailedIntakeCommitLeavesNoReceiptAndRequeuesUntilCommitSucceeds()
     {
         await using var proof = await ProofAsync();
-        var scopes = proof.Services.GetRequiredService<IServiceScopeFactory>();
-        _ = await proof.StartAsync(Request(Guid.NewGuid()), Token);
+        var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();
+        _ = await proof.StartAsync(Request(), Token);
         Assert.Equal(
             OutboxDispatchResult.Published,
-            await proof.DispatchAsync<SalesDbContext>(Token)
+            await proof.Workflow.DispatchAsync<SalesDbContext>(Token)
         );
         await WorkflowProof.SqlAsync(
-            proof.InventoryConnection,
+            proof.Workflow.InventoryConnection,
             """
             CREATE FUNCTION inventory.fail_intake_commit() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
@@ -261,294 +220,25 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
             Token
         );
         var failure = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
-            proof.Broker.ReceiveCommandAsync(scopes, Token)
+            proof.Workflow.Broker.ReceiveReservationAsync(scopes, Token)
         );
         Assert.Equal(Npgsql.PostgresErrorCodes.SerializationFailure, failure.SqlState);
         const string count = "SELECT count(*) FROM inventory.inbox_messages";
-        Assert.Equal(0, await WorkflowProof.CountAsync(proof.InventoryConnection, count, Token));
+        Assert.Equal(
+            0,
+            await WorkflowProof.CountAsync(proof.Workflow.InventoryConnection, count, Token)
+        );
 
         await WorkflowProof.SqlAsync(
-            proof.InventoryConnection,
+            proof.Workflow.InventoryConnection,
             "DROP TRIGGER fail_intake_commit ON inventory.inbox_messages",
             Token
         );
-        Assert.True(await proof.Broker.ReceiveCommandAsync(scopes, Token));
-        Assert.Equal(1, await WorkflowProof.CountAsync(proof.InventoryConnection, count, Token));
-        Assert.False(await proof.Broker.ReceiveCommandAsync(scopes, Token));
-    }
-
-    [Fact]
-    public async Task ConfirmedCommandRedeliveryAfterDecisionDoesNotIssueStockAgain()
-    {
-        await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(Request(await proof.SeedAsync(Token)), Token);
-        await proof.DeliverCommandAsync(Token);
-        await using var scope = proof.Scope();
-        var saved = await scope
-            .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .OutboxRows(WorkflowProof.Alpha)
-            .SingleAsync(Token);
-        await proof.Broker.PublishCommandAsync(
-            new(
-                saved.MessageId,
-                saved.RouteKey,
-                saved.MessageName,
-                saved.SchemaVersion,
-                saved.Payload,
-                saved.TenantKey,
-                saved.CorrelationId,
-                saved.CausationId
-            ),
-            Token
-        );
-        Assert.True(
-            await proof.Broker.ReceiveCommandAsync(
-                proof.Services.GetRequiredService<IServiceScopeFactory>(),
-                Token
-            )
-        );
-        Assert.Equal(
-            InboxProcessingResult.NoWork,
-            await proof.ProcessAsync<InventoryDbContext>(
-                StockIssueMessageAdmission.Subscription,
-                Token
-            )
-        );
-        Assert.Equal(
-            3,
-            await WorkflowProof.CountAsync(
-                proof.InventoryConnection,
-                "SELECT version FROM inventory.event_streams",
-                Token
-            )
-        );
+        Assert.True(await proof.Workflow.Broker.ReceiveReservationAsync(scopes, Token));
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
-                proof.InventoryConnection,
-                "SELECT count(*) FROM inventory.outbox_messages",
-                Token
-            )
+            await WorkflowProof.CountAsync(proof.Workflow.InventoryConnection, count, Token)
         );
-        Assert.Equal(started.CommandMessageId, saved.MessageId);
-    }
-
-    [Fact]
-    public async Task IdenticalStartRetriesPreserveCommandWhileChangedInputsAndMissingContextAreRejected()
-    {
-        await using var proof = await ProofAsync();
-        var input = Request(Guid.NewGuid());
-        var started = await proof.StartAsync(input, Token);
-        Assert.Equal(started, await proof.StartAsync(input, Token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            proof.StartAsync(input with { Quantity = 2 }, Token)
-        );
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
-                Token
-            )
-        );
-        Assert.Null(await proof.ReadAsync(input.RequestId, Token, WorkflowProof.Beta));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            proof.StartAsync(input with { RequestId = Guid.NewGuid() }, Token, "unadmitted")
-        );
-        await using var missing = proof.Services.CreateAsyncScope();
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            missing
-                .ServiceProvider.GetRequiredService<IStockIssueRequests>()
-                .StartAsync(input, Token)
-        );
-    }
-
-    [Theory]
-    [InlineData("outbox")]
-    [InlineData("request")]
-    public async Task StartFailureRollsBackProgressAndCommandThenFreshScopeCanRetry(
-        string participant
-    )
-    {
-        await using var proof = await ProofAsync();
-        string table = participant == "outbox" ? "outbox_messages" : "stock_issue_requests";
-        await WorkflowProof.SqlAsync(
-            proof.SalesConnection,
-            $"ALTER TABLE sales.{table} ADD CONSTRAINT reject_start CHECK (false)",
-            Token
-        );
-        var input = Request(Guid.NewGuid());
-        // The workflow inserts its outbox request at once; the command row fails at the save.
-        Exception? failure = await Record.ExceptionAsync(() => proof.StartAsync(input, Token));
-        if (participant == "outbox")
-            Assert.Equal(
-                PostgresErrorCodes.CheckViolation,
-                Assert.IsType<PostgresException>(failure).SqlState
-            );
-        else
-            Assert.IsType<DbUpdateException>(failure);
-        Assert.Null(await proof.ReadAsync(input.RequestId, Token));
-        Assert.Equal(
-            0,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
-                Token
-            )
-        );
-        await WorkflowProof.SqlAsync(
-            proof.SalesConnection,
-            $"ALTER TABLE sales.{table} DROP CONSTRAINT reject_start",
-            Token
-        );
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.StartAsync(input, Token)).Status
-        );
-    }
-
-    [Fact]
-    public async Task TransportAndSemanticDuplicatesDoNotRepeatResolutionButConflictingReplyFails()
-    {
-        await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(Request(Guid.NewGuid()), Token);
-        var reply = WorkflowProof.Recorded(started);
-        Assert.Equal(InboxReceiveResult.Queued, await proof.IntakeAsync(reply, Token));
-        Assert.Equal(InboxReceiveResult.AlreadyReceived, await proof.IntakeAsync(reply, Token));
-        await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token);
-        await proof.IntakeAsync(WorkflowProof.Recorded(started), Token);
-        await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token);
-        Assert.Equal(2, (await proof.ReadAsync(started.RequestId, Token))!.Version);
-
-        await proof.IntakeAsync(WorkflowProof.Recorded(started, remaining: 1), Token);
-        Assert.IsType<InvalidDataException>(
-            await RecordedFailures.OfAsync(() =>
-                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
-            )
-        );
-        Assert.Equal(4m, (await proof.ReadAsync(started.RequestId, Token))!.RemainingQuantity);
-        Assert.Equal(
-            2,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.inbox_messages WHERE processed_at IS NOT NULL",
-                Token
-            )
-        );
-    }
-
-    [Theory]
-    [InlineData("tenant")]
-    [InlineData("producer")]
-    [InlineData("causation")]
-    [InlineData("correlation")]
-    [InlineData("stock")]
-    [InlineData("quantity")]
-    [InlineData("version")]
-    public async Task UnrelatedRepliesCannotResolveAnotherRequest(string mismatch)
-    {
-        await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(Request(Guid.NewGuid()), Token);
-        var reply = WorkflowProof.Recorded(
-            started,
-            owner: mismatch == "tenant" ? WorkflowProof.Beta : WorkflowProof.Alpha
-        );
-        var payload = reply.Payload.Deserialize<StockIssueRecordedV1>(WorkflowProof.Json)!;
-        payload = mismatch switch
-        {
-            "stock" => payload with { StockPositionId = Guid.NewGuid() },
-            "quantity" => payload with { IssuedQuantity = 2 },
-            "version" => payload with { Version = 20 },
-            _ => payload,
-        };
-        reply = new IncomingMessage(
-            reply.MessageId,
-            mismatch == "producer" ? "intruder" : reply.ProducerKey,
-            reply.MessageName,
-            reply.SchemaVersion,
-            System.Text.Json.JsonSerializer.SerializeToElement(payload, WorkflowProof.Json),
-            reply.TenantKey,
-            mismatch == "correlation" ? Guid.NewGuid().ToString("D") : reply.CorrelationId,
-            mismatch == "causation" ? Guid.NewGuid().ToString("D") : reply.CausationId
-        );
-        await proof.IntakeAsync(reply, Token);
-        Assert.IsType<InvalidDataException>(
-            await RecordedFailures.OfAsync(() =>
-                proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token)
-            )
-        );
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(started.RequestId, Token))!.Status
-        );
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeadlineAndLateReplyInEitherOrderResolveSameActualOutcome(bool deadlineFirst)
-    {
-        await using var proof = await ProofAsync();
-        var started = await proof.StartAsync(
-            Request(await proof.SeedAsync(Token), expired: true),
-            Token
-        );
-        await proof.DeliverCommandAsync(Token);
-        if (deadlineFirst)
-        {
-            Assert.Equal(1, await proof.ExpireAsync(Token));
-            Assert.Equal(
-                StockIssueRequestStatus.NeedsAttention,
-                (await proof.ReadAsync(started.RequestId, Token))!.Status
-            );
-        }
-
-        await proof.IntakeAsync(await proof.InventoryReplyAsync(Token), Token);
-        await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token);
-        Assert.Equal(0, await proof.ExpireAsync(Token));
-        var final = await proof.ReadAsync(started.RequestId, Token);
-        Assert.Equal(StockIssueRequestStatus.Issued, final!.Status);
-        Assert.Equal(deadlineFirst ? 3 : 2, final.Version);
-        Assert.Equal(
-            1,
-            await WorkflowProof.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
-                Token
-            )
-        );
-    }
-
-    [Fact]
-    public async Task BoundedTenantDeadlineScansAndReorderedRepliesKeepRequestsIndependent()
-    {
-        await using var proof = await ProofAsync();
-        var first = await proof.StartAsync(Request(Guid.NewGuid(), expired: true), Token);
-        var second = await proof.StartAsync(Request(Guid.NewGuid(), expired: true), Token);
-        var beta = await proof.StartAsync(
-            Request(Guid.NewGuid(), expired: true),
-            Token,
-            WorkflowProof.Beta
-        );
-        Assert.Equal(1, await proof.ExpireAsync(Token, size: 1));
-        Assert.Equal(
-            StockIssueRequestStatus.AwaitingReply,
-            (await proof.ReadAsync(beta.RequestId, Token, WorkflowProof.Beta))!.Status
-        );
-        foreach (var progress in new[] { second, first })
-        {
-            await proof.IntakeAsync(WorkflowProof.Recorded(progress), Token);
-            await proof.ProcessAsync<SalesDbContext>(StockIssueReplyAdmission.Subscription, Token);
-        }
-
-        Assert.Equal(
-            StockIssueRequestStatus.Issued,
-            (await proof.ReadAsync(first.RequestId, Token))!.Status
-        );
-        Assert.Equal(
-            StockIssueRequestStatus.Issued,
-            (await proof.ReadAsync(second.RequestId, Token))!.Status
-        );
-        Assert.Equal(1, await proof.ExpireAsync(Token, WorkflowProof.Beta));
+        Assert.False(await proof.Workflow.Broker.ReceiveReservationAsync(scopes, Token));
     }
 }

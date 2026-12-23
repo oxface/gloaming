@@ -95,7 +95,6 @@ internal static class BrokerHost
                 foreach (
                     string route in new[]
                     {
-                        "inventory.issue-stock",
                         "inventory.reserve-stock",
                         "inventory.release-reservation",
                     }
@@ -196,13 +195,7 @@ internal static class BrokerHost
             "RabbitMq"
         );
         bool operatorRole =
-            role
-            is "start"
-                or "read"
-                or "seed"
-                or "reserve-order"
-                or "read-order"
-                or "retry-compensation";
+            role is "seed" or "reserve-order" or "read-order" or "retry-compensation";
         TenantId? organization = operatorRole
             ? new TenantId(
                 AdmittedOrganizationsConfiguration
@@ -231,8 +224,7 @@ internal static class BrokerHost
             scope
                 .ServiceProvider.GetRequiredService<IActorContextInitializer>()
                 .Initialize(new ActorContext(Actor.System(new ActorId("sales.workflow-demo"))));
-            var requests = scope.ServiceProvider.GetRequiredService<IStockIssueRequests>();
-            if (role is "reserve-order" or "read-order" or "retry-compensation")
+            if (role != "seed")
             {
                 var orders = scope.ServiceProvider.GetRequiredService<IStockReservationOrders>();
                 Guid id = Guid.Parse(Required("OrderId"));
@@ -263,7 +255,7 @@ internal static class BrokerHost
                 };
                 Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(order));
             }
-            else if (role == "seed")
+            else
             {
                 var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
                 await using var transaction = await database.Database.BeginTransactionAsync(
@@ -299,34 +291,13 @@ internal static class BrokerHost
                 await receipt.CommitAsync(startup.Token);
                 Console.WriteLine("Stock seeded at version 2 with quantity 5.");
             }
-            else
-            {
-                Guid request = Guid.Parse(Required("RequestId"));
-                var progress =
-                    role == "read"
-                        ? await requests.ReadAsync(request, startup.Token)
-                        : await requests.StartAsync(
-                            new(
-                                request,
-                                Guid.Parse(Required("StockId")),
-                                builder.Configuration.GetValue("ExpectedVersion", 2L),
-                                builder.Configuration.GetValue("Quantity", 1m),
-                                DateTimeOffset.Parse(
-                                    Required("ReplyDeadline"),
-                                    System.Globalization.CultureInfo.InvariantCulture
-                                )
-                            ),
-                            startup.Token
-                        );
-                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(progress));
-            }
 
             return;
         }
 
         if (role != "run")
             throw new InvalidOperationException(
-                "Choose --role setup, seed, start, read, reserve-order, read-order, retry-compensation or run."
+                "Choose --role setup, seed, reserve-order, read-order, retry-compensation or run."
             );
 
         await using var broker = await WorkflowBroker.OpenAsync(
@@ -378,14 +349,6 @@ internal static class BrokerHost
             new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
         );
         builder.Services.AddInboxWorker<SalesDbContext>(
-            StockIssueReplyAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
-        );
-        builder.Services.AddInboxWorker<InventoryDbContext>(
-            StockIssueMessageAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
-        );
-        builder.Services.AddInboxWorker<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,
             new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
         );
@@ -394,7 +357,6 @@ internal static class BrokerHost
             new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
         );
         builder.Services.AddHostedService<WorkflowIntakeWorker>();
-        builder.Services.AddHostedService<StockIssueDeadlineWorker>();
         using var host = builder.Build();
         await host.RunAsync();
 
@@ -406,11 +368,6 @@ internal static class BrokerHost
     private static OutboxDispatchOptions SalesDispatchOptions() =>
         new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1))
         {
-            RouteKeys =
-            [
-                "inventory.issue-stock",
-                "inventory.reserve-stock",
-                "inventory.release-reservation",
-            ],
+            RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
         };
 }

@@ -35,12 +35,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
             Action<IncomingMessage> Validate
         )[]
         {
-            ("stock-issue command", StockIssueCommand, message =>
-                StockIssueMessageAdmission.Validate(message, Admitted)
-            ),
-            ("stock-issue reply", StockIssueReply, message =>
-                StockIssueReplyAdmission.Validate(message, Admitted)
-            ),
             ("reservation command", ReservationCommand, message =>
                 StockReservationAdmission.Validate(message, Admitted)
             ),
@@ -90,13 +84,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
                 .ServiceProvider.GetRequiredService<SalesDbContext>()
                 .Database.MigrateAsync(token);
 
-        var request = new StartStockIssueRequest(
-            Guid.NewGuid(),
-            Guid.NewGuid(),
-            2,
-            1,
-            DateTimeOffset.UtcNow.AddHours(1)
-        );
         var order = new StartStockReservationOrder(
             Guid.NewGuid(),
             new(Guid.NewGuid(), 2, 1),
@@ -106,11 +93,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         {
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 refused
-                    .ServiceProvider.GetRequiredService<IStockIssueRequests>()
-                    .StartAsync(request, token)
-            );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                refused
                     .ServiceProvider.GetRequiredService<IStockReservationOrders>()
                     .StartAsync(order, token)
             );
@@ -118,14 +100,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
 
         await using (var admitted = Scope(provider, Configured))
         {
-            Assert.Equal(
-                StockIssueRequestStatus.AwaitingReply,
-                (
-                    await admitted
-                        .ServiceProvider.GetRequiredService<IStockIssueRequests>()
-                        .StartAsync(request, token)
-                ).Status
-            );
             Assert.Equal(
                 order.OrderId,
                 (
@@ -304,38 +278,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
 
     private static IConfiguration Configuration(Dictionary<string, string?> values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values).Build();
-
-    private static IncomingMessage StockIssueCommand(string organization) =>
-        Message(
-            Guid.NewGuid(),
-            StockIssueMessageAdmission.SalesProducer,
-            StockIssueMessageAdmission.Subscription,
-            new IssueStockV1(Guid.NewGuid(), 2, 1),
-            organization,
-            Guid.NewGuid()
-        );
-
-    private static IncomingMessage StockIssueReply(string organization)
-    {
-        Guid id = Guid.NewGuid();
-        return Message(
-            id,
-            StockIssueReplyAdmission.Producer,
-            "inventory.stock-issue-recorded",
-            new StockIssueRecordedV1(
-                id,
-                organization,
-                Guid.NewGuid(),
-                3,
-                1,
-                4,
-                DateTimeOffset.UtcNow
-            ),
-            organization,
-            Guid.NewGuid(),
-            Guid.NewGuid()
-        );
-    }
 
     private static IncomingMessage ReservationCommand(string organization) =>
         Message(

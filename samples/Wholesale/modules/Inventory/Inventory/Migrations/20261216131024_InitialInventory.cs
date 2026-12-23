@@ -107,36 +107,6 @@ public partial class InitialInventory : Migration
         );
 
         migrationBuilder.CreateTable(
-            name: "audit_entries",
-            schema: "inventory",
-            columns: table => new
-            {
-                id = table.Column<Guid>(type: "uuid", nullable: false),
-                occurred_at = table.Column<DateTimeOffset>(
-                    type: "timestamp with time zone",
-                    nullable: false
-                ),
-                actor_kind = table.Column<int>(type: "integer", nullable: false),
-                actor_key = table.Column<string>(type: "text", nullable: true),
-                initiator_kind = table.Column<int>(type: "integer", nullable: true),
-                initiator_key = table.Column<string>(type: "text", nullable: true),
-                source = table.Column<string>(type: "text", nullable: false),
-                action = table.Column<string>(type: "text", nullable: false),
-                subject_type = table.Column<string>(type: "text", nullable: false),
-                subject_key = table.Column<string>(type: "text", nullable: true),
-                outcome = table.Column<string>(type: "text", nullable: false),
-                schema_version = table.Column<int>(type: "integer", nullable: false),
-                details = table.Column<JsonElement>(type: "jsonb", nullable: false),
-                reason_code = table.Column<string>(type: "text", nullable: true),
-                tenant_key = table.Column<string>(type: "text", nullable: false),
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_audit_entries", x => x.id);
-            }
-        );
-
-        migrationBuilder.CreateTable(
             name: "event_streams",
             schema: "inventory",
             columns: table => new
@@ -301,13 +271,6 @@ public partial class InitialInventory : Migration
         );
 
         migrationBuilder.CreateIndex(
-            name: "ix_audit_subject_timeline",
-            schema: "inventory",
-            table: "audit_entries",
-            columns: ["tenant_key", "subject_type", "subject_key", "occurred_at", "id"]
-        );
-
-        migrationBuilder.CreateIndex(
             name: "IX_events_organization_key_stream_id_stream_version",
             schema: "inventory",
             table: "events",
@@ -329,8 +292,6 @@ public partial class InitialInventory : Migration
     {
         migrationBuilder.Sql("""DROP TABLE "inventory"."outbox_messages";""");
         migrationBuilder.Sql("""DROP TABLE "inventory"."inbox_messages";""");
-
-        migrationBuilder.DropTable(name: "audit_entries", schema: "inventory");
 
         migrationBuilder.DropTable(name: "events", schema: "inventory");
 
