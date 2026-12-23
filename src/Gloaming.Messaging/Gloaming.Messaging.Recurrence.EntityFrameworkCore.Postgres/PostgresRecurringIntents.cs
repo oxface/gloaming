@@ -96,92 +96,30 @@ public sealed class PostgresRecurringIntents<TStore>
                 "The retained recurrence definition, evaluator or rule version differs. Stop it and explicitly select a new generation."
             );
 
-        // Decisions depend only on the highest observation, so a trailing clock plans at the
-        // retained one and never moves it back.
-        var cursor = row.Cursor();
-        if (cursor.Observed is { } previous && previous > observedAt)
-            observedAt = previous;
-
+        var cursor = RecurrenceCursor.Read(row.Progress);
         if (row.State != RecurringIntentState.Active)
             return new(0, 0, false);
 
-        int staged = 0;
-        int examined = 0;
-        cursor = cursor with { Observed = observedAt };
-        if (cursor.Armed is { } armed && armed <= observedAt)
-            cursor = cursor with { Armed = null };
-
-        if (cursor.Armed is null)
-        {
-            if (definition.Missed.Kind == 1 && cursor.Next is { } skipped && skipped <= observedAt)
-                cursor = cursor with { Next = definition.Next(observedAt) };
-
-            if (definition.Missed.Kind == 2)
-            {
-                if (cursor.Window is null && cursor.Next is { } first && first <= observedAt)
-                    cursor = cursor with { Window = observedAt };
-
-                if (cursor.Window is { } cutoff)
-                {
-                    while (cursor.Next is { } next && next <= cutoff && examined < maximumExamined)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        examined++;
-                        cursor = cursor with { Candidate = next, Next = definition.Next(next) };
-                    }
-
-                    if (cursor.Next is null || cursor.Next > cutoff)
-                    {
-                        if (cursor.Candidate is { } candidate)
-                            await StageAsync(candidate);
-
-                        cursor = cursor with { Window = null, Candidate = null };
-                    }
-                }
-            }
-            else if (definition.Missed.Kind == 3)
-            {
-                while (
-                    cursor.Next is { } next
-                    && next <= observedAt
-                    && staged < definition.Missed.Maximum
-                    && examined < maximumExamined
-                )
-                {
-                    examined++;
-                    await StageAsync(next);
-                    cursor = cursor with { Next = definition.Next(next) };
-                }
-            }
-
-            // One future occurrence is armed only after this backlog window completes.
-            // Repeated early polls preserve that occurrence instead of walking into the future.
-            if (
-                cursor.Window is null
-                && cursor.Next is { } future
-                && future > observedAt
-                && staged < definition.Missed.Maximum
-            )
-            {
-                await StageAsync(future);
-                cursor = cursor with { Armed = future, Next = definition.Next(future) };
-            }
-        }
+        var advance = RecurrencePlanner.Advance(
+            cursor,
+            definition,
+            observedAt,
+            maximumExamined,
+            cancellationToken
+        );
+        foreach (var dueAt in advance.Due)
+            await StageAsync(dueAt);
 
         await _storage.UpdateAsync(
             transaction,
             key,
             row with
             {
-                Progress = RecurringIntentRecord.Write(cursor),
+                Progress = advance.Cursor.Write(),
             },
             cancellationToken
         );
-        return new(
-            staged,
-            examined,
-            cursor.Window is not null || cursor.Armed is null && cursor.Next is not null
-        );
+        return new(advance.Due.Count, advance.Examined, advance.MoreWork);
 
         async Task StageAsync(DateTimeOffset dueAt)
         {
@@ -203,7 +141,6 @@ public sealed class PostgresRecurringIntents<TStore>
                 message,
                 cancellationToken
             );
-            staged++;
         }
     }
 
