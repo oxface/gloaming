@@ -12,8 +12,9 @@ namespace Gloaming.Messaging;
 /// <para>
 /// The caller begins the transaction, passes it with the subscription's handler and commits when a
 /// result returns. The step locks one delivery, sets a savepoint, calls the handler, then either
-/// marks the delivery processed or rolls back to the savepoint and records the failure. The object
-/// holds the options and failure policy and opens no connection.
+/// marks the delivery processed and releases the savepoint (on SQL Server the release does
+/// nothing), or rolls back to the savepoint and records the failure. The object holds the options
+/// and failure policy and opens no connection.
 /// </para>
 /// <para>
 /// Gloaming's database packages derive this class; it is not a supported extension point, and its
@@ -141,6 +142,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     throw new DBConcurrencyException(
                         "The locked inbox delivery disappeared or completed outside its supported lifecycle."
                     );
+
+                // A handler that ended this transaction and began another left no such savepoint,
+                // although Npgsql and Microsoft.Data.Sqlite can accept the completion there.
+                await transaction.ReleaseAsync(Savepoint, CancellationToken.None);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

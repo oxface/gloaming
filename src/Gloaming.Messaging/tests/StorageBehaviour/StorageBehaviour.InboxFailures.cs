@@ -109,6 +109,56 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.Equal(commits ? 1L : 0L, await CountAsync(harness, harness.InvoiceTable));
     }
 
+    // Npgsql and Microsoft.Data.Sqlite can leave the old transaction object looking live once
+    // another transaction begins on its connection; the step's savepoint is gone all the same.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task InboxStep_HandlerBeginsAnotherTransaction_LeavesDeliveryPendingAndUncharged(
+        bool commits,
+        bool asSql
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var message = Incoming();
+        await ReceiveCommittedAsync(harness, message);
+        var handler = new InvoiceHandler<TStore>(harness)
+        {
+            AfterWrite = async (delivery, token) =>
+            {
+                if (asSql)
+                {
+                    await using var command = delivery.Transaction.Connection!.CreateCommand();
+                    command.Transaction = delivery.Transaction;
+                    command.CommandText = (commits ? "COMMIT" : "ROLLBACK") + "; BEGIN TRANSACTION";
+                    await command.ExecuteNonQueryAsync(token);
+                    return;
+                }
+
+                var connection = delivery.Transaction.Connection!;
+                if (commits)
+                    await delivery.Transaction.CommitAsync(token);
+                else
+                    await delivery.Transaction.RollbackAsync(token);
+                await connection.BeginTransactionAsync(token);
+            },
+        };
+        await using (var transaction = await harness.BeginAsync())
+        {
+            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                harness
+                    .Processor()
+                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            Assert.Equal(message.MessageId, failure.MessageId);
+        }
+
+        await AssertPendingAndUnchargedAsync(harness);
+        Assert.Equal(commits ? 1L : 0L, await CountAsync(harness, harness.InvoiceTable));
+    }
+
     // Without a delay the next step takes the delivery again; with one it is skipped until then.
     [Theory]
     [InlineData(0, InboxProcessingResult.FailureRecorded)]
