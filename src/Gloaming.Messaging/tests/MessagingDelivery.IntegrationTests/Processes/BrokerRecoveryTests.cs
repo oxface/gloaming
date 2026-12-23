@@ -16,7 +16,7 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
     private readonly BrokerControl rabbit = new(broker);
 
     [Fact]
-    public async Task LiveBrokerLossStopsIdleDispatchAndBlockedIntakeThenFreshRolesRecoverRetainedWork()
+    public async Task Workers_WhenTheBrokerStops_ExitWithOneAndReplacementsDeliverTheRetainedWork()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         var token = deadline.Token;

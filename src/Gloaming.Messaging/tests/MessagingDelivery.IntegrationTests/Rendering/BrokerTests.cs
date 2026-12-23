@@ -64,7 +64,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     )]
     // A well-formed, admissible envelope one byte beyond the inbox's budget.
     [InlineData("exports", 1, Oversize)]
-    public async Task PermanentlyInadmissibleBrokerWorkIsRejectedWithoutRequeueAndLaterWorkProceeds(
+    public async Task InadmissibleDelivery_OnIntake_IsRejectedWithoutRequeueAndDoesNotBlockTheNext(
         string producer,
         int schema,
         string json,
@@ -160,7 +160,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     }
 
     [Fact]
-    public async Task NativeSendUsesTheLocalContextWithoutOldRetainedVendorState()
+    public async Task RetainedTraceContext_WithRabbitMqInstrumentation_IsReplacedByTheSendSpan()
     {
         await using var connection = await ConnectAsync();
         await using var channel = await ChannelAsync(connection);
@@ -207,7 +207,9 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [InlineData("nul-in-parent")]
     [InlineData("malformed-parent")]
     [InlineData("nul-in-state")]
-    public async Task MalformedDiagnosticHeadersDoNotRejectValidNativeDelivery(string defect)
+    public async Task TraceHeader_MalformedOnARabbitMqDelivery_IsOmittedAndTheDeliveryIsProcessed(
+        string defect
+    )
     {
         (object Parent, object State, string? Retained) headers = defect switch
         {
@@ -269,7 +271,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RollbackBeforeAckAndChannelLossAfterCommittedIntakeBothRecoverByNativeRedelivery(
+    public async Task RabbitMqDelivery_WhenIntakeFailsBeforeTheAck_IsRedeliveredAndProcessedOnce(
         bool committed
     )
     {
@@ -336,7 +338,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task SenderCompletionFailureRepeatsDeliveryButCompletedInboxDoesNotRepeatBusinessWork(
+    public async Task Publication_WhoseCompletionTheDatabaseRejects_IsRepeatedAndProcessedOnce(
         int schema
     )
     {
@@ -419,7 +421,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     }
 
     [Fact]
-    public async Task AcknowledgedIntakeRetainsFailedHandlerWorkAndFreshProcessingNeedsNoBrokerRedelivery()
+    public async Task AcknowledgedDelivery_WhoseHandlerFailed_IsProcessedAfterARedriveWithoutRedelivery()
     {
         string receiver = await ReceiverAsync();
         await SqlAsync(

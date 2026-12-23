@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
 {
     [Fact]
-    public async Task KilledProcessorRollsBackItsLockedDeliveryAndReplacementCompletes()
+    public async Task Delivery_WhenTheProcessWorkerIsKilledBeforeCommit_IsCompletedByAReplacement()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var cancellation = deadline.Token;
@@ -63,7 +63,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
     }
 
     [Fact]
-    public async Task KilledConfirmedPublisherLeavesLeaseAndRedeliveryIsDeduplicated()
+    public async Task Publication_WhoseDispatcherIsKilledBeforeCompletion_IsRepeatedAndProcessedOnce()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var cancellation = deadline.Token;

@@ -22,7 +22,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task OutboxDispatchReachesTheInboxAndTheGroupAdvancesOnlyAfterCommittedIntake()
+    public async Task KafkaDispatch_ThroughTheIntakeWorker_ReachesTheInboxAndAdvancesTheGroupPosition()
     {
         string sender = await postgres.CreateDatabaseAsync(Token);
         await using (var database = ExportDbContext.Create(sender))
@@ -101,7 +101,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CrashBeforeThePositionCommitDeliversAgainAndTheInboxDeduplicates(
+    public async Task KafkaRecord_WhenTheConsumerDiesBeforeThePositionCommit_IsRedeliveredAndProcessedOnce(
         bool committed
     )
     {
@@ -174,7 +174,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     }
 
     [Fact]
-    public async Task PublicationReturnsOnlyWhenKafkaReportsTheRecordPersisted()
+    public async Task KafkaPublication_WithOrWithoutAcknowledgements_ReturnsOnlyIfReportedPersisted()
     {
         string topic = await kafka.TopicAsync();
         var outgoing = Render(
@@ -223,7 +223,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     }
 
     [Fact]
-    public async Task InadmissibleRecordStopsIntakeWithoutCommittingItsPosition()
+    public async Task InadmissibleKafkaRecord_OnIntake_StopsTheHostWithoutCommittingItsPosition()
     {
         string receiver = await ReceiverAsync();
         string topic = await kafka.TopicAsync();
@@ -261,7 +261,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     }
 
     [Fact]
-    public void ConsumerCreationRequiresAnExplicitResetPolicy()
+    public void KafkaConsumer_WithoutAnExplicitResetPolicy_IsRejectedOnCreation()
     {
         // Without a usable committed position, the reset policy decides whether a failed record
         // is received again, so the host must choose it.
@@ -288,7 +288,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
 
     [Theory]
     [MemberData(nameof(Defects))]
-    public void AdmissionRejectsInvalidTransportMetadataAndPayloadPermanently(string defect)
+    public void KafkaRecord_WithOneInvalidPart_IsRejected(string defect)
     {
         var record = Delivered(Record(Render()));
         var headers = record.Message.Headers;
@@ -326,7 +326,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     [Theory]
     [InlineData("malformed-parent")]
     [InlineData("non-text-state")]
-    public void MalformedDiagnosticHeadersDoNotRejectAnOtherwiseValidRecord(string defect)
+    public void TraceHeader_MalformedOnAKafkaRecord_DoesNotRejectTheRecord(string defect)
     {
         var outgoing = Render(
             traceParent: "00-12345678901234567890123456789012-1234567890123456-01",
