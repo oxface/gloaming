@@ -12,6 +12,9 @@ public sealed class IdentifierLimitTests
         Assert.Throws<ArgumentException>(() =>
             SqlServerMessagingSchema.CreateOutboxTableSql(tooLong)
         );
+        Assert.Throws<ArgumentException>(() =>
+            SqlServerMessagingSchema.CreateWorkflowTableSql(tooLong)
+        );
         Assert.Contains(
             "CREATE TABLE [billing].[" + new string('t', 128) + "]",
             SqlServerMessagingSchema.CreateInboxTableSql(

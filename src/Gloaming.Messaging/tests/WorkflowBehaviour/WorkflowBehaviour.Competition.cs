@@ -1,0 +1,143 @@
+using System.Data.Common;
+using Gloaming.Messaging.Workflows;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Gloaming.Messaging.WorkflowBehaviour;
+
+// Two operations on one workflow, each in its own transaction. The second waits until the first
+// ends and then answers as if it had been called after it. The first runs on a connection without
+// EF, the second through a context.
+public abstract partial class WorkflowBehaviour
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_BesideAnOpenEqualStart_WaitsAndStoresOneWorkflow(bool firstCommits)
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var key = new WorkflowKey(Guid.NewGuid());
+        var (first, competitor) = await Compete(connection, firstCommits, transaction =>
+            Runner(methods).StartAsync(transaction, key, new("workspace"), Token)
+        );
+
+        var second = await competitor;
+
+        Assert.Equal(firstCommits, first == second);
+        await AssertStored(connection, methods, key, second, 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_BesideAnOpenStartWithOtherInput_WaitsAndIsRejectedOnlyIfThatCommits(
+        bool firstCommits
+    )
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var key = new WorkflowKey(Guid.NewGuid());
+        var names = new Queue<string>(["first", "second"]);
+        var (first, competitor) = await Compete(connection, firstCommits, transaction =>
+            Runner(methods).StartAsync(transaction, key, new(names.Dequeue()), Token)
+        );
+
+        var stored = first;
+        if (firstCommits)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => competitor);
+        else
+            stored = await competitor;
+
+        await AssertStored(connection, methods, key, stored, 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reply_BesideAnOpenTurnForAnEqualReply_WaitsAndStoresOneTurn(bool firstCommits)
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var started = await Start(connection, methods, new(Guid.NewGuid()));
+        var (first, competitor) = await Compete(connection, firstCommits, transaction =>
+            Runner(methods).HandleReplyAsync(transaction, started.Key, Reply(started, true), Token)
+        );
+
+        var second = await competitor;
+
+        Assert.Equal(firstCommits, first == second);
+        Assert.Equal(2, second.Version);
+        Assert.Equal(firstCommits ? 1 : 2, methods.Invocations.Count(name => name == "created"));
+        await AssertStored(connection, methods, started.Key, second, 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Signal_BesideAnOpenTurnForTheSameSignal_WaitsAndIsRejectedOnlyIfThatCommits(
+        bool firstCommits
+    )
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var paused = await Start(connection, methods, new(Guid.NewGuid()));
+        paused = await Continue(connection, methods, paused, true);
+        paused = await Continue(connection, methods, paused, false);
+        paused = await Continue(connection, methods, paused, false);
+        var (first, competitor) = await Compete(connection, firstCommits, transaction =>
+            Runner(methods).SignalAsync(transaction, paused.Key, new RetryRelease(), Token)
+        );
+
+        var stored = first;
+        if (firstCommits)
+            await Assert.ThrowsAsync<InvalidOperationException>(() => competitor);
+        else
+            stored = await competitor;
+
+        Assert.Equal(paused.Version + 1, stored.Version);
+        await AssertStored(connection, methods, paused.Key, stored, 4);
+    }
+
+    // Waits until the competitor waits for the open transaction.
+    protected virtual Task WaitUntilBlocked(string connection) =>
+        Provider.WaitForBlockedSessionAsync(connection, Token);
+
+    // Ends the first transaction once the second operation waits for it. The second commits even
+    // after a refusal, so anything a refused operation wrote would be stored.
+    private async Task<(T First, Task<T> Competitor)> Compete<T>(
+        string connection,
+        bool firstCommits,
+        Func<DbTransaction, Task<T>> operation
+    )
+    {
+        await using var plain = Provider.Connect(connection);
+        await plain.OpenAsync(Token);
+        await using var open = await plain.BeginTransactionAsync(Token);
+        var first = await operation(open);
+        var competitor = Task.Run(
+            async () =>
+            {
+                await using var db = Context(connection);
+                await using var tx = await db.Database.BeginTransactionAsync(Token);
+                try
+                {
+                    return await operation(tx.GetDbTransaction());
+                }
+                finally
+                {
+                    await tx.CommitAsync(Token);
+                }
+            },
+            Token
+        );
+        await WaitUntilBlocked(connection);
+        Assert.False(competitor.IsCompleted);
+        if (firstCommits)
+            await open.CommitAsync(Token);
+        else
+            await open.RollbackAsync(Token);
+
+        return (first, competitor.WaitAsync(TimeSpan.FromSeconds(30), Token));
+    }
+}

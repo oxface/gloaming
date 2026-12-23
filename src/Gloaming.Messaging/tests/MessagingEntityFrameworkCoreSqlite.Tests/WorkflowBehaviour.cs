@@ -42,6 +42,10 @@ public sealed partial class SqliteWorkflowBehaviour(SqliteFixture sqlite)
         WorkflowDefinition<TStart, TState> definition
     ) => services.AddSqliteWorkflow<TStore, TStart, TState>(Processes, definition);
 
+    // SQLite's competitor waits inside a driver call, which no query shows. It cannot pass the open
+    // transaction, so there is nothing to wait for here.
+    protected override Task WaitUntilBlocked(string connection) => Task.CompletedTask;
+
     // A deferred transaction holds no lock when it begins, so the turn itself takes the write lock,
     // before it reads the row. Reading first would run the method on a row another turn is changing.
     [Fact]

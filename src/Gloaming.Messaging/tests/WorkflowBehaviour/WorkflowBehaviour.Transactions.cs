@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
@@ -140,5 +141,98 @@ public abstract partial class WorkflowBehaviour
                 )
         );
         Assert.Equal(first, await Read(db, Runner(methods), first.Key));
+    }
+
+    // The caller's context has nothing to save: a turn writes its row and request itself.
+    [Fact]
+    public async Task Turn_CommittedWithoutSavingTheContext_IsStoredWithItsRequest()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        WorkflowSnapshot<WorkspaceState> next;
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            next = await Runner(methods)
+                .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token);
+            Assert.Empty(db.ChangeTracker.Entries());
+            await tx.CommitAsync(Token);
+        }
+
+        await AssertStored(connection, methods, first.Key, next, 2);
+    }
+
+    [Fact]
+    public async Task Save_OnTheContextOfARolledBackTurn_StoresTheBusinessChangeAndNoTurn()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        await using (var db = Context(connection))
+        {
+            db.Add(new Note(Guid.NewGuid()));
+            await using (var tx = await db.Database.BeginTransactionAsync(Token))
+            {
+                await Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token);
+                await tx.RollbackAsync(Token);
+            }
+
+            Assert.Equal(1, await db.SaveChangesAsync(Token));
+        }
+
+        await AssertStored(connection, methods, first.Key, first, 1);
+    }
+
+    // As when EF's retry repeats the operation on the same context after a lost commit.
+    [Fact]
+    public async Task Reply_RetriedOnTheContextOfARolledBackTurn_StoresOneTurn()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        var reply = Reply(first, true);
+        WorkflowSnapshot<WorkspaceState> next;
+        await using (var db = Context(connection))
+        {
+            await using (var lost = await db.Database.BeginTransactionAsync(Token))
+            {
+                await Runner(methods)
+                    .HandleReplyAsync(lost.GetDbTransaction(), first.Key, reply, Token);
+                await lost.RollbackAsync(Token);
+            }
+
+            await using var retry = await db.Database.BeginTransactionAsync(Token);
+            next = await Runner(methods)
+                .HandleReplyAsync(retry.GetDbTransaction(), first.Key, reply, Token);
+            await retry.CommitAsync(Token);
+        }
+
+        Assert.Equal(2, next.Version);
+        await AssertStored(connection, methods, first.Key, next, 2);
+    }
+
+    // The turn's lock keeps every other transaction out, so only its own can change the row.
+    [Fact]
+    public async Task WorkflowRow_ChangedByTheTurnsOwnTransaction_FailsTheTurnBeforeItsRequest()
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            string update =
+                $"UPDATE {Provider.Table(Processes.Schema, Processes.Name)} SET version = 9";
+            methods.DuringCreated = () => db.Database.ExecuteSqlRaw(update);
+            await Assert.ThrowsAsync<DBConcurrencyException>(() =>
+                Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token)
+            );
+            Assert.Equal(1, await Outgoing(db));
+        }
+
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 }
