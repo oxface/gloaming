@@ -148,9 +148,8 @@ Each returns the builder it received, never `void`. **Check:** review of the pub
 diff.
 
 Some existing `Configure*` methods differ. `ConfigureEventReactions` maps no table,
-`ConfigureEventSourcingStorage` and `ConfigurePostgresContributions` map two, and the methods for
-audit, agent, conversation, due-intent and recurrence tables return the table's
-`EntityTypeBuilder`. They are no precedent for a new method.
+`ConfigureEventSourcingStorage` maps two, and the methods for audit, agent and conversation tables
+return the table's `EntityTypeBuilder`. They are no precedent for a new method.
 
 ### Decided names
 

@@ -6,20 +6,24 @@ Date: 2026-10-24. Status: Implemented.
 
 Recurring technical work repeats more than next-date calculation: stable occurrence identities,
 atomic progress and finite handoff, bounded backlog recovery and cancellation must survive
-concurrent planners and process failure. The owner selected explicit calendars and time zones and
-missed-occurrence policies. Finite due intents ([0024](0024-finite-due-intent-handoff.md))
-remain independently usable. Business calendars and relevance stay with the consuming application.
+concurrent planners and process failure. Calendars, time zones and missed-occurrence policies are
+explicit, because no default is right for every schedule. Finite due intents
+([0024](0024-finite-due-intent-handoff.md)) remain independently usable. Business calendars and
+relevance stay with the consuming application.
 
 ## Decision
 
 `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` is one optional package over Cronos and
-the finite due-intent package. Like due intents it runs on PostgreSQL through EF only
-([0050](0050-messaging-storage-seam.md)). It retains immutable generations and versioned progress,
-locks one complete generation and stages progress plus finite work in caller-owned native
-ReadCommitted transactions. Consumers explicitly register, plan and stop, then save and commit; no
-scheduler runtime or implicit clock is introduced. The save guard observes all exact native
-participants, including unchanged rows, through
-[staged participation](0047-shared-staged-participation.md).
+the module's `IDueIntents<TStore>`. It runs on PostgreSQL, with and without EF. SQLite follows
+before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). It retains
+immutable generations and versioned progress, and locks one complete generation in the caller's
+ReadCommitted transaction. Consumers explicitly register, plan and stop, then commit; no scheduler
+runtime or implicit clock is introduced.
+
+**The generation row and its occurrences are written at once, with SQL on the caller's
+transaction.** They therefore commit or roll back together, also at a savepoint, and need no save
+guard. Leaving the row in the EF change tracker for the caller's save was rejected: a commit without
+that save kept the occurrences and lost their progress.
 
 Use forward-only bounded calendar evaluation. Coalesce freezes a window and retains scan and
 candidate progress until the latest eligible occurrence is established; it emits no partial
@@ -42,7 +46,7 @@ Released work cannot be recalled. Consumers choose current-generation relevance 
 business row and apply their own replacement, admission and receiver rules. Independent generation
 registration does not implicitly supersede an existing generation.
 
-A generation is outside the inbox, outbox and due-intent recovery for unreadable rows: each
+A generation is outside the inbox and outbox recovery for unreadable rows: each
 operation acts on one generation the caller selects, and no intake, publication or release loop
 passes over generations, so an unreadable row stalls only its own generation. Planning that cannot
 rebuild retained progress throws `InvalidDataException`, with any decoder or instant error as its

@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Retained recurring generations, bounded forward calendar planning and atomic finite due-intent staging for PostgreSQL messaging.</Description>
+    <Description>Retained recurring generations, bounded forward calendar planning and finite due-intent staging for PostgreSQL messaging, over the caller's ADO.NET transaction.</Description>
     <PackageTags>messaging;recurrence;scheduling;cron;postgresql</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <PackageReference Include="Cronos" />
+    <PackageReference Include="Npgsql" />
   </ItemGroup>
 </Project>

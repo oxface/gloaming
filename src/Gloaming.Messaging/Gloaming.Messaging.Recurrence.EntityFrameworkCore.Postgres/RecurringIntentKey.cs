@@ -18,8 +18,7 @@ public sealed record RecurringIntentKey
     /// <summary>Validates a complete identity without I/O.</summary>
     public RecurringIntentKey(string scopeKey, Guid scheduleId, Guid generationId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(scopeKey);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(scopeKey.Length, 256);
+        MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         if (scheduleId == Guid.Empty || generationId == Guid.Empty)
             throw new ArgumentException("Use nonempty schedule and generation identities.");
 
@@ -61,13 +60,13 @@ public enum RecurringIntentState
 /// <param name="DueAt">The occurrence's nominal UTC instant.</param>
 public sealed record RecurringOccurrence(Guid MessageId, Guid OccurrenceId, DateTimeOffset DueAt);
 
-/// <summary>A bounded planning proposal; counts and progress become durable only after native save and commit.</summary>
-/// <param name="Staged">Finite occurrences proposed by this call, including any newly armed future occurrence.</param>
+/// <summary>What one planning call wrote; provisional until the caller commits.</summary>
+/// <param name="Staged">Finite occurrences staged by this call, including any newly armed future occurrence.</param>
 /// <param name="Examined">Forward elapsed-candidate steps taken by this call, at most <c>maximumExamined</c>.</param>
-/// <param name="MoreWork">Whether another bounded call in a fresh context has work left; it promises no fairness or delay.</param>
+/// <param name="MoreWork">Whether another bounded call has work left; it promises no fairness or delay.</param>
 public sealed record RecurrencePlan(int Staged, int Examined, bool MoreWork);
 
-/// <summary>A bounded suppression proposal; released occurrences cannot be recalled.</summary>
+/// <summary>What one stopping call wrote; provisional until the caller commits. Released occurrences cannot be recalled.</summary>
 /// <param name="Suppressed">Pending finite occurrences suppressed by this call.</param>
-/// <param name="MoreWork">Whether pending occurrences remain; repeat with a fresh context until it is false.</param>
+/// <param name="MoreWork">Whether pending occurrences remain; repeat until it is false.</param>
 public sealed record RecurrenceStop(int Suppressed, bool MoreWork);

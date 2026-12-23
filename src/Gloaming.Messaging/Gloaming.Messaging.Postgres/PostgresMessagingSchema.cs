@@ -1,12 +1,12 @@
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>The PostgreSQL DDL of the provided outbox and inbox tables, as text.</summary>
+/// <summary>The PostgreSQL DDL of the provided tables, as text.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
 /// create the table with its database-clock defaults and check constraints and the indexes the
-/// operations rely on: pending claims, dead-letter reads and retention. Primary keys and indexes take
-/// PostgreSQL's default names, which derive from the table name. Grants and row-level security stay
+/// operations rely on: pending claims, dead-letter reads, retention and release. Primary keys and
+/// indexes take PostgreSQL's default names, which derive from the table name. Grants and row-level security stay
 /// the consumer's.
 /// </remarks>
 public static class PostgresMessagingSchema
@@ -102,6 +102,78 @@ public static class PostgresMessagingSchema
             CREATE INDEX ON {quoted} (subscription_key, available_at, received_at) WHERE processed_at IS NULL AND dead_lettered_at IS NULL;
             CREATE INDEX ON {quoted} (subscription_key, producer_key, dead_lettered_at, message_id) WHERE processed_at IS NULL AND dead_lettered_at IS NOT NULL;
             CREATE INDEX ON {quoted} (subscription_key, producer_key, processed_at, message_id) WHERE processed_at IS NOT NULL AND dead_lettered_at IS NULL;
+            """;
+    }
+
+    /// <summary>The DDL of one due-intent table.</summary>
+    /// <param name="table">The due-intent table.</param>
+    /// <returns>A CREATE TABLE statement followed by two CREATE INDEX statements.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    public static string CreateDueIntentTableSql(StorageTable table)
+    {
+        string quoted = PostgresSql.Quote(table);
+        return $"""
+            CREATE TABLE {quoted} (
+                scope_key character varying(256) COLLATE "C" NOT NULL,
+                schedule_id uuid NOT NULL,
+                occurrence_id uuid NOT NULL,
+                due_at timestamp with time zone NOT NULL,
+                state integer NOT NULL,
+                message_id uuid NOT NULL,
+                route_key text NOT NULL,
+                message_name text NOT NULL,
+                schema_version integer NOT NULL,
+                payload jsonb NOT NULL,
+                tenant_key text,
+                correlation_id text,
+                causation_id text,
+                trace_parent text,
+                trace_state text,
+                PRIMARY KEY (scope_key, schedule_id, occurrence_id),
+                CONSTRAINT ck_due_intent_schema CHECK (schema_version > 0),
+                CONSTRAINT ck_due_intent_state CHECK (state IN (1, 2, 3))
+            );
+            CREATE UNIQUE INDEX ON {quoted} (message_id);
+            CREATE INDEX ON {quoted} (scope_key, due_at, schedule_id, occurrence_id) WHERE state = 1;
+            """;
+    }
+
+    /// <summary>The DDL of one pair of contribution tables.</summary>
+    /// <param name="sets">The set table.</param>
+    /// <param name="contributions">The contribution table, which references the set table.</param>
+    /// <returns>Two CREATE TABLE statements.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or both tables are
+    /// the same.</exception>
+    public static string CreateContributionTablesSql(StorageTable sets, StorageTable contributions)
+    {
+        var (quotedSets, quotedContributions) = PostgresSql.QuotePair(sets, contributions);
+        return $"""
+            CREATE TABLE {quotedSets} (
+                scope_key character varying(256) COLLATE "C" NOT NULL,
+                work_id uuid NOT NULL,
+                generation_id uuid NOT NULL,
+                expected jsonb NOT NULL,
+                completion jsonb NOT NULL,
+                due_at timestamp with time zone,
+                timeout_signal jsonb,
+                timeout_outcome jsonb,
+                state integer NOT NULL,
+                PRIMARY KEY (scope_key, work_id, generation_id),
+                CONSTRAINT ck_contribution_set_state CHECK (state IN (1, 2, 3)),
+                CONSTRAINT ck_contribution_set_timeout CHECK ((due_at IS NULL) = (timeout_signal IS NULL) AND (due_at IS NULL) = (timeout_outcome IS NULL))
+            );
+            CREATE TABLE {quotedContributions} (
+                scope_key character varying(256) COLLATE "C" NOT NULL,
+                work_id uuid NOT NULL,
+                generation_id uuid NOT NULL,
+                contributor_id character varying(256) COLLATE "C" NOT NULL,
+                name text NOT NULL,
+                schema_version integer NOT NULL,
+                payload jsonb NOT NULL,
+                PRIMARY KEY (scope_key, work_id, generation_id, contributor_id),
+                FOREIGN KEY (scope_key, work_id, generation_id) REFERENCES {quotedSets},
+                CONSTRAINT ck_contribution_schema CHECK (schema_version > 0)
+            );
             """;
     }
 }

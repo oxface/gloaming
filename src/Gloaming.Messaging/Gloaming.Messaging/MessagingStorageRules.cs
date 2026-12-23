@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Gloaming.Json;
 
@@ -64,7 +65,8 @@ public static class MessagingStorageRules
         return copied;
     }
 
-    /// <summary>Checks a route, subscription or producer key before any database work.</summary>
+    /// <summary>Checks a key, such as a route, subscription, producer or scope key, before any
+    /// database work.</summary>
     /// <param name="key">The key.</param>
     /// <param name="paramName">The caller's parameter name, reported as
     /// <see cref="ArgumentException.ParamName"/>.</param>
@@ -93,6 +95,20 @@ public static class MessagingStorageRules
         if (text[^1] == ' ')
             throw new ArgumentException("Keys and failure codes cannot end in a space.", paramName);
     }
+
+    // The caller's instants are stored exactly on every database, so they are UTC at the coarsest
+    // stored precision, whole microseconds.
+    internal static void AdmitInstant(DateTimeOffset instant, string paramName)
+    {
+        if (instant.Offset != TimeSpan.Zero || instant.Ticks % TimeSpan.TicksPerMicrosecond != 0)
+            throw new ArgumentException("Use a UTC instant at whole microseconds.", paramName);
+    }
+
+    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
+    // keeps it and refuses the command itself.
+    internal static DbConnection Connection(DbTransaction transaction) =>
+        transaction.Connection
+        ?? throw new InvalidOperationException("The caller's transaction has ended.");
 
     /// <summary>Checks an inbox processor's options.</summary>
     /// <param name="options">The default retry delay.</param>

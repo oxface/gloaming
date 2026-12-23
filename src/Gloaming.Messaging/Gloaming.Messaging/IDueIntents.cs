@@ -1,0 +1,117 @@
+using System.Data.Common;
+
+namespace Gloaming.Messaging;
+
+/// <summary>Finite future messages of one owning module: stage each with its due instant, suppress
+/// it while it is pending, and release eligible ones into the module's outbox.</summary>
+/// <remarks>
+/// Every operation writes at once on the caller's open transaction and never commits, so its result
+/// is provisional until the caller commits. Commit only when every write in the transaction
+/// succeeded; when an operation throws, roll the transaction back. No clock, worker or publisher
+/// runs: the caller supplies every instant and repeats the release. An EF caller begins the
+/// transaction through its context and passes <c>GetDbTransaction()</c>.
+/// </remarks>
+/// <typeparam name="TStore">The key naming the module's registration, such as its EF context type.
+/// It is never resolved to a store.</typeparam>
+public interface IDueIntents<TStore>
+{
+    /// <summary>Inserts one pending occurrence with its complete outgoing envelope.</summary>
+    /// <remarks>A retained occurrence key or delivery identity cannot be reused: the insert then
+    /// fails with the driver's unique-violation exception. The store bounds the payload's size with
+    /// its own budget, <see cref="Gloaming.Json.JsonAdmission.DefaultMaximumBytes"/> unless
+    /// configured otherwise.</remarks>
+    /// <param name="transaction">The caller's open transaction.</param>
+    /// <param name="key">The occurrence's complete identity.</param>
+    /// <param name="dueAt">The first instant release can select it, in UTC at whole
+    /// microseconds.</param>
+    /// <param name="message">The admitted envelope to release unchanged.</param>
+    /// <param name="cancellationToken">Cancels the insert.</param>
+    /// <returns>A task that completes when the row is inserted in the transaction.</returns>
+    /// <exception cref="ArgumentException"><paramref name="dueAt"/> has an offset or a fraction of a
+    /// microsecond; nothing is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
+    /// store's budget; nothing is written.</exception>
+    Task StageAsync(
+        DbTransaction transaction,
+        DueIntentKey key,
+        DateTimeOffset dueAt,
+        OutgoingMessage message,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>Cancels one occurrence if it is still pending, waiting for a release or suppression
+    /// that holds it. A released message cannot be recalled.</summary>
+    /// <remarks>Decides by key and state and never reads the envelope.</remarks>
+    /// <param name="transaction">The caller's open transaction, at the isolation the storage package
+    /// requires.</param>
+    /// <param name="key">The occurrence's complete identity.</param>
+    /// <param name="cancellationToken">Cancels the operation, including the wait where the driver
+    /// supports it.</param>
+    /// <returns>What the operation found, and whether it cancelled the occurrence.</returns>
+    Task<DueIntentSuppression> SuppressAsync(
+        DbTransaction transaction,
+        DueIntentKey key,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>Cancels up to <paramref name="maximum"/> pending occurrences of one schedule,
+    /// earliest first, waiting for releases that hold them.</summary>
+    /// <remarks>
+    /// Every cancelled row stays locked until the caller's transaction ends, so a large
+    /// <paramref name="maximum"/> holds up other writers of those rows. Where row policies let the
+    /// role read pending occurrences but not update them, the call cancels none of those and still
+    /// reports that pending ones remain, so repeating it never ends.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction, at the isolation the storage package
+    /// requires.</param>
+    /// <param name="scopeKey">The occurrences' scope.</param>
+    /// <param name="scheduleId">The occurrences' schedule.</param>
+    /// <param name="maximum">The most occurrences to cancel, at least 1.</param>
+    /// <param name="cancellationToken">Cancels the operation, including the wait where the driver
+    /// supports it.</param>
+    /// <returns>How many were cancelled and whether pending ones remain.</returns>
+    /// <exception cref="ArgumentException"><paramref name="scopeKey"/> is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses, or <paramref name="scheduleId"/> is
+    /// empty.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximum"/> is less than
+    /// 1.</exception>
+    Task<DueIntentBatchSuppression> SuppressPendingAsync(
+        DbTransaction transaction,
+        string scopeKey,
+        Guid scheduleId,
+        int maximum,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>Copies up to <paramref name="maximum"/> eligible envelopes of one scope into the
+    /// module's outbox and marks their occurrences released, in the same transaction.</summary>
+    /// <remarks>
+    /// Selects pending occurrences due at or before <paramref name="cutoff"/> in order of due
+    /// instant, schedule and occurrence. The envelope is copied inside the database: it is not
+    /// rebuilt, and the outbox's payload budget is not applied again. Where the database locks rows,
+    /// occurrences another transaction holds are skipped, so a short or empty batch doesn't prove
+    /// that none is left. A delivery identity the outbox already holds fails the call with the
+    /// driver's unique-violation exception. Every released row stays locked until the caller's
+    /// transaction ends and every identity is returned in memory, so <paramref name="maximum"/>
+    /// bounds both.
+    /// </remarks>
+    /// <param name="transaction">The caller's open transaction, at the isolation the storage package
+    /// requires.</param>
+    /// <param name="scopeKey">The scope to release.</param>
+    /// <param name="cutoff">The latest eligible due instant, in UTC at whole microseconds.</param>
+    /// <param name="maximum">The most occurrences to release, at least 1.</param>
+    /// <param name="cancellationToken">Cancels the operation.</param>
+    /// <returns>The delivery identities enqueued, in release order.</returns>
+    /// <exception cref="ArgumentException"><paramref name="scopeKey"/> is one that
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses, or <paramref name="cutoff"/> has an
+    /// offset or a fraction of a microsecond.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximum"/> is less than
+    /// 1.</exception>
+    Task<IReadOnlyList<Guid>> ReleaseAsync(
+        DbTransaction transaction,
+        string scopeKey,
+        DateTimeOffset cutoff,
+        int maximum,
+        CancellationToken cancellationToken = default
+    );
+}

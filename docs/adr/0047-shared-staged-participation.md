@@ -86,22 +86,18 @@ is the capability's only save integration.
 
 | Capability | Package | Shape | Requirement |
 | --- | --- | --- | --- |
-| Due intents | `Gloaming.Messaging.EntityFrameworkCore.Postgres` | Context-keyed, JSON-text override for the stored `jsonb` payload | `NativeReadCommitted` |
-| Contribution sets | the same | Context-keyed, the same override | `NativeReadCommitted` |
-| Recurrence | `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context-keyed, default comparison | `NativeReadCommitted` |
 | Workflows | `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context-keyed, default comparison | `Native` |
 | Audit | `Gloaming.Auditing.EntityFrameworkCore` | Row-keyed, `DateTimeOffset` override | `Pinned`, through `ParticipationTransactions.Current` |
 
 Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
-`NativeReadCommitted` rejects every SQLite transaction; the capabilities that require it run on
-PostgreSQL only.
+`NativeReadCommitted` rejects every SQLite transaction. No Gloaming capability requires it today.
 
 Other guards stay outside this API because nothing they accept crosses a caller's save as
 staged evidence:
 
-- the outbox, the inbox and command receipts write their rows with SQL on the caller's
-  transaction at once, and due intents, contributions and workflows enqueue their outgoing
-  messages the same way ([0050](0050-messaging-storage-seam.md));
+- the outbox, the inbox, due intents, contribution sets, recurrence and command receipts write their
+  rows with SQL on the caller's transaction at once, and workflows write their outgoing messages the
+  same way ([0050](0050-messaging-storage-seam.md));
 - aggregate rebuilding saves its own repair inside the caller's transaction
   ([0005](0005-aggregate-writes-and-rebuilding.md));
 - tenant ownership validates tracked state only and reads nothing from the database;
@@ -189,8 +185,7 @@ What the transaction check cannot detect:
   EF refuses to begin a transaction while its wrapper is current, so only native code reaches
   this.
 
-Raw SQL, bulk writes, omitted staging and omitted guards remain outside every capability's
-contract. The connection-free rules are proven in `EntityFrameworkCore.Tests`; due intents,
-contributions and recurrence run one shared participation contract in their PostgreSQL suites;
-and the Messaging, Workflows and Auditing suites prove the transaction check against natively
-committed, rolled-back and disposed Npgsql transactions.
+Raw SQL, bulk writes, omitted staging and omitted guards remain outside every capability's contract.
+The connection-free rules are proven in `EntityFrameworkCore.Tests`, and the Workflows and Auditing
+suites prove the transaction check against natively committed, rolled-back and disposed Npgsql
+transactions.

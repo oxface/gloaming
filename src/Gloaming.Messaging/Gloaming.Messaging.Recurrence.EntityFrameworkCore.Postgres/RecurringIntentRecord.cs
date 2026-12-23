@@ -2,48 +2,22 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 
-/// <summary>Read-only persisted generation evidence. Consumer migrations and retention own its lifetime.</summary>
-public sealed class RecurringIntentRecord
+// The stored values of one generation. Definition is compared as exact text; Progress is the
+// planner's versioned cursor.
+internal sealed record RecurringIntentRecord(
+    string Definition,
+    string Progress,
+    RecurringIntentState State
+)
 {
-    private RecurringIntentRecord() { }
+    internal static RecurringIntentRecord From(RecurrenceDefinition definition) =>
+        new(
+            definition.Descriptor,
+            Write(new(1, definition.Next(definition.Anchor), null, null, null, null)),
+            RecurringIntentState.Active
+        );
 
-    /// <summary>Complete ordinal technical scope.</summary>
-    public string ScopeKey { get; private set; } = null!;
-
-    /// <summary>Consumer schedule identity.</summary>
-    public Guid ScheduleId { get; private set; }
-
-    /// <summary>Immutable generation identity.</summary>
-    public Guid GenerationId { get; private set; }
-
-    /// <summary>Versioned immutable evaluator/calendar descriptor; retained as exact text.</summary>
-    public string Definition { get; private set; } = null!;
-
-    /// <summary>Opaque versioned planner progress; applications must not edit it.</summary>
-    public string Progress { get; private set; } = null!;
-
-    /// <summary>Monotonic native concurrency token.</summary>
-    public long Revision { get; private set; }
-
-    /// <summary>Retained lifecycle state.</summary>
-    public RecurringIntentState State { get; private set; }
-
-    internal static RecurringIntentRecord Create(
-        RecurringIntentKey key,
-        RecurrenceDefinition definition
-    ) =>
-        new()
-        {
-            ScopeKey = key.ScopeKey,
-            ScheduleId = key.ScheduleId,
-            GenerationId = key.GenerationId,
-            Definition = definition.Descriptor,
-            Progress = JsonSerializer.Serialize(
-                new RecurrenceCursor(1, definition.Next(definition.Anchor), null, null, null, null)
-            ),
-            Revision = 1,
-            State = RecurringIntentState.Active,
-        };
+    internal static string Write(RecurrenceCursor cursor) => JsonSerializer.Serialize(cursor);
 
     // Every rebuild failure of the retained progress is InvalidDataException; the decoder's or
     // the instant check's own error stays available as the inner exception.
@@ -53,7 +27,7 @@ public sealed class RecurringIntentRecord
         try
         {
             cursor = JsonSerializer.Deserialize<RecurrenceCursor>(Progress);
-            if (cursor is null || cursor.Protocol != 1 || Revision < 1 || !Enum.IsDefined(State))
+            if (cursor?.Protocol != 1)
                 throw new InvalidDataException(
                     "Unsupported or invalid retained recurrence progress."
                 );
@@ -91,19 +65,6 @@ public sealed class RecurringIntentRecord
             throw new InvalidDataException("Inconsistent retained recurrence progress.");
 
         return cursor;
-    }
-
-    internal void Advance(RecurrenceCursor cursor, RecurringIntentState state)
-    {
-        Progress = JsonSerializer.Serialize(cursor);
-        State = state;
-        Revision = checked(Revision + 1);
-    }
-
-    internal void Stop(RecurringIntentState state)
-    {
-        State = state;
-        Revision = checked(Revision + 1);
     }
 }
 

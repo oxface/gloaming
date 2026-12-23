@@ -82,7 +82,7 @@ A due-time signal is an invitation to reconsider current business state, not aut
 complete a task. Generation/current-state checks remain necessary after cancellation or reassignment.
 Select [finite due intents](../src/Gloaming.Messaging/docs/due-intents.md) when a module
 needs retained occurrence identity, suppression and bounded outbox handoff. The module still
-owns its clock, source rules, transaction/save/commit and polling. This finite mechanism does
+owns its clock, source rules, transaction, commit and polling. This finite mechanism does
 not supply a calendar, human assignment or workflow deadline policy.
 
 Select the optional [recurrence package](../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)

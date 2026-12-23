@@ -1,12 +1,13 @@
 # Package compatibility
 
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
-application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
-`.EntityFrameworkCore.Postgres` packages also Npgsql's EF Core provider 11 (and with it Npgsql
-11), and `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
-with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring no driver: they
-use the caller's connection, so your project references the driver itself. They are proven with
-Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
+application selects: the `.EntityFrameworkCore` packages need EF Core 11,
+`Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
+Npgsql 11), `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
+and `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` only Npgsql 11 and Cronos, all
+three with no EF. The `.SqlServer` and `.Sqlite` packages of command receipts and
+Messaging bring no driver: they use the caller's connection, so your project references the driver
+itself. They are proven with Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 `Microsoft.Bcl.Cryptography` with a known advisory
 ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)), so also reference a
 version that the advisory lists as patched, until a newer driver brings one. The `.AspNetCore`
@@ -271,8 +272,8 @@ reading can miss:
    Gloaming-provided table, then add and review the migrations. Column renames and length bounds
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column. Tables created from published DDL text and mapped by no model, such as the
-   Messaging outbox and inbox, don't reach this check: compare the selected release's DDL with
-   the table your migration created.
+   Messaging outbox, inbox, due-intent, contribution and recurrence tables, don't reach this check:
+   compare the selected release's DDL with the table your migration created.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows; the
    [audit guard](../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md#errors-and-supported-contract)
@@ -319,8 +320,9 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
 Since 0.4.0, PostgreSQL outbox and inbox storage is the EF-free
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md)
 ([0050](adr/0050-messaging-storage-seam.md)). `Gloaming.Messaging.EntityFrameworkCore` is the
-thin EF adapter, and `Gloaming.Messaging.EntityFrameworkCore.Postgres` keeps only due intents and
-contribution sets. For each module that used the outbox or inbox:
+thin EF adapter, and `Gloaming.Messaging.EntityFrameworkCore.Postgres` is gone; due intents and
+contribution sets have [their own steps](#due-intents-and-contribution-sets-move-to-gloamingmessagingpostgres).
+For each module that used the outbox or inbox:
 
 1. Reference `Gloaming.Messaging.Postgres` and import its namespace. Name each table with a
    `StorageTable(schema, name)` and pass it to `AddPostgresOutbox`, `AddPostgresOutboxDeadLetters`,
@@ -342,49 +344,44 @@ contribution sets. For each module that used the outbox or inbox:
    Backlog now includes writes visible inside the caller's transaction. Use a separate
    ReadCommitted transaction with no pending writes for committed-only monitoring. Retention
    counts are provisional until the caller commits; rollback leaves the rows in place.
-4. Pass the module's outbox to `new PostgresDueIntents<TContext>(context, outbox)`,
-   `new PostgresContributionSets<TContext>(context, outbox)` and
-   `new PostgresRecurringIntents<TContext>(context, outbox)`, or register it before
-   `AddPostgresDueIntents`, `AddPostgresContributions` or `AddPostgresRecurrence`. They no
-   longer check that the EF model maps an outbox.
-5. Dead-letter reads are SQL on the caller's transaction: EF query filters no longer apply, and
+4. Dead-letter reads are SQL on the caller's transaction: EF query filters no longer apply, and
    PostgreSQL grants and row-level security still do. Restrict tenant rows with database
    policies instead of EF ownership filters.
-6. Catch `System.Data.DBConcurrencyException` instead of EF's `DbUpdateConcurrencyException` for
+5. Catch `System.Data.DBConcurrencyException` instead of EF's `DbUpdateConcurrencyException` for
    the intake race that observes no retained receipt three times.
-7. Commands set no `CommandTimeout`: they take the connection string's `Command Timeout` instead
+6. Commands set no `CommandTimeout`: they take the connection string's `Command Timeout` instead
    of the EF context's timeout. Table names longer than 63 UTF-8 bytes now fail at construction
    or registration.
-8. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors no longer
+7. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors no longer
    run for them. Open its connection with `EfMessaging.OpenDispatchConnectionAsync`, which runs
    EF's connection interceptors.
-9. A retained row whose envelope can no longer be rebuilt, because its stored values fail JSON
+8. A retained row whose envelope can no longer be rebuilt, because its stored values fail JSON
    decoding or the current `OutgoingMessage` or `IncomingMessage` rules, is dead-lettered with
    `materialization-failed` instead of blocking the worker, and never reaches the publisher,
    handler or failure policy
    ([outbox recovery](../src/Gloaming.Messaging/docs/outbox-recovery.md),
    [inbox recovery](../src/Gloaming.Messaging/docs/inbox-recovery.md)). Include that code in
    dead-letter monitoring and in any rule that a message class is never dead-lettered.
-10. The workers move from `Gloaming.Messaging.EntityFrameworkCore.Hosting` to
-    [`Gloaming.Messaging.Hosting`](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md),
-    and their two options records become `WorkerPollingOptions` with the same delays. Their type
-    parameter is no longer constrained to a context: each worker resolves a connection or
-    transaction source for its store, so register the EF adapter's source for each context. The
-    failure-policy and handler registrations move from `Gloaming.Messaging.EntityFrameworkCore` to
-    `Gloaming.Messaging` (namespace `Gloaming.Messaging`), so a module that registers handlers or
-    policies needs no Hosting reference; only the host that runs a worker takes one.
-    `AddInboxFailurePolicy` takes no subscription key, because a store has one inbox policy that
-    switches on `InboxFailure.SubscriptionKey`:
+9. The workers move from `Gloaming.Messaging.EntityFrameworkCore.Hosting` to
+   [`Gloaming.Messaging.Hosting`](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md),
+   and their two options records become `WorkerPollingOptions` with the same delays. Their type
+   parameter is no longer constrained to a context: each worker resolves a connection or
+   transaction source for its store, so register the EF adapter's source for each context. The
+   failure-policy and handler registrations move from `Gloaming.Messaging.EntityFrameworkCore` to
+   `Gloaming.Messaging` (namespace `Gloaming.Messaging`), so a module that registers handlers or
+   policies needs no Hosting reference; only the host that runs a worker takes one.
+   `AddInboxFailurePolicy` takes no subscription key, because a store has one inbox policy that
+   switches on `InboxFailure.SubscriptionKey`:
 
-    ```csharp
-    services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
-    services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
-    services.AddInboxFailurePolicy<OrdersDbContext, OrdersInboxFailurePolicy>();
-    var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
-    services.AddOutboxWorker<OrdersDbContext>(polling);
-    services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
-    ```
-11. A worker no longer faults on unconfirmed failure accounting or completion
+   ```csharp
+   services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
+   services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
+   services.AddInboxFailurePolicy<OrdersDbContext, OrdersInboxFailurePolicy>();
+   var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+   services.AddOutboxWorker<OrdersDbContext>(polling);
+   services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
+   ```
+10. A worker no longer faults on unconfirmed failure accounting or completion
     (`InboxFailureAccountingException`, `OutboxFailureAccountingException`,
     `OutboxCompletionException`), nor on a failed inbox commit after a recorded failure. It logs
     the exception, critical for the three, waits `FailureDelay` and polls again, so a lost
@@ -393,14 +390,64 @@ contribution sets. For each module that used the outbox or inbox:
     exit, and drop any restart step that only served to resume such a worker
     ([worker contract](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract)).
 
+### Due intents and contribution sets move to Gloaming.Messaging.Postgres
+
+Since 0.4.0 `Gloaming.Messaging.EntityFrameworkCore.Postgres` is gone. The contracts are
+`IDueIntents<TStore>` and `IContributionSets<TStore>` in `Gloaming.Messaging`, and the EF-free
+`Gloaming.Messaging.Postgres` implements them
+([0024](adr/0024-finite-due-intent-handoff.md), [0027](adr/0027-technical-contribution-completion.md)).
+Rows stored by an earlier version are not carried over: a due intent still pending or a set still open
+at the upgrade is lost, so finish or re-create that work. For each module that used them:
+
+1. Replace the package reference with `Gloaming.Messaging.Postgres`. The keys, definitions, values
+   and results are in the `Gloaming.Messaging` namespace. An EF project that got
+   `Npgsql.EntityFrameworkCore.PostgreSQL` through the old package references it directly.
+2. Remove `ConfigurePostgresDueIntents` and `ConfigurePostgresContributions` from the model, then
+   write a migration that drops the mapped tables and creates the new ones from
+   `PostgresMessagingSchema.CreateDueIntentTableSql` and `CreateContributionTablesSql`. The row
+   types `DueIntentRecord`, `ContributionSetRecord`, `ContributionRecord` and
+   `RecurringIntentRecord` are gone, so a LINQ query over them needs its own mapping or SQL.
+3. Replace the registrations. The due-intent registration names the outbox table, because release
+   writes to it directly:
+
+   ```csharp
+   services.AddPostgresOutbox<WorkDbContext>(outboxTable);
+   services.AddPostgresDueIntents<WorkDbContext>(dueIntentTable, outboxTable);
+   services.AddPostgresContributionSets<WorkDbContext>(setTable, contributionTable);
+   ```
+
+   A second registration for a store now throws. `AddPostgresContributionSets` and
+   `AddPostgresRecurrence` do not register due intents, so call `AddPostgresDueIntents` too.
+4. Pass the transaction to every call, and await staging and registration: `intents.Stage(…)`
+   becomes `await intents.StageAsync(transaction.GetDbTransaction(), …)`. Rows are written when the
+   call returns, not at `SaveChangesAsync`, so a transaction that commits without a save now keeps
+   them. When an operation throws, roll the transaction back. A reused key or message ID throws the
+   driver's exception from the call, not `DbUpdateException` from the save. Commands take the
+   connection string's `Command Timeout` instead of the EF context's timeout.
+5. `ReleaseAsync` returns the released message IDs. It no longer skips, logs or refuses an
+   unreadable or oversized occurrence: it copies the row, and the dispatcher dead-letters an
+   unreadable one as `materialization-failed`.
+6. Scope and contributor keys follow the Messaging
+   [key rule](../src/Gloaming.Messaging/Gloaming.Messaging/README.md#shared-storage-rules), and
+   instants must be whole microseconds. A `ContributionValue` name, which only had to be nonblank,
+   now has at most 256 UTF-16 code units, no NUL and no unpaired surrogate; its constructor throws
+   `ArgumentException` for any other.
+7. Recurrence writes on the caller's transaction too, and its stored generations are not carried
+   over. Remove `ConfigurePostgresRecurrence` from the model and create the table from
+   `PostgresRecurrenceSchema.CreateRecurringIntentTableSql`. Register
+   `AddPostgresRecurrence<TStore>(table)` beside `AddPostgresDueIntents`, or construct
+   `new PostgresRecurringIntents<TStore>(table, dueIntents)`. Pass the transaction to every call and
+   await registration: `Register(…)` becomes `await RegisterAsync(transaction, …)`. No
+   `SaveChangesAsync` is needed between the operation and the commit.
+
 ### Save capabilities run through the save coordinator
 
-Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are
-gone. Command receipts and the Messaging outbox and inbox no longer take part in a save: their
-stores insert on the caller's transaction ([0023](adr/0023-logical-command-receipts.md),
-[0050](adr/0050-messaging-storage-seam.md)). Every other save capability's guard runs only where
-the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For
-each context:
+Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are gone.
+Command receipts and the Messaging outbox, inbox, due intents, contribution sets and recurrence no
+longer take part in a save: their stores write on the caller's transaction
+([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)). Every
+other save capability's guard runs only where the consumer installs the
+[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For each context:
 
 1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox or
    receipt call; the save coordinator runs the remaining guards once their capability is
@@ -454,8 +501,8 @@ each context:
    swallowed the error, so continue with a fresh context. Any other failure in the save
    coordinator no longer faults the context: after a guard's rejection or a cancellation, the
    same context can save again once the cause is fixed, and a test can assert a second guard
-   failure on it. Capabilities that keep state still latch it after their own failure: due
-   intents, contributions, recurrence and workflows reject every later save in the lease with
+   failure on it. Capabilities that keep state still latch it after their own failure:
+   workflows reject every later save in the lease with
    `Dispose failed <capability> operation state before recovery.`, and event reactions ask for a
    fresh scope after any error.
 

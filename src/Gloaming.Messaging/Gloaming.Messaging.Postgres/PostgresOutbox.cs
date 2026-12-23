@@ -60,16 +60,7 @@ public sealed class PostgresOutbox<TStore> : IOutbox<TStore>
                     @correlation, @causation, @traceParent, @traceState, 0)
             """
         );
-        PostgresSql.Parameter(insert, "id", message.MessageId);
-        PostgresSql.Parameter(insert, "route", message.RouteKey);
-        PostgresSql.Parameter(insert, "name", message.MessageName);
-        PostgresSql.Parameter(insert, "schema", message.SchemaVersion);
-        PostgresSql.Parameter(insert, "payload", message.Payload.GetRawText());
-        PostgresSql.Parameter(insert, "tenant", message.TenantKey);
-        PostgresSql.Parameter(insert, "correlation", message.CorrelationId);
-        PostgresSql.Parameter(insert, "causation", message.CausationId);
-        PostgresSql.Parameter(insert, "traceParent", message.TraceParent);
-        PostgresSql.Parameter(insert, "traceState", message.TraceState);
+        PostgresSql.EnvelopeParameters(insert, message);
         await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 }
