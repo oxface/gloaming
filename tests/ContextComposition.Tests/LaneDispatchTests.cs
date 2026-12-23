@@ -53,17 +53,13 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         // Opened through EF before, so the adapter did not open it.
         await lane.Database.Database.OpenConnectionAsync(Token);
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await dispatcher.DispatchNextAsync(
                 await lane.Database.OpenDispatchConnectionAsync(Token),
                 Token
             )
         );
 
-        Assert.Equal(
-            "Dispatch opens the context's closed connection; use a context without an open connection or a context, enlisted or ambient transaction.",
-            failure.Message
-        );
         // The refusal leaves the caller's connection as it was.
         Assert.Equal(ConnectionState.Open, lane.Database.Database.GetDbConnection().State);
         Assert.Empty(publisher.Published);

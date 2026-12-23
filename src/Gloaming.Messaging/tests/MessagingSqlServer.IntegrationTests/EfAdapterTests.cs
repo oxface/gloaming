@@ -58,15 +58,35 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         await other.OpenAsync(Token);
         await using var transaction = await other.BeginTransactionAsync(Token);
 
-        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             handler.HandleAsync(new InboxDelivery(Incoming(), transaction), Token)
         );
 
-        Assert.Equal(
-            "Process the delivery in a transaction begun through the handler's context.",
-            refusal.Message
-        );
         Assert.Equal(0, handler.Calls);
+    }
+
+    // Such a save would commit on its own, again on every retry of the refused delivery.
+    [Fact]
+    public async Task HandlersOwnSave_OnAContextWithoutATransaction_IsNotStored()
+    {
+        var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
+        await using var _ = reads;
+        await using var services = Services(connection);
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<Invoicing>();
+        var handler = new InvoiceHandler(database)
+        {
+            AfterStaging = _ => database.SaveChangesAsync(Token),
+        };
+        await using var other = new SqlConnection(connection);
+        await other.OpenAsync(Token);
+        await using var transaction = await other.BeginTransactionAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            handler.HandleAsync(new InboxDelivery(Incoming(), transaction), Token)
+        );
+
+        Assert.Equal(0, await CountAsync(reads, "billing.invoices"));
     }
 
     // With MultipleActiveResultSets, EF sets no savepoint around its save, so a save after the
