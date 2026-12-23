@@ -17,7 +17,8 @@ and admission. Core references only the .NET shared framework and `Gloaming.Json
 OTel runtime is added.
 Malformed diagnostic parents cannot reject otherwise valid business work.
 Only trace context that native diagnostics can use and the database can store is retained;
-other values are omitted ([0034](0034-durable-json-admission.md)).
+other values are omitted
+([the retained form](../../src/Gloaming.Messaging/docs/observability.md#capture-and-schema)).
 
 Exclude diagnostic context from inbox duplicate comparison and keep the first committed
 intake's context. Include it in immutable outgoing-envelope validation. The retained columns

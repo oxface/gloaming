@@ -255,7 +255,10 @@ inbox with the same budget accepts it. Each number written with an exponent, how
 to 320 characters longer ([number expansion](../../Gloaming.Json/README.md#admission-rule)), so a
 receiver with the same budget can refuse such a payload after the producer committed. Give a
 receiving inbox fed by a PostgreSQL outbox a budget that allows for that expansion, or lower the
-producer's budget, and keep the transport's own record limit above both.
+producer's budget, and keep the transport's own record limit above both. In the worst case, an
+array of short exponents such as `1e324`, PostgreSQL renders a payload about 55 times as long, so a
+store budget above about 18 MiB can admit a row whose rendering passes PostgreSQL's 1 GB text limit
+and fails every read.
 
 Inbox intake, outbox enqueue, due-intent staging and contribution registration receive envelopes
 constructed, and so admitted, before any SQL runs, and contribution values are admitted when
