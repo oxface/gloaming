@@ -67,6 +67,22 @@ public sealed class RegistrationTests
         Assert.Equal(4, services.Count);
     }
 
+    // The processor would refuse the same key on every attempt.
+    [Fact]
+    public void SubscriptionKey_OutsideTheKeyRule_IsRejectedForAWorkerAndAHandler()
+    {
+        var polling = new WorkerPollingOptions(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        var services = new ServiceCollection();
+
+        Assert.Throws<ArgumentException>("subscriptionKey", () =>
+            services.AddInboxWorker<Billing>("billing ", polling)
+        );
+        Assert.Throws<ArgumentException>("subscriptionKey", () =>
+            services.AddInboxHandler<Billing, Handler>("billing ")
+        );
+        Assert.Empty(services);
+    }
+
     private sealed class Billing;
 
     private class Handler : IInboxHandler<Billing>

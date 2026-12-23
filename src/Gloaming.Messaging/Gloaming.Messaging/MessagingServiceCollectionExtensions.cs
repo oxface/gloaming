@@ -39,6 +39,8 @@ public static class MessagingServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="subscriptionKey">The subscription the handler processes.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><see cref="MessagingStorageRules.AdmitKey"/> refuses
+    /// <paramref name="subscriptionKey"/>.</exception>
     /// <exception cref="InvalidOperationException">A handler is already registered for this store and subscription.</exception>
     public static IServiceCollection AddInboxHandler<TStore, THandler>(
         this IServiceCollection services,
@@ -47,7 +49,7 @@ public static class MessagingServiceCollectionExtensions
         where THandler : class, IInboxHandler<TStore>
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
+        MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
 
         MessagingStorageRules.AdmitRegistration<IInboxHandler<TStore>>(services, subscriptionKey);
 
