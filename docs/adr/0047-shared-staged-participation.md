@@ -98,9 +98,8 @@ Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
 Other guards stay outside this API because nothing they accept crosses a caller's save as
 staged evidence:
 
-- the outbox, the inbox, due intents, contribution sets, recurrence and command receipts write their
-  rows with SQL on the caller's transaction at once, and workflows write their outgoing messages the
-  same way ([0050](0050-messaging-storage-seam.md));
+- the outbox, the inbox, due intents, contribution sets, recurrence, workflows and command receipts
+  write their rows with SQL on the caller's transaction at once ([0050](0050-messaging-storage-seam.md));
 - aggregate rebuilding saves its own repair inside the caller's transaction
   ([0005](0005-aggregate-writes-and-rebuilding.md));
 - tenant ownership validates tracked state only and reads nothing from the database;

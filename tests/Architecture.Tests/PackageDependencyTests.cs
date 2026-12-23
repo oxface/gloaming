@@ -118,10 +118,6 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Cronos", "Npgsql"]
         ),
-        ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: [EfRelational]
-        ),
         ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],
             packages: [EfRelational]
@@ -206,9 +202,6 @@ public sealed class PackageDependencyTests
         ["Gloaming.Messaging.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
         ),
-        ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Excludes(
-            packages: ["Gloaming.Messaging.Postgres"]
-        ),
         // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
         ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
             families: [ActorIdentity, Tenancy, Auditing]
@@ -252,7 +245,6 @@ public sealed class PackageDependencyTests
         "Gloaming.Messaging.RabbitMQ",
         "Gloaming.Messaging.Sqlite",
         "Gloaming.Messaging.SqlServer",
-        "Gloaming.Messaging.Workflows.EntityFrameworkCore",
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];
 
@@ -313,7 +305,7 @@ public sealed class PackageDependencyTests
         );
     }
 
-    // Types older than the rule. Both packages declare Gloaming.Messaging.Workflows.
+    // Types older than the rule.
     private static readonly HashSet<string> OlderNamespaceExceptions = new(StringComparer.Ordinal)
     {
         "Gloaming.Messaging.Workflows.IWorkflow`2",

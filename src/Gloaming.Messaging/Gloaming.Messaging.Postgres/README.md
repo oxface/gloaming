@@ -3,8 +3,8 @@
 PostgreSQL storage for the [Messaging roles](../Gloaming.Messaging/README.md#role-contracts)
 over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, locked processing steps, dead letters, retention, backlog diagnostics, due intents,
-contribution sets and the tables' DDL. The package references `Gloaming.Messaging` and Npgsql, and no EF, transport, hosting or
-business contract. Plain Npgsql, Dapper and EF callers use the same types.
+contribution sets, [workflows](#workflows) and the tables' DDL. The package references
+`Gloaming.Messaging` and Npgsql, and no EF, transport, hosting or business contract. Plain Npgsql, Dapper and EF callers use the same types.
 
 ```bash
 dotnet add package Gloaming.Messaging.Postgres
@@ -14,7 +14,8 @@ The shared contracts are in the guides: [outbox](../docs/outbox.md),
 [outbox recovery](../docs/outbox-recovery.md), [inbox](../docs/inbox.md),
 [inbox recovery](../docs/inbox-recovery.md), retention ([outbox](../docs/outbox-retention.md),
 [inbox](../docs/inbox-retention.md), [due intents](../docs/due-intents.md#retention)), [backlog](../docs/outbox-observability.md),
-[due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md) and
+[due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md),
+[workflows](../docs/workflows.md) and
 [observability](../docs/observability.md). This page covers PostgreSQL setup and what is
 specific to PostgreSQL. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
@@ -48,7 +49,7 @@ DDL of the optional [due-intent](../docs/due-intents.md) and
 index over pending occurrences in release order, another over released and cancelled ones for
 retention, and a unique message ID. Contributions reference
 their set. All four tables of a module belong in one database, because the operations write them in
-one transaction.
+one transaction. `CreateWorkflowTableSql(table)` returns the DDL of the [workflow](#workflows) table.
 
 The schema must exist before the table statements run. In an EF migration, call
 `migrationBuilder.EnsureSchema("billing")` first, then pass the generated table DDL as a string
@@ -92,6 +93,8 @@ name the same quoted identifiers.
 | `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresOutboxRetention.DeleteCompletedBatchAsync`, `PostgresInboxRetention.DeleteProcessedBatchAsync`, `PostgresDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -256,6 +259,7 @@ runs the same behaviour suite through a context.
 | `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maximumPayloadBytes, maximumExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
+| `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 The registrations resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state.
@@ -298,6 +302,29 @@ that marks the rows released and the `INSERT … SELECT` that copies their envel
 table. The payload stays JSONB throughout. Suppression, adding a contribution and timing out a set
 lock their rows with `FOR UPDATE` and wait for a holder; cancelling the token ends the wait. Staging
 and registration are plain inserts.
+
+## Workflows
+
+`PostgresWorkflow` stores [durable continuations](../docs/workflows.md) in the table that
+`CreateWorkflowTableSql(table)` describes: one row per workflow with the primary key
+`(workflow_type, id)`, both key texts under the `C` collation, and JSONB input, state and operations.
+`status` is 1 while the workflow waits for a reply, 2 when it is completed and 3 while it waits for
+input. The definition's workflow type is text of at most 256 characters, like the tenant key.
+
+A turn reads its row with `FOR UPDATE`, so a competing turn waits until the open one's transaction
+ends. A start inserts with `ON CONFLICT DO NOTHING` and waits the same way for a transaction that
+has inserted its ID; starts of different workflows never wait for each other. `lock_timeout`, the
+command timeout and the cancellation token bound the wait.
+
+The runtime login needs `SELECT` and `UPDATE` on the table for replies and signals, `INSERT` as well
+for starts, and `INSERT` on the outbox. A start needs `UPDATE` too, because every turn, a start
+included, begins with the locking read. Row-level security covers the workflow's SQL as it covers
+yours, and the `UPDATE` policy has to pass for the locking read as well: a reply or signal whose row
+it hides fails with "No workflow exists". An ID that a hidden row uses is refused with
+`InvalidOperationException`. The
+[row security tests](../tests/MessagingWorkflowPostgres.Tests/WorkflowBehaviour.RowSecurity.cs) run
+a start, a turn and a read with these grants under a tenant policy. A table created again starts
+without grants, policies and row security.
 
 ## Tenancy and row security
 

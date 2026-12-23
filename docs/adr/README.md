@@ -38,7 +38,7 @@ reuses it.
 | [0010 Durable inbox](0010-durable-inbox.md) | Committed intake before acknowledgement; one processing step in the caller's transaction under a held row lock; savepoint failure accounting, unreadable rows dead-lettered, receipt-generation-conditional retry. |
 | [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted-change participation; native provider configuration. |
 | [0012 Diagnostic context](0012-durable-diagnostic-context-and-native-telemetry.md) | Retained W3C context, attempt instrumentation in the Messaging dispatch and processing bases, native host telemetry subscriptions. |
-| [0014 Durable continuations](0014-bounded-durable-continuations.md) | Saved methods plus atomic request progress, in one optional EF package. |
+| [0014 Durable continuations](0014-bounded-durable-continuations.md) | Saved methods plus atomic request progress, stored with SQL on the caller's transaction. |
 | [0016 Local reactions](0016-local-domain-event-dispatch.md) | Composable capture, explicit source selection and bounded waves. |
 | [0021 Native RabbitMQ session and envelope mapping](0021-optional-rabbitmq-session-lifecycle.md) | Optional resource/setup/cleanup ownership; one mapping between envelopes and AMQP properties; consumer transport/restart policy. |
 | [0023 Logical command receipts](0023-logical-command-receipts.md) | Explicit full-key serialization and retained results on the caller's transaction, on PostgreSQL, SQL Server and SQLite; module-lifetime evidence. |

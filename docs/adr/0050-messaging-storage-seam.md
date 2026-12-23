@@ -237,8 +237,8 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   `DeadLetterPageRequest` admits a dead-letter page query and encodes its continuation, while
   each database package keeps the paging SQL; `MessagingStorageRules` admits dispatcher and
   processor options, which the bases and each registration apply, and retention batch sizes;
-- the continuation contracts `IWorkflow<TStart, TState>`, `WorkflowKey`,
-  `WorkflowSnapshot<TState>` and `WorkflowStatus`, which use only `IncomingMessage`.
+- the continuation contracts and definitions, which use only the envelopes, and the turn's rules in
+  the `Workflow<TStore, TStart, TState>` base ([0014](0014-bounded-durable-continuations.md)).
 
 Enqueue and intake write with SQL at once, so Gloaming stages no outbox or inbox row and has no
 enqueue registry, save validator or save capability for them. The library ships no EF entity
@@ -275,10 +275,8 @@ The storage packages reference no EF package, `Gloaming.Messaging` and Hosting n
 or driver, and no package depends on Dapper: a Dapper caller uses its own extension methods on
 the same connection. `tests/Architecture.Tests/PackageDependencyTests.cs` enforces these rules.
 
-Workflows takes the consumer's `IOutbox<TStore>` and calls it on the context's transaction;
-recurrence takes its `IDueIntents<TStore>` and calls it on the transaction its caller passes. Both
-track no row for them and depend on no storage package. Workflows stays provider-neutral EF, keeps
-its JSON column type parameter, and runs on all three databases.
+Workflows take the consumer's `IOutbox<TStore>` and recurrence its `IDueIntents<TStore>`; both call
+it on the transaction their caller passes. Each of the three storage packages stores workflows.
 
 The copies, measured at `1c5aa006` before the bases: the dispatcher and processor files hold
 669 non-blank lines on PostgreSQL, 690 on SQL Server and 660 on SQLite. Of these, 619 SQL
@@ -504,7 +502,7 @@ the key and content types apply it.
 ### Scope
 
 In scope: the provider-neutral EF packages, outbox, inbox, command receipts and
-Messaging.Workflows on all three databases, and the non-EF path on all three: the storage
+workflows on all three databases, and the non-EF path on all three: the storage
 packages reference no EF on any database, the shared suite runs its non-EF cases on all three,
 the PostgreSQL and SQLite package READMEs show a Dapper caller, and the SQL Server README shows
 the same path with plain SqlClient and names Dapper for the business write. Only the compiled
@@ -564,8 +562,8 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   durable.
 - The caller owns the inbox step's transaction, as the
   [design guide](../design.md#operation-and-transaction-ownership) and [0010](0010-durable-inbox.md)
-  state. Outbox, inbox, due-intent, contribution and recurrence rows, command receipts and the
-  outgoing rows of workflows are not staged participants of
+  state. Outbox, inbox, due-intent, contribution, recurrence and workflow rows and command
+  receipts are not staged participants of
   [0047](0047-shared-staged-participation.md); only audit is.
 - An EF consumer awaits `EnqueueAsync` on its context's transaction, registers the Hosting
   connection source, names the table identity in the database package's registration, and
@@ -606,9 +604,6 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   leaves 1205 to the caller's retry policy. The
   [SQL Server package](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql)
   lists these differences.
-- Workflows map input and state through a package-owned JSON text converter (only Npgsql maps
-  `JsonElement`), and the runner compares a loaded process's type and tenant ordinally, because
-  SQL Server's equality ignores case under its default collation and trailing spaces. Types that
-  differ only that way still share a primary key on SQL Server, and SQLite's single writer keeps
-  competing turns from reaching the concurrency check
-  ([package README](../../src/Gloaming.Messaging/Gloaming.Messaging.Workflows.EntityFrameworkCore/README.md#databases)).
+- Workflow types and tenants compare by exact spelling on every database, and a competing turn waits
+  for the open one. On SQL Server a start holds a key-range lock as intake does, so transactions
+  that each start several workflows can deadlock.
