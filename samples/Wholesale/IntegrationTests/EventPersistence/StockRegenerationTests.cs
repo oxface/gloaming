@@ -19,7 +19,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 // Composes: EventSourcing regeneration, Events serialization and Tenancy.
 // Protects: the stock-regeneration command's outcomes.
 public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private const string Owner = "regeneration-owner";
     private static readonly Guid Id = Guid.Parse("e5330000-0000-0000-0000-000000000001");

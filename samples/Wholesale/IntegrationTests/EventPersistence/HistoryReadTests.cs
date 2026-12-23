@@ -13,7 +13,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
 // Composes: EventSourcing history reads, Events serialization and history, and Tenancy.
 // Protects: Inventory as-of reads.
-public sealed class HistoryReadTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class HistoryReadTests(PostgreSqlFixture postgres)
 {
     private const string Alpha = "wholesale-alpha";
     private const string Beta = "wholesale-beta";

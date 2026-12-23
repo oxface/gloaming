@@ -12,7 +12,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 // Composes: ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator.
 // Protects: draft-order graph persistence.
 public sealed partial class OrderTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static Guid Id { get; } = Guid.Parse("d1100000-0000-0000-0000-000000000001");

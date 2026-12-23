@@ -15,7 +15,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 // Composes: EventReactions with the EntityFrameworkCore save coordinator and Tenancy.
 // Protects: required allowance reservation.
 public sealed partial class ReactionTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static Guid First => DomainEventComposition.FirstOrderId;

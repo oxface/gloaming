@@ -17,7 +17,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 
 // Composes: Messaging workflows, outbox and inbox with EventSourcing over local delivery.
 // Protects: stock reservation and compensation.
-public sealed class DeliveryTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class DeliveryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);

@@ -18,8 +18,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 // Composes: the Messaging outbox and RabbitMQ on the worker's restricted Sales login.
 // Protects: the routes the worker claims, its queue check and its login check.
 public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
-    : IClassFixture<PostgreSqlFixture>,
-        IClassFixture<RabbitMqFixture>
 {
     private static StartStockReservationOrder Request() =>
         ReservationTests.Request(Guid.NewGuid(), Guid.NewGuid());

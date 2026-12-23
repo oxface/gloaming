@@ -15,7 +15,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 // Composes: EventSourcing, Events and Tenancy.
 // Protects: Inventory stock commands and conflict classification.
 public sealed partial class AppendTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     private const string Alpha = "append-alpha";
     private const string Beta = "append-beta";

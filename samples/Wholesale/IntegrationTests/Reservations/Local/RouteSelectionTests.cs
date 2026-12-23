@@ -8,7 +8,6 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 // Composes: Messaging outbox route selection with the local Messaging workflow.
 // Protects: the Worker's local publisher claims reservation work, not an unselected route.
 public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
 {
     [Fact]
     public async Task LocalSalesPublisherLeavesUnselectedRouteUnclaimedWhileReservationProgresses()
