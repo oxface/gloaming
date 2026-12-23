@@ -18,6 +18,7 @@
     <Project Path="src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj" />
   </Folder>
   <Folder Name="/Libraries/Agents/Tests/">
+    <Project Path="src/Gloaming.Agents/tests/Agents.Tests/Agents.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
@@ -27,6 +28,7 @@
     <Project Path="src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
   </Folder>
   <Folder Name="/Libraries/Auditing/Tests/">
+    <Project Path="src/Gloaming.Auditing/tests/Auditing.Tests/Auditing.Tests.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
@@ -39,6 +41,7 @@
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/Tests/">
+    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj" />

@@ -182,9 +182,10 @@ immediate caller transactions, and on
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 with `READ_COMMITTED_SNAPSHOT` off and on. Each suite adds what only its store does: the
 PostgreSQL V1 lock vector, a cancelled waiter beside a holder that still commits, isolation and
-identifier rules, an EF caller and the key text rules every store shares; the SQL Server
+identifier rules and an EF caller; the SQL Server
 isolation and identifier rules and one lock for every spelling of a table; SQLite's identifier
 rule, a deterministic deferred contention case and its failure after a stale deferred read.
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) adds permission checks, row
-security, required reactions, workflow outbox composition and real process death. These proofs
+security, required reactions, workflow outbox composition and real process death. The key and
+result rules every store shares need [no database](tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj). These proofs
 do not certify custom table shapes or production capacity.
