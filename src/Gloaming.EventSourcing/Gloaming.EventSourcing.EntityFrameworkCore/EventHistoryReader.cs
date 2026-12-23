@@ -22,25 +22,17 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(streamType);
 
-        var streamModel = database.Model.FindEntityType(typeof(TStreamRecord))
-            ?? throw new InvalidOperationException("Map the stream record before reading history.");
-        var eventModel = database.Model.FindEntityType(typeof(TStoredEventRecord))
-            ?? throw new InvalidOperationException("Map the event record before reading history.");
-        var streamKey = streamModel.FindPrimaryKey()
-            ?? throw new InvalidOperationException("Map the complete stream primary key.");
-        streamForeignKey = eventModel
-            .GetForeignKeys()
-            .Single(foreignKey => foreignKey.PrincipalKey == streamKey);
-
-        foreach (var property in streamKey.Properties.Concat(streamForeignKey.Properties))
-        {
-            if (
-                property.PropertyInfo is null
-                || property.GetValueConverter() is not null
-                || property.GetProviderClrType() is not null
-            )
-                throw new InvalidOperationException("Use mapped unconverted stream/event keys.");
-        }
+        streamForeignKey = StreamModel.StreamForeignKey(
+            database.Model,
+            typeof(TStreamRecord),
+            typeof(TStoredEventRecord)
+        );
+        if (
+            !streamForeignKey
+                .PrincipalKey.Properties.Concat(streamForeignKey.Properties)
+                .All(StreamModel.IsUnconvertedMember)
+        )
+            throw new InvalidOperationException("Use mapped unconverted stream/event keys.");
 
         this.database = database;
         this.streamType = streamType;

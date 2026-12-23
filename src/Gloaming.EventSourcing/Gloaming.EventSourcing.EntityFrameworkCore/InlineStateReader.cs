@@ -26,6 +26,9 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         );
     }
 
+    // The validated relationship, for the writer of the same rows in the same context.
+    internal IForeignKey StreamForeignKey => streamForeignKey;
+
     /// <summary>Loads the mapped inline state for the captured stream and validates matching identity/version metadata; it does not repair stale state.</summary>
     public async Task<TInlineStateRecord> ReadAsync(
         TStreamRecord observedStream,

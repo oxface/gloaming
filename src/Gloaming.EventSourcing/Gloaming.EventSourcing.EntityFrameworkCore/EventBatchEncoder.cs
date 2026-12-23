@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
@@ -12,6 +13,10 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
     private readonly DbContext database;
     private readonly EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> mapping;
     private readonly TimeProvider clock;
+
+    // Resolved from the store's own context when the store binds it, never cached beyond that: a
+    // context's model is fixed, and another context or context type brings its own.
+    private readonly IForeignKey streamForeignKey;
     private readonly int maximumPayloadBytes;
 
     internal EventBatchEncoder(
@@ -24,13 +29,29 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         ArgumentNullException.ThrowIfNull(mapping);
         ArgumentNullException.ThrowIfNull(clock);
         ArgumentException.ThrowIfNullOrWhiteSpace(mapping.StreamType);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(mapping.StreamType.Length, 100);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            mapping.StreamType.Length,
+            EventSourcingStorageExtensions.MaxStreamTypeLength
+        );
         this.database = database;
         this.mapping = mapping;
         this.clock = clock;
+        streamForeignKey = StreamModel.StreamForeignKey(
+            database.Model,
+            typeof(TStreamRecord),
+            typeof(TStoredEventRecord)
+        );
         maximumPayloadBytes = EventSourcingStorageExtensions.PayloadBudget(
             database.Model.FindEntityType(typeof(TStoredEventRecord))
         );
+        var stream = database.Model.FindEntityType(typeof(TStreamRecord))!;
+        if (
+            !IsVersioningToken(stream, nameof(IEventStreamRecord.Version))
+            || !IsVersioningToken(stream, nameof(IEventStreamRecord.ConcurrencyStamp))
+        )
+            throw new InvalidOperationException(
+                "Map the native stream version and concurrency stamp tokens."
+            );
     }
 
     internal EncodedBatch<TStoredEventRecord> Encode(
@@ -39,52 +60,22 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         CancellationToken token
     )
     {
-        if (
-            aggregate.Id != streamRecord.Id
-            || streamRecord.StreamType != mapping.StreamType
-            || aggregate.ExpectedVersion != streamRecord.Version
-        )
-            throw new InvalidOperationException(
-                "The aggregate must match its observed stream identity, stream type and version."
-            );
-
+        // The store checked the observation's identity and that there are pending facts.
         var events = aggregate.PendingEvents.ToArray();
         long nextVersion = checked(streamRecord.Version + events.Length);
-        if (events.Length == 0 || aggregate.Version != nextVersion)
+        if (aggregate.Version != nextVersion)
             throw new InvalidOperationException(
                 "The aggregate version must include exactly its pending facts."
             );
 
-        DateTimeOffset recordedAt = clock.GetUtcNow();
-        if (recordedAt.Offset != TimeSpan.Zero)
-            throw new InvalidOperationException("The append clock must return UTC time.");
+        // A loaded header must be UTC, so a clock with another offset is converted here.
+        DateTimeOffset recordedAt = clock.GetUtcNow().ToUniversalTime();
         // A writer whose clock trails the stream's last append records that time instead, so
         // recorded times never decrease within a stream however the writers' clocks differ.
         if (streamRecord.Version > 0 && recordedAt < streamRecord.UpdatedAt)
             recordedAt = streamRecord.UpdatedAt;
 
-        // Resolve the actual mapped relationship, including any consumer-owned composite key.
-        var streamModel = database.Model.FindEntityType(typeof(TStreamRecord))!;
-        if (
-            streamModel.FindProperty(nameof(IEventStreamRecord.Version))
-                is not {
-                    IsConcurrencyToken: true,
-                    ValueGenerated: Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never
-                }
-            || streamModel.FindProperty(nameof(IEventStreamRecord.ConcurrencyStamp))
-                is not {
-                    IsConcurrencyToken: true,
-                    ValueGenerated: Microsoft.EntityFrameworkCore.Metadata.ValueGenerated.Never
-                }
-        )
-            throw new InvalidOperationException(
-                "Map the native stream version and concurrency stamp tokens."
-            );
-        var streamKey = streamModel.FindPrimaryKey()!;
-        var eventModel = database.Model.FindEntityType(typeof(TStoredEventRecord))!;
-        var streamForeignKey = eventModel
-            .GetForeignKeys()
-            .Single(key => key.PrincipalKey == streamKey);
+        var streamKey = streamForeignKey.PrincipalKey;
         object?[] keyValues = streamKey
             .Properties.Select(property => property.PropertyInfo!.GetValue(streamRecord))
             .ToArray();
@@ -125,7 +116,10 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
                 );
 
             ArgumentException.ThrowIfNullOrWhiteSpace(row.EventName);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(row.EventName.Length, 200);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(
+                row.EventName.Length,
+                EventSourcingStorageExtensions.MaxEventNameLength
+            );
             ArgumentOutOfRangeException.ThrowIfLessThan(row.SchemaVersion, 1);
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
                 throw new ArgumentException("Supply a nonnull JSON event payload.");
@@ -154,6 +148,10 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
 
         return new(rows.ToArray(), nextVersion, recordedAt);
     }
+
+    private static bool IsVersioningToken(IEntityType stream, string property) =>
+        stream.FindProperty(property)
+            is { IsConcurrencyToken: true, ValueGenerated: ValueGenerated.Never };
 }
 
 internal sealed record EncodedBatch<TStoredEventRecord>(
