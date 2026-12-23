@@ -7,7 +7,10 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder(
         "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42"
-    ).Build();
+    )
+        // The image's volume, which holds PGDATA. In memory, removing the container deletes no files.
+        .WithTmpfsMount("/var/lib/postgresql")
+        .Build();
 
     public async ValueTask InitializeAsync() => await _postgres.StartAsync();
 
