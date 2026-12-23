@@ -368,7 +368,10 @@ For each table selected with `WithRls` or `WithRlsPolicy`, `ApplyAsync` drops th
 `gloaming_tenant` and `gloaming_tenant_exempt` policies if they exist, enables and forces RLS, and
 creates the policies again from the model's policy column, setting, column type and
 [exempt roles](#tenantless-lanes). It quotes identifiers and creates one `FOR ALL TO PUBLIC`
-policy with both clauses. For a `text` or `character varying` column:
+policy with both clauses. `ApplyAsync`, `GenerateApplyScript` and `VerifyAsync` refuse a selected
+table's schema, name or policy column of more than 63 UTF-8 bytes, whatever the database's
+encoding, with an `ArgumentException` that names it, before they send any SQL. A UTF-8 database
+would truncate such a name silently. For a `text` or `character varying` column:
 
 ```sql
 USING ("partition" COLLATE "C" = NULLIF(current_setting('consumer.partition_key', true), ''))

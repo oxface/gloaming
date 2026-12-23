@@ -1,3 +1,4 @@
+using System.Text;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
@@ -299,6 +300,60 @@ public sealed class DeclarationTests
         );
     }
 
+    // 31 two-byte characters and one one-byte character: 63 UTF-8 bytes.
+    [Fact]
+    public void ModelNames_Of63Utf8Bytes_AreQuotedInThePolicyScript()
+    {
+        string schema = new('s', 63);
+        string table = new string('é', 31) + "a";
+        string column = new string('é', 31) + "b";
+        string role = new('r', 63);
+        using var context = new NamedPolicyContext(schema, table, column, role);
+
+        string script = TenantRowSecurityInventory.GenerateApplyScript(context);
+
+        Assert.Contains($"ON \"{schema}\".\"{table}\" ", script, StringComparison.Ordinal);
+        Assert.Contains($"(\"{column}\" ", script, StringComparison.Ordinal);
+        Assert.Contains($"TO \"{role}\"", script, StringComparison.Ordinal);
+    }
+
+    public static TheoryData<string, string, string> OverlongModelNames =>
+        new()
+        {
+            { new string('s', 64), "notes", "owner" },
+            { "app", new string('t', 64), "owner" },
+            { "app", "notes", new string('c', 64) },
+            // 32 characters, but 64 UTF-8 bytes.
+            { "app", new string('é', 32), "owner" },
+        };
+
+    [Theory]
+    [MemberData(nameof(OverlongModelNames))]
+    public async Task ModelName_Over63Utf8Bytes_IsRefusedBeforeConnecting(
+        string schema,
+        string table,
+        string column
+    )
+    {
+        using var context = new NamedPolicyContext(schema, table, column, "lane");
+        string tooLong = new[] { schema, table, column }.Single(name =>
+            Encoding.UTF8.GetByteCount(name) > 63
+        );
+
+        var refusal = Assert.Throws<ArgumentException>("context", () =>
+            TenantRowSecurityInventory.GenerateApplyScript(context)
+        );
+        // The consumer acts on the name: a model selects many tables.
+        Assert.Contains(tooLong, refusal.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<ArgumentException>("context", () =>
+            TenantRowSecurityInventory.VerifyAsync(
+                context,
+                "Host=127.0.0.1;Port=1;Database=unused",
+                TestContext.Current.CancellationToken
+            )
+        );
+    }
+
     private sealed class PolicyRow
     {
         public Guid Id { get; set; }
@@ -345,6 +400,25 @@ public sealed class DeclarationTests
         public Guid Owner { get; set; }
         public Guid? MaybeOwner { get; set; }
         public string Text { get; set; } = "";
+    }
+
+    // One policy-only selection with the names under test. Each instance builds its own model.
+    private sealed class NamedPolicyContext(string schema, string table, string column, string role)
+        : DbContext
+    {
+        protected override void OnConfiguring(DbContextOptionsBuilder options) =>
+            options
+                .UseNpgsql("Host=127.0.0.1;Port=1;Database=unused")
+                .EnableServiceProviderCaching(false);
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.HasRlsSetting("app.tenant_id");
+            var rows = modelBuilder.Entity<PolicyRow>();
+            rows.ToTable(table, schema);
+            rows.Property(row => row.Text).HasColumnName(column);
+            rows.WithRlsPolicy(nameof(PolicyRow.Text), [role]);
+        }
     }
 
     // Selects a table but declares no setting.

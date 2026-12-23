@@ -34,6 +34,8 @@ public static class TenantRowSecurityInventory
     /// statement locks its table exclusively until that transaction ends. The statements take the
     /// connection string's <c>Command Timeout</c>, not EF's command timeout. The tables, policy
     /// columns and exempt roles must exist.</para></summary>
+    /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
+    /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
     /// <exception cref="InvalidOperationException">The context's connection is not an Npgsql
@@ -85,6 +87,8 @@ public static class TenantRowSecurityInventory
     /// <param name="context">A context of the type that selects the tables. Only its model is
     /// used.</param>
     /// <returns>The statements for every selected table, or an empty string.</returns>
+    /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
+    /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
     /// setting with <see cref="TenantRowSecurityExtensions.HasRlsSetting"/>, or with a policy
     /// column or mapping that row security doesn't support.</exception>
@@ -94,9 +98,7 @@ public static class TenantRowSecurityInventory
 
         return string.Join(
             "\n",
-            TenantRowSecurityExtensions
-                .Targets(context.Model)
-                .Select(TenantRowSecurityExtensions.ApplySql)
+            NamedTargets(context).Select(TenantRowSecurityExtensions.ApplySql)
         );
     }
 
@@ -142,6 +144,8 @@ public static class TenantRowSecurityInventory
     /// of any custom collation used by a policy column.</para></summary>
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
+    /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
+    /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables, the login
     /// lacks <c>TEMPORARY</c>, or verification detects a deployment rule violation. Missing
     /// <c>TEMPORARY</c> names the database; each rule violation names the affected object and the
@@ -176,6 +180,8 @@ public static class TenantRowSecurityInventory
     /// <param name="cancellationToken">Cancels the open and the checks.</param>
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
+    /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
+    /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The context selects no tables, the login
     /// lacks <c>TEMPORARY</c>, or verification detects a deployment rule violation.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
@@ -257,11 +263,34 @@ public static class TenantRowSecurityInventory
         DbContext context
     )
     {
-        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        var targets = NamedTargets(context);
         if (targets.Count == 0)
             throw new InvalidOperationException(
                 $"{context.GetType().Name} selects no tables for tenant row security."
             );
+
+        return targets;
+    }
+
+    // The model's selected tables, whose names deployment and verification take to PostgreSQL.
+    private static IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> NamedTargets(
+        DbContext context
+    )
+    {
+        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        foreach (var target in targets)
+        {
+            string entity = target.Entity;
+            if (target.Schema is { } schema)
+                RlsCommands.Identifier(schema, $"schema of entity '{entity}'", nameof(context));
+
+            RlsCommands.Identifier(target.Table, $"table of entity '{entity}'", nameof(context));
+            RlsCommands.Identifier(
+                target.Column,
+                $"policy column of entity '{entity}'",
+                nameof(context)
+            );
+        }
 
         return targets;
     }

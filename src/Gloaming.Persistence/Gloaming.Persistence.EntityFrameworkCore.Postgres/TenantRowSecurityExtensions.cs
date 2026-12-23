@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text;
 using Gloaming.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -30,7 +31,8 @@ public static class TenantRowSecurityExtensions
         string Column,
         string Setting,
         TenantColumnType ColumnType,
-        IReadOnlyList<string> ExemptRoles
+        IReadOnlyList<string> ExemptRoles,
+        string Entity
     );
 
     /// <summary>Declares the context's one tenant setting, which every table selected with
@@ -159,7 +161,7 @@ public static class TenantRowSecurityExtensions
     {
         if (
             string.IsNullOrEmpty(role)
-            || role.Length > 63
+            || Encoding.UTF8.GetByteCount(role) > 63
             || !(char.IsAsciiLetterLower(role[0]) || role[0] == '_')
             || role.Any(character =>
                 !(
@@ -271,7 +273,9 @@ public static class TenantRowSecurityExtensions
                 entity.FindAnnotation(ExemptRolesAnnotation)?.Value as string[] ?? [],
                 ExemptRolesAnnotation
             );
-            targets.Add(new(schema, table, column, setting, columnType, exemptRoles));
+            targets.Add(
+                new(schema, table, column, setting, columnType, exemptRoles, entity.DisplayName())
+            );
         }
 
         return targets;
