@@ -331,7 +331,9 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 | `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
 | Any other | The original pre-commit failure, including integrity, scope creation or SQL errors. |
 
-Cancellation requested once commit has begun is not observed: the commit runs to its outcome.
+Cancellation requested once commit has begun is not observed: the commit runs to its outcome. The
+driver's own timeout bounds it, on PostgreSQL the connection string's `Command Timeout`, and the
+operation then throws `CommitNotConfirmedException`.
 Earlier cancellation surfaces as the provider reports it: on SQL Server, a save cancelled while it
 waits on a lock can throw SqlClient's DbUpdateException instead of OperationCanceledException.
 
