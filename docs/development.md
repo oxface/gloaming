@@ -121,7 +121,7 @@ directly for runner-level options.
 
 ~~~bash
 dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
-dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
+dotnet test --project samples/Wholesale/Tests/Wholesale.Tests.csproj --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed
 ~~~
 
 Use the [test map](../tests/README.md) to find family suites and their provider requirements.

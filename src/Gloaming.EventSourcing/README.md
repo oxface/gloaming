@@ -25,7 +25,7 @@ Library tests:
 - [EventSourcingPostgres.Tests](tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer, the committed feed and its recovery after a writer's or a turn's session dies)
 - [EventSourcingSqlite.Tests](tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj) (the event-store suite and the committed feed on SQLite) and [EventSourcingSqlServer.IntegrationTests](tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj) (the same event-store behaviour suite on SQLite and SQL Server 2022)
 
-PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj).
+PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/Tests/Wholesale.Tests.csproj); its [integration tests](../../samples/Wholesale/IntegrationTests/EventPersistence/StockRegenerationTests.cs) cover regeneration.
 The event-store behaviour suite in [TestSupport](tests/TestSupport/EventSourcing.TestSupport.csproj) runs on each database; its [storage tests](tests/TestSupport/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
 The committed feed's [shared behaviour suite](tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj) runs on PostgreSQL and SQLite over the test-owned [native feed consumers](tests/Fixtures/EventFeed/README.md).
 

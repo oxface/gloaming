@@ -1,8 +1,8 @@
 # Inventory event persistence scenarios
 
 These helpers set up Inventory stock positions for the
-[Wholesale integration tests](../../../IntegrationTests/README.md). Inventory stores stock as event streams with
-inline current state. See
+[Wholesale tests](../../../IntegrationTests/README.md). Inventory stores stock as event streams
+with inline current state. See
 [Gloaming.EventSourcing](../../../../../src/Gloaming.EventSourcing/README.md) and
 [Gloaming.Messaging](../../../../../src/Gloaming.Messaging/README.md) for the mechanisms.
 
