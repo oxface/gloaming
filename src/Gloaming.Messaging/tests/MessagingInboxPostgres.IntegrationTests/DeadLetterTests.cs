@@ -16,7 +16,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task InboxDeadLetterContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
+    public async Task InboxDeadLetterPageContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -248,7 +248,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDeadLetterContinuation_AfterItsRowsAreRedriven_ReturnsAnEmptyPageOnAFreshProvider()
+    public async Task InboxDeadLetterPageContinuation_AfterItsRowsAreRedriven_ReturnsAnEmptyPageOnAFreshProvider()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
