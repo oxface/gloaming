@@ -375,6 +375,33 @@ public sealed class DispatcherTests
         Assert.Equal(0, secondCalls);
     }
 
+    [Fact]
+    public async Task Dispatcher_AfterACancelledReaction_RejectsTheNextDispatch()
+    {
+        using var cancellation = new CancellationTokenSource();
+        int calls = 0;
+        var registry = new EventReactionRegistry<SalesModule>();
+        registry.Add<Submitted>(
+            new AsyncOnly(_ =>
+            {
+                calls++;
+                cancellation.Cancel();
+                return Task.FromCanceled(cancellation.Token);
+            })
+        );
+        var dispatcher = new EventReactionDispatcher<SalesModule>(registry, new());
+        dispatcher.Sink.Raise(new Submitted(1));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            dispatcher.DispatchAsync(Sources.None, cancellation.Token)
+        );
+
+        dispatcher.Sink.Raise(new Submitted(2));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            dispatcher.DispatchAsync(Sources.None, TestContext.Current.CancellationToken)
+        );
+        Assert.Equal(1, calls);
+    }
+
     private sealed class Handler<T>(Action<T> handle)
         : IEventReaction<T>,
             ISynchronousEventReaction<T>
