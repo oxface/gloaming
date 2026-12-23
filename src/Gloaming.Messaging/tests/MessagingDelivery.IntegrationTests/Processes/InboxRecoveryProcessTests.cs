@@ -80,6 +80,47 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
     }
 
+    [Fact]
+    public async Task Intake_RefusedByItsDatabase_ExitsWithOneAndLeavesTheDeliveryQueued()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var token = deadline.Token;
+        await using var topology = await WorkerTopology.CreateAsync(postgres, rabbit, token);
+        await topology.SetupAsync(token);
+        var (api, client) = await topology.StartApiAsync(token);
+        using (client)
+            await WorkerTopology.SubmitAsync(client, 3, token);
+
+        await api.StopAsync(token);
+        Guid message = await topology.MessageIdAsync(token);
+        await ExecuteAsync(
+            topology.Rendering,
+            "ALTER TABLE rendering.incoming_work ADD CONSTRAINT intake_unavailable CHECK (false) NOT VALID;",
+            token
+        );
+        var refused = await topology.StartWorkerAsync("receive", "proof-refused", token);
+        var dispatcher = await topology.StartWorkerAsync("dispatch", "proof-dispatch", token);
+
+        Assert.Equal(1, await refused.WaitForExitAsync(token));
+        // The broker stayed up, so the exit code comes from the worker's own fault.
+        Assert.DoesNotContain("Broker session lost", refused.Output, StringComparison.Ordinal);
+        await dispatcher.StopAsync(token);
+        await topology.AssertCountsAsync(0, 0, 0, token);
+
+        await ExecuteAsync(
+            topology.Rendering,
+            "ALTER TABLE rendering.incoming_work DROP CONSTRAINT intake_unavailable;",
+            token
+        );
+        var replacement = await topology.StartWorkerAsync("receive", "proof-replacement", token);
+        await replacement.WaitForOutputAsync(
+            $"Delivery {message} retained and acknowledged: Queued",
+            token
+        );
+        await replacement.StopAsync(token);
+        await topology.AssertCountsAsync(1, 0, 0, token);
+    }
+
     private static async Task RetainAsync(
         string connection,
         Guid messageId,
