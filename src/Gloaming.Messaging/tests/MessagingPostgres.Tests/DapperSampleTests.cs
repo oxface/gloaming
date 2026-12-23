@@ -11,7 +11,7 @@ public sealed class DapperSampleTests(PostgreSqlFixture postgres)
     : ServerStorageBehaviour<DapperModule>
 {
     [Fact]
-    public void TheSampleUsesDapperAndNoEntityFrameworkCore()
+    public void DapperSample_ByItsAssemblyReferences_UsesDapperAndNoEntityFrameworkCore()
     {
         string[] references = typeof(InvoiceIssuer)
             .Assembly.GetReferencedAssemblies()

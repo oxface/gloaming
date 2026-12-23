@@ -15,7 +15,7 @@ public sealed class NpgsqlStorageTests(PostgreSqlFixture postgres)
     public sealed class Billing;
 
     [Fact]
-    public void NeitherTheStorageNorThisConsumerReferencesEntityFrameworkCore()
+    public void PostgresStorageAndItsPlainConsumer_ByAssemblyReferences_UseNoEntityFrameworkCore()
     {
         static bool IsEf(System.Reflection.AssemblyName name) =>
             name.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);

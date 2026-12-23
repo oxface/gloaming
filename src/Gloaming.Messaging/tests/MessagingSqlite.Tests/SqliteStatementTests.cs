@@ -34,7 +34,7 @@ public sealed class SqliteStatementTests : IAsyncLifetime
     // hook, counts pending rows from the pending index and dead letters from the dead-letter
     // index; no step scans the table itself.
     [Fact]
-    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    public async Task BacklogRead_ByItsSqliteQueryPlan_UsesThePendingAndDeadLetterIndexesWithoutATableScan()
     {
         var session = await OpenAsync();
         var traced = new List<string>();
