@@ -14,7 +14,7 @@ public sealed class DeadLetterPageRequestTests
     ];
 
     [Fact]
-    public void AContinuationResumesAfterTheLastItemOfAFullPage()
+    public void PageContinuation_OfAFullPage_ResumesAfterTheLastReturnedItem()
     {
         var first = Admit(after: null);
         Assert.Equal(3, first.ReadLimit);
@@ -42,7 +42,7 @@ public sealed class DeadLetterPageRequestTests
     [InlineData("table")]
     [InlineData("lane")]
     [InlineData("code")]
-    public void AContinuationFromAnotherQueryIsRejected(string change)
+    public void PageContinuation_FromAnotherQuery_IsRejected(string change)
     {
         string continuation = Admit(after: null).Page(Rows).NextCursor!;
 
@@ -69,7 +69,7 @@ public sealed class DeadLetterPageRequestTests
     [InlineData("not base64!")]
     [InlineData("e30")]
     [InlineData("bnVsbA")]
-    public void AMalformedContinuationIsRejected(string continuation)
+    public void PageContinuation_Malformed_IsRejected(string continuation)
     {
         var rejection = Assert.Throws<ArgumentException>(() => Admit(continuation));
         Assert.Equal("after", rejection.ParamName);
@@ -77,7 +77,7 @@ public sealed class DeadLetterPageRequestTests
 
     // "bnVsbA" above is the JSON null; this is one character past the continuation bound.
     [Fact]
-    public void AnOverlongContinuationIsRejected() =>
+    public void PageContinuation_Of1025Characters_IsRejected() =>
         Assert.Equal(
             "after",
             Assert.Throws<ArgumentException>(() => Admit(new string('A', 1025))).ParamName
@@ -86,7 +86,7 @@ public sealed class DeadLetterPageRequestTests
     [Theory]
     [InlineData(0)]
     [InlineData(101)]
-    public void APageSizeOutsideOneThroughOneHundredIsRejected(int pageSize)
+    public void PageSize_BelowOneOrOverOneHundred_IsRejected(int pageSize)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             DeadLetterPageRequest.Admit(
@@ -105,7 +105,7 @@ public sealed class DeadLetterPageRequestTests
     [InlineData(
         "a-code-longer-than-one-hundred-and-twenty-eight-characters-a-code-longer-than-one-hundred-and-twenty-eight-characters-xxxxxxxxxxxx"
     )]
-    public void AnInvalidFailureCodeIsRejected(string code)
+    public void PageFailureCode_BlankOrTooLong_IsRejected(string code)
     {
         var rejection = Assert.Throws<ArgumentException>(() =>
             DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], 2, code, null)
@@ -114,7 +114,7 @@ public sealed class DeadLetterPageRequestTests
     }
 
     [Fact]
-    public void APositionIsEncodedInUtc()
+    public void DeadLetterPosition_WithANonUtcOffset_IsCarriedAsTheSameInstantInUtc()
     {
         var local = new Row(
             new DateTimeOffset(2026, 12, 17, 11, 0, 0, TimeSpan.FromHours(2)),

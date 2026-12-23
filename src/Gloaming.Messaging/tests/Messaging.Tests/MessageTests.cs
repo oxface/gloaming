@@ -9,7 +9,7 @@ public sealed class MessageTests
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
-    public void PayloadDepthMatchesDurableReadersEvenWithLargerProducerLimits(int depth)
+    public void PayloadDepth_AtTheLimitOrOneOver_IsAdmittedOnlyAtTheLimit(int depth)
     {
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
@@ -60,7 +60,7 @@ public sealed class MessageTests
     // The store that writes an envelope applies its size budget; construction applies none, so a
     // store configured above the default can accept the envelope.
     [Fact]
-    public void EveryEnvelopeConstructionLeavesTheSizeToTheStore()
+    public void Payload_OverTheDefaultBudget_IsAdmittedByEveryEnvelopeConstruction()
     {
         using var document = JsonDocument.Parse(
             $"[\"{new string('x', JsonAdmission.DefaultMaximumBytes)}\"]"
@@ -78,7 +78,7 @@ public sealed class MessageTests
     [InlineData("""{"x":1,"x":2}""")]
     [InlineData("""{"outer":[{"x":1,"x":2}]}""")]
     [InlineData("""{"x":1,"\u0078":2}""")]
-    public void RepeatedPropertyNamesFailEveryEnvelopeConstruction(string json)
+    public void RepeatedPropertyName_InAPayload_IsRejectedByEveryEnvelopeConstruction(string json)
     {
         using var document = JsonDocument.Parse(json);
         var element = document.RootElement;
@@ -97,7 +97,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void TypedExtensionDataThatRepeatsADeclaredPropertyFailsConstruction()
+    public void ExtensionData_RepeatingADeclaredProperty_IsRejected()
     {
         var repeated = new ExtendedItem
         {
@@ -122,7 +122,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void IncomingPayloadOutlivesTransportDocumentAndRetainsIndependentIdentityMetadata()
+    public void IncomingEnvelope_AfterTheTransportDocumentIsDisposed_KeepsPayloadAndMetadataForAReply()
     {
         IncomingMessage incoming;
         Guid id = Guid.NewGuid();
@@ -159,7 +159,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void IncomingEnvelopeAndOptionalCorrelationMetadataRejectInvalidValues()
+    public void IncomingEnvelopeAndOutgoingCausationId_WithAnInvalidValue_AreRejected()
     {
         var payload = JsonSerializer.SerializeToElement(new { value = 1 });
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -183,7 +183,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void TypedConstructionUsesConsumerJsonPolicyAndCapturesThePayloadBeforeLaterChanges()
+    public void TypedPayload_ChangedAfterConstruction_KeepsTheValueSerializedWithTheCallersOptions()
     {
         var payload = new List<WireItem> { new("first") };
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -209,7 +209,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void TypedConstructionRequiresExplicitJsonPolicyAndANonNullSerializedPayload()
+    public void TypedConstruction_WithoutJsonOptionsOrWithANullPayload_IsRejected()
     {
         Assert.Throws<ArgumentNullException>(() =>
             OutgoingMessage.FromPayload(Guid.NewGuid(), "d", "m", 1, new WireItem("x"), null!)
@@ -220,7 +220,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void RetainedPayloadOutlivesItsSourceAndPreservesConsumerMetadata()
+    public void OutgoingEnvelope_AfterTheSourceDocumentIsDisposed_KeepsPayloadAndMetadata()
     {
         Guid id = Guid.NewGuid();
         OutgoingMessage message;
@@ -243,7 +243,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void UndefinedOrNullPayloadCannotBecomeDurableWork()
+    public void OutgoingPayload_UndefinedOrNull_IsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
             new OutgoingMessage(Guid.NewGuid(), "d", "m", 1, default)
@@ -260,7 +260,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void InvalidIdentityOrSchemaFailsAtTheEnvelopeBoundary()
+    public void OutgoingEnvelope_WithAnInvalidIdSchemaRouteOrTenant_IsRejected()
     {
         var payload = JsonSerializer.SerializeToElement(new { value = 1 });
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -278,7 +278,7 @@ public sealed class MessageTests
     }
 
     [Fact]
-    public void DiagnosticMetadataIsExplicitOptionalAndIndependentOfBusinessValidation()
+    public void TraceContext_OnAnEnvelope_IsKeptOnlyIfTheCallerSuppliesAValidOne()
     {
         using var ambient = new System.Diagnostics.Activity("ambient").Start();
         var omitted = OutgoingMessage.FromPayload(

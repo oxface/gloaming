@@ -5,7 +5,7 @@ namespace Gloaming.Messaging.Tests;
 public sealed class StorageRulesTests
 {
     [Fact]
-    public void DispatchOptionsAreCheckedAndTheirRouteSelectionCopied()
+    public void DispatchOptions_OnAdmission_AreValidatedAndHaveTheirRouteKeysCopied()
     {
         List<string> routes = ["billing.invoiced"];
         var admitted = MessagingStorageRules.AdmitDispatchOptions(
@@ -35,7 +35,7 @@ public sealed class StorageRulesTests
     }
 
     [Fact]
-    public void ProcessingOptionsNeedANonnegativeRetryDelay()
+    public void RetryDelay_InProcessingOptions_IsAdmittedOnlyIfNotNegative()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             MessagingStorageRules.AdmitProcessingOptions(new(TimeSpan.FromTicks(-1)))
@@ -48,7 +48,10 @@ public sealed class StorageRulesTests
     [InlineData(1, true)]
     [InlineData(1000, true)]
     [InlineData(1001, false)]
-    public void RetentionBatchesHoldOneThroughOneThousandRows(int batchSize, bool admitted)
+    public void RetentionBatchSize_AtOrOutsideTheLimits_IsAdmittedOnlyFromOneThroughOneThousand(
+        int batchSize,
+        bool admitted
+    )
     {
         var failure = Record.Exception(() =>
             MessagingStorageRules.AdmitRetentionBatchSize(batchSize)

@@ -12,7 +12,7 @@ public sealed class ContributionContractTests
 
     // Stored sets are read back by these names, so renaming a public member must not change them.
     [Fact]
-    public void AStoredSetKeepsItsPropertyNames()
+    public void StoredContributionSet_FromADefinition_IsWrittenUnderTheFixedNames()
     {
         var completion = new OutgoingMessage(
             CompletionId,
@@ -42,7 +42,7 @@ public sealed class ContributionContractTests
     }
 
     [Fact]
-    public void ADefinitionRefusesContributorsCountsAndIdentitiesItCannotKeep()
+    public void ContributionSetDefinition_WithInvalidContributorsCountOrTimeout_IsRejected()
     {
         Assert.Equal("expected", Refused([], 1));
         Assert.Equal("expected", Refused(["ana", "ana"], 1));
@@ -93,7 +93,7 @@ public sealed class ContributionContractTests
     }
 
     [Fact]
-    public void ADefinitionAndAValueDoNotFollowTheirSources()
+    public void ContributionSetDefinitionAndValue_AfterTheirSourcesChange_KeepTheirOwnCopies()
     {
         string[] expected = ["ben", "ana"];
         var definition = new ContributionSetDefinition(expected, 1, Message(CompletionId), null);
@@ -111,7 +111,7 @@ public sealed class ContributionContractTests
     [InlineData("name", "a\0", 1, "1")]
     [InlineData("schemaVersion", "answer", 0, "1")]
     [InlineData("payload", "answer", 1, "null")]
-    public void AContributionRefusesWhatItCannotStore(
+    public void Contribution_WithAnInvalidNameVersionOrPayload_IsRejected(
         string parameter,
         string name,
         int version,

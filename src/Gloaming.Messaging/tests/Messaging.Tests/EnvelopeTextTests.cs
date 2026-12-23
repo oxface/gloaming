@@ -31,7 +31,7 @@ public sealed class EnvelopeTextTests
 
     [Theory]
     [MemberData(nameof(IdentityFields))]
-    public void EachIdentityFieldIsAdmittedByTheTextRuleAtConstruction(
+    public void EnvelopeTextField_OnConstruction_IsAdmittedOrRejectedByTheTextRuleUnderItsName(
         string envelope,
         string field
     )
@@ -124,7 +124,7 @@ public sealed class EnvelopeTextTests
 
     [Theory]
     [MemberData(nameof(UnusableTraceContext))]
-    public void UnusableTraceContextIsOmittedWithoutRejectingTheMessage(
+    public void TraceParentOrState_Unusable_IsOmittedWithoutRejectingTheEnvelope(
         string parent,
         string? state,
         bool parentRetained
@@ -168,7 +168,7 @@ public sealed class EnvelopeTextTests
 
     [Theory]
     [MemberData(nameof(UsableTraceContext))]
-    public void UsableTraceContextIsRetainedUnchanged(string parent, string? state)
+    public void TraceContext_Usable_IsRetainedUnchanged(string parent, string? state)
     {
         var incoming = new IncomingMessage(
             Guid.NewGuid(),
@@ -198,7 +198,7 @@ public sealed class EnvelopeTextTests
     }
 
     [Fact]
-    public void StateWithoutAParentIsOmitted()
+    public void TraceState_WithoutAParent_IsOmitted()
     {
         var incoming = new IncomingMessage(
             Guid.NewGuid(),

@@ -39,7 +39,7 @@ public sealed class InstrumentationTests
         };
 
     [Fact]
-    public void HostsSubscribeToTheShippedSourceAndMeterNames()
+    public void InstrumentationNames_ForHostSubscription_AreGloamingMessaging()
     {
         Assert.Equal("Gloaming.Messaging", MessagingInstrumentation.ActivitySourceName);
         Assert.Equal("Gloaming.Messaging", MessagingInstrumentation.MeterName);
@@ -48,7 +48,9 @@ public sealed class InstrumentationTests
     [Theory]
     [InlineData("dispatch")]
     [InlineData("process")]
-    public void AnEnvelopeAttemptCarriesItsIdentityAndLinksItsRetainedContext(string operation)
+    public void EnvelopeAttempt_UnderACallerActivity_IsTaggedWithTheMessageIdsAndLinkedToTheRetainedTrace(
+        string operation
+    )
     {
         using var probe = new MessagingTelemetryProbe();
         using var parent = new Activity("caller").Start();
@@ -84,7 +86,9 @@ public sealed class InstrumentationTests
     [Theory]
     [InlineData("dispatch")]
     [InlineData("process")]
-    public void AnIdentityOnlyAttemptHasNoRetainedMetadataOrLink(string operation)
+    public void Attempt_WithOnlyAMessageId_HasNoCorrelationTagCausationTagOrTraceLink(
+        string operation
+    )
     {
         using var probe = new MessagingTelemetryProbe();
 
@@ -100,7 +104,7 @@ public sealed class InstrumentationTests
 
     [Theory]
     [MemberData(nameof(Outcomes))]
-    public void EachOutcomeSetsTheResultStatusAndMetrics(
+    public void Attempt_WithOrWithoutAnOutcome_RecordsTheMatchingResultAndStatusOnSpanAndMetrics(
         string operation,
         string action,
         string result,
@@ -160,7 +164,10 @@ public sealed class InstrumentationTests
     [InlineData("process", (int)MessagingCompletion.ClaimLost)]
     [InlineData("dispatch", 0)]
     [InlineData("process", 4)]
-    public void ACompletionOutsideTheOperationIsRejected(string operation, int completion)
+    public void Completion_NotValidForTheOperation_IsRejectedAndTheAttemptEndsAsFailed(
+        string operation,
+        int completion
+    )
     {
         using var probe = new MessagingTelemetryProbe();
 
@@ -178,7 +185,7 @@ public sealed class InstrumentationTests
     }
 
     [Fact]
-    public void DisposalRecordsOnceAndEndsTheAttempt()
+    public void Attempt_DisposedTwice_IsRecordedOnceAndRejectsLaterOutcomesAsDisposed()
     {
         using var probe = new MessagingTelemetryProbe();
         var attempt = MessagingInstrumentation.StartProcess(Id);
@@ -197,7 +204,7 @@ public sealed class InstrumentationTests
     }
 
     [Fact]
-    public void MetricsAreRecordedWhenNoListenerSamplesTheSpan()
+    public void Metrics_WhenNoListenerSamplesTheSpan_AreStillRecorded()
     {
         using var probe = new MessagingTelemetryProbe(ActivitySamplingResult.None);
 
@@ -213,7 +220,7 @@ public sealed class InstrumentationTests
     }
 
     [Fact]
-    public void NullArgumentsAreRejected()
+    public void AttemptArgument_WhenNull_IsRejected()
     {
         Assert.Throws<ArgumentNullException>("message", () =>
             MessagingInstrumentation.StartDispatch(null!)

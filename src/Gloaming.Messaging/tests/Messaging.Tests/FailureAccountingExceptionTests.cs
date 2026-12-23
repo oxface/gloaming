@@ -5,7 +5,7 @@ public sealed class FailureAccountingExceptionTests
     // The original failure is the inner exception; the accounting failure is a property, which
     // the native description would leave out of a log.
     [Fact]
-    public void BothFailuresAreKeptAndDescribed()
+    public void AccountingException_ForInboxOrOutbox_KeepsAndDescribesBothFailures()
     {
         var original = new IOException("original failure");
         var accounting = new TimeoutException("accounting failure");
