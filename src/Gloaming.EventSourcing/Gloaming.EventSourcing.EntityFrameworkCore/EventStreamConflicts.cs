@@ -17,9 +17,12 @@ public static class EventStreamConflicts
     /// inline-state rows. Reload in a fresh context and decide again after a true result.
     /// </summary>
     /// <remarks>
-    /// A failure that also names any other row, such as a unique violation in a table the save
-    /// shares with the append, returns false. Npgsql can report every row of a failed command
-    /// batch, so a lost race in a save that writes other rows also returns false.
+    /// A failure that also names any other row returns false. On PostgreSQL and SQLite that covers
+    /// a unique violation in a table the save shares with the append; on SQL Server EF can name an
+    /// event envelope instead, and with the database's rule the answer is then true. The package
+    /// README states this limit and its remedy under "Classifying a lost race". Npgsql can report
+    /// every row of a failed command batch, so a lost race in a save that writes other rows also
+    /// returns false.
     /// <para>
     /// This overload recognizes a unique violation by SQLSTATE 23505 in
     /// <see cref="DbException.SqlState"/>, which Npgsql reports. Microsoft.Data.SqlClient and
