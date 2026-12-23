@@ -44,7 +44,9 @@ public sealed class EfCallerTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TheMessageCommitsAndRollsBackWithTheSavedBusinessChange(bool commit)
+    public async Task BusinessChangeAndOutboxMessage_OnCommitOrRollback_FollowTheCallerTransaction(
+        bool commit
+    )
     {
         var outbox = new SqliteOutbox<InvoiceContext>(SqliteBilling.Outbox);
         await using (var scope = services.CreateAsyncScope())
@@ -74,7 +76,7 @@ public sealed class EfCallerTests : IAsyncLifetime
     // checks the delivery carries that transaction and saves its tracked change in it. A failed
     // handler's save is undone with the savepoint and the failure is recorded instead.
     [Fact]
-    public async Task AnEfInboxHandlerSavesInTheStepsTransactionOrLeavesNothingWhenItFails()
+    public async Task EfInboxHandlerSave_InAProcessingStep_IsKeptOnlyWhenTheHandlerSucceeds()
     {
         var incoming = new IncomingMessage(Guid.NewGuid(), "orders", "orders.placed", 1, Amount());
         await using (var scope = services.CreateAsyncScope())
