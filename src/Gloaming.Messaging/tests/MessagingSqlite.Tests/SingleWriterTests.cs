@@ -35,7 +35,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
     // delivery stays exclusive while the handler runs and every other writer waits. Without it the
     // competing write commits and the step's later write must upgrade a stale read.
     [Fact]
-    public async Task AProcessingStepBlocksEveryOtherWriterWhileItsHandlerRuns()
+    public async Task InboxStep_WhileItsHandlerRuns_BlocksAnotherWriter()
     {
         await ReceiveAsync(Incoming());
         var caller = await OpenAsync();
@@ -71,7 +71,9 @@ public sealed class SingleWriterTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ADeferredCallerThatReadBeforeAnotherCommitCannotEnqueue(bool concurrentCommit)
+    public async Task Enqueue_AfterAReadInADeferredTransaction_FailsOnlyIfAnotherCommitIntervened(
+        bool concurrentCommit
+    )
     {
         var caller = await OpenAsync(timeoutSeconds: 1);
         await using var transaction = caller.BeginTransaction(deferred: true);

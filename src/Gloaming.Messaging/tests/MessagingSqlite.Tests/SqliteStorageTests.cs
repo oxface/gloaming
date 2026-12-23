@@ -15,7 +15,7 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
     public sealed class Billing;
 
     [Fact]
-    public void NeitherTheStorageNorThisConsumerReferencesEntityFrameworkCore()
+    public void SqliteStorageAndItsPlainConsumer_ByAssemblyReferences_UseNoEntityFrameworkCore()
     {
         static bool IsEf(System.Reflection.AssemblyName name) =>
             name.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
