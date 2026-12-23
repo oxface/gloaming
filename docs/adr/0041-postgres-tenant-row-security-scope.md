@@ -110,8 +110,11 @@ written into migrations
 ([contract and costs](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
 
 The model already knows each policy column's type and exempt roles, so nothing is written by
-hand per table, and deployment needs no EF provider service replacement, migration or snapshot
-annotation, or provider-internal type.
+hand per table, and deployment needs no EF provider service replacement, migration operation or
+provider-internal type. Selecting a table does annotate the model, so EF writes the
+`Gloaming:PostgresTenantRls*` annotations into the context's snapshot; they deploy nothing. For a
+consumer that deploys with its own tooling, `GenerateApplyScript` returns the SQL that
+`ApplyAsync` executes.
 
 Rejected alternatives:
 
