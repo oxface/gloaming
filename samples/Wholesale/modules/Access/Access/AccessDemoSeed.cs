@@ -12,8 +12,6 @@ public static class AccessDemoSeed
             new Contracts.ExternalIdentity("https://identity.test", "shared-subject"),
             new Contracts.ExternalIdentity("https://other-identity.test", "shared-subject")
         );
-        ArgumentNullException.ThrowIfNull(identities.Alpha);
-        ArgumentNullException.ThrowIfNull(identities.Beta);
         database.AddRange(
             new UserRow { Id = "application-alpha" },
             new UserRow { Id = "application-beta" }

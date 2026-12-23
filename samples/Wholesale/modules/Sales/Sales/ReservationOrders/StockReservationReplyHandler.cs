@@ -34,12 +34,12 @@ internal sealed class StockReservationReplyHandler(
         await HandleAdmittedAsync(message, cancellationToken);
     }
 
+    // The caller has validated the message.
     internal async Task HandleAdmittedAsync(
         IncomingMessage message,
         CancellationToken cancellationToken
     )
     {
-        StockReservationReplyAdmission.Validate(message, organizations);
         if (
             tenantContext.Current.RequireTenant().Value != message.TenantKey
             || actorContext.Current.Actor
@@ -63,6 +63,7 @@ internal sealed class StockReservationReplyHandler(
 // the step's RLS transaction through the context.
 internal sealed class AdmittedStockReservationReplyHandler(
     SalesDbContext database,
+    AdmittedOrganizations organizations,
     StockReservationReplyHandler handler
 ) : EfInboxHandler<SalesDbContext>(database)
 {
@@ -70,5 +71,10 @@ internal sealed class AdmittedStockReservationReplyHandler(
         IncomingMessage message,
         DbTransaction transaction,
         CancellationToken cancellationToken
-    ) => handler.HandleAdmittedAsync(message, cancellationToken);
+    )
+    {
+        StockReservationReplyAdmission.Validate(message, organizations);
+
+        return handler.HandleAdmittedAsync(message, cancellationToken);
+    }
 }

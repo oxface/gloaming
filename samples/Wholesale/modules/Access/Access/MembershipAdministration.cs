@@ -56,9 +56,6 @@ internal sealed class MembershipAdministration(
         ArgumentOutOfRangeException.ThrowIfEqual(change.ExpectedRevision, long.MaxValue);
 
         var (organization, user) = RequireScope();
-        if (database.ChangeTracker.HasChanges())
-            throw new InvalidOperationException("Use a fresh Access operation for administration.");
-
         await using var transaction = await database.Database.BeginTransactionAsync(
             IsolationLevel.ReadCommitted,
             cancellationToken
@@ -112,10 +109,6 @@ internal sealed class MembershipAdministration(
                 if (membership.UserId == user)
                     return new MembershipChangeResult.SelfSuspensionNotAllowed();
             }
-
-            // Attach only this fresh read; caller state must not choose the original token.
-            if (database.Memberships.Local.Any(row => row.Id == membership.Id))
-                throw new InvalidOperationException("Use a fresh Access operation for the target.");
 
             database.Attach(membership);
             MembershipStatus previous = membership.Status;

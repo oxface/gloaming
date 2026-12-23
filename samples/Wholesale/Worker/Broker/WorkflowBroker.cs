@@ -14,7 +14,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using RabbitMQ.Client;
-using RabbitMQ.Client.Events;
 
 namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
@@ -211,13 +210,12 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         if (delivery is null)
             return false;
 
+        await using var scope = scopes.CreateAsyncScope();
         string? rejection;
         try
         {
-            token.ThrowIfCancellationRequested();
-
             rejection = await RetainAsync<TDatabase>(
-                scopes,
+                scope.ServiceProvider,
                 delivery,
                 producer,
                 subscription,
@@ -238,7 +236,6 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
         {
             // Do not switch to requeue if sending the terminal disposition itself fails.
             await NackAsync(channel, delivery.DeliveryTag, requeue: false);
-            await using var scope = scopes.CreateAsyncScope();
             if (scope.ServiceProvider.GetService<ILogger<WorkflowBroker>>() is { } logger)
                 DeliveryRejected(logger, route, rejection);
         }
@@ -247,7 +244,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     }
 
     private static async Task<string?> RetainAsync<TDatabase>(
-        IServiceScopeFactory scopes,
+        IServiceProvider services,
         BasicGetResult delivery,
         string producer,
         string subscription,
@@ -256,8 +253,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     )
         where TDatabase : DbContext
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var organizations = scope.ServiceProvider.GetRequiredService<AdmittedOrganizations>();
+        var organizations = services.GetRequiredService<AdmittedOrganizations>();
         IncomingMessage message;
         try
         {
@@ -274,9 +270,9 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
             return "invalid-envelope";
         }
 
-        var database = scope.ServiceProvider.GetRequiredService<TDatabase>();
+        var database = services.GetRequiredService<TDatabase>();
         await using var transaction = await database.Database.BeginTransactionAsync(token);
-        var inbox = scope.ServiceProvider.GetRequiredService<IInbox<TDatabase>>();
+        var inbox = services.GetRequiredService<IInbox<TDatabase>>();
         try
         {
             await inbox.ReceiveAsync(transaction.GetDbTransaction(), subscription, message, token);

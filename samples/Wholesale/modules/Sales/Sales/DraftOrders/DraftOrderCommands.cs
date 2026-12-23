@@ -143,11 +143,6 @@ internal sealed class DraftOrderCommands(
         if (row is null)
             return new DraftOrderChangeResult.NotFound();
 
-        if (database.Entry(row).State != EntityState.Unchanged)
-            throw new InvalidOperationException(
-                "Save or discard the current proposal before another mutation."
-            );
-
         if (row.Version != request.ExpectedVersion)
             return new DraftOrderChangeResult.Conflict();
 
@@ -242,9 +237,6 @@ internal sealed class DraftOrderCommands(
             : null;
         if (receipt?.Result is { } retained)
             return new DraftOrderChangeResult.Changed(retained);
-
-        if (database.Entry(row).State != EntityState.Unchanged)
-            throw new InvalidOperationException("Save the current proposal before submitting.");
 
         if (row.Version != request.ExpectedVersion)
             return new DraftOrderChangeResult.Conflict();
