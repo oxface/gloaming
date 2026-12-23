@@ -338,23 +338,7 @@ internal sealed class PostgresTenantInterceptor<TContext>(IServiceProvider provi
         return Task.CompletedTask;
     }
 
-    internal void ValidateSave(TContext context)
-    {
-        if (Setting(context) is null)
-            return;
-
-        if (
-            context
-                .GetService<IDbContextOptions>()
-                .FindExtension<CoreOptionsExtension>()
-                ?.Interceptors?.Any(interceptor => ReferenceEquals(interceptor, this)) != true
-        )
-            throw new InvalidOperationException(
-                "Install UseRls for this DbContext's scoped options."
-            );
-
-        Check(context);
-    }
+    internal void ValidateSave(TContext context) => Check(context);
 
     private static string? Setting(DbContext? context) =>
         context is TContext database

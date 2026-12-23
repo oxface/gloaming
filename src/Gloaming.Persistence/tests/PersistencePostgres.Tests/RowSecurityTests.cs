@@ -358,24 +358,32 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Without UseRls nothing sets the tenant, so the policies hide every row and refuse the insert.
+    // Without the registration UseRls itself fails.
     [Fact]
-    public async Task RlsSetup_WithoutUseRlsOrItsRegistration_IsRejectedOnSaveOrConfiguration()
+    public async Task RlsSetup_WithoutUseRlsOrItsRegistration_FailsClosed()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using (
             var operation = new Operation(proof.Runtime, ProofDatabase.Alpha, installRls: false)
         )
         {
+            var notes = operation.Database.Notes;
+            Assert.Equal(0, await notes.CountAsync(Token));
+            Assert.Equal(0, await notes.IgnoreQueryFilters().CountAsync(Token));
             await using var transaction = await operation.Database.Database.BeginTransactionAsync(
                 Token
             );
-            operation.Database.Add(
-                new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" }
-            );
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Assert.Equal(0, await notes.CountAsync(Token));
+            Assert.Equal(0, await notes.IgnoreQueryFilters().CountAsync(Token));
+            notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
+            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
                 operation.Database.SaveChangesAsync(Token)
             );
-            Assert.Contains("UseRls", failure.Message, StringComparison.Ordinal);
+            Assert.Equal(
+                PostgresErrorCodes.InsufficientPrivilege,
+                Assert.IsType<PostgresException>(failure.InnerException).SqlState
+            );
         }
 
         using var provider = new ServiceCollection().BuildServiceProvider();
