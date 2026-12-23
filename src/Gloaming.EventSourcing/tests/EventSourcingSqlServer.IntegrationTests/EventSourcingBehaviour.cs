@@ -9,7 +9,8 @@ namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 
 // MixedSaveUniqueViolationTests is not derived here. In a batch SQL Server's EF provider can report
 // another row than the one whose insert failed, so a unique violation in the consumer's own table, in a save
-// that appends events, is taken for a stream conflict.
+// that appends events, is taken for a stream conflict. SqlServerMixedSaveTests holds that limit and
+// its remedy.
 
 // READ_COMMITTED_SNAPSHOT on, the default on Azure SQL Database: reads see row versions.
 public sealed class SqlServerAppendTests(SqlServerFixture sqlServer)
@@ -17,9 +18,6 @@ public sealed class SqlServerAppendTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerStoreTests(SqlServerFixture sqlServer)
     : StoreTests(new SqlServerDatabase(sqlServer));
-
-public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
-    : MixedSaveTests(new SqlServerDatabase(sqlServer));
 
 public sealed class SqlServerVersionedReadRepairTests(SqlServerFixture sqlServer)
     : VersionedReadRepairTests(new SqlServerDatabase(sqlServer));
