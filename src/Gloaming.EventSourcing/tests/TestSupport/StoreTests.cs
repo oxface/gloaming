@@ -14,7 +14,7 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class StoreTests(TestDatabase provider)
 {
     [Fact]
-    public async Task CheckViolation_OnAStreamSave_IsNotAStreamConflict()
+    public async Task CheckViolation_OnAStreamSave_IsNotRecognizedAsALostRace()
     {
         var (connection, id) = await SeedAsync(provider);
         await ExecuteAsync(
