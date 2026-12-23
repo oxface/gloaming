@@ -192,5 +192,5 @@ What the transaction check cannot detect:
 Raw SQL, bulk writes, omitted staging and omitted guards remain outside every capability's
 contract. The connection-free rules are proven in `EntityFrameworkCore.Tests`; due intents,
 contributions and recurrence run one shared participation contract in their PostgreSQL suites;
-and the Messaging, Workflows, EventSourcing and Auditing suites prove the transaction check
-against natively committed, rolled-back and disposed Npgsql transactions.
+and the Messaging, Workflows and Auditing suites prove the transaction check against natively
+committed, rolled-back and disposed Npgsql transactions.

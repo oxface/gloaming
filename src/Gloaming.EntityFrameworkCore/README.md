@@ -316,10 +316,10 @@ outside the contract. The connection-free rules are proven in
 [`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
 PostgreSQL stored reads in the Messaging and Auditing capability suites.
 `StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Messaging (due intents, contributions
-and recurrence between them), Workflows, EventSourcing and Auditing suites prove the transaction
-check against natively committed, rolled-back and disposed Npgsql transactions. Due intents,
-contributions and recurrence share the `NativeReadCommitted` rule, so each of the three Messaging
-capabilities proves one ending.
+and recurrence between them), Workflows and Auditing suites prove the transaction check against
+natively committed, rolled-back and disposed Npgsql transactions. Due intents, contributions and
+recurrence share the `NativeReadCommitted` rule, so each of the three Messaging capabilities proves
+one ending.
 
 ## Boundaries
 
