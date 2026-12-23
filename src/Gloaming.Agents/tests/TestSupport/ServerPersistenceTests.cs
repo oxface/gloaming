@@ -3,6 +3,7 @@ using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -10,7 +11,9 @@ using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.TestSupport;
 
-public abstract partial class PersistenceTests
+// What only a database with concurrent writers can show: PostgreSQL's and SQL Server's suites
+// derive this class.
+public abstract class ServerPersistenceTests(TestDatabase provider) : PersistenceTests(provider)
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()
@@ -30,37 +33,6 @@ public abstract partial class PersistenceTests
             )
                 .CreateCheckpointAsync("session", JsonSerializer.SerializeToElement(text))
                 .AsTask();
-        if (provider.SingleWriter)
-        {
-            var (first, second) = await AppendOneAfterTheOtherAsync(
-                connection,
-                append,
-                sequence => new AgentCheckpoint
-                {
-                    PartitionKey = "demo",
-                    ConversationKey = "document",
-                    SessionId = "session",
-                    CheckpointId = "duplicate",
-                    Sequence = sequence,
-                    Payload = "{}",
-                }
-            );
-            await using var serialized = Open(connection);
-            Assert.Equal(
-                new[] { first.CheckpointId, second.CheckpointId },
-                (
-                    await new EfCheckpointStore<DemoContext>(
-                        serialized,
-                        serialized.Contexts,
-                        "demo",
-                        "document",
-                        cancellationToken: Token
-                    ).RetrieveIndexAsync("session")
-                ).Select(x => x.CheckpointId)
-            );
-            return;
-        }
-
         var winner = await CommitOneOfTwoAppendsAsync(connection, append);
 
         await using var fresh = Open(connection);
@@ -94,32 +66,6 @@ public abstract partial class PersistenceTests
                     DateTimeOffset.UtcNow,
                     token
                 );
-        if (provider.SingleWriter)
-        {
-            var (first, second) = await AppendOneAfterTheOtherAsync(
-                connection,
-                append,
-                sequence => new ConversationEntry
-                {
-                    PartitionKey = "demo",
-                    ConversationKey = "document",
-                    Id = Guid.NewGuid(),
-                    Sequence = sequence,
-                    Type = "message",
-                    SchemaVersion = 1,
-                    Payload = "{}",
-                }
-            );
-            await using var serialized = Open(connection);
-            Assert.Equal(
-                new[] { (first.Id, 1L), (second.Id, 2L) },
-                (
-                    await DemoProgram.Transcript(serialized).ReadAsync(cancellationToken: Token)
-                ).Select(x => (x.Id, x.Sequence))
-            );
-            return;
-        }
-
         var winner = await CommitOneOfTwoAppendsAsync(connection, append);
 
         await using var fresh = Open(connection);
@@ -129,6 +75,55 @@ public abstract partial class PersistenceTests
         Assert.Equal(winner.Id, retained.Id);
         Assert.Equal(1L, retained.Sequence);
     }
+
+    [Fact]
+    public async Task KeyColumns_InTheProviderSchema_CarryTheLimitWhereTheDatabaseDeclaresLength()
+    {
+        var connection = await DatabaseAsync();
+        await using var database = Open(connection);
+        string sql = Provider.TextColumnLengthsSql(
+            "documents",
+            ["agent_history", "agent_checkpoints", "conversation_entries"]
+        );
+        var columns = await database.Database.SqlQueryRaw<string>(sql).ToArrayAsync(Token);
+        string[] bounded =
+        [
+            "agent_checkpoints.CheckpointId=200",
+            "agent_checkpoints.ConversationKey=200",
+            "agent_checkpoints.ParentId=200",
+            "agent_checkpoints.PartitionKey=200",
+            "agent_checkpoints.Payload=",
+            "agent_checkpoints.SessionId=200",
+            "agent_history.AgentKey=200",
+            "agent_history.ConversationKey=200",
+            "agent_history.Id=200",
+            "agent_history.Messages=",
+            "agent_history.ParentId=200",
+            "agent_history.PartitionKey=200",
+            "agent_history.SessionKey=200",
+            "conversation_entries.ConversationKey=200",
+            "conversation_entries.PartitionKey=200",
+            "conversation_entries.Payload=",
+            "conversation_entries.Type=100",
+        ];
+
+        Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));
+    }
+
+    // The sample's lock fails once the second writer's bounded wait elapses.
+    protected override async Task AssertSecondWriterRefusedAsync(string connection)
+    {
+        await using var second = Open(connection);
+        await using var transaction = await second.Database.BeginTransactionAsync(Token);
+        await second.Database.ExecuteSqlRawAsync(Provider.LockWaitSql(100), Token);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
+            DemoProgram.LockAsync(second, Token)
+        );
+        AssertLockRefused(refused);
+    }
+
+    // How this database reports a lock wait that timed out.
+    protected abstract void AssertLockRefused(Exception refused);
 
     private async Task<TResult> CommitOneOfTwoAppendsAsync<TResult>(
         string connection,
@@ -164,7 +159,7 @@ public abstract partial class PersistenceTests
 
             var error = await Assert.ThrowsAsync<DbUpdateException>(() => loser);
             Assert.True(
-                provider.IsUniqueViolation(
+                Provider.IsUniqueViolation(
                     Assert.IsAssignableFrom<DbException>(error.InnerException)
                 ),
                 error.InnerException?.Message
@@ -180,38 +175,6 @@ public abstract partial class PersistenceTests
                 ConfigureAwaitOptions.SuppressThrowing
             );
         }
-    }
-
-    // A single-writer database holds its write lock from BEGIN, so a second writer cannot begin
-    // while the first is open: two unlocked appends cannot overlap, and the second reads the
-    // first's committed sequence. The unique sequence index still refuses a duplicate row.
-    private async Task<(TResult First, TResult Second)> AppendOneAfterTheOtherAsync<TResult>(
-        string connection,
-        Func<DemoContext, string, CancellationToken, Task<TResult>> append,
-        Func<long, object> duplicate
-    )
-    {
-        await using var first = Open(connection);
-        await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
-        await AssertCannotBeginAsync(connection);
-
-        var firstResult = await append(first, "first", Token);
-        await firstTransaction.CommitAsync(Token);
-        await using var second = Open(connection);
-        await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
-        var secondResult = await append(second, "second", Token);
-        await secondTransaction.CommitAsync(Token);
-
-        await using var writer = Open(connection);
-        writer.Add(duplicate(1));
-        var error = await Assert.ThrowsAsync<DbUpdateException>(() =>
-            writer.SaveChangesAsync(Token)
-        );
-        Assert.True(
-            provider.IsUniqueViolation(Assert.IsAssignableFrom<DbException>(error.InnerException)),
-            error.InnerException?.Message
-        );
-        return (firstResult, secondResult);
     }
 
     private sealed class AppendRendezvous : SaveChangesInterceptor

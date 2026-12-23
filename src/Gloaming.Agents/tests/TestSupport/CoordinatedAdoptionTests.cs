@@ -366,52 +366,6 @@ public abstract partial class PersistenceTests
         }
     }
 
-    [Fact]
-    public async Task KeyColumns_InTheProviderSchema_CarryTheLimitWhereTheDatabaseDeclaresLength()
-    {
-        var connection = await DatabaseAsync();
-        await using var database = Open(connection);
-        string sql = provider.TextColumnLengthsSql(
-            "documents",
-            ["agent_history", "agent_checkpoints", "conversation_entries"]
-        );
-        var columns = await database.Database.SqlQueryRaw<string>(sql).ToArrayAsync(Token);
-        string[] bounded =
-        [
-            "agent_checkpoints.CheckpointId=200",
-            "agent_checkpoints.ConversationKey=200",
-            "agent_checkpoints.ParentId=200",
-            "agent_checkpoints.PartitionKey=200",
-            "agent_checkpoints.Payload=",
-            "agent_checkpoints.SessionId=200",
-            "agent_history.AgentKey=200",
-            "agent_history.ConversationKey=200",
-            "agent_history.Id=200",
-            "agent_history.Messages=",
-            "agent_history.ParentId=200",
-            "agent_history.PartitionKey=200",
-            "agent_history.SessionKey=200",
-            "conversation_entries.ConversationKey=200",
-            "conversation_entries.PartitionKey=200",
-            "conversation_entries.Payload=",
-            "conversation_entries.Type=100",
-        ];
-
-        if (provider.DeclaresTextLength)
-            Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));
-        else
-            // SQLite declares every string column TEXT with no length, and also stores the
-            // entry's Guid and DateTimeOffset as TEXT: no key column is bounded by the schema,
-            // only by the stores' own key checks.
-            Assert.Equal(
-                bounded
-                    .Select(x => x[..(x.IndexOf('=', StringComparison.Ordinal) + 1)])
-                    .Concat(["conversation_entries.Id=", "conversation_entries.OccurredAt="])
-                    .Order(StringComparer.Ordinal),
-                columns.Order(StringComparer.Ordinal)
-            );
-    }
-
     private async Task<ServiceProvider> CoordinatedServicesAsync()
     {
         string connection = await provider.CreateDatabaseAsync(Token);

@@ -89,14 +89,6 @@ public abstract class TestDatabase
     public virtual string AllowInsertsSql(string schema, string table, string name) =>
         $"ALTER TABLE {Table(schema, table)} DROP CONSTRAINT {Quote(name)}";
 
-    // Whether EF's provider translates ORDER BY and range comparisons on DateTimeOffset; every
-    // provider translates equality.
-    public virtual bool TranslatesDateTimeOffsetOrdering => true;
-
-    // Whether one open transaction excludes every other writer from beginning one. EF's SQLite
-    // provider begins IMMEDIATE transactions, which take the database write lock at BEGIN.
-    public virtual bool SingleWriter => false;
-
     // Whether a read waits for another transaction's uncommitted write to the rows it reads
     // instead of reading their last committed version: SQL Server with READ_COMMITTED_SNAPSHOT
     // off, its default for a new database.
@@ -179,12 +171,6 @@ public abstract class TestDatabase
     // The isolation level a transaction begun at the requested level reports.
     public virtual IsolationLevel ReportedIsolation(IsolationLevel requested) => requested;
 
-    // A query whose single bool column "Value" reports whether the caller's transaction took the
-    // exclusive transaction-scoped application lock on key without waiting. A single-writer
-    // database has no application locks: its transaction already holds the write lock.
-    public virtual string TryTransactionLockSql(long key) =>
-        throw new NotSupportedException($"{Provider} has no transaction-scoped application lock.");
-
     // A statement that bounds how long the session's later lock waits last, in milliseconds,
     // before they fail. A single-writer database has no lock wait to bound.
     public virtual string LockWaitSql(int milliseconds) =>
@@ -194,7 +180,4 @@ public abstract class TestDatabase
     // "table.column=length", with an empty length when the column is unbounded.
     public virtual string TextColumnLengthsSql(string schema, IEnumerable<string> tables) =>
         throw new NotSupportedException($"{Provider} lists no column lengths.");
-
-    // Whether the schema records a declared maximum length for a bounded string column.
-    public virtual bool DeclaresTextLength => true;
 }

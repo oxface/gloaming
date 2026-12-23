@@ -44,41 +44,19 @@ public abstract class TransactionTests(TestDatabase provider)
                 && row.SubjectType == "document"
                 && row.SubjectKey == "document:9"
             );
-        Guid[] timeline;
-        if (provider.TranslatesDateTimeOffsetOrdering)
-            timeline = await item.OrderBy(row => row.OccurredAt)
-                .ThenBy(row => row.Id)
-                .Select(row => row.Id)
-                .ToArrayAsync(Token);
-        else
-        {
-            // EF's SQLite provider stores the occurrence time as text: it translates equality
-            // but neither a range comparison nor an ordering, so the reader orders in memory.
-            var occurredAt = (await item.FirstAsync(Token)).OccurredAt;
-            Assert.NotEmpty(
-                await item.Where(row => row.OccurredAt == occurredAt).ToArrayAsync(Token)
-            );
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                item.Where(row => row.OccurredAt > occurredAt).ToArrayAsync(Token)
-            );
-            await Assert.ThrowsAsync<NotSupportedException>(() =>
-                item.OrderBy(row => row.OccurredAt).ToArrayAsync(Token)
-            );
-            timeline =
-            [
-                .. (await item.ToArrayAsync(Token))
-                    .OrderBy(row => row.OccurredAt)
-                    .ThenBy(row => row.Id)
-                    .Select(row => row.Id),
-            ];
-        }
-
-        Assert.Equal([earlier, later], timeline);
+        Assert.Equal([earlier, later], await ReadTimelineAsync(item));
         var global = await read.Set<AuditRecord>()
             .SingleAsync(row => row.SubjectKey == null, Token);
         Assert.Equal(ActorKind.System, global.ActorKind);
         Assert.Null(global.SubjectKey);
     }
+
+    // One item's entry IDs in timeline order, ordered by the database.
+    protected virtual Task<Guid[]> ReadTimelineAsync(IQueryable<AuditRecord> item) =>
+        item.OrderBy(row => row.OccurredAt)
+            .ThenBy(row => row.Id)
+            .Select(row => row.Id)
+            .ToArrayAsync(Token);
 
     [Theory]
     [InlineData("commit")]

@@ -109,12 +109,11 @@ process, browser or package case only when that boundary can fail in its own way
 
 A guarantee that holds on several databases has one shared test body, which each database's suite
 runs. Copies in each suite drift apart. The shared body never asks which database it runs on,
-because a body that branches proves a different contract on each one; asking for an ability, such
-as `provider.SingleWriter`, is the same question. Where databases differ, the harness supplies a
-value or a step that every run uses, or the case belongs to that database's own suite.
+because a body that branches proves a different contract on each one; asking for an ability is
+the same question. Where databases differ, the harness supplies a value or a step that every run
+uses, or the case belongs to that database's own suite.
 
-The agent and auditing shared bodies still branch in a few places, and some guarantees still have
-a copy per database.
+Some guarantees still have a copy per database.
 
 ### Assert the type and the state
 
