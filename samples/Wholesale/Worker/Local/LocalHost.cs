@@ -1,11 +1,7 @@
-using System.Text.Json;
-using Gloaming.ActorIdentity;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
-using Gloaming.Samples.Wholesale.Worker.Local;
 using Gloaming.Tenancy;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -13,28 +9,20 @@ namespace Gloaming.Samples.Wholesale.Worker.Local;
 
 internal static class LocalHost
 {
+    private const string OperatorActor = "sales.local-workflow-demo";
+    private const decimal DefaultQuantity = 2m;
+
     internal static async Task RunAsync(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
-        string role = builder.Configuration["role"] ?? "run";
-        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
-        var lease = TimeSpan.FromSeconds(builder.Configuration.GetValue("LeaseSeconds", 10));
-        string sales = Required("ConnectionStrings:Sales");
-        string inventory = Required("ConnectionStrings:Inventory");
+        var options = WorkerOptions.Bind(builder.Configuration);
+        var admitted = options.AdmitOrganizations();
+        string sales = options.ConnectionStrings.RequireSales();
+        string inventory = options.ConnectionStrings.RequireInventory();
         using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        if (role == "setup")
+        if (options.Role == WorkerModes.Setup)
         {
-            // Only finite setup holds the table owners' connections. It migrates with them and
-            // creates the restricted logins that every other local role runs on.
-            string salesSetup = Required("ConnectionStrings:SalesSetup");
-            string inventorySetup = Required("ConnectionStrings:InventorySetup");
-            builder.Services.AddSalesDatabase(salesSetup);
-            builder.Services.AddLocalReservationDemo(inventorySetup, admitted, lease);
-            using var setup = builder.Build();
-            await LocalWorkflowSetup.MigrateAsync(setup.Services, startup.Token);
-            await WorkerLogins.CreateSalesAsync(salesSetup, sales, startup.Token);
-            await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, startup.Token);
-            Console.WriteLine("Local workflow schemas and logins ready.");
+            await SetUpAsync(builder, options, admitted, startup.Token);
             return;
         }
 
@@ -42,86 +30,97 @@ internal static class LocalHost
         // business work. A missing login or missing tables fail here, after the operator roles
         // have admitted their Organization without a connection.
         HostCredentials.RequireOnly(builder.Configuration, "local workflow", "Sales", "Inventory");
-        string? organization =
-            role == "run"
-                ? null
-                : AdmittedOrganizationsConfiguration
-                    .SelectOrganization(builder.Configuration, admitted)
-                    .Value;
+        var work = ComposeRole(builder, options, admitted);
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
-        // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
-        // which every Sales transaction carries, so they also pass the HTTP policies.
-        if (role == "run")
-            builder.Services.AddSalesDatabase(sales);
-        else
-            builder.Services.AddSalesOperatorDatabase(sales);
-
-        builder.Services.AddLocalReservationDemo(inventory, admitted, lease);
-        if (role == "run")
-            builder.Services.AddLocalReservationWorkers();
+        if (work is null)
+            throw new InvalidOperationException(
+                $"Choose --role {WorkerModes.Setup}, {WorkerModes.Seed}, {WorkerModes.Start}, "
+                    + $"{WorkerModes.Read}, {WorkerModes.RetryCompensation} or {WorkerModes.Run}."
+            );
 
         using var host = builder.Build();
-        if (role == "run")
-        {
-            await host.RunAsync();
-            return;
-        }
-
-        if (role == "seed")
-        {
-            await LocalWorkflowSetup.SeedAsync(
-                host.Services,
-                Guid.Parse(Required("StockId")),
-                organization!,
-                startup.Token
-            );
-            return;
-        }
-
-        if (role is not ("start" or "read" or "retry-compensation"))
-            throw new InvalidOperationException(
-                "Choose --role setup, seed, start, read, retry-compensation or run."
-            );
-
-        await using var operation = host.Services.CreateAsyncScope();
-        operation
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId(organization!)));
-        operation
-            .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-            .Initialize(new ActorContext(Actor.System(new ActorId("sales.local-workflow-demo"))));
-        var orders = operation.ServiceProvider.GetRequiredService<IStockReservationOrders>();
-        Guid orderId = Guid.Parse(Required("OrderId"));
-        var result = role switch
-        {
-            "read" => await orders.ReadAsync(orderId, startup.Token),
-            "retry-compensation" => await orders.RetryCompensationAsync(
-                orderId,
-                Guid.Parse(Required("OperationId")),
-                startup.Token
-            ),
-            _ => await orders.StartAsync(
-                new(
-                    orderId,
-                    new(
-                        Guid.Parse(Required("FirstStockId")),
-                        builder.Configuration.GetValue("FirstVersion", 2L),
-                        builder.Configuration.GetValue("FirstQuantity", 2m)
-                    ),
-                    new(
-                        Guid.Parse(Required("SecondStockId")),
-                        builder.Configuration.GetValue("SecondVersion", 2L),
-                        builder.Configuration.GetValue("SecondQuantity", 2m)
-                    )
-                ),
-                startup.Token
-            ),
-        };
-        Console.WriteLine(JsonSerializer.Serialize(result));
-
-        string Required(string key) =>
-            builder.Configuration[key]
-            ?? throw new InvalidOperationException("Configure " + key + ".");
+        await work(host, startup.Token);
     }
+
+    // Only finite setup holds the table owners' connections. It migrates with them and creates
+    // the restricted logins that every other local role runs on.
+    private static async Task SetUpAsync(
+        HostApplicationBuilder builder,
+        WorkerOptions options,
+        AdmittedOrganizations admitted,
+        CancellationToken cancellationToken
+    )
+    {
+        var lease = Lease(options);
+        string sales = options.ConnectionStrings.RequireSales();
+        string inventory = options.ConnectionStrings.RequireInventory();
+        string salesSetup = options.ConnectionStrings.RequireSalesSetup();
+        string inventorySetup = options.ConnectionStrings.RequireInventorySetup();
+        builder.Services.AddSalesDatabase(salesSetup);
+        builder.Services.AddLocalReservationDemo(inventorySetup, admitted, lease);
+        using var setup = builder.Build();
+        await LocalWorkflowSetup.MigrateAsync(setup.Services, cancellationToken);
+        await WorkerLogins.CreateSalesAsync(salesSetup, sales, cancellationToken);
+        await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, cancellationToken);
+        Console.WriteLine("Local workflow schemas and logins ready.");
+    }
+
+    // Reads the selected role's values and registers its services, without a connection. A role
+    // this transport does not have gives no work and is refused after the login check.
+    private static Func<IHost, CancellationToken, Task>? ComposeRole(
+        HostApplicationBuilder builder,
+        WorkerOptions options,
+        AdmittedOrganizations admitted
+    )
+    {
+        var lease = Lease(options);
+        string sales = options.ConnectionStrings.RequireSales();
+        string inventory = options.ConnectionStrings.RequireInventory();
+        // The cross-Organization run role sets no tenant.
+        if (options.Role == WorkerModes.Run)
+        {
+            builder.Services.AddSalesDatabase(sales);
+            builder.Services.AddLocalReservationDemo(inventory, admitted, lease);
+            builder.Services.AddLocalReservationWorkers();
+            // The startup deadline bounds setup only, not the running host.
+            return (host, _) => host.RunAsync(CancellationToken.None);
+        }
+
+        // Operator roles serve one Organization, which every Sales transaction carries, so they
+        // also pass the HTTP policies.
+        string organization = options.SelectOrganization(admitted).Value;
+        builder.Services.AddSalesOperatorDatabase(sales);
+        builder.Services.AddLocalReservationDemo(inventory, admitted, lease);
+        if (options.Role == WorkerModes.Seed)
+        {
+            Guid stock = WorkerOptions.Require<Guid>(options.StockId, nameof(options.StockId));
+            return (host, token) =>
+                LocalWorkflowSetup.SeedAsync(host.Services, stock, organization, token);
+        }
+
+        var command = options.Role switch
+        {
+            WorkerModes.Start => ReservationOrderCommands.Start(options, DefaultQuantity),
+            WorkerModes.Read => ReservationOrderCommands.Read(options),
+            WorkerModes.RetryCompensation => ReservationOrderCommands.RetryCompensation(options),
+            _ => null,
+        };
+        if (command is null)
+            return null;
+
+        return (host, token) =>
+            ReservationOrderCommands.RunAsync(
+                host.Services,
+                new TenantId(organization),
+                OperatorActor,
+                command,
+                token
+            );
+    }
+
+    private static TimeSpan Lease(WorkerOptions options) =>
+        TimeSpan.FromSeconds(
+            WorkerOptions.Require<int>(options.LeaseSeconds, nameof(options.LeaseSeconds))
+        );
 }

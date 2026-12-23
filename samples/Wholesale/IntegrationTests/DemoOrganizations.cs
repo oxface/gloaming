@@ -14,8 +14,8 @@ internal static class DemoOrganizations
     /// <summary>Adds the same admitted set to a Worker child-process environment.</summary>
     internal static Dictionary<string, string> Admit(Dictionary<string, string> environment)
     {
-        environment[AdmittedOrganizationsConfiguration.Section + "__0"] = Alpha;
-        environment[AdmittedOrganizationsConfiguration.Section + "__1"] = Beta;
+        environment[nameof(WorkerOptions.AdmittedOrganizations) + "__0"] = Alpha;
+        environment[nameof(WorkerOptions.AdmittedOrganizations) + "__1"] = Beta;
         return environment;
     }
 }

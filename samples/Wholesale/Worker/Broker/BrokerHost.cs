@@ -3,15 +3,14 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.ServiceDefaults;
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
@@ -22,49 +21,20 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
 internal static class BrokerHost
 {
-    private static readonly string[] SalesRoutes =
-    [
-        "inventory.reserve-stock",
-        "inventory.release-reservation",
-    ];
+    private const string OperatorActor = "sales.workflow-demo";
+    private const decimal DefaultQuantity = 1m;
 
     internal static async Task RunAsync(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
-        string role = builder.Configuration["role"] ?? "run";
+        var options = WorkerOptions.Bind(builder.Configuration);
         using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
-        string sales = Required("ConnectionStrings:Sales");
-        string inventory = Required("ConnectionStrings:Inventory");
-        if (role == "setup")
+        var admitted = options.AdmitOrganizations();
+        string sales = options.ConnectionStrings.RequireSales();
+        string inventory = options.ConnectionStrings.RequireInventory();
+        if (options.Role == WorkerModes.Setup)
         {
-            // Of the workflow roles, only finite setup holds the table owners' connections. It
-            // migrates with them and creates the restricted logins the other workflow roles run on.
-            string salesSetup = Required("ConnectionStrings:SalesSetup");
-            string inventorySetup = Required("ConnectionStrings:InventorySetup");
-            builder.Services.AddSalesDatabase(salesSetup);
-            builder.Services.AddWorkflowDemo(inventorySetup, admitted);
-            await using var setupBroker = await WorkflowBroker.OpenAsync(
-                Required("ConnectionStrings:RabbitMq"),
-                builder.Configuration["QueuePrefix"] ?? "wf1",
-                startup.Token
-            );
-            builder.Services.AddSingleton(setupBroker);
-            using var setup = builder.Build();
-            await using (var scope = setup.Services.CreateAsyncScope())
-            {
-                await scope
-                    .ServiceProvider.GetRequiredService<SalesDbContext>()
-                    .Database.MigrateAsync(startup.Token);
-                await scope
-                    .ServiceProvider.GetRequiredService<InventoryDbContext>()
-                    .Database.MigrateAsync(startup.Token);
-            }
-
-            await setupBroker.SetupAsync(startup.Token);
-            await WorkerLogins.CreateSalesAsync(salesSetup, sales, startup.Token);
-            await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, startup.Token);
-            Console.WriteLine("Workflow schemas, queues and logins ready.");
+            await SetUpAsync(builder, options, admitted, startup.Token);
             return;
         }
 
@@ -78,127 +48,200 @@ internal static class BrokerHost
             "Inventory",
             "RabbitMq"
         );
-        bool operatorRole =
-            role is "seed" or "reserve-order" or "read-order" or "retry-compensation";
-        TenantId? organization = operatorRole
-            ? new TenantId(
-                AdmittedOrganizationsConfiguration
-                    .SelectOrganization(builder.Configuration, admitted)
-                    .Value
-            )
-            : null;
+        var work = ComposeRole(builder, options, admitted);
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
-        if (role == "inspect-sales-outbox")
-        {
-            await InspectSalesOutboxAsync(sales, startup.Token);
-            return;
-        }
-
-        // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
-        // which every Sales transaction carries, so they also pass the HTTP policies.
-        if (organization is null)
-            builder.Services.AddSalesDatabase(sales);
-        else
-            builder.Services.AddSalesOperatorDatabase(sales);
-
-        builder.Services.AddWorkflowDemo(inventory, admitted);
-
-        if (organization is { } selected)
-        {
-            using var operations = builder.Build();
-            await using var scope = operations.Services.CreateAsyncScope();
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.ForTenant(selected));
-            scope
-                .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-                .Initialize(new ActorContext(Actor.System(new ActorId("sales.workflow-demo"))));
-            if (role != "seed")
-            {
-                var orders = scope.ServiceProvider.GetRequiredService<IStockReservationOrders>();
-                Guid id = Guid.Parse(Required("OrderId"));
-                var order = role switch
-                {
-                    "read-order" => await orders.ReadAsync(id, startup.Token),
-                    "retry-compensation" => await orders.RetryCompensationAsync(
-                        id,
-                        Guid.Parse(Required("OperationId")),
-                        startup.Token
-                    ),
-                    _ => await orders.StartAsync(
-                        new(
-                            id,
-                            new(
-                                Guid.Parse(Required("FirstStockId")),
-                                builder.Configuration.GetValue("FirstVersion", 2L),
-                                builder.Configuration.GetValue("FirstQuantity", 1m)
-                            ),
-                            new(
-                                Guid.Parse(Required("SecondStockId")),
-                                builder.Configuration.GetValue("SecondVersion", 2L),
-                                builder.Configuration.GetValue("SecondQuantity", 1m)
-                            )
-                        ),
-                        startup.Token
-                    ),
-                };
-                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(order));
-            }
-            else
-            {
-                var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-                await using var transaction = await database.Database.BeginTransactionAsync(
-                    startup.Token
-                );
-                var commands = scope.ServiceProvider.GetRequiredService<IStockPositionCommands>();
-                Guid stock = Guid.Parse(Required("StockId"));
-                var opened = await commands.OpenAsync(
-                    new(stock, Guid.NewGuid(), Guid.NewGuid(), "EA"),
-                    startup.Token
-                );
-                if (opened is not StockPositionChangeResult.Changed)
-                    throw new InvalidOperationException("Seed needs a new stock identity.");
-
-                await database.SaveChangesAsync(startup.Token);
-                await transaction.CommitAsync(startup.Token);
-                await using var receiptScope = operations.Services.CreateAsyncScope();
-                receiptScope
-                    .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                    .Initialize(TenantContext.ForTenant(selected));
-                var receiptDatabase =
-                    receiptScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
-                await using var receipt = await receiptDatabase.Database.BeginTransactionAsync(
-                    startup.Token
-                );
-                var received = await receiptScope
-                    .ServiceProvider.GetRequiredService<IStockPositionCommands>()
-                    .ReceiveAsync(new(stock, 1, [new StockReceipt(5)]), startup.Token);
-                if (received is not StockPositionChangeResult.Changed)
-                    throw new InvalidOperationException("The seed receipt did not change stock.");
-
-                await receiptDatabase.SaveChangesAsync(startup.Token);
-                await receipt.CommitAsync(startup.Token);
-                Console.WriteLine("Stock seeded at version 2 with quantity 5.");
-            }
-
-            return;
-        }
-
-        if (role != "run")
+        if (work is null)
             throw new InvalidOperationException(
-                "Choose --role setup, seed, reserve-order, read-order, retry-compensation, inspect-sales-outbox or run."
+                $"Choose --role {WorkerModes.Setup}, {WorkerModes.Seed}, {WorkerModes.ReserveOrder}, "
+                    + $"{WorkerModes.ReadOrder}, {WorkerModes.RetryCompensation}, "
+                    + $"{WorkerModes.InspectSalesOutbox} or {WorkerModes.Run}."
             );
 
+        await work(startup.Token);
+    }
+
+    // Of the workflow roles, only finite setup holds the table owners' connections. It migrates
+    // with them and creates the restricted logins the other workflow roles run on.
+    private static async Task SetUpAsync(
+        HostApplicationBuilder builder,
+        WorkerOptions options,
+        AdmittedOrganizations admitted,
+        CancellationToken cancellationToken
+    )
+    {
+        string sales = options.ConnectionStrings.RequireSales();
+        string inventory = options.ConnectionStrings.RequireInventory();
+        string salesSetup = options.ConnectionStrings.RequireSalesSetup();
+        string inventorySetup = options.ConnectionStrings.RequireInventorySetup();
+        string rabbitMq = options.ConnectionStrings.RequireRabbitMq();
+        string queuePrefix = options.RequireQueuePrefix();
+        builder.Services.AddSalesDatabase(salesSetup);
+        builder.Services.AddWorkflowDemo(inventorySetup, admitted);
         await using var broker = await WorkflowBroker.OpenAsync(
-            Required("ConnectionStrings:RabbitMq"),
-            builder.Configuration["QueuePrefix"] ?? "wf1",
-            startup.Token
+            rabbitMq,
+            queuePrefix,
+            cancellationToken
         );
         builder.Services.AddSingleton(broker);
+        using var setup = builder.Build();
+        await using (var scope = setup.Services.CreateAsyncScope())
+        {
+            await scope
+                .ServiceProvider.GetRequiredService<SalesDbContext>()
+                .Database.MigrateAsync(cancellationToken);
+            await scope
+                .ServiceProvider.GetRequiredService<InventoryDbContext>()
+                .Database.MigrateAsync(cancellationToken);
+        }
+
+        await broker.SetupAsync(cancellationToken);
+        await WorkerLogins.CreateSalesAsync(salesSetup, sales, cancellationToken);
+        await WorkerLogins.CreateInventoryAsync(inventorySetup, inventory, cancellationToken);
+        Console.WriteLine("Workflow schemas, queues and logins ready.");
+    }
+
+    // Reads the selected role's values and registers its services, without a connection. A role
+    // this transport does not have gives no work and is refused after the login check.
+    private static Func<CancellationToken, Task>? ComposeRole(
+        HostApplicationBuilder builder,
+        WorkerOptions options,
+        AdmittedOrganizations admitted
+    )
+    {
+        TenantId organization;
+        switch (options.Role)
+        {
+            case WorkerModes.InspectSalesOutbox:
+                string sales = options.ConnectionStrings.RequireSales();
+                return token => InspectSalesOutboxAsync(sales, token);
+            case WorkerModes.Run:
+                string rabbitMq = options.ConnectionStrings.RequireRabbitMq();
+                string queuePrefix = options.RequireQueuePrefix();
+                // The cross-Organization run role sets no tenant.
+                builder.Services.AddSalesDatabase(options.ConnectionStrings.RequireSales());
+                builder.Services.AddWorkflowDemo(
+                    options.ConnectionStrings.RequireInventory(),
+                    admitted
+                );
+                return token => RunWorkersAsync(builder, rabbitMq, queuePrefix, token);
+            case WorkerModes.Seed:
+                organization = ComposeOperator(builder, options, admitted);
+                Guid stock = WorkerOptions.Require<Guid>(options.StockId, nameof(options.StockId));
+                return token => SeedAsync(builder, organization, stock, token);
+            case WorkerModes.ReserveOrder:
+                organization = ComposeOperator(builder, options, admitted);
+                return Operate(
+                    builder,
+                    organization,
+                    ReservationOrderCommands.Start(options, DefaultQuantity)
+                );
+            case WorkerModes.ReadOrder:
+                organization = ComposeOperator(builder, options, admitted);
+                return Operate(builder, organization, ReservationOrderCommands.Read(options));
+            case WorkerModes.RetryCompensation:
+                organization = ComposeOperator(builder, options, admitted);
+                return Operate(
+                    builder,
+                    organization,
+                    ReservationOrderCommands.RetryCompensation(options)
+                );
+            default:
+                return null;
+        }
+    }
+
+    // Operator roles serve one Organization, which every Sales transaction carries, so they also
+    // pass the HTTP policies.
+    private static TenantId ComposeOperator(
+        HostApplicationBuilder builder,
+        WorkerOptions options,
+        AdmittedOrganizations admitted
+    )
+    {
+        var organization = new TenantId(options.SelectOrganization(admitted).Value);
+        builder.Services.AddSalesOperatorDatabase(options.ConnectionStrings.RequireSales());
+        builder.Services.AddWorkflowDemo(options.ConnectionStrings.RequireInventory(), admitted);
+        return organization;
+    }
+
+    private static Func<CancellationToken, Task> Operate(
+        HostApplicationBuilder builder,
+        TenantId organization,
+        Func<IStockReservationOrders, CancellationToken, Task<StockReservationOrder?>> command
+    ) =>
+        async token =>
+        {
+            using var operations = builder.Build();
+            await ReservationOrderCommands.RunAsync(
+                operations.Services,
+                organization,
+                OperatorActor,
+                command,
+                token
+            );
+        };
+
+    private static async Task SeedAsync(
+        HostApplicationBuilder builder,
+        TenantId organization,
+        Guid stock,
+        CancellationToken cancellationToken
+    )
+    {
+        using var operations = builder.Build();
+        await using var scope = operations.Services.CreateAsyncScope();
+        scope
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.ForTenant(organization));
+        scope
+            .ServiceProvider.GetRequiredService<IActorContextInitializer>()
+            .Initialize(new ActorContext(Actor.System(new ActorId(OperatorActor))));
+        var database = scope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(
+            cancellationToken
+        );
+        var commands = scope.ServiceProvider.GetRequiredService<IStockPositionCommands>();
+        var opened = await commands.OpenAsync(
+            new(stock, Guid.NewGuid(), Guid.NewGuid(), "EA"),
+            cancellationToken
+        );
+        if (opened is not StockPositionChangeResult.Changed)
+            throw new InvalidOperationException("Seed needs a new stock identity.");
+
+        await database.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        await using var receiptScope = operations.Services.CreateAsyncScope();
+        receiptScope
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.ForTenant(organization));
+        var receiptDatabase = receiptScope.ServiceProvider.GetRequiredService<InventoryDbContext>();
+        await using var receipt = await receiptDatabase.Database.BeginTransactionAsync(
+            cancellationToken
+        );
+        var received = await receiptScope
+            .ServiceProvider.GetRequiredService<IStockPositionCommands>()
+            .ReceiveAsync(new(stock, 1, [new StockReceipt(5)]), cancellationToken);
+        if (received is not StockPositionChangeResult.Changed)
+            throw new InvalidOperationException("The seed receipt did not change stock.");
+
+        await receiptDatabase.SaveChangesAsync(cancellationToken);
+        await receipt.CommitAsync(cancellationToken);
+        Console.WriteLine("Stock seeded at version 2 with quantity 5.");
+    }
+
+    private static async Task RunWorkersAsync(
+        HostApplicationBuilder builder,
+        string rabbitMq,
+        string queuePrefix,
+        CancellationToken startup
+    )
+    {
+        await using var broker = await WorkflowBroker.OpenAsync(rabbitMq, queuePrefix, startup);
+        builder.Services.AddSingleton(broker);
         // Fail before hosting if explicit setup has not installed the queues. The login checks
-        // above already refused missing tables.
-        await broker.RequireQueuesAsync(startup.Token);
+        // already refused missing tables.
+        await broker.RequireQueuesAsync(startup);
         builder.AddServiceDefaults();
         builder
             .Services.AddOpenTelemetry()
@@ -208,51 +251,57 @@ internal static class BrokerHost
                     .AddSource("RabbitMQ.Client.Publisher", "RabbitMQ.Client.Subscriber")
             )
             .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
-        builder.Services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
+        AddMessagingWorkers(builder.Services);
+        using var host = builder.Build();
+        // The startup deadline bounds setup only, not the running host.
+        await host.RunAsync(CancellationToken.None);
+    }
+
+    private static void AddMessagingWorkers(IServiceCollection services)
+    {
+        var dispatch = new OutboxDispatchOptions(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1));
+        services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
-            SalesDispatchOptions()
+            dispatch with
+            {
+                RouteKeys = ReservationRoutes.SalesCommands,
+            }
         );
-        builder.Services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(
+        services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(
             InventoryDbContext.Outbox,
-            new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1))
+            dispatch
         );
-        builder.Services.AddScoped<
+        services.AddScoped<
             IOutboxConnectionSource<SalesDbContext>,
             EfOutboxConnectionSource<SalesDbContext>
         >();
-        builder.Services.AddScoped<
+        services.AddScoped<
             IOutboxConnectionSource<InventoryDbContext>,
             EfOutboxConnectionSource<InventoryDbContext>
         >();
-        builder.Services.AddScoped<
+        services.AddScoped<
             IInboxTransactionSource<SalesDbContext>,
             EfInboxTransactionSource<SalesDbContext>
         >();
-        builder.Services.AddScoped<
+        services.AddScoped<
             IInboxTransactionSource<InventoryDbContext>,
             EfInboxTransactionSource<InventoryDbContext>
         >();
-        builder.Services.AddOutboxWorker<SalesDbContext>(
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+        var polling = new WorkerPollingOptions(
+            TimeSpan.FromMilliseconds(100),
+            TimeSpan.FromSeconds(1)
         );
-        builder.Services.AddOutboxWorker<InventoryDbContext>(
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
-        );
-        builder.Services.AddInboxWorker<SalesDbContext>(
+        services.AddOutboxWorker<SalesDbContext>(polling);
+        services.AddOutboxWorker<InventoryDbContext>(polling);
+        services.AddInboxWorker<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            polling
         );
-        builder.Services.AddInboxWorker<InventoryDbContext>(
+        services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
+            polling
         );
-        builder.Services.AddHostedService<WorkflowIntakeWorker>();
-        using var host = builder.Build();
-        await host.RunAsync();
-
-        string Required(string key) =>
-            builder.Configuration[key]
-            ?? throw new InvalidOperationException("Configure " + key + ".");
+        services.AddHostedService<WorkflowIntakeWorker>();
     }
 
     // Prints one JSON line per route the run role publishes. It reads no payload and claims nothing.
@@ -264,7 +313,7 @@ internal static class BrokerHost
         await using var connection = new NpgsqlConnection(sales);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        foreach (string route in SalesRoutes)
+        foreach (string route in ReservationRoutes.SalesCommands)
         {
             var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
                 transaction,
@@ -279,7 +328,4 @@ internal static class BrokerHost
             );
         }
     }
-
-    private static OutboxDispatchOptions SalesDispatchOptions() =>
-        new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1)) { RouteKeys = SalesRoutes };
 }

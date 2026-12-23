@@ -20,15 +20,11 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 /// <summary>Native sample routing and acknowledgement. Owns separate channels for concurrent hosted roles.</summary>
 public sealed partial class WorkflowBroker : IAsyncDisposable
 {
-    internal const string ReserveStock = "inventory.reserve-stock";
-    internal const string ReleaseReservation = "inventory.release-reservation";
-    internal const string ReservationOutcomes = "inventory.reservation-outcomes";
-
     private static readonly string[] Routes =
     [
-        ReserveStock,
-        ReleaseReservation,
-        ReservationOutcomes,
+        ReservationRoutes.ReserveStock,
+        ReservationRoutes.ReleaseReservation,
+        ReservationRoutes.ReservationOutcomes,
     ];
     private readonly RabbitMqSession session;
     private readonly IChannel commands;
@@ -112,7 +108,8 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public async Task PublishCommandAsync(OutgoingMessage message, CancellationToken token)
     {
         if (
-            message.RouteKey is not (ReserveStock or ReleaseReservation)
+            message.RouteKey
+                is not (ReservationRoutes.ReserveStock or ReservationRoutes.ReleaseReservation)
             || message.MessageName != message.RouteKey
             || message.SchemaVersion != 1
         )
@@ -126,7 +123,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public async Task PublishReplyAsync(OutgoingMessage message, CancellationToken token)
     {
         if (
-            message.RouteKey != ReservationOutcomes
+            message.RouteKey != ReservationRoutes.ReservationOutcomes
             || message.MessageName
                 is not ("inventory.reservation-decided" or "inventory.reservation-released")
             || message.SchemaVersion != 1
@@ -165,7 +162,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     ) =>
         ReceiveAsync<InventoryDbContext>(
             scopes,
-            ReserveStock,
+            ReservationRoutes.ReserveStock,
             "sales",
             StockReservationAdmission.Subscription,
             StockReservationAdmission.Validate,
@@ -175,7 +172,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public Task<bool> ReceiveReleaseAsync(IServiceScopeFactory scopes, CancellationToken token) =>
         ReceiveAsync<InventoryDbContext>(
             scopes,
-            ReleaseReservation,
+            ReservationRoutes.ReleaseReservation,
             "sales",
             StockReservationAdmission.Subscription,
             StockReservationAdmission.Validate,
@@ -188,7 +185,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     ) =>
         ReceiveAsync<SalesDbContext>(
             scopes,
-            ReservationOutcomes,
+            ReservationRoutes.ReservationOutcomes,
             "inventory",
             StockReservationReplyAdmission.Subscription,
             StockReservationReplyAdmission.Validate,

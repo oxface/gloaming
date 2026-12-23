@@ -29,55 +29,12 @@ public static class StockRegeneration
     {
         ArgumentNullException.ThrowIfNull(output);
 
-        // Presentation deliberately excludes provider messages and payload/connection details.
-        AggregateRegenerationResult? result = null;
-        string outcome;
-        int exit;
-        string? reason;
-        try
-        {
-            result = await StockPositionMaintenance.RegenerateAsync(
-                scopes,
-                organizationKey,
-                id,
-                new AggregateRegenerationOptions
-                {
-                    MaxAttempts = 3,
-                    RetryDelay = TimeSpan.FromMilliseconds(100),
-                },
-                cancellationToken
-            );
-            (outcome, exit, reason) = result.Status switch
-            {
-                AggregateRegenerationStatus.Completed => (
-                    "completed",
-                    0,
-                    result.CleanupFailure?.GetType().Name
-                ),
-                AggregateRegenerationStatus.NotFound => ("not-found", 2, null),
-                AggregateRegenerationStatus.Conflict => ("failed", 1, "writer-conflict"),
-                _ => throw new InvalidDataException("Unknown regeneration outcome."),
-            };
-        }
-        catch (CommitNotConfirmedException failure)
-        {
-            (outcome, exit, reason) = (
-                "indeterminate",
-                4,
-                failure.InnerException is OperationCanceledException
-                    ? "cancellation"
-                    : failure.InnerException?.GetType().Name
-            );
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            (outcome, exit, reason) = ("cancelled", 130, "cancellation");
-        }
-        catch (Exception failure)
-        {
-            (outcome, exit, reason) = ("failed", 1, failure.GetType().Name);
-        }
-
+        var (result, outcome, exit, reason) = await RegenerateAsync(
+            scopes,
+            organizationKey,
+            id,
+            cancellationToken
+        );
         output.WriteLine(
             JsonSerializer.Serialize(
                 new
@@ -93,5 +50,63 @@ public static class StockRegeneration
         );
         output.Flush();
         return exit;
+    }
+
+    // The reported reason deliberately excludes provider messages and payload/connection details.
+    private static async Task<(
+        AggregateRegenerationResult? Result,
+        string Outcome,
+        int Exit,
+        string? Reason
+    )> RegenerateAsync(
+        IServiceScopeFactory scopes,
+        string organizationKey,
+        Guid id,
+        CancellationToken cancellationToken
+    )
+    {
+        AggregateRegenerationResult? result = null;
+        try
+        {
+            result = await StockPositionMaintenance.RegenerateAsync(
+                scopes,
+                organizationKey,
+                id,
+                new AggregateRegenerationOptions
+                {
+                    MaxAttempts = 3,
+                    RetryDelay = TimeSpan.FromMilliseconds(100),
+                },
+                cancellationToken
+            );
+            return result.Status switch
+            {
+                AggregateRegenerationStatus.Completed => (
+                    result,
+                    "completed",
+                    0,
+                    result.CleanupFailure?.GetType().Name
+                ),
+                AggregateRegenerationStatus.NotFound => (result, "not-found", 2, null),
+                AggregateRegenerationStatus.Conflict => (result, "failed", 1, "writer-conflict"),
+                _ => throw new InvalidDataException("Unknown regeneration outcome."),
+            };
+        }
+        catch (CommitNotConfirmedException failure)
+        {
+            string? cause =
+                failure.InnerException is OperationCanceledException
+                    ? "cancellation"
+                    : failure.InnerException?.GetType().Name;
+            return (result, "indeterminate", 4, cause);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return (result, "cancelled", 130, "cancellation");
+        }
+        catch (Exception failure)
+        {
+            return (result, "failed", 1, failure.GetType().Name);
+        }
     }
 }

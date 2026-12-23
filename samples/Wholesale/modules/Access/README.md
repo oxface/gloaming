@@ -46,7 +46,7 @@ refuse any other Organization on those paths. The set grants no membership: huma
 still pass membership admission.
 
 The Worker binds the set from the `AdmittedOrganizations` configuration array through
-[`AdmittedOrganizationsConfiguration`](../../Worker/AdmittedOrganizationsConfiguration.cs).
+[`WorkerOptions`](../../Worker/WorkerOptions.cs).
 An empty set, a blank ID, surrounding whitespace or a repeated ID is refused. Comparison is
 ordinal, so an ID with different casing is not admitted. Workflow operator roles select one
 admitted Organization with the `Organization` setting or, where the role allows it, use the

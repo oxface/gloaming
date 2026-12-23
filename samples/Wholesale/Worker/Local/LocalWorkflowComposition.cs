@@ -43,7 +43,7 @@ public static class LocalWorkflowComposition
             SalesDbContext.Outbox,
             options with
             {
-                RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
+                RouteKeys = ReservationRoutes.SalesCommands,
             }
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, ReservationOutcomePublisher>(

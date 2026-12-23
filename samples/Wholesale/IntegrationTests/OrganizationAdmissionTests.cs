@@ -114,15 +114,14 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     [Fact]
     public void HostConfigurationBindsTheAdmittedSetAndRefusesAnEmptyOne()
     {
-        var configured = AdmittedOrganizationsConfiguration.Read(
-            Configuration(
+        var configured = Options(
                 new()
                 {
                     ["AdmittedOrganizations:0"] = Configured,
                     ["AdmittedOrganizations:1"] = "acme-south",
                 }
             )
-        );
+            .AdmitOrganizations();
         Assert.Equal(
             [Configured, "acme-south"],
             configured.Organizations.Select(organization => organization.Value)
@@ -131,7 +130,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         Assert.False(configured.Admits(DemoOrganizations.Alpha));
 
         var missing = Assert.Throws<InvalidOperationException>(() =>
-            AdmittedOrganizationsConfiguration.Read(Configuration([]))
+            Options([]).AdmitOrganizations()
         );
         Assert.Equal("Configure AdmittedOrganizations.", missing.Message);
     }
@@ -140,27 +139,16 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     public void OperatorRolesSelectOnlyAnAdmittedOrganization()
     {
         var admitted = new AdmittedOrganizations([Configured, "acme-south"]);
-        Assert.Equal(
-            Configured,
-            AdmittedOrganizationsConfiguration.SelectOrganization(Configuration([]), admitted).Value
-        );
+        Assert.Equal(Configured, Options([]).SelectOrganization(admitted).Value);
         Assert.Equal(
             "acme-south",
-            AdmittedOrganizationsConfiguration
-                .SelectOrganization(
-                    Configuration(new() { ["Organization"] = "acme-south" }),
-                    admitted
-                )
-                .Value
+            Options(new() { ["Organization"] = "acme-south" }).SelectOrganization(admitted).Value
         );
 
         foreach (string organization in new[] { DemoOrganizations.Alpha, "ACME-SOUTH", "" })
         {
             var refused = Assert.Throws<InvalidOperationException>(() =>
-                AdmittedOrganizationsConfiguration.SelectOrganization(
-                    Configuration(new() { ["Organization"] = organization }),
-                    admitted
-                )
+                Options(new() { ["Organization"] = organization }).SelectOrganization(admitted)
             );
             Assert.Equal("Select an Organization from AdmittedOrganizations.", refused.Message);
         }
@@ -238,8 +226,8 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         return scope;
     }
 
-    private static IConfiguration Configuration(Dictionary<string, string?> values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values).Build();
+    private static WorkerOptions Options(Dictionary<string, string?> values) =>
+        WorkerOptions.Bind(new ConfigurationBuilder().AddInMemoryCollection(values).Build());
 
     private static IncomingMessage ReservationCommand(string organization) =>
         Message(
