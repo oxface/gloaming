@@ -4,7 +4,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 public sealed class IdentifierLimitTests
 {
     [Fact]
-    public void IdentifiersLongerThanSqlServerHoldsAreRefusedBeforeAnyDatabaseWork()
+    public void TableName_AtTheIdentifierLimitOrOneOver_IsAdmittedOnlyAtTheLimit()
     {
         var tooLong = new StorageTable("billing", new string('t', 129));
         Assert.Throws<ArgumentException>(() => new SqlServerOutbox<IdentifierLimitTests>(tooLong));

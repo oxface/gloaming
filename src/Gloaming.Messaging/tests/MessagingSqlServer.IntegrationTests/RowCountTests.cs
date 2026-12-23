@@ -13,7 +13,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     // SET NOCOUNT ON, left on a pooled session or set by the server's user options, makes
     // ExecuteNonQuery report -1 rows. Every result decided on a changed-row count still holds.
     [Fact]
-    public async Task EveryRowCountHoldsOnASessionWithNoCountOn()
+    public async Task InboxAndOutboxResults_OnASessionWithNoCountOn_AreUnchanged()
     {
         var session = await Harness.OpenAsync();
         await using (var noCount = session.CreateCommand())
@@ -29,7 +29,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     // A trigger's statements add to ExecuteNonQuery's count unless the trigger sets NOCOUNT ON;
     // the inbox's results count the statement alone. The outbox refuses triggers (below).
     [Fact]
-    public async Task InboxRowCountsLeaveOutATriggersStatements()
+    public async Task InboxResults_WithATriggerOnTheInboxTable_AreUnaffectedByItsRows()
     {
         await ExecuteAsync("CREATE TABLE billing.inbox_audit (step int)");
         await ExecuteAsync(
@@ -50,7 +50,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     // Documented limit: the claim returns the claimed row with OUTPUT, which SQL Server refuses
     // with error 334 on a table that has an enabled trigger.
     [Fact]
-    public async Task ATriggerOnTheOutboxTableFailsTheClaim()
+    public async Task OutboxClaim_WithATriggerOnItsTable_FailsWithSqlServerError334()
     {
         await ExecuteAsync(
             "CREATE TRIGGER billing.outbox_trigger ON billing.[outbox]]messages] AFTER UPDATE AS SET NOCOUNT ON"

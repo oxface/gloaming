@@ -15,7 +15,7 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task TrackedChangesSaveWithTheDeliveryInTheContextTransaction()
+    public async Task TrackedChanges_OfAnEfHandler_CommitWithTheProcessedDelivery()
     {
         var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
         await using var _ = reads;
@@ -45,7 +45,7 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
     }
 
     [Fact]
-    public async Task ADeliveryOnAnotherTransactionIsRefusedBeforeTheHandlerRuns()
+    public async Task Delivery_OnAnotherTransactionThanTheContexts_IsRejectedBeforeTheHandlerRuns()
     {
         var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
         await using var _ = reads;
