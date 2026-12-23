@@ -1,3 +1,4 @@
+using System.Text;
 using Npgsql;
 
 namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
@@ -19,6 +20,17 @@ internal static class RlsCommands
     {
         using var identifiers = new NpgsqlCommandBuilder();
         return identifiers.QuoteIdentifier(identifier);
+    }
+
+    // PostgreSQL silently truncates a longer identifier, so two long names could name one table.
+    // It applies to the names a model declares; a name read from the catalog already exists.
+    internal static void Identifier(string identifier, string use, string paramName)
+    {
+        if (Encoding.UTF8.GetByteCount(identifier) > 63)
+            throw new ArgumentException(
+                $"Use PostgreSQL identifiers of at most 63 UTF-8 bytes. The {use} is '{identifier}'.",
+                paramName
+            );
     }
 
     // How PostgreSQL names an identifier in a message: bare when it needs no quotes, otherwise

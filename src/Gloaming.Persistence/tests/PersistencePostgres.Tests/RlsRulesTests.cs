@@ -418,7 +418,15 @@ public sealed class RlsRulesTests
     // A deployed text-policy table without a fault, and the rendering of its expected policy.
     private static RlsFacts.Table Table() =>
         new(
-            new("workspace", "ledger_audit", "tenant_key", Setting, TenantColumnType.Text, []),
+            new(
+                "workspace",
+                "ledger_audit",
+                "tenant_key",
+                Setting,
+                TenantColumnType.Text,
+                [],
+                "LedgerAudit"
+            ),
             new(
                 Schema: "workspace",
                 IsTable: true,
