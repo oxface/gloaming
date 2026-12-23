@@ -177,6 +177,14 @@ Gloaming ships no manual setup call. A consumer that sets the tenant itself runs
 parameterized `pg_catalog.set_config(setting, tenant, true)` on its own transaction, without
 this interceptor's baseline refusal, pool-mode checks or command guard.
 
+In transaction scope a connection string with `No Reset On Close=true` works. The tenant value
+ends with its transaction, and Npgsql rolls back a transaction that is still open when the
+connection closes, with or without the reset. What the reset would also clear is what your own
+SQL leaves on the session, such as a role, a search path or a temporary table: the next lease of
+that connection, for any tenant, then finds it. If your SQL left a value in the tenant setting
+itself, the next selected context fails its setup, but an unselected context or a direct ADO.NET
+command would run under that value.
+
 ## Opt-in connection scope
 
 A context type whose reads run outside a transaction can opt in at registration:
@@ -289,7 +297,7 @@ Rejected, with the transaction left untouched:
   initialized for the same tenant: it carries the tenant, but Gloaming didn't see it begin;
 - an owner transaction that was committed, rolled back or disposed, or whose commit or rollback
   failed;
-- ambient transactions and `NoResetOnClose`.
+- ambient transactions.
 
 The adopting context stays bound to the one lifetime it joined, and only the owner ends it: the
 adopting context's commit and rollback are always rejected, before any SQL and without ending
@@ -510,8 +518,9 @@ pg_catalog`, so non-built-in functions, operators and collations stay qualified.
 expressions must match exactly for both clauses. The verifier also checks policy catalog
 dependencies for unexpected operators, including operators the rendered expression doesn't
 show. Unqualified tables resolve in the runtime connection's original search path. Use the same
-database, login and search path that the application uses; a connection string with
-`No Reset On Close` is refused.
+database, login and search path that the application uses. The verifier doesn't know the
+[scope](#opt-in-connection-scope), so it accepts a connection string with `No Reset On Close`,
+which connection scope refuses when EF opens a connection.
 
 Verify against a writable endpoint, not a hot standby: the probe requires a read-write
 transaction even though it only creates temporary objects and rolls them back. The restricted
@@ -698,7 +707,7 @@ Consumer obligations:
   or guards commands, and Gloaming doesn't detect the omission. Under the deployed policies the
   restricted login then reads no rows, the database refuses its inserts, and its updates and
   deletes match no row. A login that bypasses row security isn't protected by it at all.
-- Use scoped DbContext options built with the operation's provider, and ordinary
+- Use scoped DbContext options built with the operation's provider and, in connection scope,
   reset-enabled Npgsql.
 - Direct ADO.NET commands are not intercepted: use the initialized native transaction or
   connection and do not alter its setting or lifetime behind EF.
