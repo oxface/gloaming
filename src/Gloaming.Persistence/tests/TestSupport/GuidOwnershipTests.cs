@@ -35,6 +35,52 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
         Assert.Null(await alpha.Accounts.SingleOrDefaultAsync(row => row.Id == BetaRow, Token));
     }
 
+    [Fact]
+    public async Task SharedModel_QueriedByDeclaringAndDerivedContexts_ReadsEachContextsWorkspace()
+    {
+        DbContextOptions options = ShareNewModel(await SeedAsync());
+        await using var alpha = new GuidConsumerContext(options, Alpha);
+        await using var beta = new GuidConsumerContext(options, Beta);
+        await using var derivedBeta = new DerivedConsumerContext(options, Beta);
+        await using var derivedAlpha = new DerivedConsumerContext(options, Alpha);
+        Assert.Same(alpha.Model, derivedBeta.Model);
+        Assert.Equal(["alpha"], await LabelsAsync(alpha));
+        Assert.Equal(["beta"], await LabelsAsync(beta));
+        Assert.Equal(["beta"], await LabelsAsync(derivedBeta));
+        Assert.Equal(["alpha"], await LabelsAsync(derivedAlpha));
+    }
+
+    // Native UseModel can give the model to a context type that doesn't declare the workspace
+    // the filter reads. No workspace applies to it, least of all the building context's. EF
+    // compiles a query once per model for every context type, so the order of queries matters.
+    [Fact]
+    public async Task UnrelatedContextType_QueryingASharedModelFirst_IsRefused()
+    {
+        await using var unrelated = new UnrelatedContext(ShareNewModel(await SeedAsync()));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => LabelsAsync(unrelated));
+    }
+
+    [Fact]
+    public async Task UnrelatedContextType_QueryingASharedModelLast_IsRefused()
+    {
+        DbContextOptions options = ShareNewModel(await SeedAsync());
+        await using var beta = new GuidConsumerContext(options, Beta);
+        Assert.Equal(["beta"], await LabelsAsync(beta));
+        await using var unrelated = new UnrelatedContext(options);
+        await Assert.ThrowsAsync<InvalidCastException>(() => LabelsAsync(unrelated));
+    }
+
+    [Fact]
+    public async Task SharedModel_AfterAnUnrelatedContextTypeQueriedIt_ReadsTheContextsWorkspace()
+    {
+        DbContextOptions options = ShareNewModel(await SeedAsync());
+        await using (var unrelated = new UnrelatedContext(options))
+            await Record.ExceptionAsync(() => LabelsAsync(unrelated));
+
+        await using var beta = new GuidConsumerContext(options, Beta);
+        Assert.Equal(["beta"], await LabelsAsync(beta));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -111,6 +157,20 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
         );
     }
 
+    private static Task<string[]> LabelsAsync(DbContext context) =>
+        context.Set<AccountReference>().Select(row => row.Label).ToArrayAsync(Token);
+
+    // A model of its own, built by a disposed context of the alpha workspace, so no other test
+    // has compiled a query for it.
+    private static DbContextOptions ShareNewModel(DbContextOptions options)
+    {
+        using var building = new GuidConsumerContext(
+            new DbContextOptionsBuilder(options).EnableServiceProviderCaching(false).Options,
+            Alpha
+        );
+        return new DbContextOptionsBuilder(options).UseModel(building.Model).Options;
+    }
+
     private async Task<DbContextOptions> SeedAsync()
     {
         string connection = await provider.CreateDatabaseAsync(Token);
@@ -151,4 +211,9 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private sealed class DerivedConsumerContext(DbContextOptions options, Guid workspace)
+        : GuidConsumerContext(options, workspace);
+
+    private sealed class UnrelatedContext(DbContextOptions options) : DbContext(options);
 }

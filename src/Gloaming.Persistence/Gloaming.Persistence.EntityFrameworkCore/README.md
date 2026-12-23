@@ -46,10 +46,14 @@ public override void Customize(ModelBuilder modelBuilder, DbContext context)
 }
 ```
 
-The key expression must read a property or field of its context parameter directly. The
-filter reads it from the given instance, as `OnModelCreating` reads it from `this`; native EF
-replaces that instance with the querying context, so a cached model still uses each current
-context. The member must be accessible to the customizer.
+The key expression must read a property or field of its context parameter directly. The member
+must be accessible to the customizer.
+
+With either form the filter keeps no context instance: native EF reads the member from the querying
+context, so a cached model still uses each current context. That context must be of the type whose
+member the filter reads, or of a type derived from it. A model given to another context type, with
+`UseModel` or a shared model cache key, is unsupported: EF refuses the query and the guard refuses
+the save.
 
 This call configures a non-null, consumer-populated property with `ValueGenerated.Never`,
 before-save behavior `Save`, a named equality filter, ownership annotations and a native
@@ -117,7 +121,9 @@ entity splitting and view mappings are excluded. Registration and save validatio
 exercised unsupported configurations. A removed ownership filter, disabled tokens, generated
 ownership and ignored insert ownership are rejected at the context's first save. So is a named
 filter replaced by one that doesn't compare the owner with a member of the DbContext instance; if
-the replacement compares another member, reads and the save guard both use that member.
+the replacement compares another member, reads and the save guard both use that member. A
+replacement written with native `HasQueryFilter` captures the context instance that builds the model,
+so a query from another context type would read that instance's tenant instead of being refused.
 
 Each ownership property is validated with its own CLR type against its own filter's member, so
 one context may mix `string` and `Guid` ownership. A second registration for the same context is

@@ -206,8 +206,8 @@ public abstract class OwnershipTests(TestDatabase provider)
         Assert.Contains("The required operation tenant is null.", failure.Message);
     }
 
-    // A context saving with another context's model (native UseModel) does not declare the
-    // member that model's filter reads, so the guard refuses rather than read the tenant.
+    // A context using another context's model (native UseModel) does not declare the member that
+    // model's filter reads, so EF refuses the query and the guard refuses the save.
     [Fact]
     public void SavingContext_WithoutTheFilteredMember_IsRejectedAsInvalidConfiguration()
     {
@@ -217,6 +217,10 @@ public abstract class OwnershipTests(TestDatabase provider)
         using var context = new ForeignModelContext(
             new DbContextOptionsBuilder(Options()).UseModel(model).Options
         );
+        Assert.Throws<InvalidOperationException>(() =>
+            context.Set<AccountReference>().ToQueryString()
+        );
+
         context.Set<AccountReference>().Add(Row(Alpha));
         var failure = Assert.Throws<TenantOwnershipException>(() =>
             context.ValidateDetectedTenantChanges()
