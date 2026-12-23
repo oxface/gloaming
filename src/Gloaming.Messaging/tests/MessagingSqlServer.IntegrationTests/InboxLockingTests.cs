@@ -186,6 +186,55 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         }
     }
 
+    // The same rule for any session that keeps the primary key entry of a delivery in progress, and
+    // for both of the step's writes. The step's session waits for no lock, so a request for the entry
+    // fails at once instead of waiting for a session that never lets go.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Step_WhileAnotherSessionHoldsThePrimaryKeyEntry_RecordsItsResult(
+        bool readCommittedSnapshot,
+        bool handlerFails
+    )
+    {
+        await SetReadCommittedSnapshotAsync(readCommittedSnapshot);
+        await ReceiveAsync(Incoming());
+        string primaryKey = await ScalarAsync<string>(
+            "SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID('billing.inbox')"
+        );
+        await using var holder = await Harness.BeginAsync();
+        await ExecuteAsync(
+            $"SELECT message_id FROM billing.inbox WITH (XLOCK, ROWLOCK, INDEX([{primaryKey}]))",
+            holder.Transaction
+        );
+        Assert.Equal((1, 1), await HeldInboxLocksAsync(holder.Transaction));
+
+        var step = await ProcessAsync(
+            async delivery =>
+            {
+                await ExecuteAsync("SET LOCK_TIMEOUT 0", delivery.Transaction);
+                if (handlerFails)
+                    throw new InvalidOperationException("Refused.");
+            },
+            deadLetterCode: "refused"
+        );
+
+        Assert.Equal(
+            handlerFails ? InboxProcessingResult.FailureRecorded : InboxProcessingResult.Processed,
+            step
+        );
+        await holder.RollbackAsync();
+        Assert.Equal(
+            1,
+            await CountAsync(
+                "billing.inbox",
+                handlerFails ? "dead_lettered_at IS NOT NULL" : "processed_at IS NOT NULL"
+            )
+        );
+    }
+
     // Documented limit: the key-range locks intake holds until commit can deadlock two
     // transactions that each take intakes of distinct identities in crossing key gaps.
     [Fact]
