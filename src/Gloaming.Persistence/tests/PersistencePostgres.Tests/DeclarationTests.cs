@@ -163,7 +163,7 @@ public sealed class DeclarationTests
     }
 
     // The registration installs the tenant interceptor and the save coordinator on the options EF's
-    // DI builds, once each, even when it is repeated and the options also call UseRls.
+    // DI builds, once each, even when the options also call UseRls.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -181,7 +181,6 @@ public sealed class DeclarationTests
                     options.UseRls<UndeclaredDatabase>(provider);
             }
         );
-        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
         await using var provider = services.BuildServiceProvider(validateScopes: true);
         await using var scope = provider.CreateAsyncScope();
 

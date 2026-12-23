@@ -86,12 +86,12 @@ command interfaces on the options the container builds for the context, and the 
 coordinator](../../Gloaming.EntityFrameworkCore/README.md#execution-and-extension), which then
 requires a registration for every capability the context's model declares. Options you build by
 hand, as for [same-tenant adoption](#same-tenant-adoption), need `UseRls<NotesContext>(provider)`,
-which installs both. Registration and installation are idempotent. The registration's optional
-`scope` defaults to `RlsScope.Transaction`; see [connection scope](#opt-in-connection-scope) for
-`RlsScope.TransactionOrConnection`. It applies to every context of that type, and a repeated
-registration keeps the first value. Runtime state is per operation scope: connection-scope sessions,
-the open transactions selected contexts began, adopter bindings and the last connection string that
-passed the pool-mode check. None is process-wide.
+which installs both. Installation is idempotent; a second registration for one context type throws
+`InvalidOperationException`. The registration's optional `scope` defaults to
+`RlsScope.Transaction`; see [connection scope](#opt-in-connection-scope) for
+`RlsScope.TransactionOrConnection`. It applies to every context of that type. Runtime state is per
+operation scope: connection-scope sessions, the open transactions selected contexts began, adopter
+bindings and the last connection string that passed the pool-mode check. None is process-wide.
 
 Registration protects nothing in the database by itself: deploy the selected tables' policies
 with [apply, then verify](#deploy-policies-apply-then-verify).

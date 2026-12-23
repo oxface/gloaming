@@ -605,6 +605,26 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             new ServiceCollection().AddPostgresTenantRowSecurity<ConsumerDatabase>((RlsScope)0)
         );
 
+    [Fact]
+    public void RlsScope_OnASecondRegistrationForOneContext_IsRefusedNamingTheContext()
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresTenantRowSecurity<ConsumerDatabase>();
+        var registered = services.ToArray();
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            services.AddPostgresTenantRowSecurity<ConsumerDatabase>(
+                RlsScope.TransactionOrConnection
+            )
+        );
+
+        Assert.Contains(
+            $"{nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)}<{typeof(ConsumerDatabase).FullName}>",
+            refusal.Message
+        );
+        Assert.Equal(registered, services);
+    }
+
     // Reads the backend and its setting, and whether a SQL-level prepared statement from an
     // earlier lease survived the reset: DISCARD ALL deallocates it, the reset that keeps
     // Npgsql's prepared statements doesn't. Marks the backend again when it didn't survive.
