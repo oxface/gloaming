@@ -24,6 +24,7 @@
   </ItemGroup>
 
   <!-- NuGet does not read an archive again when the folder already holds its ID and version. -->
+  <!-- Runs only when this project is the entry point, not when a solution restores it. -->
   <Target Name="EmptyPackagesFolder" BeforeTargets="Restore">
     <RemoveDir Directories="$(RestorePackagesPath)" />
   </Target>

@@ -160,7 +160,7 @@ that it adds.
 | Provider integration | Native mappings, transaction boundaries, credentials or delivery behavior break. | [Inbox processing](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/ProcessingTests.cs), [reaction saving](../src/Gloaming.EventReactions/tests/TestSupport/SaveTests.cs). |
 | System/runtime | The host cannot establish the intended graph, provision it, expose health or recover across a process boundary. | [Wholesale runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs). |
 | Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
-| Package adoption | Packaged contents, dependency closure, source mapping or external consumer behavior break. | [PackageSmoke](PackageSmoke/README.md). |
+| Package adoption | A package is missing or has another version, its dependencies do not restore, or a consumer outside the repository does not compile against it. | [PackageSmoke](PackageSmoke/README.md). |
 
 Use literal consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.

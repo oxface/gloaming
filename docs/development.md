@@ -157,14 +157,18 @@ reports to `system/` there and keeps AppHost state and recent logs beside the Pl
 
 ~~~bash
 dotnet pack Gloaming.slnx --output .artifacts/packages
-dotnet build tests/PackageSmoke
+dotnet build tests/PackageSmoke --no-incremental
 ~~~
 
 The first writes a `.nupkg` and a `.snupkg` for every library, in the Release configuration that
 `dotnet pack` uses by default. The second builds the
 [PackageSmoke consumer](../tests/PackageSmoke/README.md), which restores every library from those
-archives only and compiles against them. It fails when a package is missing or has another version.
-Nothing checks that each `.snupkg` exists or that no other package was packed.
+archives only and compiles against them; `--no-incremental` makes it compile even when an earlier
+build looks up to date. It fails when a package is missing or has another version. Nothing checks
+that each `.snupkg` exists or that no other package was packed.
+
+`npm run package` needs a POSIX shell; on Windows, delete `.artifacts/packages` and run the two
+commands instead.
 
 With `CI_RELEASE_VERSION` set, as in a release run, the smoke requires that version instead of the
 committed one. With `CI_PACKAGES_DIR` set, the archives are then copied to that directory, which is
