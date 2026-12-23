@@ -53,6 +53,8 @@ Release Please updates the [manifest](../.release-please-manifest.json), `Versio
 [patterns README](../modular-monolith-patterns/README.md).
 The PR title names the release branch (`chore: release main`); the PR body lists
 the selected version.
+Keep `separate-pull-requests` in the config: without it the release PR's title and branch name
+change, and an open release PR is orphaned.
 The .NET version marker preserves XML formatting and the independent CLR AssemblyVersion.
 Packaged README links resolve against the release tag, `gloaming-v<version>`.
 Before 1.0, features advance the minor version and compatible fixes advance the patch.
@@ -69,6 +71,11 @@ directories. The repository checks fail until every tracked directory in a
 `src/Gloaming.<Family>/` folder, other than its `Gloaming.*` package projects and `docs`, is on
 the exclusion list, and until every listed path exists. A commit that changes only the
 application patterns therefore appears in no changelog; compare the folder between release tags.
+
+Release Please reads only the newest `commit-search-depth` commits of `main`, 1000 in the
+[config](../release-please-config.json). When the last release lies further back, the oldest
+entries drop out of the notes with only a warning in the run log, so raise the value before a
+release gathers that many commits.
 
 The path filter uses the changed paths reported by GitHub. A mixed commit stays eligible
 when at least one reported path is outside the excluded directories, such as library source,
