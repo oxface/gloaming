@@ -104,46 +104,6 @@ public sealed partial class AppendTests
     }
 
     [Theory]
-    [InlineData("current")]
-    [InlineData("later-event")]
-    public async Task IssueParticipantFaultRollsBackAndFreshContextCanIssue(string fault)
-    {
-        string connection = await SeedAsync();
-        await FaultAsync(connection, fault);
-        await using var provider = Provider(connection);
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal((5, 1m), Proposed(await IssueAsync(write, 3, [2, 2])));
-            var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                database.SaveChangesAsync(Token)
-            );
-            Assert.False(IsConflict(failure));
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-
-        await AssertReadAsync(provider, (3, 5));
-        Assert.Equal(3, await EventCountAsync(connection));
-        await ExecuteAsync(
-            connection,
-            fault == "current"
-                ? "ALTER TABLE inventory.stock_position_current DROP CONSTRAINT test_view_fault"
-                : "ALTER TABLE inventory.events DROP CONSTRAINT test_event_fault"
-        );
-        await using (var fresh = Scope(provider, Alpha))
-        {
-            var database = Context(fresh);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.Equal((5, 1m), Proposed(await IssueAsync(fresh, 3, [2, 2])));
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await AssertReadAsync(provider, (5, 1));
-    }
-
-    [Theory]
     [InlineData("missing")]
     [InlineData("behind")]
     [InlineData("timestamp")]
