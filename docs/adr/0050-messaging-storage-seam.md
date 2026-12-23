@@ -404,8 +404,8 @@ Neither feed package classifies database errors.
 
 One behaviour suite lives in a non-packable test-support library as abstract xUnit classes.
 Each database has its own suite project, derives each class once and supplies a harness
-(connections, DDL, that database's stores and capability flags such as "single writer"). No
-source file is linked; xUnit v3 discovers the inherited facts in each deriving assembly.
+(connections, DDL and that database's stores). No source file is linked; xUnit v3 discovers the
+inherited facts in each deriving assembly.
 
 Cost: the shared suite is written once, plus about 90 to 100 lines of harness per database.
 PostgreSQL and SQLite suites are Fast projects (`.Tests`), with one PostgreSQL container and
@@ -415,13 +415,15 @@ to "anything slow": each starts one SQL Server 2022 container, a 1.69 GB image (
 requires 2 GB of memory for it).
 
 The Messaging storage suite runs on each database with the plain driver and through an EF
-context, which also proves the Messaging EF adapter on all three; SQL Server runs it with
-`READ_COMMITTED_SNAPSHOT` on and off, SQLite with deferred and `IMMEDIATE` caller transactions.
-The SQLite harness declares one writer, so the suite skips its three cases that need two open
-writers and doesn't require concurrent dispatchers to share the backlog; mutations of SQLite's
-write lock, lease fences and intake comparison each turn a proof red. The command-receipt and
-workflow suites, and the provider-neutral EF packages with an EF harness that supplies provider
-options, follow the same pattern ([database support](../compatibility.md#database-support)).
+context, which also proves the Messaging EF adapter on all three; SQLite runs it with deferred
+and `IMMEDIATE` caller transactions. A storage proof never asks which database it runs on. What
+needs two open writers is in a class that only the PostgreSQL and SQL Server suites derive; SQL
+Server repeats that class, with the plain driver, with `READ_COMMITTED_SNAPSHOT` off. SQLite's
+own suite proves what a second writer meets there; mutations of SQLite's write lock, lease fences
+and intake comparison each turn a proof red. The command-receipt and workflow suites, and the
+provider-neutral EF packages with an EF harness that supplies provider options, also share one
+suite per family; some of their proofs still branch on the database ([database
+support](../compatibility.md#database-support)).
 
 ### SQLite limits
 
