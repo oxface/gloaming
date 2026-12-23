@@ -90,7 +90,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = SqlServerSql.Quote(table);
-        MessagingStorageRules.AdmitDispatchOptions(options);
+        options = MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
 
         services.TryAddScoped<TPublisher>();
