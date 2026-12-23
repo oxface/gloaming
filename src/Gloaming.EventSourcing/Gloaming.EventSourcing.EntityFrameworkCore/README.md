@@ -1,8 +1,7 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.Json payload admission, EF Core Relational and DI abstractions, and Gloaming.EntityFrameworkCore
-for the [projection runner](#committed-feed-projection-runner)'s transaction check. It uses no save
+Gloaming.Json payload admission, and EF Core Relational and DI abstractions. It uses no save
 coordinator and references no database provider, tenancy, business Contracts or event codec.
 PostgreSQL, SQL Server and SQLite are the verified runtimes; the
 [database support table](../../../docs/compatibility.md#database-support) states each database's
@@ -490,10 +489,8 @@ It may run the reducer again after a rollback.
 
 A reducer that replaces the transaction, commits, rolls back or disposes it through EF or
 natively, or closes the connection fails the turn with
-`The callback replaced or completed the owning transaction.`; the runner checks this after the
-reducer and again after its save, before the checkpoint statement. The check is
-[`ParticipationTransactions.Current`](../../Gloaming.EntityFrameworkCore/README.md) at `Pinned`,
-plus the connection identity, and shares that check's limit: a driver that reuses a native
+`The callback replaced or completed the owning transaction.`; the runner checks this once, after
+the reducer and before its save. A driver that reuses a native
 transaction object for the next transaction begun natively on the connection, as Npgsql does, lets
 a reducer that ends the transaction and natively begins another pass. The runner cannot undo
 effects of unsupported reducer behaviour.
@@ -508,6 +505,9 @@ as native EF requires; an edit it leaves undetected is not written, and the chec
 advances. A save interceptor that accepts changes without writing them, detaches a deletion or
 rolls a savepoint back, and a trigger that rewrites an output row, are the consumer's own code and
 schema; the runner does not detect them, and it does not check output the reducer writes with SQL.
+A save interceptor that ends the owning transaction fails the turn with the feed's or the driver's
+exception. When it commits after the save, or ends the transaction through EF before the save, the
+output is stored without its checkpoint, and the next turn applies the same events again.
 Any entity type EF can save can be an output. A page can hold events of several owners, so the
 projection's credentials must be able to write every row a page produces. Reducers bound their
 own fan-out; page limits do not bound how many output rows a reducer stages.

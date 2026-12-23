@@ -29,8 +29,7 @@ One public extension API for capability authors owns those mechanics:
 `Gloaming.EntityFrameworkCore.CapabilityAuthoring` in `Gloaming.EntityFrameworkCore`, documented
 in [its README](../../src/Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
 Every capability that stages through it already references that package for its save
-coordinator registration; the committed feed's EF projection runner references it for the
-transaction check alone. The API guarantees:
+coordinator registration. The API guarantees:
 
 - **Lease-bound association.** `StagedParticipation<TProposal>.For` returns the state of the
   context's current lease and replaces the state an earlier lease left, so evidence never
@@ -92,7 +91,6 @@ is the capability's only save integration.
 | Recurrence | `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` | Context-keyed, default comparison | `NativeReadCommitted` |
 | Workflows | `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context-keyed, default comparison | `Native` |
 | Audit | `Gloaming.Auditing.EntityFrameworkCore` | Row-keyed, `DateTimeOffset` override | `Pinned`, through `ParticipationTransactions.Current` |
-| Committed feed projection runner guard | `Gloaming.EventSourcing.EntityFrameworkCore` | `ParticipationTransactions.Current` only; stages no evidence | `Pinned` |
 
 Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
 `NativeReadCommitted` rejects every SQLite transaction; the capabilities that require it run on

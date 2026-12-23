@@ -139,8 +139,8 @@ scheduler, queue, lease or transaction adoption is added.
 ## Consequences and limits
 
 Adoption costs the core plus the EF package, which directly references that core,
-`Gloaming.EntityFrameworkCore`, Events.History, `Gloaming.Json` and EF Core Relational but no
-database provider, and uses no save coordinator. Facts
+Events.History, `Gloaming.Json` and EF Core Relational but no database provider, and uses no
+save coordinator. Facts
 and state hold no persistence payload type; reducers stay in modules, view shapes keep their own,
 business Contracts and policy stay local, and state-stored adopters need no event-sourcing
 dependency. Ordinary reads query current main state with native EF;
