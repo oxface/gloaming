@@ -512,9 +512,10 @@ store base, and `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`,
 references EF. The core package exists because the three database packages share those types
 and the acquire and retain sequence ([0049](0049-package-boundaries-without-friend-access.md)).
 The sequence lives there once, in the abstract `CommandReceiptStore`: it validates the input,
-takes the lock, reads, compares and replays, or inserts the receipt. Its protected steps are each
-database's statements (the lock, with the isolation check where the database needs one; the
-read; the insert), so each database package keeps its own SQL, lock and type mapping. The text
+takes the lock, reads, compares and replays, or inserts the receipt. The read and insert
+statements are the same on every database and live there too. Each database package supplies the
+quoted table, its DDL, the lock (with the isolation check where the database needs one) and,
+where needed, how a parameter value is bound, so it keeps its own lock and type mapping. The text
 rule for key text, comparison input and results is internal to the core package: the base and
 the key and content types apply it.
 [0023](0023-logical-command-receipts.md) owns the receipt contract; the

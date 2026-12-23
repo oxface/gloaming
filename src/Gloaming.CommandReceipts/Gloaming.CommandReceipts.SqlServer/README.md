@@ -74,4 +74,4 @@ isolation and identifier rules and the cached plans that receipts of different l
 It also holds an acquisition that has inserted nothing and
 checks that a second caller using `[Results]`, `[results]` or `[Results ]` times out on the same
 lock, and that the alias replays the holder's receipt after the commit. It starts one
-`mssql/server:2022` container, which needs about 2 GB of memory, so it is a Library suite.
+SQL Server 2022 container, which needs about 2 GB of memory, so it is a Library suite.

@@ -10,8 +10,6 @@ namespace Gloaming.CommandReceipts.SqlServer;
 /// requires an active ReadCommitted transaction.</summary>
 public sealed class SqlServerCommandReceipts : CommandReceiptStore
 {
-    private readonly string quoted;
-
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 128 characters, SQL Server's identifier limit.</summary>
     /// <param name="schema">The table's schema.</param>
@@ -26,18 +24,12 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         string table = "command_receipts",
         int maxTextBytes = DefaultMaxTextBytes
     )
-        : base(maxTextBytes)
-    {
-        ValidateIdentifier(schema, nameof(schema));
-        ValidateIdentifier(table, nameof(table));
-
-        quoted = Quote(schema) + "." + Quote(table);
-    }
+        : base(Quote(schema, table), maxTextBytes) { }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
     /// must already exist. Binary collation keeps key equality ordinal.</summary>
     public override string CreateTableSql() => $"""
-        CREATE TABLE {quoted} (
+        CREATE TABLE {QuotedTable} (
             scope_key nvarchar(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
             operation nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
             operation_id uniqueidentifier NOT NULL,
@@ -63,16 +55,17 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
                 "Acquire a command receipt in a ReadCommitted transaction."
             );
 
-        await using var command = Command(
-            connection,
-            transaction,
-            """
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
             DECLARE @status int;
             EXEC @status = sp_getapplock @Resource = @resource, @LockMode = 'Exclusive', @LockOwner = 'Transaction';
             SELECT @status;
-            """
-        );
-        Add(command, "resource", Resource(key));
+            """;
+        var resource = command.CreateParameter();
+        resource.ParameterName = "resource";
+        SetParameterValue(resource, Resource(key));
+        command.Parameters.Add(resource);
         int status = Convert.ToInt32(
             await command.ExecuteScalarAsync(cancellationToken),
             System.Globalization.CultureInfo.InvariantCulture
@@ -83,41 +76,17 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
             );
     }
 
+    // Text is declared nvarchar(4000), or nvarchar(max) past 4,000 UTF-16 code units, never the
+    // value's own length, so a statement doesn't compile a cached plan per combination of lengths.
     /// <inheritdoc />
-    protected override DbCommand ReadCommand(
-        DbConnection connection,
-        DbTransaction transaction,
-        CommandReceiptKey key
-    )
+    protected override void SetParameterValue(DbParameter parameter, object value)
     {
-        var read = Command(
-            connection,
-            transaction,
-            $"SELECT format_version, input, result FROM {quoted} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
-        );
-        AddKey(read, key);
-        return read;
-    }
-
-    /// <inheritdoc />
-    protected override DbCommand InsertCommand(
-        DbConnection connection,
-        DbTransaction transaction,
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result
-    )
-    {
-        var insert = Command(
-            connection,
-            transaction,
-            $"INSERT INTO {quoted} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
-        );
-        AddKey(insert, key);
-        Add(insert, "version", result.FormatVersion);
-        Add(insert, "input", input);
-        Add(insert, "result", result.Payload);
-        return insert;
+        parameter.Value = value;
+        if (value is string text)
+        {
+            parameter.DbType = DbType.String;
+            parameter.Size = text.Length <= 4000 ? 4000 : -1;
+        }
     }
 
     // Protocol v1: a resource name is at most 255 characters, so the lock names the uppercase
@@ -136,35 +105,13 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
             )
         );
 
-    private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
+    // The base is constructed with the quoted name, so the names are validated here.
+    private static string Quote(string schema, string table)
     {
-        var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sql;
-        return command;
-    }
+        ValidateIdentifier(schema, nameof(schema));
+        ValidateIdentifier(table, nameof(table));
 
-    private static void AddKey(DbCommand command, CommandReceiptKey key)
-    {
-        Add(command, "scope", key.ScopeKey);
-        Add(command, "operation", key.Operation);
-        Add(command, "id", key.OperationId);
-    }
-
-    // Text is declared nvarchar(4000), or nvarchar(max) past 4,000 UTF-16 code units, never the
-    // value's own length, so a statement doesn't compile a cached plan per combination of lengths.
-    private static void Add(DbCommand command, string name, object value)
-    {
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = name;
-        parameter.Value = value;
-        if (value is string text)
-        {
-            parameter.DbType = DbType.String;
-            parameter.Size = text.Length <= 4000 ? 4000 : -1;
-        }
-
-        command.Parameters.Add(parameter);
+        return Quote(schema) + "." + Quote(table);
     }
 
     private static string Quote(string identifier) =>

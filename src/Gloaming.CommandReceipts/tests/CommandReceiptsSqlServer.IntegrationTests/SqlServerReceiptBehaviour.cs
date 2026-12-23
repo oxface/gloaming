@@ -1,49 +1,11 @@
 using System.Data.Common;
 using Gloaming.CommandReceipts.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
-using Testcontainers.MsSql;
 
-[assembly: AssemblyFixture(
-    typeof(Gloaming.CommandReceipts.SqlServer.IntegrationTests.SqlServerFixture)
-)]
+[assembly: AssemblyFixture(typeof(SqlServerFixture))]
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
-
-// One container for the suite; each test creates its own database in it.
-public sealed class SqlServerFixture : IAsyncLifetime
-{
-    private readonly MsSqlContainer container = new MsSqlBuilder(
-        "mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff"
-    ).Build();
-
-    public async ValueTask InitializeAsync() => await container.StartAsync();
-
-    public async ValueTask DisposeAsync() => await container.DisposeAsync();
-
-    public async Task<string> CreateDatabaseAsync(
-        bool readCommittedSnapshot,
-        CancellationToken cancellationToken
-    )
-    {
-        // Only a locally generated identifier is interpolated.
-        string database = "proof_" + Guid.NewGuid().ToString("N");
-        await using var connection = new SqlConnection(container.GetConnectionString());
-        await connection.OpenAsync(cancellationToken);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"CREATE DATABASE [{database}]";
-        await command.ExecuteNonQueryAsync(cancellationToken);
-        if (readCommittedSnapshot)
-        {
-            command.CommandText = $"ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT ON";
-            await command.ExecuteNonQueryAsync(cancellationToken);
-        }
-
-        return new SqlConnectionStringBuilder(container.GetConnectionString())
-        {
-            InitialCatalog = database,
-        }.ConnectionString;
-    }
-}
 
 // READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database.
 public sealed class SqlServerReceiptBehaviour(SqlServerFixture sqlServer)

@@ -6,8 +6,8 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
     <ProjectReference Include="../TestSupport/CommandReceipts.TestSupport.csproj" />
+    <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
-    <PackageReference Include="Testcontainers.MsSql" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

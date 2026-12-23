@@ -1,4 +1,5 @@
 using System.Data;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
