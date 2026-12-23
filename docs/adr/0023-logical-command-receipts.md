@@ -30,9 +30,11 @@ transaction, so the read after the lock sees the previous holder's commit.
 Every store must keep what it compares and returns exactly, so one text rule applies on every
 database: key text, comparison input and result payloads are well-formed UTF-16 with no NUL,
 and key text has no trailing space, which SQL Server ignores when it compares. Comparison input
-and result payloads are also each at most 1 MiB in UTF-8, a fixed budget: receipts are retained
+and result payloads are also each at most the store's budget in UTF-8: receipts are retained
 for the module's lifetime and read back on every replay, so without it one accepted action could
-retain as much as the caller passes. Text outside the
+retain as much as the caller passes. The budget is policy, so each store sets its own, 1 MiB unless
+it does, like the [JSON size budget](0034-durable-json-admission.md#size-belongs-to-the-store).
+Text outside the
 rule is refused before Acquire can grant execution and before anything is stored, never
 normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
 every store derives, the acquire and retain sequence; each store keeps its own SQL and lock as

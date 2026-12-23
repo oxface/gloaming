@@ -308,10 +308,11 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    where EF's `CommandTimeout` option replaces it on a connection that EF creates or that you
    pass to `UseSqlite`, not on one set with `SetDbConnection`.
 5. Text admission changed. Comparison input and result payloads must be well-formed UTF-16 with
-   no NUL on every database, and each at most 1 MiB (1,048,576 bytes) in UTF-8
-   (`CommandReceiptStore.MaxTextBytes`): `AcquireAsync` and `RetainAsync` reject other input, and
-   the `CommandReceiptContent` constructor rejects other payloads, as it already rejected NUL.
-   Pass a digest of a larger comparison input and a reference to a larger result.
+   no NUL on every database, and each at most the store's budget in UTF-8, the `maxTextBytes`
+   constructor argument, 1 MiB (1,048,576 bytes) unless set. `AcquireAsync` and `RetainAsync`
+   reject other input and larger results, and the `CommandReceiptContent` constructor rejects
+   payloads that are not such text, as it already rejected NUL. Pass a digest of a larger
+   comparison input and a reference to a larger result.
    Scope and operation text follow the same text rule and also may not end with a space. No
    stored receipt is repaired or migrated.
 

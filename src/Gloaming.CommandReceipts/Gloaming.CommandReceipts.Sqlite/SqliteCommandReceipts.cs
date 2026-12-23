@@ -13,7 +13,19 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
 
     /// <summary>Binds the store to one table of a database (<c>main</c> or an attached
     /// database). Each name must be nonblank and contain no NUL.</summary>
-    public SqliteCommandReceipts(string schema, string table = "command_receipts")
+    /// <param name="schema">The database's name.</param>
+    /// <param name="table">The table's name.</param>
+    /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
+    /// and, separately, of the result payload.</param>
+    /// <exception cref="ArgumentException">A name breaks the rule above.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
+    /// positive.</exception>
+    public SqliteCommandReceipts(
+        string schema,
+        string table = "command_receipts",
+        int maxTextBytes = DefaultMaxTextBytes
+    )
+        : base(maxTextBytes)
     {
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));

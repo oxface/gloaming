@@ -59,6 +59,9 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 
     public override CommandReceiptStore Receipts => Store;
 
+    public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
+        new SqliteCommandReceipts("main", "receipt\"results", maxTextBytes);
+
     // SQLite exposes no lock waits; a blocked writer stays blocked, so a short wait shows it.
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>
         Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken);

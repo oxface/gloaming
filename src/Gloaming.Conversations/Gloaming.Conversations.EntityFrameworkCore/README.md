@@ -36,8 +36,18 @@ The caller supplies a nonempty stable entry ID, nonblank type up to 100 characte
 schema version, defined JSON payload and occurrence time. The transcript stores and returns the
 occurrence time converted to UTC (offset zero), so any offset is accepted. Serialization and
 projection use native consumer adapters; the library imposes no DTO family, renderer,
-action/version whitelist or localization. Payload text preserves the supplied JSON. The module
-owns disclosure, authorship, accepted-business audit selection, schema/migrations and
+action/version whitelist or localization. Payload text preserves the supplied JSON, of at most
+1 MiB (1,048,576 bytes) of UTF-8 unless the store is given another budget:
+
+```csharp
+var transcript = new EfConversationTranscript<DocumentsDbContext>(
+    db, contexts, partition, conversation, maxPayloadBytes: 256 * 1024);
+```
+
+`AppendAsync` refuses a larger payload with an `ArgumentException` for `payload` before it queries or
+saves anything. Reads don't measure, so lowering the budget leaves retained entries readable.
+
+The module owns disclosure, authorship, accepted-business audit selection, schema/migrations and
 SELECT/INSERT-only runtime grants.
 Model/tool context is not automatically copied to visible entries.
 

@@ -14,7 +14,19 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
 
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 128 characters, SQL Server's identifier limit.</summary>
-    public SqlServerCommandReceipts(string schema, string table = "command_receipts")
+    /// <param name="schema">The table's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <param name="maxTextBytes">The most UTF-8 bytes the store accepts of the comparison input
+    /// and, separately, of the result payload.</param>
+    /// <exception cref="ArgumentException">A name breaks the rule above.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxTextBytes"/> is not
+    /// positive.</exception>
+    public SqlServerCommandReceipts(
+        string schema,
+        string table = "command_receipts",
+        int maxTextBytes = DefaultMaxTextBytes
+    )
+        : base(maxTextBytes)
     {
         ValidateIdentifier(schema, nameof(schema));
         ValidateIdentifier(table, nameof(table));
