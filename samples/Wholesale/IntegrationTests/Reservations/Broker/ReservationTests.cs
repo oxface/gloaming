@@ -134,30 +134,6 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task SameStartIsStableAndChangedInputsOrCrossOrganizationDoNotReuseProgress()
-    {
-        await using var proof = await ProofAsync();
-        var request = Request(Guid.NewGuid(), Guid.NewGuid());
-        var first = await proof.StartAsync(request, Token);
-        Assert.Equal(first, await proof.StartAsync(request, Token));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            proof.StartAsync(request with { Second = request.Second with { Quantity = 3 } }, Token)
-        );
-        Assert.Null(await proof.ReadAsync(first.OrderId, Token, WorkflowProof.Beta));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            proof.StartAsync(request, Token, "unadmitted")
-        );
-        Assert.Equal(
-            1,
-            await Sql.CountAsync(
-                proof.Workflow.SalesConnection,
-                "SELECT count(*) FROM sales.outbox_messages",
-                Token
-            )
-        );
-    }
-
-    [Fact]
     public async Task DuplicateRepliesDoNotEnqueueMoreStepsAndConflictingRepliesRollBack()
     {
         await using var proof = await ProofAsync();

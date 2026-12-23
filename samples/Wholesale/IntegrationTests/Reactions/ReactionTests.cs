@@ -119,7 +119,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
                     Token
                 )
         );
-        var loaded = Assert
+        _ = Assert
             .Single(database.ChangeTracker.Entries<Sales.DraftOrders.DraftOrderRow>())
             .Entity.ToAggregate();
         Assert.Equal(0, Events(scope).PendingCount);

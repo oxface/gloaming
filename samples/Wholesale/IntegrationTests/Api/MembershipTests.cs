@@ -122,7 +122,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
             );
             Assert.Equal(profile, persisted);
             Assert.Empty(await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token));
-            // Profile edits now write only profile/address/audit; neither tenant publishes directory state.
+            // The one audit row is the other Organization's profile edit.
             Assert.Equal(
                 1,
                 await sales

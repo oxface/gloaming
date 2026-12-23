@@ -68,7 +68,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         };
         await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
-            $"ALTER TABLE inventory.{table} ADD CONSTRAINT wf2_failure CHECK ({predicate}) NOT VALID",
+            $"ALTER TABLE inventory.{table} ADD CONSTRAINT injected_fault CHECK ({predicate}) NOT VALID",
             Token
         );
         // The outcome is inserted into the outbox at once, so its failure is the provider's own.
@@ -128,7 +128,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         );
         await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
-            $"ALTER TABLE inventory.{table} DROP CONSTRAINT wf2_failure",
+            $"ALTER TABLE inventory.{table} DROP CONSTRAINT injected_fault",
             Token
         );
         await RetryAsync<InventoryDbContext>(proof, StockReservationAdmission.Subscription, Token);

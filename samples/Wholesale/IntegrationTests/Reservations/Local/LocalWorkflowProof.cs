@@ -110,18 +110,23 @@ internal sealed class LocalWorkflowProof(ServiceProvider services, string sales,
 
     internal async Task<StockReservationOrder> StartAsync(
         StartStockReservationOrder request,
-        CancellationToken token
+        CancellationToken token,
+        string organization = Alpha
     )
     {
-        await using var scope = Scope(actor: true);
+        await using var scope = Scope(organization, actor: true);
         return await scope
             .ServiceProvider.GetRequiredService<IStockReservationOrders>()
             .StartAsync(request, token);
     }
 
-    internal async Task<StockReservationOrder> ReadAsync(Guid order, CancellationToken token)
+    internal async Task<StockReservationOrder> ReadAsync(
+        Guid order,
+        CancellationToken token,
+        string organization = Alpha
+    )
     {
-        await using var scope = Scope();
+        await using var scope = Scope(organization);
         return (
             await scope
                 .ServiceProvider.GetRequiredService<IStockReservationOrders>()

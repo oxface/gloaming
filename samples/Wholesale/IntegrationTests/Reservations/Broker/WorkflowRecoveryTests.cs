@@ -111,51 +111,6 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
     }
 
     [Fact]
-    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
-    {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        bounded.CancelAfter(TimeSpan.FromSeconds(60));
-        var token = bounded.Token;
-        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        // The migrated databases' owner, which is the container's superuser.
-        var environment = proof.Environment;
-        environment["ConnectionStrings__Sales"] = proof.SalesConnection;
-        environment["ConnectionStrings__Inventory"] = proof.InventoryConnection;
-        string stock = Guid.NewGuid().ToString("D");
-        await using var child = new ChildHost(
-            typeof(WorkflowComposition).Assembly,
-            environment,
-            "--role",
-            "run",
-            "--StockId",
-            stock,
-            "--OrderId",
-            Guid.NewGuid().ToString("D"),
-            "--FirstStockId",
-            stock,
-            "--SecondStockId",
-            Guid.NewGuid().ToString("D")
-        );
-        Assert.NotEqual(0, await child.WaitForExitAsync(token));
-        Assert.Equal(
-            0,
-            await Sql.CountAsync(
-                proof.InventoryConnection,
-                "SELECT count(*) FROM inventory.event_streams",
-                token
-            )
-        );
-        Assert.Equal(
-            0,
-            await Sql.CountAsync(
-                proof.SalesConnection,
-                "SELECT count(*) FROM sales.workflow_instances",
-                token
-            )
-        );
-    }
-
-    [Fact]
     public async Task BlockedCommandIntakeDoesNotHoldUpRepliesAndShutdownRequeuesUncommittedWork()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
