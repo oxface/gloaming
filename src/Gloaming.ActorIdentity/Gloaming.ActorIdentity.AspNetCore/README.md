@@ -31,10 +31,12 @@ app.UseAuthorization();
 app.UseHttpActorContext();
 ```
 
-Call registration and pipeline setup once. The helper registers its own holder, resolver and
-`IPolicyEvaluator`; native DI selects these for single-service resolution over earlier
-registrations. It does not capture an existing evaluator. To wrap a custom inner evaluator,
-register the public wrapper after the helper; the last `IPolicyEvaluator` registration wins:
+Call registration and pipeline setup once: registration throws `InvalidOperationException` when an
+`IHttpActorContextResolver` is already registered. The helper registers its own holder, resolver
+and `IPolicyEvaluator`; native DI selects the holder and the evaluator for single-service
+resolution over earlier registrations. It does not capture an existing evaluator. To wrap a custom
+inner evaluator, register the public wrapper after the helper; the last `IPolicyEvaluator`
+registration wins:
 
 ```csharp
 services.AddHttpActorContext<ApplicationActorResolver>();
