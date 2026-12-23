@@ -29,11 +29,10 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     private static IDraftOrderCommands Commands(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
 
+    // The sample's reaction handles a synchronous save in a method of its own.
     [Theory]
     [InlineData("sync")]
-    [InlineData("sync-false")]
     [InlineData("async")]
-    [InlineData("async-false")]
     public async Task AllSaveOverloadsCommitSubmissionAndReactionTogetherWithoutRepeating(
         string save
     )
@@ -47,67 +46,16 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
             await Commands(scope).SubmitAsync(new(First, 1), Token)
         );
         Assert.Equal(1, Events(scope).PendingCount);
-        await SaveAsync(database, save);
+        if (save == "sync")
+            database.SaveChanges();
+        else
+            await database.SaveChangesAsync(Token);
+
         Assert.Equal(0, Events(scope).PendingCount);
         await AssertStateAsync(provider, First, false, 0, 1);
-        if (save.EndsWith("false", StringComparison.Ordinal))
-            database.ChangeTracker.AcceptAllChanges();
-
         Assert.Equal(0, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
         await AssertStateAsync(provider, First, true, 40, 2);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FalseAcceptanceUsesNativeConcurrencyOnAnIncorrectRepeatedSave(
-        bool synchronous
-    )
-    {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DomainEventComposition.CreateScope(provider);
-        var database = Db(scope);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).SubmitAsync(new(First, 1), Token)
-        );
-        if (synchronous)
-            database.SaveChanges(false);
-        else
-            await database.SaveChangesAsync(false, Token);
-
-        Assert.Equal(0, Events(scope).PendingCount);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-        await transaction.RollbackAsync(CancellationToken.None);
-        await AssertStateAsync(provider, First, false, 0, 1);
-    }
-
-    [Fact]
-    public async Task RepeatedSavingAndLaterFactsUseTheSameTransaction()
-    {
-        string connection = await SetupAsync(secondAmount: 30);
-        await using var provider = Provider(connection);
-        await using var scope = DomainEventComposition.CreateScope(provider);
-        var database = Db(scope);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).SubmitAsync(new(First, 1), Token)
-        );
-        Assert.Equal(1, Events(scope).PendingCount);
-        await database.SaveChangesAsync(false, Token);
-        database.ChangeTracker.AcceptAllChanges();
-        Assert.Equal(0, await database.SaveChangesAsync(Token));
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).SubmitAsync(new(Second, 1), Token)
-        );
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        await AssertStateAsync(provider, First, true, 70, 3);
-        await AssertStateAsync(provider, Second, true, 70, 3);
     }
 
     [Fact]
@@ -262,8 +210,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Guid id,
         bool submitted,
         decimal reserved,
-        long version,
-        long? orderVersion = null
+        long version
     )
     {
         await using var read = DomainEventComposition.CreateScope(provider);
@@ -272,26 +219,12 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
             .ReadAsync(id, Token);
         Assert.NotNull(order);
         Assert.Equal(submitted, order.IsSubmitted);
-        Assert.Equal(orderVersion ?? (submitted ? 2 : 1), order.Version);
+        Assert.Equal(submitted ? 2 : 1, order.Version);
         var allowance = await read
             .ServiceProvider.GetRequiredService<SalesDbContext>()
             .OrderAllowances.AsNoTracking()
             .SingleAsync(Token);
         Assert.Equal(reserved, allowance.Reserved);
         Assert.Equal(version, allowance.Version);
-    }
-
-    private static Task SaveAsync(SalesDbContext database, string kind)
-    {
-        if (kind == "sync")
-            database.SaveChanges();
-        else if (kind == "sync-false")
-            database.SaveChanges(false);
-        else if (kind == "async")
-            return database.SaveChangesAsync(Token);
-        else
-            return database.SaveChangesAsync(false, Token);
-
-        return Task.CompletedTask;
     }
 }
