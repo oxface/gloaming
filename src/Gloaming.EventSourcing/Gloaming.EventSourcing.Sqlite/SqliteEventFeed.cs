@@ -13,8 +13,10 @@ namespace Gloaming.EventSourcing.Sqlite;
 /// competitor waits for the lock up to its connection's busy timeout and then fails with the
 /// driver's <c>SQLITE_BUSY</c> error, so a SQLite turn or activation never returns
 /// <see cref="ProjectionTurnStatus.Busy"/>. Keep reducers short. Every command inherits its
-/// connection's default timeout: the connection string's <c>Default Timeout</c>, or the value of
-/// EF's <c>CommandTimeout</c> option on a connection EF uses with it set.
+/// connection's default timeout: the connection string's <c>Default Timeout</c>, until
+/// <c>SqliteConnection.DefaultTimeout</c> is set. EF's SQLite provider sets it to its
+/// <c>CommandTimeout</c> option on a connection that EF creates or that you pass to
+/// <c>UseSqlite</c>, not on one set with <c>SetDbConnection</c>.
 /// </remarks>
 public sealed class SqliteEventFeed : EventFeed
 {

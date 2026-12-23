@@ -67,7 +67,7 @@ equality under every collation, and its default collation also ignores case. The
   ID under another tenant does on every database. Give each type one spelling.
 
 On SQLite, EF's `BeginTransaction` begins `IMMEDIATE`, so while a turn's transaction is open
-another writer cannot begin one: it waits for the connection's `Default Timeout`, then fails with
+another writer cannot begin one: it waits up to its connection's default timeout, then fails with
 `SQLITE_BUSY`. Competing turns therefore never reach the optimistic concurrency check there; the
 [SQLite package](../Gloaming.Messaging.Sqlite/README.md) describes deferred transactions. EF's
 SQLite provider ignores the schema passed to `ConfigureWorkflows` and creates the table in the
