@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
@@ -9,17 +8,18 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: EventReactions with the EntityFrameworkCore save coordinator and Tenancy.
+// Composes: EventReactions with the EntityFrameworkCore save coordinator, Tenancy and
+// Persistence RLS.
 // Protects: allowance concurrency and failure classification.
 public sealed partial class ReactionTests
 {
     [Fact]
     public async Task DifferentOrdersCompeteOnTheRequiredAllowancesNativeVersion()
     {
-        string connection = await SetupAsync(firstAmount: 60, secondAmount: 60);
-        await using var provider = Provider(connection);
-        await using var first = DomainEventComposition.CreateScope(provider);
-        await using var second = DomainEventComposition.CreateScope(provider);
+        var logins = await SetupAsync(firstAmount: 60, secondAmount: 60);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var first = SalesComposition.CreateScope(provider);
+        await using var second = SalesComposition.CreateScope(provider);
         await using var firstTx = await Db(first).Database.BeginTransactionAsync(Token);
         await using var secondTx = await Db(second).Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -38,8 +38,8 @@ public sealed partial class ReactionTests
         Assert.IsType<OrderAllowanceRow>(Assert.Single(failure.Entries).Entity);
         Assert.Equal(0, Events(second).PendingCount);
         await secondTx.RollbackAsync(CancellationToken.None);
-        await AssertStateAsync(provider, First, true, 60, 2);
-        await AssertStateAsync(provider, Second, false, 60, 2);
+        await AssertStateAsync(logins, First, true, 60, 2);
+        await AssertStateAsync(logins, Second, false, 60, 2);
     }
 
     [Theory]
@@ -48,7 +48,7 @@ public sealed partial class ReactionTests
     [InlineData("commit")]
     public async Task RequiredWriteAndCommitFailuresRollBackBothAggregates(string fault)
     {
-        string connection = await SetupAsync();
+        var logins = await SetupAsync();
         string sql = fault switch
         {
             "producer" =>
@@ -63,9 +63,9 @@ public sealed partial class ReactionTests
                 """,
             _ => throw new InvalidOperationException(),
         };
-        await Sql.ExecuteAsync(connection, sql, Token);
-        await using var provider = Provider(connection);
-        await using (var scope = DomainEventComposition.CreateScope(provider))
+        await Sql.ExecuteAsync(logins.Owner, sql, Token);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using (var scope = SalesComposition.CreateScope(provider))
         {
             var database = Db(scope);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -76,7 +76,7 @@ public sealed partial class ReactionTests
             {
                 await database.SaveChangesAsync(Token);
                 Assert.Equal(0, Events(scope).PendingCount);
-                await AssertStateAsync(provider, First, false, 0, 1);
+                await AssertStateAsync(logins, First, false, 0, 1);
                 var failure = await Assert.ThrowsAsync<PostgresException>(() =>
                     transaction.CommitAsync(Token)
                 );
@@ -90,22 +90,22 @@ public sealed partial class ReactionTests
             }
         }
 
-        await AssertStateAsync(provider, First, false, 0, 1);
+        await AssertStateAsync(logins, First, false, 0, 1);
         await Sql.ExecuteAsync(
-            connection,
+            logins.Owner,
             fault == "commit"
                 ? "DROP TRIGGER injected_fault ON sales.customer_order_allowances; DROP FUNCTION sales.injected_fault()"
                 : $"ALTER TABLE sales.{(fault == "producer" ? "draft_orders" : "customer_order_allowances")} DROP CONSTRAINT injected_fault",
             Token
         );
         await SubmitAndCommitAsync(provider, First);
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task WorkAddedDuringHandlingStillPassesTheExistingTenantGuard()
     {
-        string connection = await SetupAsync();
+        var logins = await SetupAsync();
         var probe = new DuringAllowanceRead(database =>
             database.Add(
                 new AddressRow
@@ -117,8 +117,8 @@ public sealed partial class ReactionTests
                 }
             )
         );
-        await using var provider = Provider(connection, probe);
-        await using var scope = DomainEventComposition.CreateScope(provider);
+        await using var provider = SalesComposition.CreateProvider(logins, probe);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -130,8 +130,7 @@ public sealed partial class ReactionTests
         );
         Assert.True(probe.Invoked);
         await transaction.RollbackAsync(CancellationToken.None);
-        await using var observer = Provider(connection);
-        await AssertStateAsync(observer, First, false, 0, 1);
+        await AssertStateAsync(logins, First, false, 0, 1);
     }
 
     // Inject faults at the actual required-handler read, before tracked-save validation.

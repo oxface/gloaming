@@ -1,5 +1,4 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.RichAggregate;
-using Gloaming.Samples.Wholesale.Inventory;
+using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -9,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 
-// Composes: ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator.
+// Composes: ActorIdentity, Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator.
 // Protects: draft-order graph persistence.
 public sealed partial class OrderTests(PostgreSqlFixture postgres)
 {
@@ -21,16 +20,16 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task ProposedGraphRemainsInvisibleThroughSaveUntilTheCallerCommits()
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        await using var write = DraftOrderComposition.CreateScope(provider);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var write = SalesComposition.CreateScope(provider);
         var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var result = Assert.IsType<DraftOrderChangeResult.Changed>(await CreateNewAsync(write));
         Guid id = result.Proposed.Id;
         Assert.Equal(1, result.Proposed.Version);
         Assert.Equal(40, result.Proposed.Total);
-        await using (var observer = DraftOrderComposition.CreateScope(provider))
+        await using (var observer = SalesComposition.CreateScope(provider))
             Assert.Null(
                 await observer
                     .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
@@ -38,7 +37,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             );
 
         await database.SaveChangesAsync(Token);
-        await using (var observer = DraftOrderComposition.CreateScope(provider))
+        await using (var observer = SalesComposition.CreateScope(provider))
             Assert.Null(
                 await observer
                     .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
@@ -46,7 +45,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             );
 
         await transaction.CommitAsync(Token);
-        await using var committed = DraftOrderComposition.CreateScope(provider);
+        await using var committed = SalesComposition.CreateScope(provider);
         Assert.Equivalent(
             result.Proposed,
             await committed
@@ -62,9 +61,9 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [InlineData("empty")]
     public async Task RejectedBatchLeavesTheLoadedGraphAndStorageUntouched(string fault)
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DraftOrderComposition.CreateScope(provider);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         DraftOrderLineChange[] changes = fault switch
@@ -117,9 +116,9 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [InlineData("sku")]
     public async Task MissingReferencesCannotStageCreation(string missing)
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DraftOrderComposition.CreateScope(provider);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var request = NewRequest() with
@@ -144,19 +143,14 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task RemovingOneOrdersChildPreservesSameLineIdentityInAnotherOrder()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         Guid other = Guid.NewGuid();
-        await using (var create = DraftOrderComposition.CreateScope(provider))
-        {
-            var database = create.ServiceProvider.GetRequiredService<SalesDbContext>();
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            create.ServiceProvider.StageDraft(Request(other));
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
+        owner.StageDraft(Request(other));
+        await owner.SaveChangesAsync(Token);
 
-        await using (var remove = DraftOrderComposition.CreateScope(provider))
+        await using (var remove = SalesComposition.CreateScope(provider))
         {
             var database = remove.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -168,7 +162,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         }
 
         await AssertOrderAsync(provider, 2, 20, new DraftOrderLine(First, "DEMO-NOTEBOOK", 2, 10));
-        await using var read = DraftOrderComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         var otherOrder = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .ReadAsync(other, Token);
@@ -177,12 +171,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         Assert.Equal(40, otherOrder.Total);
         Assert.Equal(2, otherOrder.Lines.Count);
         Assert.Contains(otherOrder.Lines, line => line.Id == Second);
-        Assert.Equal(
-            3,
-            await read
-                .ServiceProvider.GetRequiredService<SalesDbContext>()
-                .DraftOrderLines.CountAsync(Token)
-        );
+        Assert.Equal(3, await owner.DraftOrderLines.CountAsync(Token));
     }
 
     [Theory]
@@ -190,12 +179,12 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [InlineData("actor")]
     public async Task WriteAdmissionRejectsMissingTransactionOrHumanBeforeTracking(string missing)
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         await using var scope =
             missing == "actor"
                 ? provider.CreateAsyncScope()
-                : DraftOrderComposition.CreateScope(provider);
+                : SalesComposition.CreateScope(provider);
         if (missing == "actor")
         {
             scope
@@ -243,37 +232,16 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             .ServiceProvider.GetRequiredService<DraftOrderStaging>()
             .ChangeLinesAsync(new(Id, version, changes), Token);
 
-    private async Task<string> SetupAsync()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await DraftOrderComposition.SetupAsync(provider, Token);
-        await using var beta = DraftOrderComposition.CreateScope(provider, "wholesale-beta");
-        var sales = beta.ServiceProvider.GetRequiredService<SalesDbContext>();
-        SalesDemoSeed.Stage(sales);
-        await sales.SaveChangesAsync(Token);
-        return connection;
-    }
+    private Task<ApiHostLogins> SetupAsync() => SalesComposition.SetupAsync(postgres, Token);
 
-    private async Task<string> SeedAsync()
+    private async Task<ApiHostLogins> SeedAsync()
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DraftOrderComposition.CreateScope(provider);
-        var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        scope.ServiceProvider.StageDraft(Request());
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return connection;
+        var logins = await SetupAsync();
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
+        owner.StageDraft(Request());
+        await owner.SaveChangesAsync(Token);
+        return logins;
     }
-
-    private static ServiceProvider Provider(string connection) =>
-        DraftOrderComposition
-            .CreateServices(connection)
-            .BuildServiceProvider(
-                new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-            );
 
     private static Task AssertOriginalAsync(ServiceProvider provider) =>
         AssertOrderAsync(
@@ -291,7 +259,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         params DraftOrderLine[] lines
     )
     {
-        await using var read = DraftOrderComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         var order = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .ReadAsync(Id, Token);

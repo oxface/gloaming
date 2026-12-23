@@ -1,5 +1,4 @@
 using System.Data;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -9,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
-// Composes: Tenancy.
+// Composes: Tenancy and Persistence RLS.
 // Protects: caller-owned query snapshots.
 public sealed partial class QueryTests
 {
@@ -18,11 +17,15 @@ public sealed partial class QueryTests
     [InlineData(true)]
     public async Task CallerSelectsWhetherCountAndPageShareASnapshot(bool repeatable)
     {
-        string connection = await SeedAsync();
-        await using var writer = Provider(connection);
-        var probe = new QueryProbe(() => CreateAsync(writer, CqrsDemoData.Draft(Id(70), 50)));
-        await using var reader = Provider(connection, probe);
-        await using (var scope = CqrsComposition.CreateScope(reader))
+        var logins = await SeedAsync();
+        var probe = new QueryProbe(async () =>
+        {
+            await using var writer = SalesComposition.OwnerContext(logins.Owner);
+            writer.StageDraft(SalesStaging.Draft(Id(70), 50));
+            await writer.SaveChangesAsync(Token);
+        });
+        await using var reader = SalesComposition.CreateProvider(logins, probe);
+        await using (var scope = SalesComposition.CreateScope(reader))
         {
             var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(
@@ -42,7 +45,7 @@ public sealed partial class QueryTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = CqrsComposition.CreateScope(reader);
+        await using var fresh = SalesComposition.CreateScope(reader);
         var current = await fresh
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .SearchAsync(Filter with { Limit = 100 }, Token);
@@ -55,9 +58,9 @@ public sealed partial class QueryTests
     [InlineData(true)]
     public async Task QueriesObserveNativeCommitAndRollbackRatherThanTrackedProposals(bool commit)
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var write = CqrsComposition.CreateScope(provider))
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using (var write = SalesComposition.CreateScope(provider))
         {
             var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -73,7 +76,7 @@ public sealed partial class QueryTests
                 .SearchAsync(Filter with { Limit = 100 }, Token);
             Assert.Equal(40, local.Items.Single(row => row.Id == Id(20)).Total);
             await database.SaveChangesAsync(Token);
-            await using (var observer = CqrsComposition.CreateScope(provider))
+            await using (var observer = SalesComposition.CreateScope(provider))
             {
                 var outside = await observer
                     .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
@@ -87,7 +90,7 @@ public sealed partial class QueryTests
                 await transaction.RollbackAsync(Token);
         }
 
-        await using var read = CqrsComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         var result = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .SearchAsync(Filter with { Limit = 100 }, Token);
@@ -100,9 +103,9 @@ public sealed partial class QueryTests
     [Fact]
     public async Task RejectedAndStaleCommandsDoNotChangeTheReadView()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var rejected = CqrsComposition.CreateScope(provider))
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using (var rejected = SalesComposition.CreateScope(provider))
         {
             var database = rejected.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -125,7 +128,7 @@ public sealed partial class QueryTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var read = CqrsComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         var page = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .SearchAsync(new(), Token);
@@ -138,8 +141,8 @@ public sealed partial class QueryTests
     [Fact]
     public async Task SearchRequiresAnExplicitSelectedTenant()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         await using var missing = provider.CreateAsyncScope();
         await using var tenantless = provider.CreateAsyncScope();
         tenantless
@@ -168,9 +171,8 @@ public sealed partial class QueryTests
     public async Task InvalidSearchInputFailsBeforeDatabaseExecution(string invalid)
     {
         var probe = new QueryProbe();
-        // No live database is necessary: guards must reject input before executing SQL.
-        await using var provider = Provider("Host=localhost;Database=unused", probe);
-        await using var scope = CqrsComposition.CreateScope(provider);
+        await using var provider = SalesComposition.CreateProvider(Unused, probe);
+        await using var scope = SalesComposition.CreateScope(provider);
         SearchDraftOrders request = invalid switch
         {
             "null" => null!,

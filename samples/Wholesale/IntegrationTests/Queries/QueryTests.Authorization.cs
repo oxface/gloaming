@@ -1,6 +1,6 @@
 using System.Data;
 using Gloaming.ActorIdentity;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
+using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -10,20 +10,20 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
-// Composes: ActorIdentity and Tenancy.
+// Composes: ActorIdentity, Tenancy and Persistence RLS.
 // Protects: draft-order grants.
 public sealed partial class QueryTests
 {
     [Fact]
     public async Task ResourceGrantsFilterDetailsTotalsAndPagesBeforeMaterialization()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await GrantAsync(provider, "reader", 20, DraftOrderAction.Read);
-        await GrantAsync(provider, "reader", 30, DraftOrderAction.Read);
-        await GrantAsync(provider, "reader", 30, DraftOrderAction.Edit);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await GrantAsync(logins, "reader", 20, DraftOrderAction.Read);
+        await GrantAsync(logins, "reader", 30, DraftOrderAction.Read);
+        await GrantAsync(logins, "reader", 30, DraftOrderAction.Edit);
         var probe = new QueryProbe();
-        await using var observed = Provider(connection, probe);
+        await using var observed = SalesComposition.CreateProvider(logins, probe);
         await using var read = SubjectScope(observed, Actor.Human(new("reader")));
         var queries = read.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
 
@@ -64,9 +64,9 @@ public sealed partial class QueryTests
     [Fact]
     public async Task ReadGrantCannotEditOrSubmitAndEditGrantIncludesRead()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await GrantAsync(provider, "reader", 20, DraftOrderAction.Read);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await GrantAsync(logins, "reader", 20, DraftOrderAction.Read);
         await using (var readOnly = SubjectScope(provider, Actor.Human(new("reader"))))
         {
             var database = readOnly.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -92,7 +92,7 @@ public sealed partial class QueryTests
             await transaction.CommitAsync(Token);
         }
 
-        await GrantAsync(provider, "reader", 20, DraftOrderAction.Edit);
+        await GrantAsync(logins, "reader", 20, DraftOrderAction.Edit);
         await using (var editor = SubjectScope(provider, Actor.Human(new("reader"))))
         {
             var database = editor.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -109,7 +109,7 @@ public sealed partial class QueryTests
             await transaction.CommitAsync(Token);
         }
 
-        await using var inspect = CqrsComposition.CreateScope(provider);
+        await using var inspect = SalesComposition.CreateScope(provider);
         var current = await inspect
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .ReadAsync(Id(20), Token);
@@ -120,14 +120,14 @@ public sealed partial class QueryTests
     [Fact]
     public async Task SystemSubjectNeedsItsOwnGrantAndDoesNotInheritTheHumanInitiator()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await GrantAsync(provider, "same-key", 20, DraftOrderAction.Read);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await GrantAsync(logins, "same-key", 20, DraftOrderAction.Read);
         await using (
             var system = SubjectScope(
                 provider,
                 Actor.System(new("same-key")),
-                initiator: Actor.Human(new("cqrs-demo-human"))
+                initiator: Actor.Human(new(SalesComposition.Human))
             )
         )
         {
@@ -137,7 +137,7 @@ public sealed partial class QueryTests
             Assert.Equal(0, page.TotalCount);
         }
 
-        await GrantAsync(provider, "same-key", 40, DraftOrderAction.Read, ActorKind.System);
+        await GrantAsync(logins, "same-key", 40, DraftOrderAction.Read, ActorKind.System);
         await using var admitted = SubjectScope(provider, Actor.System(new("same-key")));
         var visible = await admitted
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
@@ -159,9 +159,9 @@ public sealed partial class QueryTests
     [Fact]
     public async Task RevocationIsReadAgainWithinTheSameImmutableOperation()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await GrantAsync(provider, "reader", 20, DraftOrderAction.Read);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await GrantAsync(logins, "reader", 20, DraftOrderAction.Read);
         await using var read = SubjectScope(provider, Actor.Human(new("reader")));
         var queries = read.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
         Assert.NotNull(await queries.ReadAsync(Id(20), Token));
@@ -170,7 +170,7 @@ public sealed partial class QueryTests
                 .ServiceProvider.GetRequiredService<IDraftOrderAuthorization>()
                 .IsAllowedAsync(Id(20), DraftOrderAction.Read, Token)
         );
-        await RevokeAsync(provider, "reader", 20);
+        await RevokeAsync(logins, "reader", 20);
         Assert.Null(await queries.ReadAsync(Id(20), Token));
         Assert.Equal(0, (await queries.SearchAsync(new(), Token)).TotalCount);
         Assert.Equal(
@@ -192,12 +192,11 @@ public sealed partial class QueryTests
         bool repeatable
     )
     {
-        string connection = await SeedAsync();
-        await using var writer = Provider(connection);
-        await GrantAsync(writer, "reader", 20, DraftOrderAction.Read);
-        await GrantAsync(writer, "reader", 30, DraftOrderAction.Read);
-        var probe = new QueryProbe(() => RevokeAsync(writer, "reader", 30));
-        await using var provider = Provider(connection, probe);
+        var logins = await SeedAsync();
+        await GrantAsync(logins, "reader", 20, DraftOrderAction.Read);
+        await GrantAsync(logins, "reader", 30, DraftOrderAction.Read);
+        var probe = new QueryProbe(() => RevokeAsync(logins, "reader", 30));
+        await using var provider = SalesComposition.CreateProvider(logins, probe);
         await using (var read = SubjectScope(provider, Actor.Human(new("reader"))))
         {
             var database = read.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -233,7 +232,7 @@ public sealed partial class QueryTests
     public async Task PrivateQueriesRejectMissingOrAnonymousActorBeforeSql(string kind)
     {
         var probe = new QueryProbe();
-        await using var provider = Provider("Host=localhost;Database=unused", probe);
+        await using var provider = SalesComposition.CreateProvider(Unused, probe);
         await using var operation = provider.CreateAsyncScope();
         operation
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
@@ -256,14 +255,14 @@ public sealed partial class QueryTests
     [InlineData(true)]
     public async Task CreatorGrantAndDraftCommitOrRollbackTogether(bool commit)
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         Guid id;
         await using (var create = SubjectScope(provider, Actor.Human(new("new-creator"))))
         {
             var database = create.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var draft = CqrsDemoData.Draft(Id(70), 50);
+            var draft = SalesStaging.Draft(Id(70), 50);
             var created = await create
                 .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                 .CreateNewAsync(
@@ -291,7 +290,7 @@ public sealed partial class QueryTests
                 .ServiceProvider.GetRequiredService<IDraftOrderAuthorization>()
                 .IsAllowedAsync(id, DraftOrderAction.Edit, Token)
         );
-        var databaseState = inspect.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var databaseState = SalesComposition.OwnerContext(logins.Owner);
         Assert.Equal(
             commit ? 1 : 0,
             await databaseState.DraftOrderGrants.CountAsync(row => row.OrderId == id, Token)
@@ -305,10 +304,11 @@ public sealed partial class QueryTests
     [Fact]
     public async Task GrantRelationshipRequiresAnExistingDraftInTheSameOrganization()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         await using var beta = SubjectScope(provider, Actor.Human(new("reader")), "wholesale-beta");
         var database = beta.ServiceProvider.GetRequiredService<SalesDbContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
         database.DraftOrderGrants.Add(
             new()
             {
@@ -344,16 +344,15 @@ public sealed partial class QueryTests
     }
 
     private static async Task GrantAsync(
-        ServiceProvider provider,
+        ApiHostLogins logins,
         string subject,
         int suffix,
         DraftOrderAction permission,
         ActorKind kind = ActorKind.Human
     )
     {
-        await using var setup = CqrsComposition.CreateScope(provider);
-        var database = setup.ServiceProvider.GetRequiredService<SalesDbContext>();
-        database.DraftOrderGrants.Add(
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
+        owner.DraftOrderGrants.Add(
             new()
             {
                 OrganizationKey = "wholesale-alpha",
@@ -363,14 +362,13 @@ public sealed partial class QueryTests
                 Permission = permission,
             }
         );
-        await database.SaveChangesAsync(Token);
+        await owner.SaveChangesAsync(Token);
     }
 
-    private static async Task RevokeAsync(ServiceProvider provider, string subject, int suffix)
+    private static async Task RevokeAsync(ApiHostLogins logins, string subject, int suffix)
     {
-        await using var setup = CqrsComposition.CreateScope(provider);
-        await setup
-            .ServiceProvider.GetRequiredService<SalesDbContext>()
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
+        await owner
             .DraftOrderGrants.Where(row => row.SubjectKey == subject && row.OrderId == Id(suffix))
             .ExecuteDeleteAsync(Token);
     }

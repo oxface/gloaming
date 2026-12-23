@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.RichAggregate;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -7,17 +6,17 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 
-// Composes: Tenancy and the EntityFrameworkCore save coordinator.
+// Composes: Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator.
 // Protects: draft-order root concurrency and tenant keys.
 public sealed partial class OrderTests
 {
     [Fact]
     public async Task DifferentChildDecisionsStillCompeteOnOneRootVersion()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var first = DraftOrderComposition.CreateScope(provider);
-        await using var second = DraftOrderComposition.CreateScope(provider);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var first = SalesComposition.CreateScope(provider);
+        await using var second = SalesComposition.CreateScope(provider);
         var firstDb = first.ServiceProvider.GetRequiredService<SalesDbContext>();
         var secondDb = second.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var firstTx = await firstDb.Database.BeginTransactionAsync(Token);
@@ -51,7 +50,7 @@ public sealed partial class OrderTests
             new(First, "DEMO-NOTEBOOK", 7, 10),
             new(Second, "DEMO-NOTEBOOK", 1, 20)
         );
-        await using var stale = DraftOrderComposition.CreateScope(provider);
+        await using var stale = SalesComposition.CreateScope(provider);
         var database = stale.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Conflict>(
@@ -66,8 +65,8 @@ public sealed partial class OrderTests
     [InlineData("commit")]
     public async Task RequiredWriteOrCommitFailureRollsBackRootAndAllChildren(string fault)
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         string sql = fault switch
         {
             "root" =>
@@ -82,7 +81,7 @@ public sealed partial class OrderTests
                 """,
             _ => throw new InvalidOperationException(),
         };
-        await Sql.ExecuteAsync(connection, sql, Token);
+        await Sql.ExecuteAsync(logins.Owner, sql, Token);
         Guid added = Guid.NewGuid();
         DraftOrderLineChange[] changes =
         [
@@ -90,7 +89,7 @@ public sealed partial class OrderTests
             new DraftOrderLineChange.Remove(Second),
             new DraftOrderLineChange.Add(new(added, "DEMO-NOTEBOOK", 1, 5)),
         ];
-        await using (var write = DraftOrderComposition.CreateScope(provider))
+        await using (var write = SalesComposition.CreateScope(provider))
         {
             var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -116,13 +115,13 @@ public sealed partial class OrderTests
 
         await AssertOriginalAsync(provider);
         await Sql.ExecuteAsync(
-            connection,
+            logins.Owner,
             fault == "commit"
                 ? "DROP TRIGGER injected_fault ON sales.draft_orders; DROP FUNCTION sales.injected_fault()"
                 : $"ALTER TABLE sales.{(fault == "root" ? "draft_orders" : "draft_order_lines")} DROP CONSTRAINT injected_fault",
             Token
         );
-        await using var recovered = DraftOrderComposition.CreateScope(provider);
+        await using var recovered = SalesComposition.CreateScope(provider);
         var recoveredDb = recovered.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var recoveredTx = await recoveredDb.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(await ChangeAsync(recovered, 1, changes));
@@ -142,18 +141,18 @@ public sealed partial class OrderTests
     [InlineData("customer")]
     public async Task NativeCompositeForeignKeysRejectCrossTenantReferences(string reference)
     {
-        string connection = await SeedAsync();
+        var logins = await SeedAsync();
         string sql =
             reference == "child"
                 ? $"INSERT INTO sales.draft_order_lines (organization_key, order_id, id, sku, quantity, unit_price) VALUES ('wholesale-beta', '{Id:D}', '{Guid.NewGuid():D}', 'DEMO-NOTEBOOK', 1, 1)"
                 : $"INSERT INTO sales.draft_orders (organization_key, id, customer_id, code, version, currency, total_limit, is_submitted) VALUES ('wholesale-beta', '{Guid.NewGuid():D}', '{SalesDemoSeed.AlphaCustomerId:D}', 'CROSS-TENANT', 1, 'EUR', 100, false)";
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            Sql.ExecuteAsync(connection, sql, Token)
+            Sql.ExecuteAsync(logins.Owner, sql, Token)
         );
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, failure.SqlState);
-        await using var provider = Provider(connection);
+        await using var provider = SalesComposition.CreateProvider(logins);
         await AssertOriginalAsync(provider);
-        await using var beta = DraftOrderComposition.CreateScope(provider, "wholesale-beta");
+        await using var beta = SalesComposition.CreateScope(provider, "wholesale-beta");
         Assert.Null(
             await beta.ServiceProvider.GetRequiredService<IDraftOrderQueries>().ReadAsync(Id, Token)
         );
