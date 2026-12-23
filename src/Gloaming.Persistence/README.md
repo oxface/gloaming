@@ -24,6 +24,8 @@ Library tests:
   the same model and adopter proofs, shared through
   [Persistence.TestSupport](tests/TestSupport/Persistence.TestSupport.csproj), on SQLite and SQL Server.
 - [PersistencePostgres.Tests](tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj): independent fluent RLS consumer and actual read/write enforcement.
+- [PersistencePostgres.IntegrationTests](tests/PersistencePostgres.IntegrationTests/PersistencePostgres.IntegrationTests.csproj):
+  the [PersistenceDemo](samples/PersistenceDemo/README.md) program, run as its own process.
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;
