@@ -11,6 +11,7 @@ namespace Gloaming.EventSourcing.TestSupport.Storage;
 public abstract partial class AppendTests
 {
     private const int SmallBudget = 64;
+    private const int ReplacedBudget = 5000;
 
     // An events table configured with its own payload budget: an append refuses a payload one
     // byte beyond it before anything is tracked, and appends one of exactly the budget.
@@ -57,6 +58,29 @@ public abstract partial class AppendTests
         Assert.True(JsonElement.DeepEquals(Sized(SmallBudget), row.Payload));
     }
 
+    [Fact]
+    public async Task PayloadBudget_AfterASecondCallWithTheDefault_IsTheDefault()
+    {
+        string connection = await Provider.CreateDatabaseAsync(Token);
+        await using (var setup = Database(connection))
+            await setup.Database.EnsureCreatedAsync(Token);
+        var options = Provider
+            .Use(new DbContextOptionsBuilder<ReconfiguredContext>(), connection)
+            .Options;
+        await using var write = new ReconfiguredContext(options, Provider);
+        var store = new BudgetedStore(write, Sized(ReplacedBudget + 1));
+        await using var transaction = await write.Database.BeginTransactionAsync(Token);
+        Guid id = Guid.NewGuid();
+        Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
+        await store.AppendAsync(new SingleFact(id), Token);
+        await write.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+
+        await using var read = Database(connection);
+        var row = await read.Events.AsNoTracking().SingleAsync(row => row.StreamId == id, Token);
+        Assert.True(JsonElement.DeepEquals(Sized(ReplacedBudget + 1), row.Payload));
+    }
+
     // ["x…x"]: exactly the given number of UTF-8 bytes of JSON text.
     private static JsonElement Sized(int bytes)
     {
@@ -72,7 +96,7 @@ public abstract partial class AppendTests
         public IReadOnlyList<object> PendingEvents { get; } = [new object()];
     }
 
-    private sealed class BudgetedStore(BudgetedContext database, JsonElement payload)
+    private sealed class BudgetedStore(DbContext database, JsonElement payload)
         : EventStore<SingleFact, object, EventStreamRecord, BudgetedEnvelope>(
             database,
             new BudgetedMapping(payload),
@@ -113,6 +137,35 @@ public abstract partial class AppendTests
                     MaximumPayloadBytes = SmallBudget,
                 }
             );
+            model
+                .Entity<EventStreamRecord>()
+                .Property(row => row.Description)
+                .HasColumnName("description")
+                .HasMaxLength(128);
+            provider.MapJson(model.Entity<BudgetedEnvelope>().Property(row => row.Payload));
+        }
+    }
+
+    private sealed class ReconfiguredContext(
+        DbContextOptions<ReconfiguredContext> options,
+        TestDatabase provider
+    ) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            var tables = new EventSourcingStorageOptions
+            {
+                Schema = "journal",
+                StreamsTable = "streams",
+                EventsTable = "facts",
+            };
+            model.ConfigureEventSourcingStorage<EventStreamRecord, BudgetedEnvelope>(
+                tables with
+                {
+                    MaximumPayloadBytes = ReplacedBudget,
+                }
+            );
+            model.ConfigureEventSourcingStorage<EventStreamRecord, BudgetedEnvelope>(tables);
             model
                 .Entity<EventStreamRecord>()
                 .Property(row => row.Description)
