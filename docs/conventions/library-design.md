@@ -146,8 +146,9 @@ PostgreSQL-only, and the SQL Server packages need SQL Server 2022 or later. The
 
 ### Due and recurring work comes to three databases
 
-Due intents, contribution sets and recurrence run on PostgreSQL today. SQLite support is added before
-0.4.0, as the second implementation that proves their contracts.
+Due intents, contribution sets and recurrence run on PostgreSQL today, and recurrence on SQLite too.
+SQLite support for the other two is added before 0.4.0, as the second implementation that proves their
+contracts.
 SQL Server follows after 0.4.0 ([ADR 0050](../adr/0050-messaging-storage-seam.md#scope)).
 
 ### A capability may await its first consumer

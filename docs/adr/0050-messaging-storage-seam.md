@@ -281,7 +281,7 @@ abstractions are part of the .NET 11 shared framework.
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets, recurrence, workflows and DDL text. |
 | [`Gloaming.Messaging.Recurrence`](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/README.md) | `Gloaming.Messaging`, Cronos | The cron calendar for recurrence. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, without due intents, contribution sets and recurrence, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
-| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, without due intents, contribution sets and recurrence, on the base ADO.NET types. |
+| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, without due intents and contribution sets, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
 
@@ -545,10 +545,10 @@ and tested Dapper sample ([`samples/Dapper`](../../src/Gloaming.Messaging/sample
 is PostgreSQL-only.
 
 Due intents, contribution sets and recurrence are in scope on PostgreSQL, with and without EF.
-SQLite follows before 0.4.0, as the second database that proves their contracts, and SQL Server after
-it. Row security stays PostgreSQL-only. The event feed follows
-[0028](0028-committed-feed-and-projection-generations.md): an EF-free package on PostgreSQL and
-on SQLite, and none on SQL Server.
+SQLite is the second database that proves their contracts: it stores recurrence, and due intents and
+contribution sets follow before 0.4.0. SQL Server follows after it. Row security stays
+PostgreSQL-only. The event feed follows [0028](0028-committed-feed-and-projection-generations.md):
+an EF-free package on PostgreSQL and on SQLite, and none on SQL Server.
 
 ### Evidence
 

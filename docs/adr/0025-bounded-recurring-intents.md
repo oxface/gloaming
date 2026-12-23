@@ -15,11 +15,11 @@ relevance stay with the consuming application.
 
 Recurrence is an optional operation over the module's `IDueIntents<TStore>`. Its rules and the
 calendar contract are in `Gloaming.Messaging`, its storage is in the database packages, and only
-`Gloaming.Messaging.Recurrence` references Cronos. It runs on PostgreSQL, with and without EF. SQLite
-follows before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). It retains
+`Gloaming.Messaging.Recurrence` references Cronos. It runs on PostgreSQL and SQLite, with and without
+EF; SQL Server follows after 0.4.0 ([0050](0050-messaging-storage-seam.md#scope)). It retains
 immutable generations and versioned progress, and locks one complete generation in the caller's
-ReadCommitted transaction. Consumers explicitly register, plan and stop, then commit; no scheduler
-runtime or implicit clock is introduced.
+transaction, which PostgreSQL requires to be ReadCommitted. Consumers explicitly register, plan and
+stop, then commit; no scheduler runtime or implicit clock is introduced.
 
 **The generation row and its occurrences are written at once, with SQL on the caller's
 transaction.** They therefore commit or roll back together, also at a savepoint, and need no save

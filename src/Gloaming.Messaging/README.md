@@ -19,14 +19,13 @@ does not supply a global bus, shared DbContext or cross-module transaction. Core
 not need EF; the PostgreSQL, SQL Server and SQLite outboxes and inboxes need no EF either and serve
 EF and plain ADO.NET callers alike; EF adapter code does not reference a database driver. Dispatch,
 intake and processing are supported on PostgreSQL, SQL Server and SQLite, each in its own package
-with its own SQL. Due intents, contribution sets and recurrence run on PostgreSQL only, with and
-without EF; workflows run on all three databases, with and without EF. There is no generic provider
-dialect.
+with its own SQL. Due intents and contribution sets run on PostgreSQL only, recurrence on PostgreSQL
+and SQLite, and workflows on all three databases, each with and without EF. There is no generic
+provider dialect.
 
 Start with the [durable delivery example](samples/Delivery/README.md). It keeps module
 persistence separate, with an API-only producer and explicitly selected worker roles. Additional
-executable [deployment fixtures](tests/Fixtures/README.md) belong to the
-tests. Wholesale provides the larger
+executable [deployment fixtures](tests/Fixtures/README.md) belong to the tests. Wholesale provides the larger
 [request/reply composition](../../samples/Wholesale/Worker/Broker/README.md).
 
 ## Guides
@@ -93,11 +92,11 @@ behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient 
 Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through an
 EF context. The [scheduling suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for
 due intents and contribution sets, and the
-[recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on plain Npgsql.
-The storage, inbox, outbox, due-intent and recurrence suites each share one PostgreSQL container,
-with separate databases and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's
-Kafka proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
-remain repository-owned.
+[recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on plain Npgsql
+and plain Microsoft.Data.Sqlite. The storage, inbox, outbox, due-intent and recurrence suites each
+share one PostgreSQL container, with separate databases and bounded parallelism. Broker tests also
+require RabbitMQ, and the Delivery suite's Kafka proofs start a Kafka broker; that suite shares one
+container of each kind. Architecture tests remain repository-owned.
 
 ## Native Kafka adoption
 

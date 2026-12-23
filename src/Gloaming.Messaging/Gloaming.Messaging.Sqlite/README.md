@@ -1,12 +1,13 @@
 # SQLite messaging storage
 
-SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
-and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
-intake, processing steps, dead letters, retention, backlog diagnostics and the tables' DDL. The
-package references only `Gloaming.Messaging`: it uses the base ADO.NET types, and the caller's
-connection supplies the driver, so your project references `Microsoft.Data.Sqlite` itself. It
-references no EF, transport, hosting or business contract. Plain Microsoft.Data.Sqlite, Dapper
-and EF callers use the same types.
+SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts),
+[recurrence](#recurrence) and [workflows](#workflows) over the caller's ADO.NET connection and
+transaction: enqueue, leased dispatch, deduplicated intake, processing steps, dead letters,
+retention, backlog diagnostics and the tables' DDL. The package references only
+`Gloaming.Messaging`: it uses the base ADO.NET types, and the caller's connection supplies the
+driver, so your project references `Microsoft.Data.Sqlite` itself. It references no EF, transport,
+hosting or business contract. Plain Microsoft.Data.Sqlite, Dapper and
+EF callers use the same types.
 
 The shared contracts are in the guides the [family README](../README.md#guides) lists, and the
 setup steps follow the [PostgreSQL package](../Gloaming.Messaging.Postgres/README.md). This page
@@ -62,6 +63,8 @@ readers don't wait for a committing writer. The proofs run in WAL mode.
 | `SqliteOutboxDispatcher.DispatchNextAsync` | An open connection with no transaction on it | Begins its own `IMMEDIATE` transactions | The dispatcher, per transaction |
 | `SqliteInbox.ReceiveAsync` | The caller's transaction | Its insert takes the write lock | The caller |
 | `SqliteInboxProcessor.ProcessNextAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
+| `SqliteRecurringIntents.RegisterAsync` | The caller's transaction | Its insert takes the write lock | The caller |
+| `SqliteRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
@@ -146,6 +149,7 @@ roll back a saved business change with its message and run an `EfInboxHandler<TC
 | `AddSqliteInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqliteInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqliteInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqliteRecurrence<TStore>(table)` | `SqliteRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddSqliteWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the
@@ -171,6 +175,18 @@ and `1.0`) is a conflict, where PostgreSQL's JSONB comparison finds them equal.
 The processing step takes the write lock, selects the oldest eligible delivery of the
 subscription, sets a savepoint and calls the handler, holding the lock until the caller's
 transaction ends.
+
+## Recurrence
+
+`SqliteRecurringIntents` stores [recurring generations](../Gloaming.Messaging.Recurrence/README.md) in
+the `STRICT` table that `SqliteMessagingSchema.CreateRecurringIntentTableSql(table)` describes. It
+stages and suppresses occurrences through the module's `IDueIntents<TStore>`. **This package has no
+due-intent store**, so supply your own implementation, whose `StageAsync` and `SuppressPendingAsync`
+write on the transaction they are given and in the same database.
+
+Planning and stopping take the write lock before they read the generation, so no other writer
+proceeds until the caller's transaction ends: it waits up to its connection's default timeout, then
+fails with `SQLITE_BUSY`. Plan in short transactions.
 
 ## Workflows
 
