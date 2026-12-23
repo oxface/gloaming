@@ -58,7 +58,6 @@ audit.Stage(new AuditEntry(
     action: "document.changed",
     subjectType: "document",
     subjectKey: documentKey,
-    outcome: "accepted",
     schemaVersion: 2,
     details: JsonSerializer.SerializeToElement(new { Version = 4 }),
     reasonCode: "customer-request"));
@@ -84,10 +83,11 @@ or replace the transaction around staged entries.
 | `id` | Nonempty. Unique per table; `Stage` is not idempotent, so deduplicating redelivered or repeated business operations stays the consumer's job. |
 | `occurredAt` | Normalized to UTC. The caller's observation time, not commit time or a total order. PostgreSQL stores whole microseconds. |
 | `attribution` | Required `ActorContext`: the executing actor and an optional initiator. |
-| `source`, `action`, `subjectType`, `outcome` | Required and nonblank. |
+| `source`, `action`, `subjectType` | Required and nonblank. |
 | `subjectKey` | Optional item or aggregate ID, nonblank when supplied; `null` records a subject-wide or global event. |
 | `schemaVersion` | Positive; see [payload schema versions](#payload-schema-versions). |
 | `details` | Required JSON value, not `null` or undefined; see [details admission](#details-admission). |
+| `outcome` | Optional, `"accepted"` unless set, and nonblank. Free text: set it when you also record rejected or failed actions. |
 | `reasonCode`, `tenantKey` | Optional, the last two parameters; nonblank when supplied. |
 
 Source, action, subject type, subject key, outcome, reason code and tenant key must also pass the
