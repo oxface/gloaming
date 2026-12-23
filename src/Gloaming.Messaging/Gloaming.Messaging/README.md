@@ -9,9 +9,8 @@ registration use the `ILogger` and dependency injection abstractions in the .NET
 framework. No EF, hosting, transport, tenancy, actor identity or event-sourcing dependency.
 
 It also holds [durable continuations](../docs/workflows.md): `IWorkflow<TStart,TState>`,
-`WorkflowBuilder<TStart,TState>` with the other definition types, in the
-`Gloaming.Messaging.Workflows` namespace, and the rules of a turn, which the three database
-packages derive.
+`WorkflowBuilder<TStart,TState>` with the other definition types, and the rules of a turn, which
+the three database packages derive.
 
 ```csharp
 var message = OutgoingMessage.FromPayload(

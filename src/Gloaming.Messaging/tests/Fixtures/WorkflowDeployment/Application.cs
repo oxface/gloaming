@@ -5,7 +5,6 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
-using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;

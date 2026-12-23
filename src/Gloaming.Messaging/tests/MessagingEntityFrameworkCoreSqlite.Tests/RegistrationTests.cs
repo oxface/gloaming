@@ -1,6 +1,5 @@
 using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.WorkflowBehaviour;
-using Gloaming.Messaging.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;

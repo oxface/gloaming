@@ -1,5 +1,4 @@
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Workflows;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 

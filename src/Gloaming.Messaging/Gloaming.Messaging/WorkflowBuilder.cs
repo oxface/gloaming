@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Explicit method and wire-contract bindings. Construction copies serializer options; Build freezes bindings.</summary>
 public sealed class WorkflowBuilder<TStart, TState>

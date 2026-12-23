@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.Workflows;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;

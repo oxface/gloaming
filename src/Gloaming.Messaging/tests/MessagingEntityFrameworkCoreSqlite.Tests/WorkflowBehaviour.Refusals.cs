@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging.WorkflowBehaviour;
-using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 

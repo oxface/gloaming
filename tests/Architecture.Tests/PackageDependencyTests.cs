@@ -305,32 +305,17 @@ public sealed class PackageDependencyTests
         );
     }
 
-    // Types older than the rule.
-    private static readonly HashSet<string> OlderNamespaceExceptions = new(StringComparer.Ordinal)
-    {
-        "Gloaming.Messaging.Workflows.IWorkflow`2",
-        "Gloaming.Messaging.Workflows.WorkflowKey",
-        "Gloaming.Messaging.Workflows.WorkflowSnapshot`1",
-        "Gloaming.Messaging.Workflows.WorkflowStatus",
-        "Gloaming.Messaging.Workflows.WorkflowBuilder`2",
-        "Gloaming.Messaging.Workflows.WorkflowContext",
-        "Gloaming.Messaging.Workflows.WorkflowDefinition`2",
-        "Gloaming.Messaging.Workflows.WorkflowTurn",
-        "Gloaming.Messaging.Workflows.WorkflowTurn`1",
-    };
-
     // The Namespaces and Authoring namespaces rules of docs/conventions/library-design.md. A
     // namespace under the package ID other than *Authoring could be another package's ID.
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PublicTypes_InShippingPackage_AreInItsNamespacesUnlessListed(string package)
+    public void PublicTypes_InShippingPackage_AreInItsNamespaces(string package)
     {
         string[] elsewhere = Assembly
             .Load(package)
             .GetExportedTypes()
             .Where(type => !IsOwnNamespace(type.Namespace, package))
             .Select(type => type.FullName!)
-            .Where(name => !OlderNamespaceExceptions.Contains(name))
             .Order(StringComparer.Ordinal)
             .ToArray();
 
@@ -340,19 +325,6 @@ public sealed class PackageDependencyTests
                 + Environment.NewLine
                 + string.Join(Environment.NewLine, elsewhere)
         );
-    }
-
-    [Fact]
-    public void PublicType_ListedAsANamespaceException_StillExists()
-    {
-        HashSet<string> types =
-        [
-            .. RepositoryProjects
-                .Packages.Keys.SelectMany(package => Assembly.Load(package).GetExportedTypes())
-                .Select(type => type.FullName!),
-        ];
-
-        Assert.Subset(types, OlderNamespaceExceptions);
     }
 
     [Theory]

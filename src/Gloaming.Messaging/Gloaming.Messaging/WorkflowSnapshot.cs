@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Detached typed view of persisted or proposed progress. A returned write snapshot is not a commit receipt.</summary>
 /// <param name="Key">The instance identity and tenant metadata.</param>

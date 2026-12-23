@@ -1,5 +1,5 @@
 using Gloaming.ActorIdentity;
-using Gloaming.Messaging.Workflows;
+using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore.Storage;

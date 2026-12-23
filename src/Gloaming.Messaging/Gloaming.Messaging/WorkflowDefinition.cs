@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Immutable consumer definition; stable names are persisted, delegates and CLR names are not.</summary>
 public sealed class WorkflowDefinition<TStart, TState>
