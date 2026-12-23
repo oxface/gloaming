@@ -67,7 +67,7 @@ public sealed class CalendarTests(PostgreSqlFixture postgres) : RecurrenceProof(
 
     [Theory]
     [MemberData(nameof(DaylightCases))]
-    public async Task ZonedIndicationsRetainIndependentUtcExpectationsThroughGapsAndBothOverlapOffsets(
+    public async Task CronOccurrences_AcrossDaylightGapsAndOverlaps_AreDueAtTheExpectedUtcInstants(
         string zone,
         string expression,
         string anchor,
@@ -105,7 +105,7 @@ public sealed class CalendarTests(PostgreSqlFixture postgres) : RecurrenceProof(
     [Theory]
     [InlineData("America/New_York", "30 2 * * *", "2026-03-08T00:00:00Z", "2026-03-08T07:00:00Z")]
     [InlineData("Europe/Kyiv", "30 3 * * *", "2026-03-29T00:00:00Z", "2026-03-29T01:00:00Z")]
-    public async Task CoalesceUsesTheActualForwardSpringOccurrenceInsteadOfTheInvalidPriorSecond(
+    public async Task CoalescedOccurrence_InASpringForwardGap_IsDueAtTheFirstInstantAfterTheGap(
         string zone,
         string expression,
         string anchor,
@@ -144,7 +144,7 @@ public sealed class CalendarTests(PostgreSqlFixture postgres) : RecurrenceProof(
     [InlineData("transition week", false)]
     [InlineData("transition day of week", false)]
     [InlineData("transition day", false)]
-    public async Task OnlyChangedZoneRulesRefuseACronGenerationBeforeAnyProgressChanges(
+    public async Task CronGeneration_WithChangedZoneNamesOrRules_IsRejectedOnlyForChangedRules(
         string change,
         bool plans
     )
@@ -252,7 +252,7 @@ public sealed class CalendarTests(PostgreSqlFixture postgres) : RecurrenceProof(
     [InlineData("interval", "evaluator", true)]
     [InlineData("cron", "runtime", true)]
     [InlineData("cron", "evaluator", false)]
-    public async Task OnlyInputsThatChangeTheScheduleBindAGenerationToItsBuild(
+    public async Task Generation_WrittenByAnotherBuild_IsRejectedOnlyForACronEvaluatorVersion(
         string kind,
         string written,
         bool plans

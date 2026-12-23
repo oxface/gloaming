@@ -15,7 +15,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     : RecurrenceProof(postgres)
 {
     [Fact]
-    public async Task NativeRollbackRestoresBothProgressAndFiniteOccurrences()
+    public async Task Planning_BeforeACallerRollback_RollsBackWithTheCallerTransaction()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -72,7 +72,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NativeConstraintFailureRollsBackPlanningAndFreshRecoveryStagesTheOriginalIdentity()
+    public async Task Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -109,7 +109,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LostCommitResponseIsRecoveredByReadingRetainedProgressWithStableIdentities()
+    public async Task Planning_AfterALostCommitResponse_StagesNoOccurrenceTwice()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -155,7 +155,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingPlannersObserveOneCommittedFutureOccurrence()
+    public async Task CompetingPlanners_OfOneGeneration_WaitAndStageTheOccurrenceOnce()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -180,7 +180,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationOfAnActuallyBlockedPlannerLeavesNoProgressAndFreshRecoveryWorks()
+    public async Task Planning_CancelledWhileWaitingForAnotherPlanner_IsCancelledAndCanBeRepeated()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -217,7 +217,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task StopWaitsForTheLastPlannerAndCancelsItsCommittedOccurrence()
+    public async Task Stop_DuringOpenPlanning_WaitsAndCancelsTheOccurrenceItCommitted()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -245,7 +245,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task StopRacingALockedReleaseRetainsTheIrrevocableOutbox()
+    public async Task Stop_DuringAnOpenRelease_WaitsAndKeepsTheReleasedMessage()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);

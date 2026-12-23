@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : RecurrenceProof(postgres)
 {
     [Fact]
-    public async Task ElapsedMaintenanceArmsOnlyOneFutureOccurrenceAcrossRepeatedEarlyPolls()
+    public async Task Planning_RepeatedBeforeAnOccurrenceIsDue_StagesOnlyTheNextFutureOne()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -41,7 +41,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task CatchUpRestartsFromCommittedProgressAndRespectsItsEmissionBound()
+    public async Task CatchUp_OverSeveralMissedOccurrences_StagesAtMostItsBoundPerCallUntilCurrent()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -71,7 +71,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SkipOmitsOnlyUnplannedOccurrencesAndRetainsAnAlreadyArmedDelivery(bool armed)
+    public async Task Skip_AfterMissedOccurrences_OmitsOnlyThoseNotAlreadyStaged(bool armed)
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -89,7 +89,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task CoalesceFreezesItsWindowAndPublishesNoPartialCandidate()
+    public async Task Coalesce_OverSeveralBoundedCalls_StagesNothingUntilItsFrozenWindowIsExamined()
     {
         var definition = RecurrenceDefinition.Every(
             "one-minute-v1",
@@ -138,7 +138,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task AnEarlierObservationPlansAtTheRetainedOneWithoutMovingItBack()
+    public async Task Planning_AtAnEarlierTimeThanTheLastObservation_ChangesNoProgress()
     {
         var definition = RecurrenceDefinition.Cron(
             "v1",
@@ -162,7 +162,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task AnEarlierObservationContinuesAnUnfinishedCatchUpThroughTheRetainedOne()
+    public async Task CatchUp_ResumedAtAnEarlierTime_ContinuesThroughTheRetainedObservation()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -181,7 +181,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task PlanningObservedBeforeTheAnchorArmsTheFirstIntervalAfterIt()
+    public async Task Planning_BeforeTheAnchor_StagesTheFirstIntervalAfterTheAnchor()
     {
         var definition = Interval(MissedOccurrences.CatchUp(2));
         string connection = await SetupAsync(definition);
@@ -195,7 +195,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task AnIntervalThatWouldPassTheLastRepresentableInstantEndsWithoutMoreWork()
+    public async Task IntervalRecurrence_PastTheLastRepresentableInstant_StagesNothingMore()
     {
         var anchor = new DateTimeOffset(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
         var definition = RecurrenceDefinition.Every(
@@ -221,7 +221,7 @@ public sealed class MissedOccurrenceTests(PostgreSqlFixture postgres) : Recurren
     }
 
     [Fact]
-    public async Task UnboundedPlanningIsRejectedBeforeProgress()
+    public async Task Planning_WithAMaximumExaminedOfZero_IsRejectedAndStagesNothing()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
