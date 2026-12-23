@@ -104,10 +104,9 @@ rest.
 
 A registration that takes arguments throws `InvalidOperationException` when it is called again for
 the same service, because a silently dropped second call hides a mistake such as a wrong table
-name. The message names the service with its type arguments. A registration without arguments can be
-repeated without effect. **Check:** review, and one test per registration family in Messaging.
-Other families still have registrations that ignore or replace the first call;
-[#528](https://github.com/oxface/gloaming/issues/528) corrects them.
+name. The message names the service with its type arguments. A `TryAdd…` registration is the
+exception: it ignores an equal repeat and throws when the arguments differ. A registration without
+arguments can be repeated without effect. **Check:** review, and one test per registration family.
 
 ## Raw SQL
 
