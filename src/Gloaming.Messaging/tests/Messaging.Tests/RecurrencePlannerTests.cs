@@ -125,6 +125,92 @@ public sealed class RecurrencePlannerTests
         Assert.Equal(gapEnd, generation.Staged[0]);
     }
 
+    // dotnet/runtime#137673: .NET 11 refuses at midnight of 1 January 2038; a fixed runtime advances.
+    [Fact]
+    public void MidnightCronSchedule_PlannedAcross1January2038_KeepsReadableProgress()
+    {
+        // Midnight of 31 December 2037 in Sydney, at UTC+11.
+        var first = new DateTimeOffset(2037, 12, 30, 13, 0, 0, TimeSpan.Zero);
+        var generation = new Generation(
+            new CronRecurrenceCalendar(
+                "nightly-v1",
+                first.AddHours(-1),
+                "0 0 * * *",
+                RecurrenceCronFormat.FiveFields,
+                TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"),
+                "pinned-test-rules"
+            ),
+            MissedOccurrences.CatchUp(2)
+        );
+
+        for (var day = -1; day < 3; day++)
+        {
+            var refusal = Record.Exception(() => generation.Plan(first.AddDays(day)));
+            Assert.True(refusal is null or InvalidOperationException, refusal?.ToString());
+        }
+
+        RecurrenceCursor.Read(generation.Progress);
+        Assert.NotEmpty(generation.Staged);
+        Assert.Equal(
+            Enumerable.Range(0, generation.Staged.Count).Select(day => first.AddDays(day)),
+            generation.Staged
+        );
+    }
+
+    // A consumer's calendar can fail to advance. Progress built from such an answer is unreadable
+    // or keeps a scan in place, so each place that asks refuses it.
+    [Theory]
+    [InlineData("skip", 5)]
+    [InlineData("coalesce", 5)]
+    [InlineData("catch up", 5)]
+    [InlineData("catch up", 0)]
+    public void Planning_WithACalendarThatAnswersTheInstantGiven_IsRefusedWithoutProgress(
+        string policy,
+        int observedMinutes
+    )
+    {
+        var generation = new Generation(
+            new StuckCalendar(Anchor.AddMinutes(5)),
+            policy switch
+            {
+                "skip" => MissedOccurrences.Skip,
+                "coalesce" => MissedOccurrences.Coalesce,
+                _ => MissedOccurrences.CatchUp(2),
+            }
+        );
+        string progress = generation.Progress;
+
+        Assert.Throws<InvalidOperationException>(() =>
+            generation.Plan(Anchor.AddMinutes(observedMinutes))
+        );
+        Assert.Equal(progress, generation.Progress);
+        Assert.Empty(generation.Staged);
+    }
+
+    [Fact]
+    public void Registration_WithACalendarThatAnswersTheInstantGiven_IsRefused() =>
+        Assert.Throws<InvalidOperationException>(() =>
+            RecurrencePlanner.Start(new StuckCalendar(DateTimeOffset.MinValue))
+        );
+
+    // The reader refuses an offset and a fraction of a microsecond, so neither may be stored.
+    [Theory]
+    [InlineData("2026-11-04T00:05:00Z", "2026-11-04T01:10:00+01:00")]
+    [InlineData("2026-11-04T00:05:00Z", "2026-11-04T00:10:00.0000001Z")]
+    // The first answer is the one registration stores.
+    [InlineData("2026-11-04T01:05:00+01:00", "2026-11-04T00:10:00Z")]
+    public void CalendarAnswer_NotUtcAtWholeMicroseconds_IsRefused(string first, string second)
+    {
+        var calendar = new TwoAnswerCalendar(
+            DateTimeOffset.Parse(first, System.Globalization.CultureInfo.InvariantCulture),
+            DateTimeOffset.Parse(second, System.Globalization.CultureInfo.InvariantCulture)
+        );
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new Generation(calendar, MissedOccurrences.Skip).Plan(Anchor)
+        );
+    }
+
     [Fact]
     public void Planning_AtAnEarlierTimeThanTheLastObservation_ChangesNoProgress()
     {
@@ -200,6 +286,23 @@ public sealed class RecurrencePlannerTests
 
     private static Generation Interval(MissedOccurrences missed) =>
         new(new IntervalRecurrenceCalendar("rotation-v1", Anchor, TimeSpan.FromMinutes(5)), missed);
+
+    // Has one occurrence and then answers with the instant it was given.
+    private sealed class StuckCalendar(DateTimeOffset first) : IRecurrenceCalendar
+    {
+        public string Descriptor => "stuck";
+
+        public DateTimeOffset? NextAfter(DateTimeOffset after) => after < first ? first : after;
+    }
+
+    // Answers with its first occurrence up to it, and with the second from then on.
+    private sealed class TwoAnswerCalendar(DateTimeOffset first, DateTimeOffset second)
+        : IRecurrenceCalendar
+    {
+        public string Descriptor => "two-answers";
+
+        public DateTimeOffset? NextAfter(DateTimeOffset after) => after < first ? first : second;
+    }
 
     private sealed class Generation(IRecurrenceCalendar calendar, MissedOccurrences missed)
     {

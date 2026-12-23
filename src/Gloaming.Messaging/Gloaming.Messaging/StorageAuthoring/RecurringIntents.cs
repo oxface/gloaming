@@ -45,6 +45,9 @@ public abstract class RecurringIntents<TStore>
     /// with the calendar.</param>
     /// <param name="cancellationToken">Cancels the insert.</param>
     /// <returns>A task that completes when the row is inserted in the transaction.</returns>
+    /// <exception cref="InvalidOperationException">The calendar answered with an instant not after
+    /// the one given, with an offset other than zero or with a fraction of a microsecond; nothing is
+    /// inserted.</exception>
     public async Task RegisterAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
@@ -92,7 +95,9 @@ public abstract class RecurringIntents<TStore>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumExamined"/> is less than
     /// 1.</exception>
     /// <exception cref="InvalidOperationException">No visible generation has the key, its retained
-    /// calendar or policy differs, or the factory changed the delivery ID.</exception>
+    /// calendar or policy differs, the calendar answered with an instant not after the one given,
+    /// with an offset other than zero or with a fraction of a microsecond, or the factory changed the
+    /// delivery ID.</exception>
     /// <exception cref="InvalidDataException">The retained progress is unreadable; nothing is
     /// written.</exception>
     public async Task<RecurrencePlan> PlanAsync(

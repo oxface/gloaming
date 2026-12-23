@@ -5,7 +5,7 @@ internal static class RecurrencePlanner
 {
     // The calendar holds its own anchor, so its first occurrence follows any earlier instant.
     internal static RecurrenceCursor Start(IRecurrenceCalendar calendar) =>
-        new(1, calendar.NextAfter(DateTimeOffset.MinValue), null, null, null, null);
+        new(1, Following(calendar, DateTimeOffset.MinValue), null, null, null, null);
 
     internal static RecurrenceAdvance Advance(
         RecurrenceCursor cursor,
@@ -51,7 +51,7 @@ internal static class RecurrencePlanner
             cursor.Next <= observedAt
                 ? cursor with
                 {
-                    Next = calendar.NextAfter(observedAt),
+                    Next = Following(calendar, observedAt),
                 }
                 : cursor,
             [],
@@ -82,7 +82,7 @@ internal static class RecurrencePlanner
 
             cancellationToken.ThrowIfCancellationRequested();
             examined++;
-            cursor = cursor with { Candidate = next, Next = calendar.NextAfter(next) };
+            cursor = cursor with { Candidate = next, Next = Following(calendar, next) };
         }
 
         return new(
@@ -115,7 +115,7 @@ internal static class RecurrencePlanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             due.Add(next);
-            cursor = cursor with { Next = calendar.NextAfter(next) };
+            cursor = cursor with { Next = Following(calendar, next) };
         }
 
         return new(cursor, due, due.Count);
@@ -140,8 +140,30 @@ internal static class RecurrencePlanner
 
         return elapsed with
         {
-            Cursor = cursor with { Armed = future, Next = calendar.NextAfter(future) },
+            Cursor = cursor with { Armed = future, Next = Following(calendar, future) },
             Due = [.. elapsed.Due, future],
         };
+    }
+
+    // Refuses, before it is stored, an answer the reader of the progress would refuse: one not after
+    // the instant asked about, which would also keep a scan where it is, or one not in UTC at whole
+    // microseconds.
+    private static DateTimeOffset? Following(IRecurrenceCalendar calendar, DateTimeOffset instant)
+    {
+        var next = calendar.NextAfter(instant);
+        if (next <= instant)
+            throw new InvalidOperationException(
+                $"The recurrence calendar {calendar.GetType().FullName} cannot advance: asked for the occurrence after {instant:O}, it answered {next:O}."
+            );
+
+        if (
+            next is { } answer
+            && (answer.Offset != TimeSpan.Zero || answer.Ticks % TimeSpan.TicksPerMicrosecond != 0)
+        )
+            throw new InvalidOperationException(
+                $"The recurrence calendar {calendar.GetType().FullName} must answer in UTC at whole microseconds, not {answer:O}."
+            );
+
+        return next;
     }
 }
