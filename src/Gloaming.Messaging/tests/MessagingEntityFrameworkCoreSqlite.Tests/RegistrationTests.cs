@@ -1,11 +1,11 @@
-using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
 
 public sealed class RegistrationTests
 {
@@ -20,10 +20,8 @@ public sealed class RegistrationTests
         }
 
         var services = new ServiceCollection();
-        services.AddDbContext<WorkflowDatabase>(options =>
-            options.UseNpgsql("Host=unused;Database=unused;Username=unused")
-        );
-        services.AddPostgresOutbox<WorkflowDatabase>(new StorageTable("operations", "outgoing"));
+        services.AddDbContext<WorkflowDatabase>(options => options.UseSqlite("Data Source=unused"));
+        services.AddSqliteOutbox<WorkflowDatabase>(new StorageTable("main", "outgoing"));
         services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(Define());
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }

@@ -3,8 +3,7 @@
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
-  <!-- The workflow behaviour suite on PostgreSQL with Gloaming.Messaging.Postgres, and the
-       database-free definition, registration and mapping cases. -->
+  <!-- The workflow behaviour suite on PostgreSQL with Gloaming.Messaging.Postgres. -->
   <ItemGroup>
     <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
