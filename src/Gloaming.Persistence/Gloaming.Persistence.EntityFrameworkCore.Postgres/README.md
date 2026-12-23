@@ -664,10 +664,9 @@ Consumer obligations:
   tenant remain consumer-owned.
 - Register the capability and install `UseRls`; both are required. Missing registration fails
   in `UseRls`, which resolves the scoped interceptor. Without `UseRls`, nothing sets the tenant
-  or guards commands: a save is refused, with `Install UseRls for this DbContext's scoped
-  options.`, only when the context installs the save coordinator another way with
-  `ConfigureGloamingCapabilities`. Omitting the interception is unsupported setup, not a
-  detected failure mode.
+  or guards commands, and Gloaming doesn't detect the omission. Under the deployed policies the
+  restricted login then reads no rows, the database refuses its inserts, and its updates and
+  deletes match no row. A login that bypasses row security isn't protected by it at all.
 - Use scoped DbContext options built with the operation's provider, and ordinary
   reset-enabled Npgsql.
 - Direct ADO.NET commands are not intercepted: use the initialized native transaction or
