@@ -40,14 +40,14 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         WorkflowKey key,
         TStart input,
         CancellationToken cancellationToken = default
-    ) => Latched(() => Start(key, input, cancellationToken));
+    ) => Start(key, input, cancellationToken);
 
     /// <inheritdoc />
     public Task<WorkflowSnapshot<TState>> HandleReplyAsync(
         WorkflowKey key,
         IncomingMessage reply,
         CancellationToken cancellationToken = default
-    ) => Latched(() => HandleReply(key, reply, cancellationToken));
+    ) => HandleReply(key, reply, cancellationToken);
 
     /// <inheritdoc />
     public Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
@@ -55,24 +55,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         TSignal signal,
         CancellationToken cancellationToken = default
     )
-        where TSignal : class => Latched(() => Signal(key, signal, cancellationToken));
-
-    // A failed write operation fails every later operation and save in this context lease.
-    private async Task<WorkflowSnapshot<TState>> Latched(
-        Func<Task<WorkflowSnapshot<TState>>> operation
-    )
-    {
-        var scope = WorkflowScope.For(database);
-        try
-        {
-            return await operation();
-        }
-        catch
-        {
-            scope.Fail();
-            throw;
-        }
-    }
+        where TSignal : class => Signal(key, signal, cancellationToken);
 
     private async Task<WorkflowSnapshot<TState>> Start(
         WorkflowKey key,
@@ -82,7 +65,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     {
         ArgumentNullException.ThrowIfNull(input);
 
-        var scope = RequireWrite(key);
+        RequireWrite(key);
         var initialInput = JsonSerializer.SerializeToElement(input, definition.Json);
         // Untracked: a row that matches only under the database's collation stays out of the
         // context, so inserting this key fails at save as any reused identity does.
@@ -107,7 +90,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
         // Initial methods may create random business identities: invoke only after checking retained input.
         var turn = definition.Start(context, input);
-        return await ApplyAsync(scope, row, context, turn, [], isNew: true, cancellationToken);
+        return await ApplyAsync(row, context, turn, [], isNew: true, cancellationToken);
     }
 
     private async Task<WorkflowSnapshot<TState>> HandleReply(
@@ -118,7 +101,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     {
         ArgumentNullException.ThrowIfNull(reply);
 
-        var scope = RequireWrite(key);
+        RequireWrite(key);
         if (
             reply.TenantKey != key.TenantKey
             || reply.CorrelationId != key.Id.ToString("D")
@@ -165,15 +148,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         {
             Outcome = new(reply.ProducerKey, reply.MessageName, reply.SchemaVersion, reply.Payload),
         };
-        return await ApplyAsync(
-            scope,
-            row,
-            context,
-            turn,
-            operations,
-            isNew: false,
-            cancellationToken
-        );
+        return await ApplyAsync(row, context, turn, operations, isNew: false, cancellationToken);
     }
 
     private async Task<WorkflowSnapshot<TState>> Signal<TSignal>(
@@ -185,7 +160,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     {
         ArgumentNullException.ThrowIfNull(signal);
 
-        var scope = RequireWrite(key);
+        RequireWrite(key);
         var row = await Load(key, cancellationToken);
         if (
             row.Status != WorkflowStatus.AwaitingInput
@@ -199,7 +174,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
 
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
         return await ApplyAsync(
-            scope,
             row,
             context,
             binding.Invoke(context, Restore(row.State), signal),
@@ -226,7 +200,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     }
 
     private async Task<WorkflowSnapshot<TState>> ApplyAsync(
-        WorkflowScope scope,
         WorkflowInstanceRecord row,
         WorkflowContext context,
         WorkflowTurn<TState> turn,
@@ -282,7 +255,8 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         if (isNew)
             database.Add(row);
 
-        scope.Record(database, row);
+        // The turn is saved even when the consumer turned automatic change detection off.
+        database.Entry(row).DetectChanges();
         return new(
             context.Key,
             row.DefinitionVersion,
@@ -294,31 +268,28 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         );
     }
 
-    // Pins the context lease's native transaction on its first workflow operation.
-    private WorkflowScope RequireWrite(WorkflowKey key)
+    // The request commits with the caller's transaction and the process row with the caller's save,
+    // so a row this context already tracks may hold a turn that was never committed.
+    private void RequireWrite(WorkflowKey key)
     {
         ValidateKey(key);
-        var scope = WorkflowScope.For(database);
-        scope.RequireTransaction();
-        var tracked = database
-            .ChangeTracker.Entries<WorkflowInstanceRecord>()
-            .SingleOrDefault(entry =>
-                entry.Entity.WorkflowType == definition.WorkflowType && entry.Entity.Id == key.Id
-            );
-        tracked?.DetectChanges();
-        if (
-            tracked is not null
-            && (
-                tracked.State != EntityState.Unchanged
-                || tracked.Entity.TenantKey != key.TenantKey
-                || scope.Proposed(tracked.Entity)
-            )
-        )
+        // SqlClient and Microsoft.Data.Sqlite report a transaction that ended by a null connection.
+        if (database.Database.CurrentTransaction?.GetDbTransaction().Connection is null)
             throw new InvalidOperationException(
-                "Discard the scope after a proposal; a changed or reused workflow cannot execute another turn."
+                "Begin a transaction on the workflow's context before the operation."
             );
 
-        return scope;
+        if (
+            database
+                .ChangeTracker.Entries<WorkflowInstanceRecord>()
+                .Any(entry =>
+                    entry.Entity.WorkflowType == definition.WorkflowType
+                    && entry.Entity.Id == key.Id
+                )
+        )
+            throw new InvalidOperationException(
+                "Run each turn of a workflow in a fresh context; this one already tracks its process."
+            );
     }
 
     // A database collation may match a type or tenant that differs in case or trailing spaces
@@ -336,7 +307,7 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
                 && row.Id == key.Id
                 && row.TenantKey == key.TenantKey
             );
-        var row = await (tracked ? query : query.AsNoTracking()).SingleOrDefaultAsync(
+        var row = await (tracked ? query.AsTracking() : query.AsNoTracking()).SingleOrDefaultAsync(
             cancellationToken
         );
         return

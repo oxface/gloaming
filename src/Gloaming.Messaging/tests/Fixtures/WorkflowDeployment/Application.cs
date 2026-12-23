@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
@@ -56,13 +55,7 @@ public static class Application
             var services = new ServiceCollection();
             services.AddLogging(logging => logging.AddProvider(failures));
             services.AddSingleton(cut);
-            services.AddWorkflowValidation<DeploymentDatabase>();
-            services.AddDbContext<DeploymentDatabase>(
-                (resolved, options) =>
-                    options
-                        .UseNpgsql(connection)
-                        .ConfigureGloamingCapabilities<DeploymentDatabase>(resolved)
-            );
+            services.AddDbContext<DeploymentDatabase>(options => options.UseNpgsql(connection));
             services.AddPostgresOutbox<DeploymentDatabase>(OutboxTable);
             services.AddPostgresInbox<DeploymentDatabase>(InboxTable);
             services.AddPostgresInboxProcessor<DeploymentDatabase>(

@@ -36,7 +36,6 @@ distinguishes library contracts, adopter wiring and Wholesale business assertion
 
 ```csharp
 services.AddTenantOwnershipValidation<OrdersContext>();
-services.AddWorkflowValidation<OrdersContext>();
 services.AddEventReactions<OrdersContext, OrdersModule>(events =>
     events.AddReaction<OrderSubmitted, ReserveAllowance>());
 services.AddDbContext<OrdersContext>((provider, options) =>
@@ -44,7 +43,7 @@ services.AddDbContext<OrdersContext>((provider, options) =>
 ```
 
 Feature packages supply the helpers above. Their model helpers declare requirements per context:
-HasTenantOwnership, ConfigureWorkflows and ConfigureEventReactions in this example. Cached model
+HasTenantOwnership and ConfigureEventReactions in this example. Cached model
 annotations contain stable keys, never scoped services. Runtime bindings are typed by context.
 Another context's registration cannot enable a capability here. Storage declarations do not start
 workers or invent integration-message mappings.
@@ -98,10 +97,7 @@ bindings and the save see only the states the tracker already holds. An undetect
 modified are checked and written with their current values. Call `ChangeTracker.DetectChanges()`
 before saving, as native EF requires; a reaction handler that edits tracked entities directly does
 the same. With it off, Gloaming's own staging operations detect only the rows they change
-(`Entry(row).DetectChanges()`), and staged-participation guards detect nothing. The
-[workflow composition proof](../Gloaming.Messaging/tests/WorkflowBehaviour/WorkflowBehaviour.ChangeDetection.cs)
-saves a workflow turn with automatic detection on and off: the save scans the tracker twice with
-it on, once in the save coordinator and once in EF, and not at all with it off.
+(`Entry(row).DetectChanges()`), and staged-participation guards detect nothing.
 
 Feature authors declare RequireGloamingCapability(key, registration) during model construction,
 implement `ISaveCapability<TContext>` and register it with
@@ -164,7 +160,7 @@ A capability that stages rows in the caller's native transaction, and leaves sav
 the caller, needs its save guard to accept only the rows its operations proposed, in the same
 context lease and native transaction. The `Gloaming.EntityFrameworkCore.CapabilityAuthoring`
 namespace supplies that mechanism ([ADR 0047](../../docs/adr/0047-shared-staged-participation.md)).
-Messaging's workflows use it; audit uses its transaction check alone. Applications
+No Gloaming capability uses all of it; audit uses its transaction check alone. Applications
 that only consume those capabilities don't use this API.
 
 ```csharp
@@ -309,10 +305,9 @@ when the save inserts. Agent history, agent checkpoints and conversation transcr
 Every check can only reject a save. Code that builds its own `StagedParticipation` affects only
 the saves its own guard checks. Raw SQL, bulk writes, omitted staging and omitted guards stay
 outside the contract. The connection-free rules are proven in
-[`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs) and
-PostgreSQL stored reads in the Messaging capability suites.
-`StoredRead.KeyAndGenerated` has no PostgreSQL proof. The Workflows and Auditing suites prove the
-transaction check against natively committed, rolled-back and disposed Npgsql transactions. No
+[`StagedParticipationTests`](tests/EntityFrameworkCore.Tests/StagedParticipationTests.cs). Stored
+reads and the transaction check are proven on every supported database in
+[`DatabaseBehaviourTests`](tests/TestSupport/DatabaseBehaviourTests.cs). No
 Gloaming capability requires `NativeReadCommitted` today.
 
 ## Boundaries

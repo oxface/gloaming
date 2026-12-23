@@ -102,7 +102,6 @@ public abstract partial class WorkflowBehaviour
             Assert.Empty(db.ChangeTracker.Entries());
         }
 
-        // The failed operation latched its context lease, so the later definition runs in a fresh one.
         await using var fresh = Context(connection);
         await using var write = await fresh.Database.BeginTransactionAsync(Token);
         var laterRunner = Runner(fresh, builder.Build());
@@ -171,8 +170,8 @@ public abstract partial class WorkflowBehaviour
         );
         await Assert.ThrowsAsync<JsonException>(() => runner.HandleReplyAsync(key, reply, Token));
         AssertNothingTrackedChanged(fresh);
-        Assert.Equal(FailedState, await RejectedSave(fresh, asynchronous: true));
-        await write.RollbackAsync(Token);
+        Assert.Equal(0, await fresh.SaveChangesAsync(Token));
+        await write.CommitAsync(Token);
         Assert.Equal(first, await runner.ReadAsync(key, Token));
         Assert.Equal(1, await Outgoing(fresh));
     }
@@ -215,7 +214,7 @@ public abstract partial class WorkflowBehaviour
             );
     }
 
-    private static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>
+    protected static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>
         OutgoingMessage.FromPayload(
             context.CommandId,
             "resource",

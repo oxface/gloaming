@@ -27,7 +27,6 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
             .HasAnnotation("Gloaming:Requires:event-reactions", "AddEventReactions")
             .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
-            .HasAnnotation("Gloaming:Requires:workflows", "AddWorkflowValidation")
             .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

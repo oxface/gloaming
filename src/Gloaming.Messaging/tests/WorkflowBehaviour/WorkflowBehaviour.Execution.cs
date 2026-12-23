@@ -2,6 +2,7 @@ using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
@@ -221,7 +222,8 @@ public abstract partial class WorkflowBehaviour
                 Runner(db, methods).HandleReplyAsync(first.Key, malformed, Token)
             );
             AssertNothingTrackedChanged(db);
-            Assert.Equal(FailedState, await RejectedSave(db, asynchronous: true));
+            Assert.Equal(0, await db.SaveChangesAsync(Token));
+            await tx.CommitAsync(Token);
         }
 
         await AssertStored(connection, methods, first.Key, first, 1);
@@ -238,5 +240,34 @@ public abstract partial class WorkflowBehaviour
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             Runner(db, methods, version: 2).ReadAsync(key, Token)
         );
+    }
+
+    // SqlClient would run each command of an ended transaction in autocommit, so the runner refuses
+    // the transaction itself.
+    [Fact]
+    public async Task Turn_AfterItsTransactionEndedNatively_IsRefusedAndStoresNothing()
+    {
+        var connection = await Database();
+        var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
+            "workspace",
+            1,
+            WorkspaceMethods.Json
+        )
+            .StartWith(
+                (_, _) => WorkflowTurn.Complete(new WorkspaceState(Guid.NewGuid(), true, ""))
+            )
+            .Build();
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            await tx.GetDbTransaction().RollbackAsync(Token);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(db, definition).StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
+            );
+            Assert.Equal(0, await db.SaveChangesAsync(Token));
+        }
+
+        await using var observer = Context(connection);
+        Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
     }
 }

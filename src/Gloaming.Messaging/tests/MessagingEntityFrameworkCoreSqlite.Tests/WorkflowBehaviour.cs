@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
 
 // The provided tables live in the connection's main database, beside the workflow table, whose
 // schema EF's SQLite provider ignores.
-public sealed class SqliteWorkflowBehaviour(SqliteFixture sqlite)
+public sealed partial class SqliteWorkflowBehaviour(SqliteFixture sqlite)
     : WorkflowBehaviour.WorkflowBehaviour(new SqliteDatabase(sqlite), "main")
 {
     protected override string MessagingTablesSql =>

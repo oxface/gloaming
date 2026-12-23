@@ -82,7 +82,6 @@ public static class SalesDatabase
     {
         services.AddTenantOwnershipValidation<SalesDbContext>();
         services.AddAuditValidation<SalesDbContext>();
-        services.AddWorkflowValidation<SalesDbContext>();
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<
                 DraftOrders.DraftSubmitted,

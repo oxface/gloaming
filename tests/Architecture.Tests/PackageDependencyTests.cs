@@ -119,12 +119,7 @@ public sealed class PackageDependencyTests
             packages: ["Cronos", "Npgsql"]
         ),
         ["Gloaming.Messaging.Workflows.EntityFrameworkCore"] = Declares(
-            projects:
-            [
-                "Gloaming.EntityFrameworkCore",
-                "Gloaming.Messaging",
-                "Gloaming.Messaging.EntityFrameworkCore",
-            ],
+            projects: ["Gloaming.Messaging", "Gloaming.Messaging.EntityFrameworkCore"],
             packages: [EfRelational]
         ),
         ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
