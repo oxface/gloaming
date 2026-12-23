@@ -40,7 +40,9 @@ per attempt, runs the processing step once with its `Transaction`, commits it th
 `CommitAsync` when the step returns and disposes it either way, which rolls back a transaction
 the step threw in. The worker never runs the step or the commit a second time. A source without
 EF begins the transaction on a connection its scope owns, ReadCommitted on PostgreSQL and SQL
-Server; see [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts).
+Server; see [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). An EF context with
+`EnableRetryOnFailure` fails every attempt of an EF inbox handler; see
+[retrying execution strategies](../Gloaming.Messaging.EntityFrameworkCore/README.md#retrying-execution-strategies).
 
 The inbox worker resolves the subscription's keyed handler, which
 [`AddInboxHandler<TStore,THandler>(subscriptionKey)`](../Gloaming.Messaging/README.md#role-contracts)

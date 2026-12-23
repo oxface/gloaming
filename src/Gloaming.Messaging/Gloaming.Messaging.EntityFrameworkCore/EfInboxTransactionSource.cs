@@ -29,20 +29,13 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context already has a transaction.</exception>
-    public async Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken)
-    {
-        if (database.Database.CurrentTransaction is not null)
-            throw new InvalidOperationException(
-                "Inbox processing begins its own transaction on a context without one."
-            );
-
-        return new ContextTransaction(
+    public async Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
+        new ContextTransaction(
             await database.Database.BeginTransactionAsync(
                 IsolationLevel.ReadCommitted,
                 cancellationToken
             )
         );
-    }
 
     private sealed class ContextTransaction(IDbContextTransaction transaction) : IInboxTransaction
     {

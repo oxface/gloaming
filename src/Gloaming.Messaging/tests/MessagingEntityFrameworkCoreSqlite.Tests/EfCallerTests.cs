@@ -130,6 +130,21 @@ public sealed class EfCallerTests : IAsyncLifetime
         }
     }
 
+    // EF refuses the second transaction, so the source needs no check of its own.
+    [Fact]
+    public async Task TransactionSource_OnAContextWithATransaction_ThrowsAndKeepsTheCallersTransaction()
+    {
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<InvoiceContext>();
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            new EfInboxTransactionSource<InvoiceContext>(database).BeginAsync(Token)
+        );
+
+        Assert.Same(transaction, database.Database.CurrentTransaction);
+    }
+
     // EF begins the transaction on the connection it was given, and the store's command runs on
     // that connection under its default timeout.
     [Theory]

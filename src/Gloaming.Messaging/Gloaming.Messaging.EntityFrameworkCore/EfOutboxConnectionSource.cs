@@ -26,8 +26,8 @@ public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource
     }
 
     /// <inheritdoc />
-    /// <exception cref="InvalidOperationException">The connection is already open, or a context,
-    /// enlisted or ambient transaction exists.</exception>
+    /// <exception cref="InvalidOperationException">The connection is not closed, as it is while the
+    /// context has a transaction.</exception>
     public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
         database.OpenDispatchConnectionAsync(cancellationToken);
 }

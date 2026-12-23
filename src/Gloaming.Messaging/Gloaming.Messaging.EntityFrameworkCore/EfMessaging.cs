@@ -1,6 +1,5 @@
 using System.Data;
 using System.Data.Common;
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
@@ -21,13 +20,14 @@ public static class EfMessaging
     /// Opening through the context runs EF's connection interceptors, such as <c>UseRls</c> tenant setup
     /// under connection scope, before the dispatcher sends anything. The dispatcher then begins its
     /// transactions on the connection with ADO.NET, so EF's transaction interceptors don't run for them.
-    /// The connection stays open until the context closes or is disposed.
+    /// The connection stays open until the context closes or is disposed. The dispatcher refuses it
+    /// beside an ambient transaction.
     /// </remarks>
-    /// <param name="database">A context whose connection is closed and that has no transaction.</param>
+    /// <param name="database">A context whose connection is closed.</param>
     /// <param name="cancellationToken">Cancels the open.</param>
     /// <returns>The context's open native connection.</returns>
-    /// <exception cref="InvalidOperationException">The connection is already open, or a context, enlisted
-    /// or ambient transaction exists.</exception>
+    /// <exception cref="InvalidOperationException">The connection is not closed, as it is while the
+    /// context has a transaction.</exception>
     public static async Task<DbConnection> OpenDispatchConnectionAsync(
         this DbContext database,
         CancellationToken cancellationToken = default
@@ -36,14 +36,9 @@ public static class EfMessaging
         ArgumentNullException.ThrowIfNull(database);
 
         var connection = database.Database.GetDbConnection();
-        if (
-            connection.State != ConnectionState.Closed
-            || database.Database.CurrentTransaction is not null
-            || database.Database.GetEnlistedTransaction() is not null
-            || Transaction.Current is not null
-        )
+        if (connection.State != ConnectionState.Closed)
             throw new InvalidOperationException(
-                "Dispatch opens the context's closed connection; use a context without an open connection or a context, enlisted or ambient transaction."
+                "Dispatch opens the context's closed connection; use a context whose connection is closed."
             );
 
         await database.Database.OpenConnectionAsync(cancellationToken);

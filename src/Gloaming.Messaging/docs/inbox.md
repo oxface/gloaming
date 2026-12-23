@@ -164,12 +164,10 @@ so the attempt throws
 stays pending with no recorded failure, anything the handler committed stays committed, and an
 `EfInboxHandler<TContext>` leaves none of its tracked changes stored.
 
-When a handler ends the step's transaction with ADO.NET or SQL text on PostgreSQL and returns with
-another one open on the same connection, or sends `COMMIT` as SQL text on SQLite, the exception's
-`ProcessingFailure`, which is also its inner exception, is the driver's error that the savepoint
-`gloaming_inbox_work` does not exist. After a closed connection, or a replacement through EF's
-`Database` methods, it is an `InvalidOperationException` that says the handler must retain the
-transaction.
+When a handler ends the step's transaction on PostgreSQL and returns with another one open on the
+same connection, or sends `COMMIT` as SQL text on SQLite, the exception's `ProcessingFailure`, which
+is also its inner exception, is the driver's error that the savepoint `gloaming_inbox_work` does not
+exist. Otherwise, for example after a closed connection, it is an `InvalidOperationException`.
 
 SQLite differs in one case: Microsoft.Data.Sqlite does not learn of a `COMMIT` sent as SQL text.
 If the handler begins no other transaction after it, the step's completion and an EF handler's

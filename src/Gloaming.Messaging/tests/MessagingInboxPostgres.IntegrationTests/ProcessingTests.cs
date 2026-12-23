@@ -219,11 +219,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
             ProcessAsync(provider)
         );
         Assert.Equal(message.MessageId, failure.MessageId);
-        var association = Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
-        Assert.Equal(
-            "Inbox handlers must retain the processing step's transaction.",
-            association.Message
-        );
+        Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
         await using var observer = Context(connection);
         var row = await observer.Set<InboxRow>().SingleAsync(Token);
         Assert.Null(row.ProcessedAt);
