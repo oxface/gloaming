@@ -15,6 +15,12 @@ public sealed class SqliteAppendTests(SqliteFixture sqlite)
 
 public sealed class SqliteStoreTests(SqliteFixture sqlite) : StoreTests(new SqliteDatabase(sqlite));
 
+public sealed class SqliteMixedSaveTests(SqliteFixture sqlite)
+    : MixedSaveTests(new SqliteDatabase(sqlite));
+
+public sealed class SqliteMixedSaveUniqueViolationTests(SqliteFixture sqlite)
+    : MixedSaveUniqueViolationTests(new SqliteDatabase(sqlite));
+
 public sealed class SqliteEventHistoryReaderTests(SqliteFixture sqlite)
     : EventHistoryReaderTests(new SqliteDatabase(sqlite));
 

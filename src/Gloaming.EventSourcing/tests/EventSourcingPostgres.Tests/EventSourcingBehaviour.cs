@@ -16,6 +16,12 @@ public sealed class PostgresKeyQueryTests(PostgreSqlFixture postgres)
 public sealed class PostgresStoreTests(PostgreSqlFixture postgres)
     : StoreTests(new PostgreSqlDatabase(postgres));
 
+public sealed class PostgresMixedSaveTests(PostgreSqlFixture postgres)
+    : MixedSaveTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresMixedSaveUniqueViolationTests(PostgreSqlFixture postgres)
+    : MixedSaveUniqueViolationTests(new PostgreSqlDatabase(postgres));
+
 public sealed class PostgresVersionedReadRepairTests(PostgreSqlFixture postgres)
     : VersionedReadRepairTests(new PostgreSqlDatabase(postgres));
 
