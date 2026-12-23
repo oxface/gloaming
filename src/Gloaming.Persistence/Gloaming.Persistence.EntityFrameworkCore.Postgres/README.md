@@ -383,6 +383,21 @@ column's index stays usable, and omit `COLLATE`, which PostgreSQL rejects on `uu
 USING ("tenant_id" = NULLIF(current_setting('consumer.tenant_id', true), '')::uuid)
 ```
 
+For a `text` or `character varying` column, PostgreSQL can use an index for the policy only when
+that index has the `C` collation. An index with any other collation, the database default
+included, serves the ownership filter's comparison but not the policy's. Queries without that
+filter (policy-only tables, raw SQL, `IgnoreQueryFilters`) then read every tenant's rows to find
+their own, unless another condition narrows them. Give the collation to the column, for every
+index and key on it, or to one index:
+
+```csharp
+notes.Property(row => row.Partition).UseCollation("C");
+history.HasIndex(row => row.TenantKey).UseCollation("C");
+```
+
+Changing the collation of a deployed policy column is a retype, which
+[drops the policy first](#deploy-policies-apply-then-verify).
+
 A missing or empty setting denies every row and rejects writes. A tenant that is not a `Guid`
 fails the cast on the first protected statement, which aborts the transaction.
 
