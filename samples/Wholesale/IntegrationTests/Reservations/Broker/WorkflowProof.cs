@@ -81,13 +81,15 @@ internal sealed class WorkflowProof(
         services.AddWorkflowDemo(inventory, DemoOrganizations.Admitted());
         services.AddScoped<StockPositionHistoryReader>();
         services.AddSingleton(broker);
+        // A publish fails after three quarters of its lease, and no test waits for a lease to expire.
+        var dispatch = new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
-            new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
+            dispatch
         );
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryReplyPublisher>(
             InventoryDbContext.Outbox,
-            new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
+            dispatch
         );
         var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
