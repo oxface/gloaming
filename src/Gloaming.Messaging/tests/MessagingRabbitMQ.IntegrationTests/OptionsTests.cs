@@ -9,7 +9,7 @@ public sealed class OptionsTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(long.MaxValue)]
-    public async Task InvalidCloseTimeoutFailsBeforeConnecting(long closeTicks)
+    public async Task CloseTimeout_NotPositiveOrTooLarge_IsRejectedBeforeConnecting(long closeTicks)
     {
         // Nothing listens on port 1: a validation after connecting would fail differently.
         var factory = new ConnectionFactory { Uri = new Uri("amqp://127.0.0.1:1") };
