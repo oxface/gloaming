@@ -24,6 +24,7 @@ public sealed partial class BrowserTests(BrowserAppHost host)
         "/organizations/north-supply/customers/10000000-0000-0000-0000-000000000001/profile";
     private const string BetaProfile =
         "/organizations/south-supply/customers/10000000-0000-0000-0000-000000000002/profile";
+    private const string UsernameField = "input[name=identifier]";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact(Timeout = 120_000)]
@@ -191,10 +192,12 @@ public sealed partial class BrowserTests(BrowserAppHost host)
         try
         {
             await page.GotoAsync(new Uri(endpoint, "/login").ToString()).WaitAsync(Token);
-            await page.Locator("#username").FillAsync(username).WaitAsync(Token);
-            await page.Locator("#password").FillAsync(BrowserAppHost.UserPassword).WaitAsync(Token);
+            await page.Locator(UsernameField).FillAsync(username).WaitAsync(Token);
+            await page.Locator("input[name=password]")
+                .FillAsync(BrowserAppHost.UserPassword)
+                .WaitAsync(Token);
             Task returned = page.WaitForURLAsync(new Uri(endpoint, "/identity").ToString());
-            await page.Locator("#kc-login").ClickAsync().WaitAsync(Token);
+            await page.Locator("button[type=submit]").ClickAsync().WaitAsync(Token);
             await returned.WaitAsync(Token);
             Assert.Equal(302, Assert.Single(callbacks));
         }

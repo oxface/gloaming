@@ -30,8 +30,6 @@ public sealed class BrowserAppHost : IAsyncLifetime
         builder = await WholesaleTestHost.CreateAsync(LocalArguments, token);
         builder.Configuration["Parameters:postgres-password"] =
             "disposable-browser-database-password";
-        builder.Configuration["Parameters:keycloak-password"] = "disposable-browser-admin-password";
-        builder.Configuration["Parameters:oidc-client-secret"] = "disposable-browser-client-secret";
         builder.Configuration["Parameters:demo-user-password"] = UserPassword;
         builder.Configuration["Parameters:access-runtime-password"] =
             "browser access;\"quoted'password";
@@ -42,9 +40,8 @@ public sealed class BrowserAppHost : IAsyncLifetime
         WriteProgress(Scenario, "building and starting AppHost");
         App = await builder.BuildAsync(token);
         await App.StartAsync(token);
-        await App.ResourceNotifications.WaitForResourceHealthyAsync("keycloak", token);
-        WriteProgress(Scenario, $"Keycloak healthy after {elapsed.Elapsed:c}");
-        Assert.Equal(Uri.UriSchemeHttps, App.GetEndpoint("keycloak", "http").Scheme);
+        await App.ResourceNotifications.WaitForResourceHealthyAsync("logto", token);
+        WriteProgress(Scenario, $"Logto healthy after {elapsed.Elapsed:c}");
         await App.ResourceNotifications.WaitForResourceHealthyAsync("api", token);
         WriteProgress(Scenario, $"API healthy after {elapsed.Elapsed:c}");
     }
