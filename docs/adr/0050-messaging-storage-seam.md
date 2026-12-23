@@ -440,8 +440,8 @@ states them):
   on one database lock, so workers serialize and can starve: with four workers one took all
   200 messages. One worker per database is the supported setup.
 - **An inbox handler blocks every other writer** for as long as it runs, business writes
-  included. The wait is bounded by the connection-string timeout, after which the writer fails
-  with `SQLITE_BUSY`.
+  included. The wait is bounded by the waiting connection's default timeout (rule 2), after
+  which the writer fails with `SQLITE_BUSY`.
 - **One host.** The database clock is the host clock, and file locking needs a local file
   system.
 - **Any open default transaction holds the write lock.** Microsoft.Data.Sqlite's default

@@ -128,6 +128,42 @@ public sealed class EfCallerTests : IAsyncLifetime
         }
     }
 
+    // EF begins the transaction on the connection it was given, and the store's command runs on
+    // that connection under its default timeout.
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(null, 77)]
+    public async Task OutboxCommand_OnAConnectionEfUses_HasEfsConfiguredTimeoutOrElseTheConnectionStrings(
+        int? configured,
+        int expected
+    )
+    {
+        await using var session = new RecordingConnection(
+            new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
+        );
+        await using var database = new InvoiceContext(
+            new DbContextOptionsBuilder<InvoiceContext>()
+                .UseSqlite(session, ef => ef.CommandTimeout(configured))
+                .Options
+        );
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        await new SqliteOutbox<InvoiceContext>(SqliteBilling.Outbox).EnqueueAsync(
+            transaction.GetDbTransaction(),
+            new OutgoingMessage(
+                Guid.NewGuid(),
+                "billing.invoiced",
+                "billing.invoiced",
+                1,
+                Amount()
+            ),
+            Token
+        );
+
+        var enqueue = Assert.Single(session.Commands, x => x.CommandText.Contains("\"main\"."));
+        Assert.Equal(expected, enqueue.CommandTimeout);
+    }
+
     private static JsonElement Amount() => JsonSerializer.SerializeToElement(new { amount = 7 });
 
     // Only this file's fixed table names and predicates are concatenated.
@@ -139,6 +175,20 @@ public sealed class EfCallerTests : IAsyncLifetime
         command.CommandText =
             "SELECT count(*) FROM " + table + (where is null ? "" : " WHERE " + where);
         return (long)(await command.ExecuteScalarAsync(Token))!;
+    }
+
+    // Keeps every command the connection creates.
+    private sealed class RecordingConnection(string connectionString)
+        : SqliteConnection(connectionString)
+    {
+        internal List<SqliteCommand> Commands { get; } = [];
+
+        public override SqliteCommand CreateCommand()
+        {
+            var command = base.CreateCommand();
+            Commands.Add(command);
+            return command;
+        }
     }
 
     public sealed class Invoice

@@ -81,8 +81,10 @@ SQLite refuses to upgrade the read (`SQLITE_BUSY`, extended code 517 `SQLITE_BUS
 waiting doesn't help. The operation then fails closed: nothing is written, and the caller retries
 in a new transaction. Begin `IMMEDIATE`, or call the store before reading.
 
-Commands set no `CommandTimeout`, so each inherits the connection string's `Default Timeout`
-(30 seconds by default), which also bounds every wait for the write lock.
+Commands set no `CommandTimeout`, so each inherits its connection's default timeout, which also
+bounds every wait for the write lock. That is the connection string's `Default Timeout` (30 seconds
+by default), except on a connection EF uses with its `CommandTimeout` option set: EF's SQLite
+provider makes that value the connection's default, so the package's commands take it too.
 
 Microsoft.Data.Sqlite stores an unpaired UTF-16 surrogate as U+FFFD, which would make two
 different keys equal. Such text never reaches it: keys, route selections and failure codes follow

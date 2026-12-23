@@ -4,8 +4,8 @@ using System.Globalization;
 namespace Gloaming.Messaging.Sqlite;
 
 // The package's one command, quoting, clock, type-mapping and transaction rule. Commands are built
-// on the base ADO.NET types and never set CommandTimeout, so each inherits the connection
-// string's Default Timeout, which also bounds every wait for the database write lock.
+// on the base ADO.NET types and never set CommandTimeout, so each inherits the connection's
+// default timeout, which also bounds every wait for the database write lock.
 internal static class SqliteSql
 {
     // Database time is the host clock as integer Unix milliseconds. SQLite keeps 'now' constant
