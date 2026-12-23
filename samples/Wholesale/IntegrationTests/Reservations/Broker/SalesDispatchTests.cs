@@ -1,8 +1,13 @@
+using System.Text.Json;
 using Gloaming.Messaging;
+using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.TestSupport;
+using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Broker;
+using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using RabbitMQ.Client;
@@ -10,182 +15,47 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
-// Composes: the Messaging outbox and RabbitMQ under the restricted Sales dispatch login, which
-// the installed Sales HTTP row-security policies grant nothing.
-public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
+// Composes: the Messaging outbox and RabbitMQ on the worker's restricted Sales login.
+// Protects: the routes the worker claims, its queue check and its login check.
+public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
     : IClassFixture<PostgreSqlFixture>,
         IClassFixture<RabbitMqFixture>
 {
     private static StartStockReservationOrder Request() =>
         ReservationTests.Request(Guid.NewGuid(), Guid.NewGuid());
 
-    // The dispatch login delivers committed commands for every tenant through a context that maps
-    // no entities. The Routes proof runs the `dispatch-sales` executable itself.
+    // The unselected row is older than the reservation command, so a dispatcher registered
+    // without its route keys claims it first.
     [Fact(Timeout = 60_000)]
-    public async Task RestrictedDispatchDeliversBothTenantsWithoutBusinessCredentialsOrChanges()
+    public async Task RunRoleLeavesAnUnselectedRouteUnclaimedWhileStockPublicationProgresses()
     {
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        var alpha = await proof.Reservations.StartAsync(Request(), token);
-        var beta = await proof.Reservations.StartAsync(Request(), token, WorkflowProof.Beta);
-        long tables = await proof.CountAsync(
-            "SELECT count(*) FROM pg_tables WHERE schemaname = 'sales'",
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        await WorkflowProof.SqlAsync(
+            proof.SalesConnection,
+            """
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
+            VALUES (gen_random_uuid(), 'unselected.destination', 'unselected.message', 1, '{}', 'wholesale-alpha', 0)
+            """,
             token
         );
-        await using (var services = proof.DispatchServices())
-        {
-            await using (var scope = services.CreateAsyncScope())
-            {
-                var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
-                Assert.Empty(database.Model.GetEntityTypes());
-            }
-
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await SalesDispatchProof.DispatchAsync(services, token)
-            );
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await SalesDispatchProof.DispatchAsync(services, token)
-            );
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await SalesDispatchProof.DispatchAsync(services, token)
-            );
-        }
-
-        foreach (int _ in new[] { 1, 2 })
-            Assert.True(
-                await proof.Workflow.Broker.ReceiveReservationAsync(
-                    proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
+        await new ReservationProof(proof).StartAsync(Request(), token);
+        await using var worker = Worker(proof.Environment, "run");
+        await WorkflowProof.EventuallyAsync(
+            async () =>
+                await CountAsync(
+                    proof,
+                    "route_key = 'inventory.reserve-stock' AND dispatched_at IS NOT NULL",
                     token
-                )
-            );
-
-        await using (var connection = new NpgsqlConnection(proof.Workflow.InventoryConnection))
-        {
-            await connection.OpenAsync(token);
-            await using var command = new NpgsqlCommand(
-                "SELECT correlation_id, tenant_key FROM inventory.inbox_messages ORDER BY tenant_key",
-                connection
-            );
-            await using var rows = await command.ExecuteReaderAsync(token);
-            Assert.True(await rows.ReadAsync(token));
-            Assert.Equal(alpha.OrderId.ToString("D"), rows.GetString(0));
-            Assert.Equal(WorkflowProof.Alpha, rows.GetString(1));
-            Assert.True(await rows.ReadAsync(token));
-            Assert.Equal(beta.OrderId.ToString("D"), rows.GetString(0));
-            Assert.Equal(WorkflowProof.Beta, rows.GetString(1));
-            Assert.False(await rows.ReadAsync(token));
-        }
-
-        Assert.Equal(
-            StockReservationOrderStatus.AwaitingFirst,
-            (await proof.Reservations.ReadAsync(alpha.OrderId, token))!.Status
+                ) == 1,
+            token
         );
-        Assert.Equal(
-            StockReservationOrderStatus.AwaitingFirst,
-            (await proof.Reservations.ReadAsync(beta.OrderId, token, WorkflowProof.Beta))!.Status
-        );
-        Assert.Equal(
-            tables,
-            await proof.CountAsync(
-                "SELECT count(*) FROM pg_tables WHERE schemaname = 'sales'",
-                token
-            )
-        );
-    }
-
-    [Fact(Timeout = 60_000)]
-    public async Task DatabaseRejectsBusinessAccessAndEnvelopeChangesEvenWithAForgedTenantSetting()
-    {
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Reservations.StartAsync(Request(), token);
-        await using (var services = proof.DispatchServices())
-        await using (var scope = services.CreateAsyncScope())
-        {
-            var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
-            var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                database.Database.ExecuteSqlAsync(
-                    $"UPDATE sales.outbox_messages SET tenant_key = {WorkflowProof.Beta}",
-                    token
-                )
-            );
-            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
-        }
-
-        await using var connection = new NpgsqlConnection(proof.Runtime);
-        await connection.OpenAsync(token);
-        foreach (bool forgeSetting in new[] { false, true })
-        {
-            if (forgeSetting)
-            {
-                await using var setting = new NpgsqlCommand(
-                    "SELECT set_config('app.tenant_key', 'wholesale-alpha', false)",
-                    connection
-                );
-                await setting.ExecuteScalarAsync(token);
-            }
-
-            foreach (
-                string table in new[]
-                {
-                    "customer_profiles",
-                    "draft_orders",
-                    "draft_order_grants",
-                    "audit_entries",
-                    "inbox_messages",
-                    "workflow_instances",
-                }
-            )
-            foreach (
-                string sql in new[]
-                {
-                    $"SELECT * FROM sales.{table}",
-                    $"DELETE FROM sales.{table} WHERE false",
-                }
-            )
-                await DeniedAsync(connection, sql, token);
-
-            foreach (
-                string column in new[]
-                {
-                    "message_id",
-                    "route_key",
-                    "message_name",
-                    "schema_version",
-                    "payload",
-                    "tenant_key",
-                    "correlation_id",
-                    "causation_id",
-                    "trace_parent",
-                    "trace_state",
-                    "queued_at",
-                }
-            )
-                await DeniedAsync(
-                    connection,
-                    $"UPDATE sales.outbox_messages SET {column} = {column}",
-                    token
-                );
-
-            foreach (
-                string sql in new[]
-                {
-                    "INSERT INTO sales.outbox_messages SELECT * FROM sales.outbox_messages WHERE false",
-                    "DELETE FROM sales.outbox_messages WHERE false",
-                    "TRUNCATE sales.outbox_messages",
-                    "CREATE TABLE sales.dispatch_must_not_create (id integer)",
-                }
-            )
-                await DeniedAsync(connection, sql, token);
-        }
-
+        await worker.StopAsync(token);
         Assert.Equal(
             1,
-            await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 0 AND dispatched_at IS NULL",
+            await CountAsync(
+                proof,
+                "route_key = 'unselected.destination' AND attempts = 0 AND revision = 0 AND lease_token IS NULL AND lease_until IS NULL AND dispatched_at IS NULL",
                 token
             )
         );
@@ -194,71 +64,212 @@ public sealed partial class SalesDispatchTests(PostgreSqlFixture postgres, Rabbi
     [Fact(Timeout = 60_000)]
     public async Task RealMandatoryPublicationFailureRetainsEnvelopeAndRetriesInAFreshScope()
     {
-        CancellationToken token = TestContext.Current.CancellationToken;
-        await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        var started = await proof.Reservations.StartAsync(Request(), token);
-        await using var services = proof.DispatchServices();
-        await using var brokerConnection = await new ConnectionFactory
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        var started = await new ReservationProof(proof).StartAsync(Request(), token);
+        await using var worker = DispatchServices(proof);
+        await using var connection = await new ConnectionFactory
         {
             Uri = new Uri(rabbit.ConnectionString),
         }.CreateConnectionAsync(token);
-        await using var channel = await brokerConnection.CreateChannelAsync(
-            cancellationToken: token
-        );
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
         string queue = proof.Environment["QueuePrefix"] + ".inventory.reserve-stock";
         await channel.QueueDeleteAsync(queue, cancellationToken: token);
         var failure = Assert.IsType<PublishReturnException>(
-            await RecordedFailures.OfAsync(() => SalesDispatchProof.DispatchAsync(services, token))
+            await RecordedFailures.OfAsync(() => DispatchAsync(worker, token))
         );
         Assert.True(failure.IsReturn);
         Assert.Equal(312, failure.ReplyCode);
         Assert.Equal(queue, failure.RoutingKey);
         Assert.Equal(
             1,
-            await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 1 AND dispatched_at IS NULL AND lease_token IS NULL AND lease_until IS NULL",
+            await CountAsync(
+                proof,
+                "attempts = 1 AND dispatched_at IS NULL AND lease_token IS NULL AND lease_until IS NULL",
                 token
             )
         );
 
-        await proof.Workflow.Broker.SetupAsync(token);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await SalesDispatchProof.DispatchAsync(services, token)
-        );
+        await proof.Broker.SetupAsync(token);
+        Assert.Equal(OutboxDispatchResult.Published, await DispatchAsync(worker, token));
         Assert.True(
-            await proof.Workflow.Broker.ReceiveReservationAsync(
-                proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>(),
+            await proof.Broker.ReceiveReservationAsync(
+                proof.Services.GetRequiredService<IServiceScopeFactory>(),
                 token
             )
         );
         Assert.Equal(
             1,
             await WorkflowProof.CountAsync(
-                proof.Workflow.InventoryConnection,
+                proof.InventoryConnection,
                 $"SELECT count(*) FROM inventory.inbox_messages WHERE correlation_id = '{started.OrderId:D}'",
                 token
             )
         );
         Assert.Equal(
             1,
-            await proof.CountAsync(
-                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 2 AND dispatched_at IS NOT NULL",
-                token
-            )
+            await CountAsync(proof, "attempts = 2 AND dispatched_at IS NOT NULL", token)
         );
     }
 
-    private static async Task DeniedAsync(
-        NpgsqlConnection connection,
-        string sql,
+    [Fact(Timeout = 60_000)]
+    public async Task RunRoleRefusesMissingQueuesWithoutCreatingThemOrClaimingWork()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        await new ReservationProof(proof).StartAsync(Request(), token);
+        await proof.DeleteQueuesAsync(token);
+        await using (var worker = Worker(proof.Environment, "run"))
+            Assert.NotEqual(0, await worker.WaitForExitAsync(token));
+
+        await using var connection = await new ConnectionFactory
+        {
+            Uri = new Uri(rabbit.ConnectionString),
+        }.CreateConnectionAsync(token);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
+        var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+            channel.QueueDeclarePassiveAsync(
+                proof.Environment["QueuePrefix"] + ".inventory.reserve-stock",
+                token
+            )
+        );
+        Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
+        Assert.Equal(1, await CountAsync(proof, "attempts = 0 AND dispatched_at IS NULL", token));
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task OutboxInspectionReadsBothTenantsWithoutBrokerAndLeavesClaimsUnchanged()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        var reservations = new ReservationProof(proof);
+        await reservations.StartAsync(Request(), token);
+        await reservations.StartAsync(Request(), token, WorkflowProof.Beta);
+        var environment = proof.Environment;
+        environment.Remove("ConnectionStrings__RabbitMq");
+        await using var inspection = Worker(environment, "inspect-sales-outbox");
+        Assert.True(await inspection.WaitForExitAsync(token) == 0, inspection.Output);
+        var expected = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            ["inventory.reserve-stock"] = 2,
+            ["inventory.release-reservation"] = 0,
+        };
+
+        var lines = inspection.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string line in lines)
+        {
+            using var document = JsonDocument.Parse(line);
+            var result = document.RootElement;
+            var route = Assert.IsType<string>(result.GetProperty("RouteKey").GetString());
+            Assert.True(
+                expected.Remove(route, out long count),
+                $"Unexpected or repeated route: {route}"
+            );
+            var backlog = result.GetProperty("Backlog");
+            Assert.Equal(count, backlog.GetProperty("Pending").GetInt64());
+            Assert.Equal(count, backlog.GetProperty("Eligible").GetInt64());
+            Assert.Equal(0, backlog.GetProperty("Leased").GetInt64());
+        }
+
+        Assert.Empty(expected);
+        Assert.Equal(
+            2,
+            await CountAsync(proof, "attempts = 0 AND revision = 0 AND lease_token IS NULL", token)
+        );
+        Assert.DoesNotContain("Payload", inspection.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TenantKey", inspection.Output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The clauses of the shared login check that no API login test covers. WorkflowRecoveryTests
+    // shows that the worker's roles run the check before business work.
+    [Theory(Timeout = 60_000)]
+    [InlineData("GRANT SELECT (display_name) ON sales.customer_profiles TO PUBLIC", "holds SELECT")]
+    [InlineData("GRANT pg_read_all_data TO {role}", "member of pg_read_all_data")]
+    [InlineData("ALTER ROLE {role} BYPASSRLS", "BYPASSRLS")]
+    [InlineData(
+        "ALTER TABLE sales.customer_profiles OWNER TO {role}; REVOKE ALL ON sales.customer_profiles FROM {role}",
+        "owns sales.customer_profiles"
+    )]
+    [InlineData(
+        "ALTER SCHEMA sales OWNER TO {role}; REVOKE CREATE ON SCHEMA sales FROM {role}",
+        "owns or may create in schema sales"
+    )]
+    [InlineData(
+        "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}",
+        "owns or may create in the database"
+    )]
+    [InlineData(
+        "GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION",
+        "holds a grant option on sales.outbox_messages"
+    )]
+    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(
+        string fault,
+        string problem
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        await WorkerLogins.VerifySalesAsync(proof.SalesLogin, token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        var login = new NpgsqlConnectionStringBuilder(proof.SalesLogin);
+        await WorkflowProof.SqlAsync(
+            proof.SalesConnection,
+            fault
+                .Replace(
+                    "{role}",
+                    identifiers.QuoteIdentifier(login.Username!),
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "{database}",
+                    identifiers.QuoteIdentifier(login.Database!),
+                    StringComparison.Ordinal
+                ),
+            token
+        );
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            WorkerLogins.VerifySalesAsync(proof.SalesLogin, token)
+        );
+        Assert.Contains(problem, refused.Message, StringComparison.Ordinal);
+    }
+
+    // A Sales dispatcher on the worker's login, because the proof's own services hold the
+    // owner's connection.
+    private static ServiceProvider DispatchServices(WorkflowProof proof)
+    {
+        var services = new ServiceCollection();
+        RecordedFailures.Install(services);
+        services.AddTenantContext();
+        services.AddSalesDatabase(proof.SalesLogin);
+        services.AddSingleton(proof.Broker);
+        services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
+            SalesDbContext.Outbox,
+            new(TimeSpan.FromSeconds(10), TimeSpan.Zero)
+        );
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+    }
+
+    private static async Task<OutboxDispatchResult> DispatchAsync(
+        ServiceProvider services,
         CancellationToken token
     )
     {
-        await using var command = new NpgsqlCommand(sql, connection);
-        var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            command.ExecuteNonQueryAsync(token)
-        );
-        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
+        await using var scope = services.CreateAsyncScope();
+        return await scope.ServiceProvider.DispatchNextAsync<SalesDbContext>(token);
     }
+
+    private static ChildHost Worker(Dictionary<string, string> environment, string role) =>
+        new(typeof(WorkflowComposition).Assembly, environment, "--role", role);
+
+    private static Task<long> CountAsync(
+        WorkflowProof proof,
+        string condition,
+        CancellationToken token
+    ) =>
+        WorkflowProof.CountAsync(
+            proof.SalesConnection,
+            $"SELECT count(*) FROM sales.outbox_messages WHERE {condition}",
+            token
+        );
 }

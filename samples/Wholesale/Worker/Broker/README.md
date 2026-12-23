@@ -12,8 +12,7 @@ through [Gloaming.Messaging.RabbitMQ](../../../../src/Gloaming.Messaging/Gloamin
 | `seed` | Opens a new stock position and receives 5 units, leaving version 2. |
 | `run` | Checks the logins and queues, then hosts the outbox, inbox and intake workers. |
 | `reserve-order`, `read-order`, `retry-compensation` | Operate the [reservation saga](compensating-reservations.md). |
-| `setup-sales-dispatch`, `dispatch-sales`, `inspect-sales-outbox` | [Restricted Sales outbox dispatch](sales-outbox-dispatch.md). |
-| `setup-sales-replies`, `process-sales-replies` | [Sales reservation replies under RLS](sales-inbox-rls.md). |
+| `inspect-sales-outbox` | Prints the [Sales outbox backlog](#backlog-inspection). |
 
 ## Run the executable
 
@@ -26,14 +25,13 @@ role-creation authority and the logins must not exist yet. Every other workflow 
 connection string besides the two logins and RabbitMQ, and verifies the logins' grants before any
 business work. `QueuePrefix` names the queues
 `<QueuePrefix>.<route>` and defaults to `wf1`. `setup`, `seed`, `run`,
-`reserve-order`, `read-order`, `retry-compensation` and `process-sales-replies` require the
+`reserve-order`, `read-order`, `retry-compensation` and `inspect-sales-outbox` require the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
-Workflow operator roles use `Organization`, which must be admitted. It defaults to the first
-admitted Organization except for `process-sales-replies`, which requires it explicitly. `seed`,
-`reserve-order`, `read-order` and `retry-compensation` register Sales with
-`AddSalesOperatorDatabase`, so every Sales transaction carries that Organization and they also
-work where the API's HTTP policies or the [reply policies](sales-inbox-rls.md) apply.
+`seed`, `reserve-order`, `read-order` and `retry-compensation` use `Organization`, which must be
+admitted and defaults to the first one. They register Sales with `AddSalesOperatorDatabase`, so
+every Sales transaction carries that Organization and they also work where the API's HTTP
+policies apply.
 
 ```sh
 ConnectionStrings__SalesSetup='Host=localhost;Database=sales;Username=postgres;Password=***' \
@@ -45,6 +43,19 @@ dotnet run --project samples/Wholesale/Worker -- --role run
 
 Seed needs a new stock ID each time. Then
 [operate the saga](compensating-reservations.md) from another terminal with the same environment.
+
+## Backlog inspection
+
+`inspect-sales-outbox` prints one JSON line per route that `run` publishes from the Sales outbox,
+with `RouteKey` and its `Backlog` snapshot across every Organization. It uses the worker's logins
+and needs no broker, reads no payloads and claims nothing:
+
+```sh
+dotnet run --project samples/Wholesale/Worker -- --role inspect-sales-outbox
+```
+
+The [outbox observability contract](../../../../src/Gloaming.Messaging/docs/outbox-observability.md)
+defines the snapshot.
 
 ## Transport and diagnostics
 

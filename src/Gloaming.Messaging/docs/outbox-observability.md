@@ -92,6 +92,6 @@ overlapping work, so summing their gauges double-counts it. Read failures throw;
 unknown rather than as an empty backlog. Pending delayed work alone need not indicate an outage.
 Neither a health check nor a sampler restarts workers or retries messages.
 
-[Restricted Sales inspection](../../../samples/Wholesale/Worker/Broker/sales-outbox-dispatch.md#backlog-inspection)
+Wholesale's [backlog inspection](../../../samples/Wholesale/Worker/Broker/README.md#backlog-inspection)
 uses the callable read for fixed routes without a broker. [Completed-outbox retention](outbox-retention.md)
 does not change these observations or grant maintenance authority to a metadata reader.

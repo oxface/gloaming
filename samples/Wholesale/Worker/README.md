@@ -31,17 +31,14 @@ from [one declaration](WorkerLogins.cs) through the sample's shared
 Inventory operations and stock regeneration take only those logins (broker roles may add
 `ConnectionStrings__RabbitMq`). The [credential guard](../ServiceDefaults/HostCredentials.cs)
 refuses any other connection string and the PostgreSQL administrator password, and each login's
-grants are verified before any business work. `dispatch-sales` and `process-sales-replies` keep
-their own logins and setup roles.
+grants are verified before any business work.
 
 The workflow operator roles (`seed`, `retry-compensation`, the broker's `reserve-order` and
 `read-order`, and the local `start` and `read`) serve one Organization, which must be admitted; otherwise they
 exit nonzero before opening a database connection. They register Sales with
 `AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
 transaction and every connection EF opens for a read outside one, so they also work where the
-API's HTTP policies or the [reply policies](Broker/sales-inbox-rls.md) are applied. The
-cross-Organization `run` role sets no tenant, so it can't run on Sales storage with the reply
-policies.
+API's HTTP policies are applied. The cross-Organization `run` role sets no tenant.
 
 ## Module operations
 

@@ -32,7 +32,7 @@ them.
 | `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around draft-order policy. |
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
 | `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
-| `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, and the Sales tables under Persistence RLS with restricted logins. |
+| `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
 | `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
 | Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
 

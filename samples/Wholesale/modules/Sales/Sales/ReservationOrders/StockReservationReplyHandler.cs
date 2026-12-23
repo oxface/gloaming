@@ -14,9 +14,7 @@ internal sealed class StockReservationReplyHandler(
     AdmittedOrganizations organizations,
     IWorkflow<StartStockReservationOrder, ReservationState> workflow,
     ITenantContextInitializer tenancy,
-    IActorContextInitializer actor,
-    ITenantContextAccessor tenantContext,
-    IActorContextAccessor actorContext
+    IActorContextInitializer actor
 ) : EfInboxHandler<SalesDbContext>(database)
 {
     protected override async Task HandleAsync(
@@ -31,24 +29,6 @@ internal sealed class StockReservationReplyHandler(
             new ActorContext(Actor.System(new ActorId(StockReservationReplyAdmission.WorkerActor)))
         );
 
-        await HandleAdmittedAsync(message, cancellationToken);
-    }
-
-    // The caller has validated the message.
-    internal async Task HandleAdmittedAsync(
-        IncomingMessage message,
-        CancellationToken cancellationToken
-    )
-    {
-        if (
-            tenantContext.Current.RequireTenant().Value != message.TenantKey
-            || actorContext.Current.Actor
-                != Actor.System(new ActorId(StockReservationReplyAdmission.WorkerActor))
-        )
-            throw new InvalidDataException(
-                "The reservation reply does not match the admitted worker operation."
-            );
-
         await workflow.HandleReplyAsync(
             new(Guid.Parse(message.CorrelationId!), message.TenantKey),
             message,
@@ -56,25 +36,5 @@ internal sealed class StockReservationReplyHandler(
         );
         // The workflow inserts its next request on the transaction; the base class saves the process
         // and the inbox completion commits with both.
-    }
-}
-
-// The host established this immutable operation before the worker's transaction source began
-// the step's RLS transaction through the context.
-internal sealed class AdmittedStockReservationReplyHandler(
-    SalesDbContext database,
-    AdmittedOrganizations organizations,
-    StockReservationReplyHandler handler
-) : EfInboxHandler<SalesDbContext>(database)
-{
-    protected override Task HandleAsync(
-        IncomingMessage message,
-        DbTransaction transaction,
-        CancellationToken cancellationToken
-    )
-    {
-        StockReservationReplyAdmission.Validate(message, organizations);
-
-        return handler.HandleAdmittedAsync(message, cancellationToken);
     }
 }

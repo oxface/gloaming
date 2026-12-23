@@ -69,8 +69,8 @@ both lines reach Reserved. In another terminal with the same environment, use
 `--transport local --role read --OrderId ...`, or `--transport local --role retry-compensation
 --OrderId ... --OperationId ...` after a refused release. Operator roles act in `Organization`,
 which must be admitted and defaults to the first one; every Sales transaction carries it, so they
-also work where the API's HTTP policies or the [reply policies](../Broker/sales-inbox-rls.md)
-apply. `LeaseSeconds` sets the outbox lease and defaults to 10.
+also work where the API's HTTP policies apply. `LeaseSeconds` sets the outbox lease and defaults
+to 10.
 
 The integration suite's local proofs use PostgreSQL only and launch the Worker executable to show
 recovery after process death:

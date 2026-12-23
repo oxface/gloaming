@@ -166,44 +166,6 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         }
     }
 
-    [Fact]
-    public async Task ReplyProcessingServesAConfiguredOrganizationAndRefusesAnUnadmittedOne()
-    {
-        // The reply host reads the configured set and its Organization as `process-sales-replies`
-        // does; the registration only binds connections, so an unused one is enough.
-        const string runtime = "Host=127.0.0.1;Port=1;Database=unused;Username=unused";
-        var configuration = Configuration(
-            new() { ["AdmittedOrganizations:0"] = Configured, ["Organization"] = Configured }
-        );
-        var admitted = AdmittedOrganizationsConfiguration.Read(configuration);
-        var services = new ServiceCollection();
-        services.AddSalesReservationReplyProcessing(
-            runtime,
-            admitted,
-            configuration[AdmittedOrganizationsConfiguration.OrganizationSetting]!
-        );
-        await using (
-            var provider = services.BuildServiceProvider(
-                new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }
-            )
-        )
-        await using (var scope = provider.CreateAsyncScope())
-        {
-            Assert.Equal(
-                new TenantId(Configured),
-                scope.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current.Tenant
-            );
-        }
-
-        Assert.Throws<InvalidOperationException>(() =>
-            new ServiceCollection().AddSalesReservationReplyProcessing(
-                runtime,
-                admitted,
-                DemoOrganizations.Alpha
-            )
-        );
-    }
-
     [Theory(Timeout = 60_000)]
     [InlineData("broker", "read-order", DemoOrganizations.Alpha)]
     [InlineData("local", "read", DemoOrganizations.Alpha)]

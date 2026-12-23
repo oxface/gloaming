@@ -5,7 +5,7 @@ A module outbox can contain messages for several independently composed publishe
 that outbox (PostgreSQL shown; the SQL Server and SQLite dispatchers take the same options):
 
 ```csharp
-services.AddPostgresOutboxDispatcher<SalesOutboxDbContext, InventoryPublisher>(
+services.AddPostgresOutboxDispatcher<SalesDbContext, InventoryPublisher>(
     SalesDbContext.Outbox,
     new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100))
     {
@@ -42,7 +42,7 @@ This is a route claim selector, not a router, migration mechanism or authorizati
 It makes no owner/tenant security claim. Database credentials, grants and RLS still determine
 which rows and operations are authorized. Arbitrary publisher code is trusted in its process.
 
-Wholesale's restricted broker publisher and local reservation publisher each select their own
+Wholesale's broker publisher and local reservation publisher each select their own
 routes from the Sales outbox; a worker runs one of them. Provider PostgreSQL proofs cover
 unchanged excluded rows, concurrent disjoint selection, quoted literal parameterization, copied
 mutable input and invalid options. Wholesale's local and broker route tests run each worker's
