@@ -350,8 +350,6 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
-    // Pending is Eligible, Delayed and Leased together; a live lease counts as leased even when the
-    // message is also delayed, and an expired one does not count. Reading changes no row.
     // A policy can park a message with a delay past the last time a column holds.
     [Fact]
     public async Task OutboxRetryDelay_OfTheLongestTimeSpan_IsRecordedAndDefersTheMessage()
@@ -385,6 +383,8 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
+    // Pending is Eligible, Delayed and Leased together; a live lease counts as leased even when the
+    // message is also delayed, and an expired one does not count. Reading changes no row.
     [Fact]
     public async Task Backlog_MessagesInEveryState_PartitionsOneRouteAndAgesItsOldestEligible()
     {
