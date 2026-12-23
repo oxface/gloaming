@@ -113,9 +113,8 @@ because a body that branches proves a different contract on each one; asking for
 as `provider.SingleWriter`, is the same question. Where databases differ, the harness supplies a
 value or a step that every run uses, or the case belongs to that database's own suite.
 
-Some shared bodies still branch, and some guarantees still have a copy per database.
-[#420](https://github.com/oxface/gloaming/issues/420) corrects the event sourcing suites. The
-agent and auditing suites also branch in a few places.
+The agent and auditing shared bodies still branch in a few places, and some guarantees still have
+a copy per database.
 
 ### Assert the type and the state
 

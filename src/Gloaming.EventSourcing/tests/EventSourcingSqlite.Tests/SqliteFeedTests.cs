@@ -67,7 +67,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 
     [Theory]
     [MemberData(nameof(OversizedKeys))]
-    public async Task Key_At512BytesOrOneOver_IsCapturedOnlyAt512UnderEverySupportedConflictPolicy(
+    public async Task Key_At512BytesOrOneOver_IsCapturedOnlyAt512UnderEverySupportedInsertForm(
         string policy,
         string key
     )
@@ -100,7 +100,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     // lower case, so two ids that differ only in case would share an event key.
     [Theory]
     [MemberData(nameof(Policies))]
-    public async Task EventKey_RenderingLikeAnotherRows_IsRejectedUnderEverySupportedConflictPolicy(
+    public async Task EventKey_RenderingLikeAnotherRows_IsRejectedUnderEverySupportedInsertForm(
         string policy
     )
     {
