@@ -36,38 +36,32 @@ public static class SalesDatabase
     public static IServiceCollection AddSalesHttpDatabase(
         this IServiceCollection services,
         string connection
-    ) => AddRowSecurity<SalesRowSecurityModelCustomizer>(services, connection);
+    ) => AddRowSecurity(services, connection);
 
     /// <summary>Registers Sales for one-Organization operator commands, such as the workers'
     /// <c>start</c> and <c>retry-compensation</c> roles: the HTTP host's selected model, so every
     /// transaction, and every connection EF opens for a read outside one, carries the operation's
     /// Organization in <see cref="SalesRowSecurityPolicies.TenantSetting"/>. The commands then hold
-    /// on Sales storage with or without the HTTP or reply policies.</summary>
+    /// on Sales storage with or without the HTTP policies.</summary>
     public static IServiceCollection AddSalesOperatorDatabase(
         this IServiceCollection services,
         string connection
-    ) =>
-        AddRowSecurity<SalesRowSecurityModelCustomizer>(
-            services,
-            connection,
-            RlsScope.TransactionOrConnection
-        );
+    ) => AddRowSecurity(services, connection, RlsScope.TransactionOrConnection);
 
-    // Native EF caches one model per customizer, so each policy set selects its own model while
-    // sharing the registered capabilities and the row security interceptor.
-    internal static IServiceCollection AddRowSecurity<TCustomizer>(
+    // Native EF caches one model per customizer, so this model stays apart from the one
+    // AddSalesDatabase registers.
+    private static IServiceCollection AddRowSecurity(
         IServiceCollection services,
         string connection,
         RlsScope scope = RlsScope.Transaction
     )
-        where TCustomizer : IModelCustomizer
     {
         AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
         return services.AddDbContext<SalesDbContext>(
             (provider, options) =>
             {
                 Configure(options, connection);
-                options.ReplaceService<IModelCustomizer, TCustomizer>();
+                options.ReplaceService<IModelCustomizer, SalesRowSecurityModelCustomizer>();
                 options.UseRls<SalesDbContext>(provider);
             }
         );

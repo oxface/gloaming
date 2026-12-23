@@ -6,8 +6,7 @@ namespace Gloaming.Samples.Wholesale.Worker;
 // The worker's two restricted logins: Sales for the broker and local workflow roles, and
 // Inventory for those roles, the Inventory operator commands and stock regeneration. The finite
 // --role setup of either transport creates both after the module migrations; each of those other
-// paths verifies the logins it holds before any business work. The dedicated dispatch and reply
-// roles keep their own logins.
+// paths verifies the logins it holds before any business work.
 public static class WorkerLogins
 {
     // Workflow state, both messaging tables and command receipts. The workflows never delete, and

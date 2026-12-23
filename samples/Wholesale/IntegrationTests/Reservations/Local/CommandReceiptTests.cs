@@ -119,15 +119,13 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
 
     // The real reservation-order operator commands of each transport (start, retry and read) on the
     // worker's restricted Sales login, over worker-only Sales storage and over storage where the
-    // HTTP or reply policies are applied.
+    // HTTP policies are applied.
     [Theory]
     [InlineData("local", "none")]
     [InlineData("local", "http")]
-    [InlineData("local", "reply")]
     [InlineData("broker", "none")]
     [InlineData("broker", "http")]
-    [InlineData("broker", "reply")]
-    public async Task OperatorCommandsRunOnTheWorkerLoginUnderEachSalesPolicySet(
+    public async Task OperatorCommandsRunOnTheWorkerLoginWithOrWithoutTheSalesPolicies(
         string transport,
         string policies
     )
@@ -135,8 +133,6 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         if (policies == "http")
             await SalesRowSecurityPolicies.ApplyHttpAsync(proof.Sales, Token);
-        else if (policies == "reply")
-            await SalesRowSecurityPolicies.ApplyReplyAsync(proof.Sales, Token);
 
         bool local = transport == "local";
         var order = await PauseAsync(proof, async request =>

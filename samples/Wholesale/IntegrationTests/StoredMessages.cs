@@ -2,7 +2,6 @@ using Gloaming.Messaging;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Worker.Broker;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
@@ -58,7 +57,7 @@ internal static class StoredMessages
     private static StorageTable OutboxOf(DbContext database) =>
         database switch
         {
-            SalesDbContext or SalesOutboxDbContext => SalesDbContext.Outbox,
+            SalesDbContext => SalesDbContext.Outbox,
             InventoryDbContext => InventoryDbContext.Outbox,
             _ => throw new ArgumentException(
                 $"{database.GetType().Name} has no known outbox.",

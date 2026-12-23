@@ -47,32 +47,6 @@ public static class SalesRegistration
     /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
     public static IServiceCollection AddStockReservationOrders(this IServiceCollection services)
     {
-        RegisterReservationWorkflow(services);
-        services.AddInboxHandler<SalesDbContext, ReservationOrders.StockReservationReplyHandler>(
-            StockReservationReplyAdmission.Subscription
-        );
-        return services.AddScoped<
-            IStockReservationOrders,
-            ReservationOrders.StockReservationOrders
-        >();
-    }
-
-    /// <summary>Registers reply processing for a host-admitted immutable tenant/system-actor scope.</summary>
-    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
-    public static IServiceCollection AddAdmittedStockReservationReplies(
-        this IServiceCollection services
-    )
-    {
-        RegisterReservationWorkflow(services);
-        services.AddScoped<ReservationOrders.StockReservationReplyHandler>();
-        return services.AddInboxHandler<
-            SalesDbContext,
-            ReservationOrders.AdmittedStockReservationReplyHandler
-        >(StockReservationReplyAdmission.Subscription);
-    }
-
-    private static void RegisterReservationWorkflow(IServiceCollection services)
-    {
         services.AddPostgresOutbox<SalesDbContext>(SalesDbContext.Outbox);
         services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
         services.AddPostgresInboxProcessor<SalesDbContext>(
@@ -84,6 +58,13 @@ public static class SalesRegistration
             StartStockReservationOrder,
             ReservationOrders.ReservationState
         >(ReservationOrders.ReservationWorkflow.Define());
+        services.AddInboxHandler<SalesDbContext, ReservationOrders.StockReservationReplyHandler>(
+            StockReservationReplyAdmission.Subscription
+        );
+        return services.AddScoped<
+            IStockReservationOrders,
+            ReservationOrders.StockReservationOrders
+        >();
     }
 
     public static IServiceCollection AddCustomerProfiles(this IServiceCollection services)

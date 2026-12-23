@@ -119,8 +119,7 @@ services.AddPostgresOutbox<ExportDbContext>(ExportDbContext.Outbox);
 ```
 
 A model that needs a row-security policy on one of these tables maps only the columns the
-policy names, read-only and excluded from migrations, as the Sales
-[reply lane](../../../samples/Wholesale/modules/Sales/Sales/SalesReservationReplyDatabase.cs) does.
+policy names, read-only and excluded from migrations.
 
 Failure policies, dead letters, retention, backlog reads and observability work the same for EF
 callers; the [family guides](../README.md#guides) state them. Domain eligibility,

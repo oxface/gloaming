@@ -53,22 +53,12 @@ on EF filters and save validation: the workers' finite setup on the table owner'
 their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs), and
 the scenario proofs.
 
-`AddSalesReservationReplyDatabase` selects row security on the workflow and inbox tables
-instead. The [reservation reply processor](../../Worker/Broker/sales-inbox-rls.md) uses it with
-`AddAdmittedStockReservationReplies`: the host establishes the Organization and system actor
-before the worker's transaction source begins the step's transaction through the context, and
-the handler checks that context.
-
-`SalesRowSecurityPolicies` deploys and checks each set, using the `TenantSetting` setting.
-`ApplyHttpAsync` and `ApplyReplyAsync` run the library's
+`SalesRowSecurityPolicies` deploys and checks the policies, using the `TenantSetting` setting.
+`ApplyHttpAsync` runs the library's
 [`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)
-as the Sales table owner after the ordinary migrations. `ApplyReplyAsync` also applies the reply
-deployment's outbox policies from their own
-[migration](Sales/RowSecurity/ReplyPolicies/20261211033837_EnableReplyPolicies.cs) and history
-table; the ordinary Sales migrations contain no policies. `VerifyHttpAsync` and
-`VerifyReplyAsync` run the library verifier against the matching model and also fail on any
-restrictive policy. Because the assembly has two migration contexts, pass
-`--context SalesDbContext` to `dotnet ef` for the ordinary Sales migrations.
+as the Sales table owner after the ordinary migrations, which contain no policies.
+`VerifyHttpAsync` runs the library verifier against the same model and also fails on any
+restrictive policy.
 
 ## Executable usage and evidence
 

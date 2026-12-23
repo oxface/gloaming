@@ -51,7 +51,7 @@ internal static class LocalHost
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
         // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
-        // which every Sales transaction carries, so they also pass the HTTP and reply policies.
+        // which every Sales transaction carries, so they also pass the HTTP policies.
         if (role == "run")
             builder.Services.AddSalesDatabase(sales);
         else

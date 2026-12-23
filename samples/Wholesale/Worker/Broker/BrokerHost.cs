@@ -22,133 +22,17 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 
 internal static class BrokerHost
 {
+    private static readonly string[] SalesRoutes =
+    [
+        "inventory.reserve-stock",
+        "inventory.release-reservation",
+    ];
+
     internal static async Task RunAsync(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
         string role = builder.Configuration["role"] ?? "run";
         using var startup = new CancellationTokenSource(TimeSpan.FromSeconds(60));
-        if (role == "setup-sales-replies")
-        {
-            await SalesReplyDatabase.ProvisionAsync(
-                Required("ConnectionStrings:SalesRepliesSetup"),
-                Required("ConnectionStrings:SalesReplies"),
-                startup.Token
-            );
-            Console.WriteLine("Sales reply role, policies and grants ready.");
-            return;
-        }
-
-        if (role == "process-sales-replies")
-        {
-            HostCredentials.RequireOnly(builder.Configuration, "Sales reply", "SalesReplies");
-            string runtime = Required("ConnectionStrings:SalesReplies");
-            builder.Services.AddSalesReservationReplyProcessing(
-                runtime,
-                AdmittedOrganizationsConfiguration.Read(builder.Configuration),
-                Required(AdmittedOrganizationsConfiguration.OrganizationSetting)
-            );
-            await SalesReplyDatabase.VerifyAsync(runtime, startup.Token);
-            builder.Services.AddScoped<
-                IInboxTransactionSource<SalesDbContext>,
-                EfInboxTransactionSource<SalesDbContext>
-            >();
-            builder.Services.AddInboxWorker<SalesDbContext>(
-                StockReservationReplyAdmission.Subscription,
-                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
-            );
-            builder.AddServiceDefaults();
-            builder
-                .Services.AddOpenTelemetry()
-                .WithTracing(tracing => tracing.AddSource("Gloaming.Messaging"))
-                .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
-            using var replyHost = builder.Build();
-            await replyHost.RunAsync();
-            return;
-        }
-
-        if (role == "setup-sales-dispatch")
-        {
-            await SalesDispatchDatabase.ProvisionAsync(
-                Required("ConnectionStrings:SalesDispatchSetup"),
-                Required("ConnectionStrings:SalesDispatch"),
-                startup.Token
-            );
-            Console.WriteLine("Sales dispatch role and grants ready.");
-            return;
-        }
-
-        if (role is "dispatch-sales" or "inspect-sales-outbox")
-        {
-            HostCredentials.RequireOnly(
-                builder.Configuration,
-                "Sales dispatch",
-                "SalesDispatch",
-                "RabbitMq"
-            );
-            string runtime = Required("ConnectionStrings:SalesDispatch");
-            await SalesDispatchDatabase.VerifyAsync(runtime, startup.Token);
-            if (role == "inspect-sales-outbox")
-            {
-                await using var connection = new NpgsqlConnection(runtime);
-                await connection.OpenAsync(startup.Token);
-                await using var transaction = await connection.BeginTransactionAsync(startup.Token);
-                foreach (
-                    string route in new[]
-                    {
-                        "inventory.reserve-stock",
-                        "inventory.release-reservation",
-                    }
-                )
-                {
-                    var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
-                        transaction,
-                        SalesDbContext.Outbox,
-                        route,
-                        startup.Token
-                    );
-                    Console.WriteLine(
-                        System.Text.Json.JsonSerializer.Serialize(
-                            new { RouteKey = route, Backlog = backlog }
-                        )
-                    );
-                }
-
-                return;
-            }
-
-            await using var dispatchBroker = await WorkflowBroker.OpenAsync(
-                Required("ConnectionStrings:RabbitMq"),
-                builder.Configuration["QueuePrefix"] ?? "wf1",
-                startup.Token
-            );
-            await dispatchBroker.RequireQueuesAsync(startup.Token);
-            builder.Services.AddSingleton(dispatchBroker);
-            builder.Services.AddDbContext<SalesOutboxDbContext>(options =>
-                options.UseNpgsql(runtime)
-            );
-            builder.Services.AddPostgresOutboxDispatcher<
-                SalesOutboxDbContext,
-                SalesCommandPublisher
-            >(SalesDbContext.Outbox, SalesDispatchOptions());
-            builder.Services.AddScoped<
-                IOutboxConnectionSource<SalesOutboxDbContext>,
-                EfOutboxConnectionSource<SalesOutboxDbContext>
-            >();
-            builder.Services.AddOutboxWorker<SalesOutboxDbContext>(
-                new(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1))
-            );
-            builder.AddServiceDefaults();
-            builder
-                .Services.AddOpenTelemetry()
-                .WithTracing(tracing =>
-                    tracing.AddSource("Gloaming.Messaging").AddSource("RabbitMQ.Client.Publisher")
-                )
-                .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
-            using var dispatchHost = builder.Build();
-            await dispatchHost.RunAsync();
-            return;
-        }
-
         var admitted = AdmittedOrganizationsConfiguration.Read(builder.Configuration);
         string sales = Required("ConnectionStrings:Sales");
         string inventory = Required("ConnectionStrings:Inventory");
@@ -205,8 +89,14 @@ internal static class BrokerHost
             : null;
         await WorkerLogins.VerifySalesAsync(sales, startup.Token);
         await WorkerLogins.VerifyInventoryAsync(inventory, startup.Token);
+        if (role == "inspect-sales-outbox")
+        {
+            await InspectSalesOutboxAsync(sales, startup.Token);
+            return;
+        }
+
         // The cross-Organization run role sets no tenant. Operator roles serve one Organization,
-        // which every Sales transaction carries, so they also pass the HTTP and reply policies.
+        // which every Sales transaction carries, so they also pass the HTTP policies.
         if (organization is null)
             builder.Services.AddSalesDatabase(sales);
         else
@@ -297,7 +187,7 @@ internal static class BrokerHost
 
         if (role != "run")
             throw new InvalidOperationException(
-                "Choose --role setup, seed, reserve-order, read-order, retry-compensation or run."
+                "Choose --role setup, seed, reserve-order, read-order, retry-compensation, inspect-sales-outbox or run."
             );
 
         await using var broker = await WorkflowBroker.OpenAsync(
@@ -365,9 +255,31 @@ internal static class BrokerHost
             ?? throw new InvalidOperationException("Configure " + key + ".");
     }
 
-    private static OutboxDispatchOptions SalesDispatchOptions() =>
-        new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1))
+    // Prints one JSON line per route the run role publishes. It reads no payload and claims nothing.
+    private static async Task InspectSalesOutboxAsync(
+        string sales,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var connection = new NpgsqlConnection(sales);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        foreach (string route in SalesRoutes)
         {
-            RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
-        };
+            var backlog = await PostgresOutboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                SalesDbContext.Outbox,
+                route,
+                cancellationToken
+            );
+            Console.WriteLine(
+                System.Text.Json.JsonSerializer.Serialize(
+                    new { RouteKey = route, Backlog = backlog }
+                )
+            );
+        }
+    }
+
+    private static OutboxDispatchOptions SalesDispatchOptions() =>
+        new(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1)) { RouteKeys = SalesRoutes };
 }

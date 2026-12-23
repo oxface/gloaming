@@ -1,9 +1,6 @@
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.RowSecurity;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -11,11 +8,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Composes: Persistence RLS policies with the Sales migrations.
 public sealed partial class CompositionTests
 {
-    // Each Sales policy set is applied from its own selected model over the ordinarily migrated
-    // tables, and applying both again leaves the same policies. Only the outbox policies have a
-    // migration history; reverting it removes them alone.
+    // The Sales policies are applied from the selected model over the ordinarily migrated tables,
+    // and applying them again leaves the same policies.
     [Fact]
-    public async Task SalesPolicySetsApplyFromTheirModelsOverPolicyFreeMigrations()
+    public async Task SalesPoliciesApplyFromTheSelectedModelOverPolicyFreeMigrations()
     {
         string owner = await postgres.CreateDatabaseAsync(Token);
         var options = new DbContextOptionsBuilder<SalesDbContext>();
@@ -41,50 +37,8 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(http, await SalesPoliciesAsync(owner));
 
-        await SalesRowSecurityPolicies.ApplyReplyAsync(owner, Token);
-        string both = string.Join(
-            ",",
-            "audit_entries:gloaming_tenant",
-            "command_receipts:gloaming_tenant",
-            "customer_addresses:gloaming_tenant",
-            "customer_order_allowances:gloaming_tenant",
-            "customer_profiles:gloaming_tenant",
-            "draft_order_grants:gloaming_tenant",
-            "draft_order_lines:gloaming_tenant",
-            "draft_orders:gloaming_tenant",
-            "inbox_messages:gloaming_tenant",
-            "outbox_messages:wholesale_outbox_delivery",
-            "outbox_messages:wholesale_outbox_enqueue",
-            "outbox_messages:wholesale_outbox_read",
-            "workflow_instances:gloaming_tenant"
-        );
-        Assert.Equal(both, await SalesPoliciesAsync(owner));
-
         await SalesRowSecurityPolicies.ApplyHttpAsync(owner, Token);
-        await SalesRowSecurityPolicies.ApplyReplyAsync(owner, Token);
-        Assert.Equal(both, await SalesPoliciesAsync(owner));
-
-        await using (
-            var reply = new SalesReplyPolicyDbContext(SalesReplyPolicyDbContext.Options(owner))
-        )
-        {
-            Assert.False(reply.Database.HasPendingModelChanges());
-            Assert.Equal(
-                reply.Database.GetMigrations(),
-                await reply.Database.GetAppliedMigrationsAsync(Token)
-            );
-            await reply.GetService<IMigrator>().MigrateAsync(Migration.InitialDatabase, Token);
-        }
-
-        Assert.Equal(
-            string.Join(
-                ",",
-                http,
-                "inbox_messages:gloaming_tenant",
-                "workflow_instances:gloaming_tenant"
-            ),
-            await SalesPoliciesAsync(owner)
-        );
+        Assert.Equal(http, await SalesPoliciesAsync(owner));
     }
 
     // Every Sales table with row security enabled or forced, or with a policy, as table:policy
