@@ -44,13 +44,13 @@ public sealed partial class PublicApiShapeTests
             "Delegates: Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.PostgresRecurringIntents<TStore>.PlanAsync(transaction, key, definition, observedAt, maximumExamined, envelope, cancellationToken) parameter envelope: delegate"
         ] = OccurrenceEnvelope,
         [
-            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
+            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.OnReply<TReply>(continuationName, messageName, schemaVersion, handler) parameter handler: delegate"
         ] = WorkflowHandler,
         [
-            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.OnSignal<TSignal>(continuationName, handler) parameter handler: delegate"
+            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.OnSignal<TSignal>(continuationName, handler) parameter handler: delegate"
         ] = WorkflowHandler,
         [
-            "Delegates: Gloaming.Messaging.Workflows.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
+            "Delegates: Gloaming.Messaging.WorkflowBuilder<TStart,TState>.StartWith(start) parameter start: delegate"
         ] = WorkflowHandler,
         // Gloaming.Tenancy.AspNetCore
         ["Attributes: Gloaming.Tenancy.AspNetCore.TenantRequirementAttribute: custom attribute"] =

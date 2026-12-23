@@ -1,5 +1,3 @@
-using Gloaming.Messaging.Workflows;
-
 namespace Gloaming.Messaging.StorageAuthoring;
 
 /// <summary>One row of a workflow table, as a store reads and writes it.</summary>

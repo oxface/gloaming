@@ -1,6 +1,6 @@
 using System.Data.Common;
 
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Durable workflows of one definition: each call runs at most one of its saved
 /// methods.</summary>

@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Creates the turn a workflow handler returns; the state type is inferred.</summary>
 public static class WorkflowTurn

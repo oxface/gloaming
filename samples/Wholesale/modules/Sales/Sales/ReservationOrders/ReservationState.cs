@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.Workflows;
+using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 

@@ -45,7 +45,6 @@ and must not capture scoped services:
 ```csharp
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Workflows;
 
 public static StorageTable Workflows { get; } = new("orders", "workflow_instances");
 

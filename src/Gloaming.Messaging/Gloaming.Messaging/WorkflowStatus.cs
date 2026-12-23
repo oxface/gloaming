@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Technical execution lifecycle, independent of the consumer's business status.</summary>
 public enum WorkflowStatus

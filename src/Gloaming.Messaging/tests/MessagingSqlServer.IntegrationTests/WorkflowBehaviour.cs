@@ -1,5 +1,4 @@
 using Gloaming.Messaging.WorkflowBehaviour;
-using Gloaming.Messaging.Workflows;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;

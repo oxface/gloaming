@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Identity within a workflow type; optional tenant metadata must be admitted by the consumer.</summary>
 /// <param name="Id">Nonempty instance ID, unique within the workflow type across tenants.</param>

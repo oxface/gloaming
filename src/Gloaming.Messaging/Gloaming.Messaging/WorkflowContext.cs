@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Workflows;
+namespace Gloaming.Messaging;
 
 /// <summary>Execution metadata for one uncommitted turn. Returned requests must retain CommandId.</summary>
 /// <param name="Key">The instance this turn advances.</param>
