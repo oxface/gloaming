@@ -22,7 +22,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     );
 
     [Fact]
-    public async Task ASupersededClaimLeavesRebuildFailureUnrecorded()
+    public async Task UnreadableMessage_ClaimSupersededBeforeRecording_IsNotRecordedUntilReclaimed()
     {
         string connection = await DatabaseAsync(postgres);
         var unreadable = await EnqueueAsync(connection);
@@ -97,7 +97,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnconfirmedAccountingKeepsTheClaimAndLaterWorkProceeds()
+    public async Task UnreadableMessage_WhenAccountingFails_KeepsItsClaimWhileLaterWorkProceeds()
     {
         string connection = await DatabaseAsync(postgres);
         var unreadable = await EnqueueAsync(connection);
@@ -140,7 +140,9 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableRowEmitsFailedAttemptUsingOnlyRetainedIdentity(bool accountingFails)
+    public async Task UnreadableMessage_OnDispatch_EmitsAFailedAttemptTaggedOnlyWithRetainedIdentity(
+        bool accountingFails
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var unreadable = await EnqueueAsync(connection);

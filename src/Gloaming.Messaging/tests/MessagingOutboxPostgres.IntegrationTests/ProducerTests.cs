@@ -18,7 +18,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     [InlineData(IsolationLevel.ReadCommitted)]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task BusinessAndOutgoingWorkCommitOrRollbackInTheRequestedNativeIsolation(
+    public async Task BusinessWriteAndMessage_AtARequestedIsolationLevel_CommitOrRollBackTogether(
         IsolationLevel isolation
     )
     {
@@ -85,7 +85,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ACallerOwnedNativeTransactionCommitsTheMessageWithoutTheContext()
+    public async Task Enqueue_OnAPlainNpgsqlTransaction_IsKeptOnlyIfCommitted()
     {
         string connection = await DatabaseAsync(postgres);
         var outbox = new PostgresOutbox<OutboxConsumer>(Table);
@@ -107,7 +107,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task EnqueueRefusesAnEndedOrAmbientTransaction()
+    public async Task Enqueue_WithANullEndedOrAmbientTransaction_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await using var writer = Context(connection);
@@ -141,7 +141,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ADuplicateMessageFailsAtEnqueueAndTheCallerRollsBackItsBusinessSave()
+    public async Task DuplicateMessageId_OnEnqueue_FailsAtTheDatabaseAndTheCallerCanRollBack()
     {
         string connection = await DatabaseAsync(postgres);
         Guid id = Guid.NewGuid();

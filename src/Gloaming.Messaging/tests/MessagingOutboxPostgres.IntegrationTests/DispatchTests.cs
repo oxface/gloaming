@@ -12,7 +12,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class DispatchTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task ClaimIgnoresUncommittedWorkAndPublishesOnlyAfterTheProducerCommits()
+    public async Task UncommittedMessage_OnDispatch_IsPublishedOnlyAfterTheProducerCommits()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -55,7 +55,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RowLockedByAnotherTransactionIsSkippedWithoutWaiting()
+    public async Task LockedMessage_OnDispatch_IsSkippedWithoutWaiting()
     {
         string connection = await DatabaseAsync(postgres);
         await EnqueueAsync(connection);
@@ -87,7 +87,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActiveClaimIsExclusiveAndAnExpiredPublisherCannotCompleteOrDeferItsSuccessor(
+    public async Task Claim_ActiveThenExpiredAndTaken_IsExclusiveAndFencesTheOldPublisher(
         bool oldFails
     )
     {
@@ -136,7 +136,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task IdleClaimOverADelayedBacklogReadsNoDelayedIndexEntries(bool routed)
+    public async Task IdleClaim_OverADelayedBacklog_ReadsNoDelayedIndexEntries(bool routed)
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -194,7 +194,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
     // The pending index has the claim's order, so a deep eligible backlog is claimed from the
     // index's first entry without sorting the backlog.
     [Fact]
-    public async Task ClaimOverADeepEligibleBacklogNeedsNoSort()
+    public async Task Claim_OverADeepEligibleBacklog_NeedsNoSort()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(

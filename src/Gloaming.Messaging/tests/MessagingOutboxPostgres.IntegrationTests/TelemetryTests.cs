@@ -27,7 +27,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         );
 
     [Fact]
-    public async Task FreshDispatchLinksEachAttemptAndLogsFailuresBeforeEndingItsActivity()
+    public async Task DispatchSpans_ForAFailedThenPublishedMessage_LinkItsTraceContextAndHoldTheErrorLog()
     {
         string connection = await OutboxProof.DatabaseAsync(postgres);
         var message = await OutboxProof.EnqueueAsync(connection, Message());
@@ -104,7 +104,9 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("claim_lost")]
     [InlineData("cancelled")]
-    public async Task AmbiguousAcceptanceDoesNotReportPublished(string outcome)
+    public async Task AmbiguousPublication_LostClaimOrCancelled_IsNotReportedAsPublished(
+        string outcome
+    )
     {
         string connection = await OutboxProof.DatabaseAsync(postgres);
         await OutboxProof.EnqueueAsync(connection, Message());
@@ -144,7 +146,9 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [InlineData(null)]
     [InlineData("invalid-context")]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
-    public async Task OptionalOrUnrecordedContextDoesNotControlPublication(string? parent)
+    public async Task Dispatch_WithAbsentInvalidOrUnsampledTraceParent_PublishesAndCountsIt(
+        string? parent
+    )
     {
         string connection = await OutboxProof.DatabaseAsync(postgres);
         await OutboxProof.EnqueueAsync(connection, Message(parent));
@@ -159,7 +163,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DroppedAttemptStillPublishesAndRecordsMetrics()
+    public async Task Dispatch_WhenSamplingDropsTheSpan_StillPublishesAndRecordsMetrics()
     {
         string connection = await OutboxProof.DatabaseAsync(postgres);
         await OutboxProof.EnqueueAsync(connection, Message());

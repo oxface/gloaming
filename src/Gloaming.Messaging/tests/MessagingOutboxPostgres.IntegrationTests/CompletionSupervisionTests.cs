@@ -21,7 +21,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnconfirmedCompletionIsLoggedCriticalAndTheWorkerKeepsDispatching(
+    public async Task OutboxWorker_WhenACompletionIsUnconfirmed_LogsCriticalAndKeepsDispatching(
         bool commitResponseLost
     )
     {
@@ -133,7 +133,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task BlockedCompletionIgnoresCancellationAndRetainsItsStageOnBackendDeath(
+    public async Task BlockedCompletion_ThenCancelledOrDisconnected_StillCompletesOrFailsUnconfirmed(
         bool backendDies
     )
     {
@@ -239,7 +239,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WorkerShutdownDuringBlockedCompletionWaitsAndNamesAnUnconfirmedMessage(
+    public async Task OutboxWorker_StoppedDuringABlockedCompletion_WaitsAndAlertsOnlyIfItIsUnconfirmed(
         bool backendDies
     )
     {

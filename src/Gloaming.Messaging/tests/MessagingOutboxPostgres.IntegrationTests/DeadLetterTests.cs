@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task OutboxDeadLetterPages_LettersRetriedAfterAContinuation_LeaveThePages()
+    public async Task OutboxDeadLetterPages_LettersRedrivenAfterAContinuation_LeaveThePages()
     {
         string connection = await DatabaseAsync(postgres);
         for (int index = 0; index < 4; index++)
@@ -70,7 +70,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ContinuationsStayOnTheirTableWhenRouteFilterAndPositionsMatch()
+    public async Task OutboxDeadLetterContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         for (int i = 0; i < 3; i++)
@@ -130,7 +130,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     [InlineData(101, null, null)]
     [InlineData(1, " ", null)]
     [InlineData(1, null, "garbage")]
-    public async Task InvalidQueriesRejectBeforeUsingTheTransaction(
+    public async Task OutboxDeadLetterQuery_WithAnInvalidSizeCodeOrCursor_IsRejectedBeforeUsingTheTransaction(
         int size,
         string? code,
         string? cursor
@@ -145,7 +145,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationAndInvalidRetriesRejectBeforeUsingTheTransaction()
+    public async Task OutboxDeadLetterCall_CancelledOrInvalid_ThrowsBeforeUsingTheTransaction()
     {
         await using var provider = UnavailableReader();
         await using var scope = provider.CreateAsyncScope();
@@ -189,7 +189,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingOperatorsWaitRecheckAndApplyOnceWhileInspectionRemainsLive()
+    public async Task OutboxRedrive_CompetingAtOneRevision_IsAppliedOnceWhileInspectionDoesNotWait()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
@@ -255,7 +255,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SelectOnlyCredentialCanInspectButCannotRetry()
+    public async Task OutboxRedrive_UnderSelectOnlyOrOperatorGrants_IsAppliedOnlyForTheOperator()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);

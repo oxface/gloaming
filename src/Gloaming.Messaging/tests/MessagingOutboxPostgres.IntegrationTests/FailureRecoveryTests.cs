@@ -14,7 +14,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task DurableBudgetAndRepeatedRetryPreserveEnvelopeAndLifetimeEvidence()
+    public async Task OutboxMessage_DeadLetteredByARetryBudgetThenRedriven_KeepsItsEnvelopeAndCounts()
     {
         string connection = await DatabaseAsync(postgres);
         var original = await EnqueueAsync(connection);
@@ -108,7 +108,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ObsoletePublisherCannotAlterSuccessorDeadLetterOrOperatorRetry(bool oldFails)
+    public async Task ObsoletePublisher_AfterItsSuccessorsDeadLetterIsRedriven_CannotAlterTheMessage(
+        bool oldFails
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var original = await EnqueueAsync(connection);
@@ -170,7 +172,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LostCommitResponsesPreserveActualAccountingOrCompletionWithoutCompensation(
+    public async Task OutboxDispatch_CommitResponseIsLost_KeepsTheCommittedOutcomeAndRecordsNothingMore(
         bool publicationFails
     )
     {
@@ -225,7 +227,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [InlineData(-1, false)]
     [InlineData(0, true)]
     [InlineData(1, true)]
-    public async Task RetryDecisionsAdmitAZeroDelay(long microseconds, bool admitted)
+    public async Task OutboxRetryDelay_AtZeroOrEitherSide_IsAdmittedOnlyIfNotNegative(
+        long microseconds,
+        bool admitted
+    )
     {
         var delay = TimeSpan.FromMicroseconds(microseconds);
         // The configured default retry delay follows the same rule at registration.
@@ -295,7 +300,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ActualAccountingBackendDeathPreservesTheOriginalErrorAndSuccessorRecovery()
+    public async Task OutboxFailure_WhoseBackendDiesWhileRecording_KeepsBothErrorsAndCanBeReclaimed()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);
