@@ -217,6 +217,18 @@ The outbox and inbox guarantees of the shared guides hold on SQLite, within thes
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
   business writes and dispatch included. A blocked writer waits up to its connection's default
   timeout, then fails with `SQLITE_BUSY`. Keep handlers short.
+- **A draining dispatcher can starve other writers.** SQLite queues no writers:
+  Microsoft.Data.Sqlite 11 tries a busy lock again every 150 ms, and during a backlog the
+  dispatcher takes the write lock back almost as soon as it releases it. A waiting writer can
+  miss every gap for most of the drain and fail with `SQLITE_BUSY` after its default timeout. No
+  transaction is open during publication, so a publisher that awaits about 200 ms every few
+  seconds gives writers a turn. A draining inbox worker holds the write lock for each handler and
+  takes it again at once, so it can starve writers too. Pause in the
+  `IInboxTransactionSource<TStore>`, before it begins the transaction (with EF, in a source of
+  your own that pauses and then calls `EfInboxTransactionSource<TContext>`); a pause inside the
+  handler would only hold the lock longer. For either pause, keep the time of the last one in a
+  static field or a singleton: the worker resolves a scoped publisher or source anew for each
+  message.
 - **Any open default transaction holds the write lock** from `BEGIN`, before it writes anything.
 - **A deferred caller that read first can fail closed** with `SQLITE_BUSY_SNAPSHOT`, as described
   under [Transactions](#transactions).
@@ -224,5 +236,6 @@ The outbox and inbox guarantees of the shared guides hold on SQLite, within thes
   system.
 
 [`SingleWriterTests`](../tests/MessagingSqlite.Tests/SingleWriterTests.cs) proves that a
-processing step in a deferred transaction blocks a competing writer until it ends, that a
-deferred caller that read before another commit cannot enqueue.
+processing step in a deferred transaction blocks a competing writer until it ends, that another
+writer commits while the dispatcher's publisher runs, and that a deferred caller that read
+before another commit cannot enqueue.
