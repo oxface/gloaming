@@ -15,7 +15,9 @@ public sealed class PipelineOrderTests
     [InlineData("/scope/acme")]
     [InlineData("/optional")]
     [InlineData("/controller/optional")]
-    public async Task RoutingAfterEstablishmentFailsBeforeAdmissionOrEndpoint(string path)
+    public async Task Routing_AfterTheTenantMiddleware_IsRejectedBeforeResolutionOrEndpoint(
+        string path
+    )
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Misordered);
@@ -31,7 +33,9 @@ public sealed class PipelineOrderTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task UnmatchedRequestIsUnaffectedByOrder(bool misordered)
+    public async Task UnmatchedRequest_InEitherPipelineOrder_IsNotFoundWithoutResolution(
+        bool misordered
+    )
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, misordered ? Misordered : Ordered);
@@ -45,7 +49,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task OrderedPipelineAdmitsSelectedEndpoint()
+    public async Task SelectedEndpoint_InAnOrderedPipeline_IsAdmittedWithItsTenant()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered);
@@ -58,7 +62,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task ReExecutionAfterUnmatchedRequestStillEstablishes()
+    public async Task ReExecution_AfterAnUnmatchedRequest_EstablishesTheContext()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, app =>
@@ -80,7 +84,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task ReExecutionAfterEstablishmentFailsBeforeSecondEndpoint()
+    public async Task ReExecution_RegisteredAfterTheTenantMiddleware_IsRejectedBeforeItsEndpoint()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, app =>
@@ -112,7 +116,7 @@ public sealed class PipelineOrderTests
     [InlineData(ReExecution.ExceptionHandlerInNewScope, "/optional")]
     [InlineData(ReExecution.StatusCodePages, "/scope/beta")]
     [InlineData(ReExecution.ExceptionHandlerInNewScope, "/scope/beta")]
-    public async Task ReExecutionAfterEstablishmentKeepsTheFirstContext(
+    public async Task ReExecution_AfterEstablishment_KeepsTheFirstContextWithoutResolvingAgain(
         ReExecution reExecution,
         string target
     )
@@ -142,9 +146,7 @@ public sealed class PipelineOrderTests
     [InlineData(ReExecution.StatusCodePagesInNewScope)]
     [InlineData(ReExecution.ExceptionHandler)]
     [InlineData(ReExecution.ExceptionHandlerInNewScope)]
-    public async Task ReExecutionAfterEstablishmentStillRejectsASecondTenant(
-        ReExecution reExecution
-    )
+    public async Task SecondTenant_InitializedDuringReExecution_IsRejected(ReExecution reExecution)
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, ReExecuting(reExecution, "/rebind"));
@@ -165,7 +167,9 @@ public sealed class PipelineOrderTests
     [InlineData(ReExecution.StatusCodePagesInNewScope)]
     [InlineData(ReExecution.ExceptionHandler)]
     [InlineData(ReExecution.ExceptionHandlerInNewScope)]
-    public async Task ReExecutedEndpointRequirementAppliesToTheFirstContext(ReExecution reExecution)
+    public async Task RequiredEndpoint_ReExecutedAfterATenantlessFirstPass_IsRejected(
+        ReExecution reExecution
+    )
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, ReExecuting(reExecution, "/scope"));
@@ -184,7 +188,7 @@ public sealed class PipelineOrderTests
     // The handler re-executes the pipeline in a fresh scope. The error endpoint's empty 500 then
     // makes status-code pages re-execute it again, still in that scope.
     [Fact]
-    public async Task ReExecution_TwiceInOneFreshErrorScope_KeepsTheFirstTenant()
+    public async Task ReExecution_TwiceInOneFreshErrorScope_KeepsTheFirstContext()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, app =>
@@ -216,7 +220,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task ShortCircuitCandidateThatRoutingDoesNotSelectIsIgnored()
+    public async Task ShortCircuitEndpoint_NotSelectedByRouting_LeavesTheSelectedEndpointAdmitted()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered);
@@ -235,7 +239,7 @@ public sealed class PipelineOrderTests
     [InlineData(TenantRequirement.Required, "/short/default/acme")]
     [InlineData(TenantRequirement.Required, "/short/required/acme")]
     [InlineData(TenantRequirement.TenantlessAllowed, "/short/required/acme")]
-    public async Task ShortCircuitCannotSkipRequiredTenant(
+    public async Task RequiredEndpoint_WithNativeShortCircuit_IsRejectedBeforeExecution(
         TenantRequirement defaultRequirement,
         string path
     )
@@ -254,7 +258,7 @@ public sealed class PipelineOrderTests
     [Theory]
     [InlineData(TenantRequirement.Required, "/short/tenantless")]
     [InlineData(TenantRequirement.TenantlessAllowed, "/short/default/acme")]
-    public async Task TenantlessShortCircuitRunsWithoutEstablishment(
+    public async Task ShortCircuitEndpoint_AllowingTenantless_RunsWithoutResolvingATenant(
         TenantRequirement defaultRequirement,
         string path
     )
@@ -285,7 +289,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task RequiredShortCircuitPrefixIsRejectedBeforeReturningItsStatus()
+    public async Task ShortCircuitPrefix_ThatRequiresATenant_IsRejectedInsteadOfReturningItsStatus()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered);
@@ -301,7 +305,7 @@ public sealed class PipelineOrderTests
     }
 
     [Fact]
-    public async Task TenantlessShortCircuitPrefixReturnsItsStatusWithoutResolution()
+    public async Task ShortCircuitPrefix_AllowingTenantless_ReturnsItsStatusWithoutResolution()
     {
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered);

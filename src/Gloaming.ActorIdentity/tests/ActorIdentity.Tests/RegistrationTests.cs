@@ -6,7 +6,7 @@ namespace Gloaming.ActorIdentity.Tests;
 public sealed class RegistrationTests
 {
     [Fact]
-    public async Task ReaderAndInitializerResolveTheScopeHolder()
+    public async Task ReaderAndInitializer_InEachScope_ResolveThatScopesOwnHolder()
     {
         var services = new ServiceCollection();
         Assert.Same(services, services.AddActorContext());
@@ -37,6 +37,6 @@ public sealed class RegistrationTests
     }
 
     [Fact]
-    public void RejectsNullServices() =>
+    public void NullServices_OnRegistration_AreRejected() =>
         Assert.Throws<ArgumentNullException>(() => ((IServiceCollection)null!).AddActorContext());
 }

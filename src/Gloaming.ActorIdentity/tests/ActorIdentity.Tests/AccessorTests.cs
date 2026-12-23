@@ -12,7 +12,7 @@ namespace Gloaming.ActorIdentity.Tests;
 public sealed class AccessorTests
 {
     [Fact]
-    public void UnestablishedContextNeverFallsBackToAnonymous()
+    public void Context_ReadBeforeInitialization_IsRejectedRatherThanAnonymous()
     {
         using var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;
@@ -28,7 +28,7 @@ public sealed class AccessorTests
     }
 
     [Fact]
-    public void SameOrDifferentContextCannotReplaceTheEstablishedValue()
+    public void Initialization_Repeated_IsRejectedAndKeepsTheFirstContext()
     {
         using var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;
@@ -46,7 +46,7 @@ public sealed class AccessorTests
     // Many rounds, because one attempt rarely overlaps: a separate check and assignment lets both
     // callers of some round succeed. On a loaded machine the test stops after five seconds.
     [Fact]
-    public async Task Initialize_CompetingCallers_PublishesExactlyOneContext()
+    public async Task Initialization_ByCompetingCallers_PublishesExactlyOneContext()
     {
         const int MaxRounds = 10_000;
         ActorContext[] contexts =
@@ -115,7 +115,7 @@ public sealed class AccessorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DisposalIsIdempotentAndPreventsReadsOrReinitialization(bool initialize)
+    public void ReadsAndInitialization_AfterRepeatedDisposal_AreRejected(bool initialize)
     {
         var holder = new ActorContextAccessor();
         IActorContextAccessor reader = holder;

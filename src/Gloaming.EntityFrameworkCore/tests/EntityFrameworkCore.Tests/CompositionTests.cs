@@ -12,7 +12,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CommonInstallationIsIdempotentAndOnlyModelSelectedBindingsRun(
+    public async Task RepeatedInstallationAndRegistration_OnSave_RunOnlyTheDeclaredCapabilityOnce(
         bool synchronous
     )
     {
@@ -42,7 +42,7 @@ public sealed class CompositionTests
 
     // An asynchronous save of a capability that implements only Run runs Run.
     [Fact]
-    public async Task ACapabilityWithoutRunAsyncRunsSynchronouslyInAnAsynchronousSave()
+    public async Task CapabilityWithOnlyRun_OnAsynchronousSave_IsRun()
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
@@ -72,7 +72,7 @@ public sealed class CompositionTests
         (CapabilityPhase)0,
         "Give the Callback`1 capability for ProbeContext a nonblank key and a defined phase."
     )]
-    public async Task InvalidCapabilitiesFailEverySave(
+    public async Task InvalidCapabilityRegistration_OnEverySave_IsRejectedBeforeAnyCapabilityRuns(
         string key,
         CapabilityPhase phase,
         string message
@@ -98,7 +98,7 @@ public sealed class CompositionTests
     }
 
     [Fact]
-    public void RegistrationRejectsAnUndefinedLifetime() =>
+    public void CapabilityLifetime_WhenUndefined_IsRejected() =>
         Assert.Equal(
             "lifetime",
             Assert
@@ -113,7 +113,9 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MissingModelRequirementBindingFailsBeforeSelectedPreparation(bool synchronous)
+    public async Task Save_WithoutADeclaredCapabilitysRegistration_IsRejectedBeforeAnyPreparation(
+        bool synchronous
+    )
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
@@ -139,7 +141,7 @@ public sealed class CompositionTests
     }
 
     [Fact]
-    public void ModelsReportTheCapabilitiesTheyDeclare()
+    public void Model_AskedForACapability_ReportsOnlyTheOnesItDeclares()
     {
         using var probe = new ProbeContext(
             new DbContextOptionsBuilder<ProbeContext>()
@@ -161,7 +163,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CachedModelsSelectPerContextWhileExecutionUsesTheCurrentOperationScope(
+    public async Task Capability_WithACachedModel_RunsInTheSavingScopeAndOnlyForDeclaringContexts(
         bool synchronous
     )
     {
@@ -205,7 +207,9 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PreparationOrderAndDetectedChangesAreVisibleToValidators(bool synchronous)
+    public async Task Validators_RegisteredAmongPreparations_RunAfterThemAndSeeTheirChanges(
+        bool synchronous
+    )
     {
         var services = new ServiceCollection();
         var trace = new List<string>();
@@ -261,7 +265,7 @@ public sealed class CompositionTests
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task SwallowedNestedSaveStillFaultsTheOuterOperation(
+    public async Task NestedSave_SwallowedByACapability_FailsTheOuterSaveAndTheNextSave(
         bool synchronous,
         bool nestedSynchronous
     )
@@ -300,7 +304,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ARejectedValidationLeavesTheContextReusable(bool synchronous)
+    public async Task Context_AfterARejectedValidation_CanSaveAgain(bool synchronous)
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
@@ -323,7 +327,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task EarlierSuppressionRejectsRequiredCapabilitiesButPreservesNativeEmptyModels(
+    public async Task SuppressedSave_ByAnEarlierInterceptor_IsRejectedOnlyIfCapabilitiesAreDeclared(
         bool synchronous
     )
     {
@@ -348,7 +352,9 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AnotherContextsBindingCannotSatisfyARequiredCapability(bool synchronous)
+    public async Task Save_WithTheDeclaredCapabilityRegisteredOnlyForAnotherContext_IsRejected(
+        bool synchronous
+    )
     {
         var services = new ServiceCollection();
         AddCallback<PlainContext>(services, "probe", CapabilityPhase.Validate, (_, _) =>
@@ -366,7 +372,7 @@ public sealed class CompositionTests
     // Cancellation between bindings stops the save before later capabilities run; the context
     // stays reusable, so the next save runs every binding.
     [Fact]
-    public async Task AsyncCallbacksReceiveCancellationAndACancelledSaveCanBeRepeated()
+    public async Task AsyncSave_CancelledByACapability_StopsLaterCapabilitiesAndCanBeRepeated()
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var services = new ServiceCollection();
@@ -414,7 +420,9 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SaveCoordinatorAddsOneScanForValidatorsReadingEntries(bool synchronous)
+    public async Task ChangeDetection_ForValidatorsReadingEntries_ScansOnceBeforeThemAndIsRestored(
+        bool synchronous
+    )
     {
         var services = new ServiceCollection();
         var scans = new List<string>();
@@ -477,7 +485,9 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WithAutomaticDetectionOffTheSaveCoordinatorDetectsNothing(bool synchronous)
+    public async Task Edit_WithAutomaticDetectionOff_IsSeenByValidatorsOnlyAfterTheConsumerDetectsIt(
+        bool synchronous
+    )
     {
         var services = new ServiceCollection();
         var seen = new List<EntityState>();
@@ -524,7 +534,10 @@ public sealed class CompositionTests
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(true, false)]
-    public async Task PreparationOnlyPlansAddNoScan(bool synchronous, bool autoDetect)
+    public async Task ChangeDetection_WithPreparationsOnly_GetsNoScanFromTheSaveCoordinator(
+        bool synchronous,
+        bool autoDetect
+    )
     {
         var services = new ServiceCollection();
         services.AddScoped<Counter>();
@@ -551,7 +564,7 @@ public sealed class CompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ContextsSharingOptionsKeepTheirOwnOperation(bool pooled)
+    public async Task ContextLease_SharingOptionsWithOthers_KeepsItsOwnSaveOperation(bool pooled)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

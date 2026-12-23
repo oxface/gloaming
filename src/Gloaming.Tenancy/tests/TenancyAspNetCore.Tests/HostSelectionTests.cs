@@ -9,7 +9,7 @@ namespace Gloaming.Tenancy.AspNetCore.Tests;
 public sealed class HostSelectionTests
 {
     [Fact]
-    public void CandidateTextIsPreservedForConsumerCanonicalization()
+    public void RouteCandidate_WithSpacesAndMixedCase_IsReturnedUnchanged()
     {
         var context = new DefaultHttpContext();
         context.Request.RouteValues["organization"] = " AcMe ";
@@ -27,7 +27,7 @@ public sealed class HostSelectionTests
     [Theory]
     [InlineData("*.example.test")]
     [InlineData("127.0.0.1")]
-    public async Task InvalidBaseDomainFailsPresetRegistration(string domain)
+    public async Task InvalidBaseDomain_OnSubdomainRegistration_IsRejected(string domain)
     {
         await Assert.ThrowsAsync<ArgumentException>(() =>
             TestApplication.StartAsync(
@@ -45,7 +45,7 @@ public sealed class HostSelectionTests
     [InlineData("nested.acme.tenants.example.test", 422, "")]
     [InlineData("127.0.0.1:8443", 422, "")]
     [InlineData("-acme.tenants.example.test", 422, "")]
-    public async Task ConfiguredHostSelectionIsBoundedAndIndependentOfRoute(
+    public async Task SubdomainSelection_ForARequestHost_IsBoundedToOneLabelAndIgnoresOtherSources(
         string host,
         int status,
         string tenant
@@ -77,7 +77,10 @@ public sealed class HostSelectionTests
     [InlineData("acme.other.test", 400)]
     [InlineData("eviltenants.example.test", 400)]
     [InlineData("tenants.example.test.evil", 400)]
-    public async Task SubdomainHostsReplaceTheNativeAllowedHostList(string host, int status)
+    public async Task AllowedHosts_ReplacedBySubdomainHosts_AdmitOnlyTheBaseDomainAndItsSubdomains(
+        string host,
+        int status
+    )
     {
         var builder = WebApplication.CreateBuilder(
             new WebApplicationOptions { EnvironmentName = "Testing" }
@@ -102,7 +105,7 @@ public sealed class HostSelectionTests
     [InlineData("*.example.test")]
     [InlineData("127.0.0.1")]
     [InlineData(" ")]
-    public void InvalidBaseDomainFailsHostFilteringConfiguration(string domain)
+    public void InvalidBaseDomain_OnHostFilteringSetup_IsRejectedAndKeepsTheHostList(string domain)
     {
         var options = new HostFilteringOptions { AllowedHosts = ["kept.test"] };
         Assert.ThrowsAny<ArgumentException>(() => options.UseTenantSubdomainHosts(domain));

@@ -4,7 +4,7 @@
   "ignorePaths": ["**/node_modules/**"],
   "customManagers": [
     {
-      "description": "Testcontainers builders and the repository commands (eng/repository/images.ts) name their image as a tag plus digest literal; updating it with the test images keeps one reference per image name.",
+      "description": "Testcontainers builders, the Wholesale AppHost and the repository commands (eng/repository/images.ts) name their image as a tag plus digest literal; updating it with the test images keeps one reference per image name.",
       "customType": "regex",
       "managerFilePatterns": ["/\\.cs$/", "/^eng\\/repository\\/images\\.ts$/"],
       "matchStrings": [
@@ -15,15 +15,16 @@
   ],
   "packageRules": [
     {
-      "description": "An Agent Framework or AI evaluation release can raise the Microsoft.Extensions major, so they move with the .NET release train.",
-      "matchPackageNames": [
-        "Microsoft.Agents.AI",
-        "Microsoft.Agents.AI.*",
-        "Microsoft.Extensions.AI",
-        "Microsoft.Extensions.AI.*"
-      ],
-      "groupName": "dotnet",
-      "separateMajorMinor": false
+      "description": "A transitive security pin (Directory.Packages.props) takes patches only: Aspire.Hosting, its one user, is built against this minor.",
+      "matchPackageNames": ["YamlDotNet"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "SQL Server 2022 is the oldest version Gloaming supports, so the tests stay on it.",
+      "matchPackageNames": ["mcr.microsoft.com/mssql/server"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "description": "Minor and patch updates of every npm manifest arrive in one PR; Nx keeps its own.",

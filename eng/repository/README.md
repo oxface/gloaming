@@ -77,22 +77,19 @@ Renovate opens them at once. Dependabot opens no version updates.
 
 The .NET release train moves in one `dotnet` group: EF Core, `dotnet-ef`, the Npgsql driver,
 provider and telemetry, Microsoft.Data.Sqlite, Microsoft.Extensions, ASP.NET Core and
-Microsoft.Bcl, together with the Microsoft Agent Framework and AI Evaluation packages, which this
-repository adds to the group. EF patch releases raise their minimum Microsoft.Extensions versions,
-and an Agent Framework or AI Evaluation release can raise the Microsoft.Extensions major
-(Workflows 1.29.0 needs 11.0), so any of them updated alone would fail restore. Agent Framework
-packages also cannot raise Workflows' Agents dependency above a consumer's central pin this way.
+Microsoft.Bcl. EF patch releases raise their minimum Microsoft.Extensions versions, so any of them
+updated alone would fail restore. The Microsoft Agent Framework and AI Evaluation packages have the
+preset's `agent-framework` group.
 
 A group's majors arrive in a second pull request of their own (branch `renovate/major-<group>`),
-so minor and patch updates never wait for them. The Agent Framework and AI Evaluation packages are
-the exception: their majors arrive in the `dotnet` pull request itself, because an Agent Framework
-minor can require an AI Evaluation major. A new .NET major arrives in the `dotnet` major pull
-request with the SDK major in `global.json`, because the net11.0 tests run on the runtime the SDK
-installs. Renovate changes no target framework or code, so that pull request is where the manual
-retarget is added: `TargetFramework` in `Directory.Build.props` and
-`tests/PackageSmoke/PackageSmoke.csproj`, references that the new shared framework contains, and
-the code changes the new majors need. SDK feature-band and patch updates arrive in their own pull
-request; Aspire, OpenTelemetry and Testcontainers have their own groups.
+so minor and patch updates never wait for them; `agent-framework` is the exception. A new .NET
+major arrives in the `dotnet` major pull request with the SDK major in `global.json`, because the
+net11.0 tests run on the runtime the SDK installs. Renovate changes no target framework or code, so
+that pull request is where the manual retarget is added: `TargetFramework` in
+`Directory.Build.props` and `tests/PackageSmoke/PackageSmoke.csproj`, references that the new
+shared framework contains, and the code changes the new majors need. SDK feature-band and patch
+updates arrive in their own pull request; Aspire, OpenTelemetry and Testcontainers have their own
+groups.
 
 The `xunit.v3.*` packages update together, majors included. `xunit.v3.mtp-v2` depends on exact
 versions of `xunit.v3.assert` and `xunit.v3.extensibility.core`, and the shared test support
@@ -111,20 +108,29 @@ Renovate does not update CSharpier. A formatter version bump reformats sources, 
 deliberately with the reformat in the same PR. CI checks
 C# formatting once, from the repository root, on every run.
 
+### Security advisories
+
+Restore fails with `NU1901` (low) to `NU1904` (critical) on a package with a known advisory. It
+stops `main` on purpose: nothing else detects a transitive one. Raise a direct package's version;
+pin a transitive one in the last group of
+[`Directory.Packages.props`](../../Directory.Packages.props), which reaches tests and samples but
+not the package smoke: there, raise the direct dependency that brings it. To test a pin, delete it
+and run `dotnet restore Gloaming.slnx --force`. If that passes, leave it deleted.
+
 ### Container images
 
-One rule covers every container image that the tests and the repository commands start: it
-keeps its readable tag with the image index digest, and the runtime pulls the same image even if
-the tag moves. Testcontainers builder arguments and the images of the repository commands, in
-[`images.ts`](images.ts), are written as `name:tag@sha256:digest`; an Aspire resource that sets
-`WithImageTag` follows it with `WithImageSHA256`. The check reads literal arguments only; a
-resource left on Aspire's default image would pass unchecked, so set its tag. They use one
-reference per image name. Renovate updates them: a custom manager in `.github/renovate.json`
-reads each quoted `name:tag@sha256:digest` literal in C# sources and in `images.ts`, so one pull
-request moves the tag and digest in every file that names the image. Aspire digests are updated
-by hand. The Testcontainers package pins its own Ryuk image by digest. To move an image by hand,
-choose the tag, take the `Digest` line from the following command, and replace the tag and digest
-together in every file that names the image:
+One rule covers every container image that the tests and the repository commands start: it keeps
+its readable tag with the image index digest, and the runtime pulls the same image even if the tag
+moves. Testcontainers builder arguments, the Wholesale AppHost's `WithPinnedImage` arguments and
+the images of the repository commands, in [`images.ts`](images.ts), are written as
+`name:tag@sha256:digest`. The check reads literal arguments only; a resource left on Aspire's
+default image would pass unchecked, so give it a pinned image. They use one reference per image
+name. Renovate updates them: a custom manager in `.github/renovate.json` reads each quoted
+`name:tag@sha256:digest` literal in C# sources and in `images.ts`, so one pull request moves the
+tag and digest in every file that names the image. SQL Server majors are not proposed: 2022 is the
+oldest version Gloaming supports. The Testcontainers package pins its own Ryuk image by digest. To
+move an image by hand, choose the tag, take the `Digest` line from the following command, and
+replace the tag and digest together in every file that names the image:
 
 ```sh
 docker buildx imagetools inspect postgres:18.6

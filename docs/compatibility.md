@@ -3,19 +3,19 @@
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
 application selects: the `.EntityFrameworkCore` packages need EF Core 11, the
 `.EntityFrameworkCore.Postgres` packages also Npgsql's EF Core provider 11 (and with it Npgsql
-11), and the command-receipt stores only their ADO.NET driver: Npgsql 11 for
-`Gloaming.CommandReceipts.Postgres`, Microsoft.Data.SqlClient 8 (with the patched
-Microsoft.Bcl.Cryptography 11) for `.SqlServer` and Microsoft.Data.Sqlite 11 for `.Sqlite`, with
-no EF. `Gloaming.Messaging.Postgres` likewise needs only Npgsql 11, and
-`Gloaming.Messaging.Sqlite` only Microsoft.Data.Sqlite 11, while
-`Gloaming.Messaging.SqlServer` needs no driver package of its own: it uses the caller's
-connection, proven with Microsoft.Data.SqlClient 8. The `.AspNetCore` packages
-need the ASP.NET Core 11 shared framework, the
-`Gloaming.Agents.*` packages Microsoft Agent Framework 1.29 and `Gloaming.Evaluations` Microsoft
-AI Evaluation 11.1. Packages such as `Gloaming.Events.History` depend on no external package.
-Each package's nuspec lists its minimum versions. Package selection, application composition
-and migration ownership remain with the consumer. Native MAF owns workflow scheduling, request
-correlation and checkpoint serialization; consumers compose their own native graphs.
+11), and `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
+with no EF. The `.SqlServer` and `.Sqlite` packages of these two families bring no driver: they
+use the caller's connection, so your project references the driver itself. They are proven with
+Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
+`Microsoft.Bcl.Cryptography` with a known advisory
+([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)), so also reference a
+version that the advisory lists as patched, until a newer driver brings one. The `.AspNetCore`
+packages need the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft
+Agent Framework 1 and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
+`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its minimum
+versions. Package selection, application composition and migration ownership remain with the
+consumer. Native MAF owns workflow scheduling, request correlation and checkpoint serialization;
+consumers compose their own native graphs.
 
 ## Pre-1.0 versions
 
@@ -40,15 +40,18 @@ repair. Consumers own their migrations and decide whether to migrate, drain or d
 | EF Core and Relational | See the `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` pins at the release tag |
 | Npgsql EF / Npgsql | See the `Npgsql.EntityFrameworkCore.PostgreSQL` and `Npgsql` pins at the release tag |
 | Microsoft AI Evaluation / Reporting | See the `Microsoft.Extensions.AI.Evaluation` and `Microsoft.Extensions.AI.Evaluation.Reporting` pins at the release tag |
-| PostgreSQL provider proofs | 18.6 |
-| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins (16.0.4335.5), with EF Core's SQL Server provider and Microsoft.Data.SqlClient 8.0.0 |
-| SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3.0.5, through Microsoft.Data.Sqlite.Core 11.0.1 and EF Core's SQLite provider |
+| PostgreSQL provider proofs | PostgreSQL 18 at the image digest `PostgreSqlFixture` pins |
+| SQL Server provider proofs | SQL Server 2022 at the image digest `SqlServerFixture` pins, with EF Core's SQL Server provider and Microsoft.Data.SqlClient 8 |
+| SQLite provider proofs | The e_sqlite3 of SQLitePCLRaw.bundle_e_sqlite3 3, through Microsoft.Data.Sqlite.Core 11 and EF Core's SQLite provider |
 
 The [central pins](../Directory.Packages.props) and [SDK selection](../global.json) define
 the exact inputs. Support for other dependency/provider combinations requires their own
 proofs. A source pin or successful build alone does not certify native persisted data.
 The [package smoke](../tests/PackageSmoke/README.md) restores the selected version of every
 package from the packed archives. Hosted acceptance is a separate verification.
+
+A release requires the dependency versions it was tested with. Minimums can rise in any release,
+patch releases included, so take the .NET release-train update before the Gloaming one.
 
 Sibling dependencies use the SDK's ordinary minimum-version metadata, without exact pins or
 upper bounds. Consumers pin selected roots and retain locks. The package smoke restores every

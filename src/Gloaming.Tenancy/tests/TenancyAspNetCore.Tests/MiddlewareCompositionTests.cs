@@ -32,7 +32,7 @@ public sealed class MiddlewareCompositionTests
 
     [Theory]
     [MemberData(nameof(Compositions))]
-    public async Task AllCompositionsAdmitNormallyOrderedEndpoint(
+    public async Task Registration_WithEitherMiddlewareEntryPoint_AdmitsTheTenant(
         Registration registration,
         bool useNativeMiddleware
     )
@@ -50,7 +50,7 @@ public sealed class MiddlewareCompositionTests
     }
 
     [Fact]
-    public async Task NativeMiddlewareAdmitsTenantWithHostInsertedRouting()
+    public async Task TenantMiddleware_WithRoutingAddedByTheHost_AdmitsTheTenant()
     {
         const string path = "/regular/acme";
         var observations = new RequestObservations();
@@ -79,7 +79,7 @@ public sealed class MiddlewareCompositionTests
     }
 
     [Fact]
-    public void RepeatedRegistrationAddsOnlyOneMatcherPolicy()
+    public void RoutingGuard_AfterRepeatedRegistration_IsRegisteredOnce()
     {
         var services = new ServiceCollection();
         services.AddHttpTenantContext();
@@ -91,7 +91,9 @@ public sealed class MiddlewareCompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MissingTenancyRegistrationFailsAtStartup(bool useNativeMiddleware)
+    public async Task TenantMiddleware_WithoutTheTenancyRegistration_IsRejectedOnStartup(
+        bool useNativeMiddleware
+    )
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
