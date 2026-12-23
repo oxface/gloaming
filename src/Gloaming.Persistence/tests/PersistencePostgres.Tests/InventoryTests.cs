@@ -781,23 +781,24 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         Assert.Contains("selects no tables", failure.Message, StringComparison.Ordinal);
     }
 
-    // Pool isolation relies on Npgsql's reset-on-close, so a runtime connection string that
-    // turns it off is refused before any connection is opened: nothing listens on port 1.
+    // The verifier doesn't know the RLS scope, and transaction scope needs no reset on close.
     [Fact]
-    public async Task NoResetOnCloseRuntimeConnection_OnVerification_IsRejectedBeforeConnecting()
+    public async Task NoResetOnCloseRuntimeConnection_OnVerification_IsAccepted()
     {
-        const string Unreachable = "Host=127.0.0.1;Port=1;Database=unused";
-        await using var model = new UnqualifiedDatabase(
-            new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(Unreachable).Options
-        );
-        string runtime = new NpgsqlConnectionStringBuilder(Unreachable)
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        string runtime = new NpgsqlConnectionStringBuilder(proof.Runtime)
         {
             NoResetOnClose = true,
+            SearchPath = "workspace",
         }.ConnectionString;
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)
+        await using var model = new UnqualifiedDatabase(
+            new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(runtime).Options
         );
-        Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
+
+        Assert.Equal(
+            Audit,
+            Assert.Single(await TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)).Table
+        );
     }
 
     [Fact]

@@ -136,10 +136,10 @@ public static class TenantRowSecurityInventory
     /// of any custom collation used by a policy column.</para></summary>
     /// <returns>The verified tables, with restrictive policies and exempt roles reported for
     /// review.</returns>
-    /// <exception cref="InvalidOperationException">The context selects no tables, the connection
-    /// options are unsupported, the login lacks <c>TEMPORARY</c>, or verification detects a
-    /// deployment rule violation. Missing <c>TEMPORARY</c> names the database; each rule violation
-    /// names the affected object and the rule.</exception>
+    /// <exception cref="InvalidOperationException">The context selects no tables, the login
+    /// lacks <c>TEMPORARY</c>, or verification detects a deployment rule violation. Missing
+    /// <c>TEMPORARY</c> names the database; each rule violation names the affected object and the
+    /// rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
     /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
     public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync(
@@ -156,10 +156,6 @@ public static class TenantRowSecurityInventory
             throw new InvalidOperationException(
                 $"{context.GetType().Name} selects no tables for tenant row security."
             );
-
-        var options = new NpgsqlConnectionStringBuilder(runtimeConnection);
-        if (options.NoResetOnClose)
-            throw new InvalidOperationException("Use reset-enabled Npgsql connections.");
 
         var violations = new List<string>();
         var verified = new List<TenantRowSecurityTable>();
