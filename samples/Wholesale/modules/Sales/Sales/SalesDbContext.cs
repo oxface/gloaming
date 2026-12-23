@@ -40,10 +40,6 @@ public sealed class SalesDbContext(
         OrderAllowanceRow.Configure(modelBuilder, () => RequiredOrganizationKey);
         SalesCommandReceiptRow.Configure(modelBuilder, () => RequiredOrganizationKey);
         modelBuilder.ConfigureWorkflows("sales", "workflow_instances", "jsonb");
-        StockIssues.StockIssueRequestMapping.Configure(
-            modelBuilder.Entity<StockIssues.StockIssueRequestRow>(),
-            () => RequiredOrganizationKey
-        );
         var audit = modelBuilder.ConfigureAudit("sales", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
         audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);

@@ -34,7 +34,7 @@ public static class OutboxJourney
         );
         // Consumer-owned topology, not library registration or a startup migration.
         await channel.QueueDeclareAsync(
-            "inventory.stock-issues",
+            "inventory.reservation-outcomes",
             durable: true,
             exclusive: false,
             autoDelete: false,
@@ -42,7 +42,7 @@ public static class OutboxJourney
         );
         var services = DemoComposition.CreateServices(databaseConnection);
         services.AddSingleton(DemoOrganizations.Admitted());
-        services.AddStockIssueInbox();
+        services.AddStockReservationInbox();
         services.AddScoped(_ => new InventoryRabbitMqPublisher(channel));
         services.AddPostgresOutboxDispatcher<InventoryDbContext, InventoryRabbitMqPublisher>(
             InventoryDbContext.Outbox,
@@ -83,8 +83,8 @@ public static class OutboxJourney
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
-        // Only an admitted workflow command stages a reply; a direct issue is not a request.
-        await IssueThroughAdmittedCommandAsync(
+        // Only an admitted workflow command stages a reply; a direct stock command is not a request.
+        await ReserveThroughAdmittedCommandAsync(
             provider,
             "wholesale-alpha",
             id,
@@ -99,12 +99,12 @@ public static class OutboxJourney
             cancellationToken
         );
         output.WriteLine(
-            $"inventory stock issue: state/events/outbox committed; RabbitMQ dispatch={result}"
+            $"inventory reservation: state/events/outbox committed; RabbitMQ dispatch={result}"
         );
     }
 
-    /// <summary>Handles one admitted stock-issue command in the caller's committed transaction.</summary>
-    public static async Task<IncomingMessage> IssueThroughAdmittedCommandAsync(
+    /// <summary>Handles one admitted reservation command in the caller's committed transaction.</summary>
+    public static async Task<IncomingMessage> ReserveThroughAdmittedCommandAsync(
         IServiceProvider provider,
         string organization,
         Guid stockPositionId,
@@ -115,11 +115,11 @@ public static class OutboxJourney
     {
         var request = new IncomingMessage(
             Guid.NewGuid(),
-            StockIssueMessageAdmission.Producer,
-            StockIssueMessageAdmission.Subscription,
+            "sales",
+            "inventory.reserve-stock",
             1,
             JsonSerializer.SerializeToElement(
-                new IssueStockV1(stockPositionId, expectedVersion, quantity),
+                new ReserveStockV1(Guid.NewGuid(), stockPositionId, expectedVersion, quantity),
                 WireJson
             ),
             organization,
@@ -133,7 +133,7 @@ public static class OutboxJourney
         );
         await scope
             .ServiceProvider.GetRequiredKeyedService<IInboxHandler<InventoryDbContext>>(
-                StockIssueMessageAdmission.Subscription
+                StockReservationAdmission.Subscription
             )
             .HandleAsync(
                 new InboxDelivery(request, transaction.GetDbTransaction()),

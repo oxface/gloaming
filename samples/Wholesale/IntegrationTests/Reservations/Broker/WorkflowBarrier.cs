@@ -12,8 +12,8 @@ internal sealed class WorkflowBarrier(NpgsqlConnection owner, string database) :
     internal static async Task<WorkflowBarrier> HoldAsync(
         string database,
         bool insert,
-        CancellationToken token,
-        string table = "sales.stock_issue_requests"
+        string table,
+        CancellationToken token
     )
     {
         var owner = new NpgsqlConnection(database);

@@ -1,8 +1,8 @@
 namespace Gloaming.Samples.Wholesale.Access.Contracts;
 
 /// <summary>
-/// The Organizations a deployment admits to workflow messages, worker scheduling and
-/// Organization-scoped system operations. The host binds this set from its configuration.
+/// The Organizations a deployment admits to workflow messages and Organization-scoped system
+/// operations. The host binds this set from its configuration.
 /// </summary>
 /// <remarks>
 /// Admission compares exact Organization IDs, so case or whitespace variants are refused.

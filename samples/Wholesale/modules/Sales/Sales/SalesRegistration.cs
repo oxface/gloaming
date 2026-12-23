@@ -76,38 +76,17 @@ public static class SalesRegistration
 
     private static void RegisterReservationWorkflow(IServiceCollection services)
     {
-        RegisterMessaging(services);
+        services.AddPostgresOutbox<SalesDbContext>(SalesDbContext.Outbox);
+        services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
+        services.AddPostgresInboxProcessor<SalesDbContext>(
+            SalesDbContext.Inbox,
+            new(TimeSpan.FromSeconds(1))
+        );
         services.AddWorkflow<
             SalesDbContext,
             StartStockReservationOrder,
             ReservationOrders.ReservationState
         >(ReservationOrders.ReservationWorkflow.Define());
-    }
-
-    /// <summary>Registers Sales requests and reply processing without starting workers or configuring transport.</summary>
-    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
-    public static IServiceCollection AddStockIssueRequests(this IServiceCollection services)
-    {
-        services.TryAddSingleton(TimeProvider.System);
-        RegisterMessaging(services);
-        services.AddInboxHandler<SalesDbContext, StockIssues.StockIssueReplyHandler>(
-            StockIssueReplyAdmission.Subscription
-        );
-        services.AddScoped<StockIssueDeadlines>();
-        return services.AddScoped<IStockIssueRequests, StockIssues.StockIssueRequests>();
-    }
-
-    private static void RegisterMessaging(IServiceCollection services)
-    {
-        services.AddPostgresOutbox<SalesDbContext>(SalesDbContext.Outbox);
-        services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
-        // Reservation and stock-issue features share the module's one processor; a second
-        // registration would throw.
-        if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<SalesDbContext>)))
-            services.AddPostgresInboxProcessor<SalesDbContext>(
-                SalesDbContext.Inbox,
-                new(TimeSpan.FromSeconds(1))
-            );
     }
 
     public static IServiceCollection AddCustomerProfiles(this IServiceCollection services)

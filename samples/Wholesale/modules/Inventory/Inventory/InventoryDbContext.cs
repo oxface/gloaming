@@ -1,4 +1,3 @@
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -34,9 +33,6 @@ public sealed class InventoryDbContext(
             modelBuilder.Entity<Reservations.StockReservation>(),
             () => RequiredOrganizationKey
         );
-        var audit = modelBuilder.ConfigureAudit("inventory", "audit_entries");
-        audit.Property(row => row.Details).HasColumnType("jsonb");
-        audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);
         HistoryMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         InlineStateMapping.Configure(modelBuilder, () => RequiredOrganizationKey);
         var stock = modelBuilder.Entity<StockRow>();

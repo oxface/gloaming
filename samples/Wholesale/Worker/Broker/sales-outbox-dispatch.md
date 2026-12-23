@@ -2,11 +2,10 @@
 
 The optional `dispatch-sales` role publishes Sales workflow commands to RabbitMQ with a database
 login limited to the Sales outbox. It runs the Gloaming PostgreSQL outbox dispatcher and outbox
-worker for the `inventory.issue-stock`, `inventory.reserve-stock` and
-`inventory.release-reservation` routes. Its [context](SalesOutboxDbContext.cs) maps nothing: it
+worker for the `inventory.reserve-stock` and `inventory.release-reservation` routes. Its [context](SalesOutboxDbContext.cs) maps nothing: it
 opens the dispatch login's connection through EF and keys the dispatcher, which reads
 `sales.outbox_messages` by its table identity. The role registers no business context, tenant
-accessor, inbox worker or deadline poller. Delivery reads committed messages for every tenant,
+accessor or inbox worker. Delivery reads committed messages for every tenant,
 so this login is not tenant-scoped. Business operations still establish their own tenant and
 commit their messages.
 
@@ -39,7 +38,7 @@ Startup fails on any other nonempty connection string, including the setup one, 
 every restricted Wholesale host shares; other secret names are not detected. Startup then
 verifies the login with the sample's one
 [login check](../../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs) and the outbox policies, and
-passively checks that all five workflow queues exist. It creates no tables, queues or roles.
+passively checks that all three workflow queues exist. It creates no tables, queues or roles.
 
 ## Database grants
 
@@ -56,8 +55,7 @@ role with table-wide SELECT. A compromised dispatcher can still publish any read
 change delivery state.
 
 The dispatcher uses a ten-second lease and a one-second retry delay and registers no failure
-policy. It claims only the `inventory.issue-stock`, `inventory.reserve-stock` and
-`inventory.release-reservation` routes ([BrokerHost](BrokerHost.cs)); other Sales outbox rows stay
+policy. It claims only the `inventory.reserve-stock` and `inventory.release-reservation` routes ([BrokerHost](BrokerHost.cs)); other Sales outbox rows stay
 unclaimed, which `Reservations/Broker/SalesDispatchTests.Routes.cs` checks. See
 [outbox recovery](../../../../src/Gloaming.Messaging/docs/outbox-recovery.md) for
 failure accounting and [route selection](../../../../src/Gloaming.Messaging/docs/route-selection.md)

@@ -1,11 +1,9 @@
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Gloaming.Samples.Wholesale.Inventory.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -24,7 +22,10 @@ public static class InventoryRegistration
     public static IServiceCollection AddStockReservationInbox(this IServiceCollection services)
     {
         services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
-        RegisterInboxProcessor(services);
+        services.AddPostgresInboxProcessor<InventoryDbContext>(
+            InventoryDbContext.Inbox,
+            new(TimeSpan.FromSeconds(1))
+        );
         return services.AddInboxHandler<InventoryDbContext, Reservations.StockReservationHandler>(
             StockReservationAdmission.Subscription
         );
@@ -60,36 +61,11 @@ public static class InventoryRegistration
     public static IServiceCollection AddStockPositionCommands(this IServiceCollection services)
     {
         services.AddPostgresOutbox<InventoryDbContext>(InventoryDbContext.Outbox);
-        services.TryAddScoped<InventoryMessageContext>();
-        services.TryAddScoped<StockIssueMessages>();
         RegisterStore(services);
         services.TryAddScoped(provider => new InlineStateReader<EventStream, StockPositionStateRow>(
             provider.GetRequiredService<InventoryDbContext>()
         ));
         return services.AddScoped<IStockPositionCommands, StockPositionCommands>();
-    }
-
-    /// <summary>Registers stock-issue command processing; compose with stock commands and consumer transport.</summary>
-    /// <remarks>The host registers the deployment's <see cref="AdmittedOrganizations"/>.</remarks>
-    public static IServiceCollection AddStockIssueInbox(this IServiceCollection services)
-    {
-        services.AddScoped<IAudit<InventoryDbContext>, EfAudit<InventoryDbContext>>();
-        services.AddScoped<InventoryAudit>();
-        services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
-        RegisterInboxProcessor(services);
-        return services.AddInboxHandler<InventoryDbContext, StockIssueInboxHandler>(
-            StockIssueMessageAdmission.Subscription
-        );
-    }
-
-    // Both inbox features share the module's one processor; a second registration would throw.
-    private static void RegisterInboxProcessor(IServiceCollection services)
-    {
-        if (!services.Any(item => item.ServiceType == typeof(IInboxProcessor<InventoryDbContext>)))
-            services.AddPostgresInboxProcessor<InventoryDbContext>(
-                InventoryDbContext.Inbox,
-                new(TimeSpan.FromSeconds(1))
-            );
     }
 
     public static IServiceCollection AddStockPositionQueries(this IServiceCollection services)

@@ -205,6 +205,6 @@ Rows remain retained unless separately authorized [processed cleanup](inbox-rete
 them; unprocessed and dead-lettered rows are preserved.
 
 Executable references: [standalone delivery workers](../samples/Delivery/README.md) and the
-[Inventory handler](../../../samples/Wholesale/modules/Inventory/Inventory/Messaging/StockIssueInboxHandler.cs).
+[Inventory handler](../../../samples/Wholesale/modules/Inventory/Inventory/Reservations/StockReservationHandler.cs).
 For receiver-local historical decoding while retaining original schema/payload deduplication
 evidence, see [queued-message compatibility](schema-compatibility.md).

@@ -321,7 +321,5 @@ delivery, because its row is hidden until the tenant is set.
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
 creates a scope, initializes that tenant, and runs steps, each in its own transaction, until
 `NoWork`. In Wholesale, the
-[deadline worker](../../../samples/Wholesale/Worker/Broker/WorkflowPollingWorkers.cs) loops over the
-admitted Organizations with one scope each, and the
 [reply processor](../../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md) under row security
 serves one Organization per process instead.

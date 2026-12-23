@@ -27,7 +27,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     [Fact]
     public async Task ConfirmedBrokerAcceptanceThenDatabaseFailureRepeatsIdentityOwnerAndPayload()
     {
-        string connectionString = await SeedIssueAsync();
+        string connectionString = await SeedReservationAsync();
         await using var brokerConnection = await ConnectAsync();
         await using var channel = await ChannelAsync(brokerConnection);
         await DeclareAsync(channel);
@@ -56,14 +56,13 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         Assert.Equal(Organization, first.Owner);
         Assert.Equal(first.Owner, second.Owner);
         Assert.Equal(first.Payload.GetRawText(), second.Payload.GetRawText());
-        Assert.Equal(first.MessageId, first.Payload.GetProperty("messageId").GetGuid().ToString());
         Assert.True(Guid.TryParse(first.CorrelationId, out var conversation));
         Assert.NotEqual(Guid.Empty, conversation);
         Assert.NotEqual(
             first.CorrelationId,
             first.Payload.GetProperty("stockPositionId").GetGuid().ToString()
         );
-        Assert.Equal(2m, first.Payload.GetProperty("issuedQuantity").GetDecimal());
+        Assert.Equal(2m, first.Payload.GetProperty("quantity").GetDecimal());
         await using var read = provider.CreateAsyncScope();
         read.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new TenantId(Organization)));
@@ -78,12 +77,12 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     [Fact]
     public async Task MandatoryUnroutablePublicationDoesNotCompleteTheOutboxAndLaterRouteRecovers()
     {
-        string connectionString = await SeedIssueAsync();
+        string connectionString = await SeedReservationAsync();
         await using var connection = await ConnectAsync();
         await using var channel = await ChannelAsync(connection);
         await DeclareAsync(channel);
         await channel.QueueDeleteAsync(
-            "inventory.stock-issues",
+            "inventory.reservation-outcomes",
             ifUnused: false,
             ifEmpty: false,
             cancellationToken: Token
@@ -115,16 +114,16 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         Assert.Contains("RabbitMQ dispatch=Published", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(
             2m,
-            (await ReceiveAsync(channel)).Payload.GetProperty("issuedQuantity").GetDecimal()
+            (await ReceiveAsync(channel)).Payload.GetProperty("quantity").GetDecimal()
         );
     }
 
-    private async Task<string> SeedIssueAsync()
+    private async Task<string> SeedReservationAsync()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         var services = DemoComposition.CreateServices(connection);
         services.AddSingleton(DemoOrganizations.Admitted());
-        services.AddStockIssueInbox();
+        services.AddStockReservationInbox();
         await using var provider = services.BuildServiceProvider();
         Guid id = Guid.NewGuid();
         await CommitAsync(async commands =>
@@ -133,7 +132,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         await CommitAsync(async commands =>
             await commands.ReceiveAsync(new(id, 1, [new StockReceipt(5)]), Token)
         );
-        await OutboxJourney.IssueThroughAdmittedCommandAsync(
+        await OutboxJourney.ReserveThroughAdmittedCommandAsync(
             provider,
             Organization,
             id,
@@ -192,13 +191,13 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
     private static async Task DeclareAsync(IChannel channel)
     {
         await channel.QueueDeclareAsync(
-            "inventory.stock-issues",
+            "inventory.reservation-outcomes",
             durable: true,
             exclusive: false,
             autoDelete: false,
             cancellationToken: Token
         );
-        await channel.QueuePurgeAsync("inventory.stock-issues", Token);
+        await channel.QueuePurgeAsync("inventory.reservation-outcomes", Token);
     }
 
     private static async Task<(
@@ -214,7 +213,7 @@ public sealed class OutboxDispatchTests(PostgreSqlFixture postgres, RabbitMqFixt
         while (
             (
                 delivery = await channel.BasicGetAsync(
-                    "inventory.stock-issues",
+                    "inventory.reservation-outcomes",
                     autoAck: false,
                     timeout.Token
                 )

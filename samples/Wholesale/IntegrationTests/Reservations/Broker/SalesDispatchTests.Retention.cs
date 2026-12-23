@@ -15,7 +15,7 @@ public sealed partial class SalesDispatchTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await SalesDispatchProof.CreateAsync(postgres, rabbit, token);
-        await proof.Workflow.StartAsync(Request(), token);
+        await proof.Reservations.StartAsync(Request(), token);
         await using var services = proof.DispatchServices();
         await using var scope = services.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<SalesOutboxDbContext>();
@@ -25,7 +25,7 @@ public sealed partial class SalesDispatchTests
                     PostgresOutboxRetention.DeleteCompletedBatchAsync(
                         transaction,
                         SalesDbContext.Outbox,
-                        "inventory.issue-stock",
+                        "inventory.reserve-stock",
                         new DateTimeOffset(2020, 1, 2, 0, 0, 0, TimeSpan.Zero),
                         1,
                         token

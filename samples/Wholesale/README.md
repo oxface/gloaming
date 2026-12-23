@@ -10,7 +10,7 @@ migrations.
 | Project | Role |
 | --- | --- |
 | [Api](Api/README.md) | HTTP host: OIDC login, Organization admission, public catalog, customer profiles, membership administration and private draft orders. Also runs finite demo setup. |
-| [Worker](Worker/README.md) | Worker and operations executable: stock-issue and reservation workflows over a broker (default), reservations over a local transport, Inventory operator commands and stock regeneration. |
+| [Worker](Worker/README.md) | Worker and operations executable: the reservation workflow over a broker (default) or a local transport, Inventory operator commands and stock regeneration. |
 | [AppHost](AppHost/README.md) | Aspire local runtime: PostgreSQL, the API, optional Keycloak and explicit demo setup. |
 | [ServiceDefaults](ServiceDefaults/README.md) | Native telemetry and liveness wiring shared by the API and Worker. |
 | [IntegrationTests](IntegrationTests/README.md) | Application integration and capability scenarios. |

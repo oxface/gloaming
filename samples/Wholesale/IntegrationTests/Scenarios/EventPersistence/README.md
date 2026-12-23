@@ -21,20 +21,10 @@ An optional multiplier scales the receipt quantities.
 
 - [`RebuildJourney`](RebuildJourney.cs) rebuilds one position's inline state in a caller
   transaction, then receives 1 more.
-- [`OutboxJourney`](OutboxJourney.cs) handles an admitted stock-issue command and dispatches its
+- [`OutboxJourney`](OutboxJourney.cs) handles an admitted reservation command and dispatches its
   reply to RabbitMQ through [`InventoryRabbitMqPublisher`](InventoryRabbitMqPublisher.cs).
-- [`InboxJourney`](InboxJourney.cs) publishes a stock-issue command to RabbitMQ, receives it and
-  processes the inbox.
 
 Each journey runs in the test process.
-
-## Durable stock-issue command intake
-
-[`InventoryRabbitMqReceiver`](InventoryRabbitMqReceiver.cs) parses a delivery and validates it
-through Inventory's `StockIssueMessageAdmission` against the admitted Organizations. It
-commits the inbox row, then acknowledges the delivery.
-[`InboxDispatchTests`](../../EventPersistence/InboxDispatchTests.cs) runs
-`InboxJourney` and covers intake, processing, refusal and recovery.
 
 ## Tests that use these helpers
 

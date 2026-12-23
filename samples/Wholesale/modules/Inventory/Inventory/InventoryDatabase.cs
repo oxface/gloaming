@@ -1,4 +1,3 @@
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -15,7 +14,6 @@ public static class InventoryDatabase
     )
     {
         services.AddTenantOwnershipValidation<InventoryDbContext>();
-        services.AddAuditValidation<InventoryDbContext>();
         return services.AddDbContext<InventoryDbContext>(
             (provider, options) =>
             {

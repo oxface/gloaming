@@ -325,7 +325,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             0,
             await WorkflowProof.CountAsync(
                 proof.Workflow.InventoryConnection,
-                "SELECT count(*) FROM inventory.outbox_messages WHERE message_name = 'inventory.stock-issue-recorded'",
+                "SELECT count(*) FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
                 Token
             )
         );

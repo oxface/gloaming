@@ -21,16 +21,12 @@ namespace Gloaming.Samples.Wholesale.Worker.Broker;
 /// <summary>Native sample routing and acknowledgement. Owns separate channels for concurrent hosted roles.</summary>
 public sealed partial class WorkflowBroker : IAsyncDisposable
 {
-    internal const string IssueStock = "inventory.issue-stock";
-    internal const string StockIssues = "inventory.stock-issues";
     internal const string ReserveStock = "inventory.reserve-stock";
     internal const string ReleaseReservation = "inventory.release-reservation";
     internal const string ReservationOutcomes = "inventory.reservation-outcomes";
 
     private static readonly string[] Routes =
     [
-        IssueStock,
-        StockIssues,
         ReserveStock,
         ReleaseReservation,
         ReservationOutcomes,
@@ -117,7 +113,7 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     public async Task PublishCommandAsync(OutgoingMessage message, CancellationToken token)
     {
         if (
-            message.RouteKey is not (IssueStock or ReserveStock or ReleaseReservation)
+            message.RouteKey is not (ReserveStock or ReleaseReservation)
             || message.MessageName != message.RouteKey
             || message.SchemaVersion != 1
         )
@@ -125,27 +121,22 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
                 "The Sales publisher accepts only configured Inventory v1 commands."
             );
 
-        await PublishAsync(commands, message, StockIssueMessageAdmission.SalesProducer, token);
+        await PublishAsync(commands, message, "sales", token);
     }
 
     public async Task PublishReplyAsync(OutgoingMessage message, CancellationToken token)
     {
         if (
-            !(
-                message.RouteKey == StockIssues
-                    && message.MessageName
-                        is ("inventory.stock-issue-recorded" or "inventory.stock-issue-declined")
-                || message.RouteKey == ReservationOutcomes
-                    && message.MessageName
-                        is ("inventory.reservation-decided" or "inventory.reservation-released")
-            )
+            message.RouteKey != ReservationOutcomes
+            || message.MessageName
+                is not ("inventory.reservation-decided" or "inventory.reservation-released")
             || message.SchemaVersion != 1
         )
             throw new InvalidDataException(
                 "The Inventory publisher accepts only configured Inventory v1 outcomes."
             );
 
-        await PublishAsync(replies, message, StockIssueReplyAdmission.Producer, token);
+        await PublishAsync(replies, message, "inventory", token);
     }
 
     private async Task PublishAsync(
@@ -169,27 +160,6 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
     }
 
     /// <summary>Returns true after a delivery is acknowledged or rejected without requeueing.</summary>
-    public Task<bool> ReceiveCommandAsync(IServiceScopeFactory scopes, CancellationToken token) =>
-        ReceiveAsync<InventoryDbContext>(
-            scopes,
-            IssueStock,
-            StockIssueMessageAdmission.SalesProducer,
-            StockIssueMessageAdmission.Subscription,
-            (message, organizations) =>
-                _ = StockIssueMessageAdmission.Validate(message, organizations),
-            token
-        );
-
-    public Task<bool> ReceiveReplyAsync(IServiceScopeFactory scopes, CancellationToken token) =>
-        ReceiveAsync<SalesDbContext>(
-            scopes,
-            StockIssues,
-            StockIssueReplyAdmission.Producer,
-            StockIssueReplyAdmission.Subscription,
-            StockIssueReplyAdmission.Validate,
-            token
-        );
-
     public Task<bool> ReceiveReservationAsync(
         IServiceScopeFactory scopes,
         CancellationToken token

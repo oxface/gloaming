@@ -163,15 +163,14 @@ clock and generated ID. Its callers pass only the accepted change:
 audit.ProfileChanged(customer.Id, address.Id, change.ExpectedVersion, customer.Version);
 ```
 
-The Wholesale sample has three such wrappers, internal to their modules and not library API:
+The Wholesale sample has two such wrappers, internal to their modules and not library API:
 [SalesAudit](../../../samples/Wholesale/modules/Sales/Sales/SalesAudit.cs) for accepted customer
-profile changes, [InventoryAudit](../../../samples/Wholesale/modules/Inventory/Inventory/InventoryAudit.cs)
-for accepted inbox stock issues and
+profile changes and
 [MembershipAudit](../../../samples/Wholesale/modules/Access/Access/MembershipAudit.cs) for
 membership suspension and reactivation. Each reads the actor from the established actor accessor.
-Sales and Inventory read the tenant from the established tenant accessor; Access takes it from the
-membership's organization. None reads `Activity` or incoming message metadata, and none sets a
-reason code.
+Sales reads the tenant from the established tenant accessor; Access takes it from the
+membership's organization. Neither reads `Activity` or incoming message metadata, and neither sets
+a reason code.
 
 ## Payload schema versions
 
@@ -190,7 +189,7 @@ var schema = StockIssuedDetailsV1.SchemaVersion;
 var details = JsonSerializer.SerializeToElement(new StockIssuedDetailsV1(version, quantity));
 ```
 
-All three sample wrappers use this pattern. For an incompatible shape or changed meaning,
+Both sample wrappers use this pattern. For an incompatible shape or changed meaning,
 introduce V2 with its own version and keep the V1 definition for readers of historical entries. A
 renderer can dispatch by source, action and schema version with consumer-owned JSON
 deserialization. Whether an additive change keeps the version is the consumer's decision: the
@@ -277,6 +276,5 @@ dotnet test --project src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationT
 The [database support table](../../../docs/compatibility.md#database-support) states what it proves
 on each database. In the Wholesale integration tests, deferred constraint triggers prove that each
 sample change commits with its audit:
-[profile changes](../../../samples/Wholesale/IntegrationTests/Api/ProfileAuditTests.cs),
-[membership changes](../../../samples/Wholesale/IntegrationTests/Api/MembershipTests.Transactions.cs)
-and [stock issues](../../../samples/Wholesale/IntegrationTests/EventPersistence/InboxDispatchTests.cs).
+[profile changes](../../../samples/Wholesale/IntegrationTests/Api/ProfileAuditTests.cs) and
+[membership changes](../../../samples/Wholesale/IntegrationTests/Api/MembershipTests.Transactions.cs).

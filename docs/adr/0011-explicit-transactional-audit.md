@@ -34,7 +34,7 @@ meaningful. ConfigureAudit includes a native item-timeline index, with customiza
 consumer. Payload records and schema identities live in consumer wrappers.
 TenantKey is optional.
 
-The Wholesale Sales, Inventory and Access modules exercise the capability, alongside an
+The Wholesale Sales and Access modules exercise the capability, alongside an
 ordinary tenantless independent EF consumer. The save coordinator validates staged
 audit without automatically choosing business changes. No auditing middleware, shared transaction
 runtime or template preset is supplied. The guard is proven on PostgreSQL, SQL Server and SQLite

@@ -12,6 +12,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 internal sealed class SalesDispatchProof(WorkflowProof workflow, string runtime) : IAsyncDisposable
 {
     internal WorkflowProof Workflow => workflow;
+    internal ReservationProof Reservations { get; } = new(workflow);
     internal string Runtime => runtime;
     internal Dictionary<string, string> Environment =>
         new()
