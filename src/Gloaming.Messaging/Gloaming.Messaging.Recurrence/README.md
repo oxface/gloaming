@@ -120,7 +120,15 @@ other description or policy throws `InvalidOperationException` before anything c
   ([Cronos and daylight saving time](https://github.com/HangfireIO/Cronos#daylight-saving-time)).
 
 The anchor itself is never an occurrence. No calendar reads the clock or the machine's local zone.
-Holidays, recipients and whether the work is still relevant stay with the consumer.
+Holidays, recipients and whether the work is still relevant stay with the consumer. A calendar that
+answers with an instant not after the one given, with an offset other than zero or with a fraction of
+a microsecond makes registration and planning throw `InvalidOperationException` before anything is
+stored: correct the calendar, or [replace the generation](#stop-and-replace). On .NET 11,
+`TimeZoneInfo` is wrong for some hours in some zones around the new year after the last year their
+zone file lists transitions for, 2038 with the usual full files
+([dotnet/runtime#137673](https://github.com/dotnet/runtime/issues/137673)). A cron schedule that
+reaches those hours can be refused that way, and the same generation then continues on a runtime that
+has the fix; or it can skip, move or repeat an occurrence without a refusal.
 
 A cron description holds the constructor's arguments, a hash of the zone's rules (its ID, base offset
 and adjustment rules, without the localized names) and the Cronos version. A generation is therefore
