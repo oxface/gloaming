@@ -81,7 +81,7 @@ branch in the shared proof asserts that, and the difference is listed below the 
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | Ordered capture, source selection, registration and real save and rollback. | — |
 | [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, key configuration and queries, history reads, inline state, rebuilding and its save, regeneration and registration. | The committed feed is not an EF package: see **Committed feed** below. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. |
-| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the save participation and transaction rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment and a turn killed before commit. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |
+| [`Gloaming.Messaging.Workflows.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/WorkflowBehaviour) | Starts, replies and signals with the database's storage package, retained input and outcomes, the inbox step's atomic turn, rollback and recovery, the transaction and fresh-context rules, input and state read to 64 levels, and lookups that match a type and tenant only ordinally. | PostgreSQL only: stored rows continued by a replaced deployment and a turn killed before commit. PostgreSQL and SQL Server only, since SQLite has one writer: competing turns resolved by optimistic concurrency. |
 
 **Committed feed.** The feed contract is in `Gloaming.EventSourcing` and is implemented by one
 ADO.NET package per database:
@@ -448,12 +448,14 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
 Since 0.4.0 the public `Validate…Changes` methods that a context's save overrides called are gone.
 Command receipts and the Messaging outbox, inbox, due intents, contribution sets and recurrence no
 longer take part in a save: their stores write on the caller's transaction
-([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)). Every
-other save capability's guard runs only where the consumer installs the
-[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md). For each context:
+([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)).
+Workflows no longer take part either: EF saves the process row without a guard
+([0014](adr/0014-bounded-durable-continuations.md)). Every other save capability's guard runs only
+where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
+For each context:
 
-1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox or
-   receipt call; the save coordinator runs the remaining guards once their capability is
+1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox,
+   receipt or workflow call; the save coordinator runs the remaining guards once their capability is
    registered. Keep the context's own checks: they now run before the Gloaming guards rather
    than between them. With automatic detection off, Gloaming no longer detects your changes:
    neither the save coordinator nor any Gloaming guard scans the tracker, and staging operations
@@ -504,10 +506,7 @@ other save capability's guard runs only where the consumer installs the
    swallowed the error, so continue with a fresh context. Any other failure in the save
    coordinator no longer faults the context: after a guard's rejection or a cancellation, the
    same context can save again once the cause is fixed, and a test can assert a second guard
-   failure on it. Capabilities that keep state still latch it after their own failure:
-   workflows reject every later save in the lease with
-   `Dispose failed <capability> operation state before recovery.`, and event reactions ask for a
-   fresh scope after any error.
+   failure on it. Event reactions keep state, so they still ask for a fresh scope after any error.
 
 The installed save coordinator reads a context's declared capabilities from its current model:
 the `Gloaming:Requires:` annotations. The model snapshot shows them too, but it is only a clue,

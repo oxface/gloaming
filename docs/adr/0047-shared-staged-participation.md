@@ -72,7 +72,10 @@ The API has two shapes:
   pin and latch, so the pin and latch above belong to this shape. The capability gives its
   tracked rules, an `IParticipationRules<TProposal>`, to its `StagedParticipation` once, and its
   guard calls `Verify` or `VerifyAsync`, which run them on the saving context; the rules return
-  the `Unchanged` participants to read, and the verification reads and compares them.
+  the `Unchanged` participants to read, and the verification reads and compares them. No Gloaming
+  capability has this shape since Workflows lost its save guard
+  ([0014](0014-bounded-durable-continuations.md)). Audit is the API's only user left, and it uses
+  the transaction check alone.
 - **Row-keyed:** a capability that keeps its evidence with each staged row keeps that
   association, its own transaction rule and its messages. It checks the transaction with
   `ParticipationTransactions.Current(database, requirement)`, which pins and latches nothing, and
@@ -87,7 +90,6 @@ is the capability's only save integration.
 
 | Capability | Package | Shape | Requirement |
 | --- | --- | --- | --- |
-| Workflows | `Gloaming.Messaging.Workflows.EntityFrameworkCore` | Context-keyed, default comparison | `Native` |
 | Audit | `Gloaming.Auditing.EntityFrameworkCore` | `ParticipationTransactions.Current` at staging, and [its own guard](#audit) | `Pinned` |
 
 Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so
@@ -196,6 +198,5 @@ What the transaction check cannot detect:
   this.
 
 Raw SQL, bulk writes, omitted staging and omitted guards remain outside every capability's contract.
-The connection-free rules are proven in `EntityFrameworkCore.Tests`, and the Workflows and Auditing
-suites prove the transaction check against natively committed, rolled-back and disposed Npgsql
-transactions.
+The connection-free rules are proven in `EntityFrameworkCore.Tests`, and the Auditing suite proves
+the transaction check against natively committed, rolled-back and disposed Npgsql transactions.
