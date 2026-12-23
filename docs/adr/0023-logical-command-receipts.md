@@ -33,7 +33,7 @@ and key text has no trailing space, which SQL Server ignores when it compares. C
 and result payloads are also each at most the store's budget in UTF-8: receipts are retained
 for the module's lifetime and read back on every replay, so without it one accepted action could
 retain as much as the caller passes. The budget is policy, so each store sets its own, 1 MiB unless
-it does, like the [JSON size budget](0034-durable-json-admission.md#size-belongs-to-the-store).
+it does, like the [JSON size budget](0034-durable-json-admission.md).
 Text outside the
 rule is refused before Acquire can grant execution and before anything is stored, never
 normalized. The core package holds that rule and, in the abstract `CommandReceiptStore` that
