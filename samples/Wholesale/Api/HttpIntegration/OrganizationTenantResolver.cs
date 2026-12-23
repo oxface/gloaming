@@ -16,7 +16,6 @@ internal sealed class OrganizationTenantResolver(
         CancellationToken cancellationToken
     )
     {
-        cancellationToken.ThrowIfCancellationRequested();
         if (candidate is null)
             return TenantContext.Tenantless();
         OrganizationId? organization;

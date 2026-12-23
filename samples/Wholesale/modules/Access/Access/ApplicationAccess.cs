@@ -26,7 +26,6 @@ internal sealed class ApplicationAccess(AccessDbContext database) : IApplication
     )
     {
         ArgumentNullException.ThrowIfNull(candidate);
-        cancellationToken.ThrowIfCancellationRequested();
         string? slug = OrganizationSlug.Canonicalize(candidate);
         if (slug is null)
             return null;
@@ -46,7 +45,6 @@ internal sealed class ApplicationAccess(AccessDbContext database) : IApplication
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(candidate);
-        cancellationToken.ThrowIfCancellationRequested();
         string? slug = OrganizationSlug.Canonicalize(candidate);
         if (slug is null)
             return null;

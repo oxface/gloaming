@@ -13,7 +13,6 @@ internal sealed class ApplicationActorResolver(IApplicationAccess access)
         CancellationToken cancellationToken
     )
     {
-        cancellationToken.ThrowIfCancellationRequested();
         ClaimsIdentity[] identities = httpContext
             .User.Identities.Where(identity => identity.IsAuthenticated)
             .ToArray();

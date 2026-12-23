@@ -14,7 +14,7 @@ internal sealed class DraftOrderRow
     public decimal TotalLimit { get; set; }
     public List<DraftOrderLineRow> Lines { get; } = [];
 
-    internal DraftOrderAggregate ToAggregate(IEnumerable<DraftOrderLineRow>? lines = null) =>
+    internal DraftOrderAggregate ToAggregate() =>
         DraftOrderAggregate.FromState(
             Id,
             CustomerId,
@@ -22,7 +22,7 @@ internal sealed class DraftOrderRow
             Version,
             Currency,
             TotalLimit,
-            (lines ?? Lines).Select(line => new DraftOrderLine(
+            Lines.Select(line => new DraftOrderLine(
                 line.Id,
                 line.Sku,
                 line.Quantity,

@@ -9,8 +9,6 @@ public sealed class ValidateAntiforgeryFilter(IAntiforgery antiforgery) : IEndpo
         EndpointFilterDelegate next
     )
     {
-        CancellationToken cancellation = context.HttpContext.RequestAborted;
-        cancellation.ThrowIfCancellationRequested();
         try
         {
             await antiforgery.ValidateRequestAsync(context.HttpContext);
@@ -22,7 +20,6 @@ public sealed class ValidateAntiforgeryFilter(IAntiforgery antiforgery) : IEndpo
                 title: "Antiforgery validation failed."
             );
         }
-        cancellation.ThrowIfCancellationRequested();
         return await next(context);
     }
 }

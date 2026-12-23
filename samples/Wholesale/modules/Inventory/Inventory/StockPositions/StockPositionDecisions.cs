@@ -51,10 +51,7 @@ internal static class StockPositionDecisions
         ArgumentException.ThrowIfNullOrWhiteSpace(request.BaseUnitCode);
     }
 
-    internal static IStockPositionEvent[] Open(OpenStockPosition request)
-    {
-        ValidateOpen(request);
-        return
+    internal static IStockPositionEvent[] Open(OpenStockPosition request) =>
         [
             new StockPositionOpened(
                 request.StockItemId,
@@ -62,7 +59,6 @@ internal static class StockPositionDecisions
                 request.BaseUnitCode
             ),
         ];
-    }
 
     internal static StockReceipt[] ReceiptItems(ReceiveStock request)
     {
@@ -83,11 +79,8 @@ internal static class StockPositionDecisions
     internal static IStockPositionEvent[] Receipts(IReadOnlyList<StockReceipt> items) =>
         items
             .Select(item =>
-            {
-                ArgumentNullException.ThrowIfNull(item);
-                ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(item.Quantity, 0);
-                return (IStockPositionEvent)
-                    new StockPositionReceived(item.Quantity, item.DeliveryReference);
-            })
+                (IStockPositionEvent)
+                    new StockPositionReceived(item.Quantity, item.DeliveryReference)
+            )
             .ToArray();
 }
