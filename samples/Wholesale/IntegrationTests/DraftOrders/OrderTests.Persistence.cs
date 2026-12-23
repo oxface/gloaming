@@ -70,14 +70,15 @@ public sealed partial class OrderTests
         await using var provider = Provider(connection);
         string sql = fault switch
         {
-            "root" => "ALTER TABLE sales.draft_orders ADD CONSTRAINT d1_fault CHECK (version <= 1)",
+            "root" =>
+                "ALTER TABLE sales.draft_orders ADD CONSTRAINT injected_fault CHECK (version <= 1)",
             "child" =>
-                "ALTER TABLE sales.draft_order_lines ADD CONSTRAINT d1_fault CHECK (quantity <> 3)",
+                "ALTER TABLE sales.draft_order_lines ADD CONSTRAINT injected_fault CHECK (quantity <> 3)",
             "commit" => """
-                CREATE FUNCTION sales.d1_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+                CREATE FUNCTION sales.injected_fault() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN RAISE EXCEPTION 'draft commit rejected'; END; $$;
-                CREATE CONSTRAINT TRIGGER d1_fault AFTER UPDATE ON sales.draft_orders
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sales.d1_fault();
+                CREATE CONSTRAINT TRIGGER injected_fault AFTER UPDATE ON sales.draft_orders
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sales.injected_fault();
                 """,
             _ => throw new InvalidOperationException(),
         };
@@ -117,8 +118,8 @@ public sealed partial class OrderTests
         await Sql.ExecuteAsync(
             connection,
             fault == "commit"
-                ? "DROP TRIGGER d1_fault ON sales.draft_orders; DROP FUNCTION sales.d1_fault()"
-                : $"ALTER TABLE sales.{(fault == "root" ? "draft_orders" : "draft_order_lines")} DROP CONSTRAINT d1_fault",
+                ? "DROP TRIGGER injected_fault ON sales.draft_orders; DROP FUNCTION sales.injected_fault()"
+                : $"ALTER TABLE sales.{(fault == "root" ? "draft_orders" : "draft_order_lines")} DROP CONSTRAINT injected_fault",
             Token
         );
         await using var recovered = DraftOrderComposition.CreateScope(provider);

@@ -1,22 +1,19 @@
-using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
-using Gloaming.Samples.Wholesale.Worker;
 using Gloaming.Samples.Wholesale.Worker.Broker;
 using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 // Composes: the Messaging outbox and RabbitMQ on the worker's restricted Sales login.
-// Protects: the routes the worker claims, its queue check and its login check.
+// Protects: the routes the worker claims and its queue check.
 public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
 {
     private static StartStockReservationOrder Request() =>
@@ -134,103 +131,6 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
         Assert.Equal(1, await CountAsync(proof, "attempts = 0 AND dispatched_at IS NULL", token));
-    }
-
-    [Fact(Timeout = 60_000)]
-    public async Task OutboxInspectionReadsBothTenantsWithoutBrokerAndLeavesClaimsUnchanged()
-    {
-        var token = TestContext.Current.CancellationToken;
-        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        var reservations = new ReservationProof(proof);
-        await reservations.StartAsync(Request(), token);
-        await reservations.StartAsync(Request(), token, WorkflowProof.Beta);
-        var environment = proof.Environment;
-        environment.Remove("ConnectionStrings__RabbitMq");
-        await using var inspection = Worker(environment, "inspect-sales-outbox");
-        Assert.True(await inspection.WaitForExitAsync(token) == 0, inspection.Output);
-        var expected = new Dictionary<string, long>(StringComparer.Ordinal)
-        {
-            ["inventory.reserve-stock"] = 2,
-            ["inventory.release-reservation"] = 0,
-        };
-
-        var lines = inspection.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        foreach (string line in lines)
-        {
-            using var document = JsonDocument.Parse(line);
-            var result = document.RootElement;
-            var route = Assert.IsType<string>(result.GetProperty("RouteKey").GetString());
-            Assert.True(
-                expected.Remove(route, out long count),
-                $"Unexpected or repeated route: {route}"
-            );
-            var backlog = result.GetProperty("Backlog");
-            Assert.Equal(count, backlog.GetProperty("Pending").GetInt64());
-            Assert.Equal(count, backlog.GetProperty("Eligible").GetInt64());
-            Assert.Equal(0, backlog.GetProperty("Leased").GetInt64());
-        }
-
-        Assert.Empty(expected);
-        Assert.Equal(
-            2,
-            await CountAsync(proof, "attempts = 0 AND revision = 0 AND lease_token IS NULL", token)
-        );
-        Assert.DoesNotContain("Payload", inspection.Output, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("TenantKey", inspection.Output, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // The clauses of the shared login check that no API login test covers. WorkflowRecoveryTests
-    // shows that the worker's roles run the check before business work.
-    [Theory(Timeout = 60_000)]
-    [InlineData("GRANT SELECT (display_name) ON sales.customer_profiles TO PUBLIC", "holds SELECT")]
-    [InlineData("GRANT pg_read_all_data TO {role}", "member of pg_read_all_data")]
-    [InlineData("ALTER ROLE {role} BYPASSRLS", "BYPASSRLS")]
-    [InlineData(
-        "ALTER TABLE sales.customer_profiles OWNER TO {role}; REVOKE ALL ON sales.customer_profiles FROM {role}",
-        "owns sales.customer_profiles"
-    )]
-    [InlineData(
-        "ALTER SCHEMA sales OWNER TO {role}; REVOKE CREATE ON SCHEMA sales FROM {role}",
-        "owns or may create in schema sales"
-    )]
-    [InlineData(
-        "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}",
-        "owns or may create in the database"
-    )]
-    [InlineData(
-        "GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION",
-        "holds a grant option on sales.outbox_messages"
-    )]
-    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(
-        string fault,
-        string problem
-    )
-    {
-        var token = TestContext.Current.CancellationToken;
-        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        await WorkerLogins.VerifySalesAsync(proof.SalesLogin, token);
-        using var identifiers = new NpgsqlCommandBuilder();
-        var login = new NpgsqlConnectionStringBuilder(proof.SalesLogin);
-        await Sql.ExecuteAsync(
-            proof.SalesConnection,
-            fault
-                .Replace(
-                    "{role}",
-                    identifiers.QuoteIdentifier(login.Username!),
-                    StringComparison.Ordinal
-                )
-                .Replace(
-                    "{database}",
-                    identifiers.QuoteIdentifier(login.Database!),
-                    StringComparison.Ordinal
-                ),
-            token
-        );
-
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            WorkerLogins.VerifySalesAsync(proof.SalesLogin, token)
-        );
-        Assert.Contains(problem, refused.Message, StringComparison.Ordinal);
     }
 
     // A Sales dispatcher on the worker's login, because the proof's own services hold the

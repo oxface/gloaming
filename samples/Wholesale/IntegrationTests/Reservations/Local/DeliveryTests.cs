@@ -22,6 +22,26 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    [Fact]
+    public async Task SameStartIsStableAndChangedInputsOrCrossOrganizationDoNotReuseProgress()
+    {
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
+        var request = LocalWorkflowProof.Request(Guid.NewGuid(), Guid.NewGuid());
+        var first = await proof.StartAsync(request, Token);
+        Assert.Equal(first, await proof.StartAsync(request, Token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            proof.StartAsync(request with { Second = request.Second with { Quantity = 3 } }, Token)
+        );
+        Assert.Null(await proof.ReadAsync(first.OrderId, Token, LocalWorkflowProof.Beta));
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            proof.StartAsync(request, Token, "unadmitted")
+        );
+        Assert.Equal(
+            1,
+            await Sql.CountAsync(proof.Sales, "SELECT count(*) FROM sales.outbox_messages", Token)
+        );
+    }
+
     [Theory]
     [InlineData(2, StockReservationOrderStatus.Reserved, 2)]
     [InlineData(6, StockReservationOrderStatus.Compensated, 3)]

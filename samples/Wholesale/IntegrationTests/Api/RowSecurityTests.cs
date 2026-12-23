@@ -242,7 +242,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
-    // Each login keeps PostgreSQL's NOREPLICATION; every provisioning path now creates it so.
+    // Each login keeps PostgreSQL's NOREPLICATION; every provisioning path creates it so.
     [Theory]
     [InlineData("access")]
     [InlineData("sales")]

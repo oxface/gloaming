@@ -52,14 +52,14 @@ public sealed partial class ReactionTests
         string sql = fault switch
         {
             "producer" =>
-                "ALTER TABLE sales.draft_orders ADD CONSTRAINT d2_fault CHECK (NOT is_submitted)",
+                "ALTER TABLE sales.draft_orders ADD CONSTRAINT injected_fault CHECK (NOT is_submitted)",
             "reaction" =>
-                "ALTER TABLE sales.customer_order_allowances ADD CONSTRAINT d2_fault CHECK (reserved = 0)",
+                "ALTER TABLE sales.customer_order_allowances ADD CONSTRAINT injected_fault CHECK (reserved = 0)",
             "commit" => """
-                CREATE FUNCTION sales.d2_fault() RETURNS trigger LANGUAGE plpgsql AS $$
+                CREATE FUNCTION sales.injected_fault() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN RAISE EXCEPTION 'submission commit rejected'; END; $$;
-                CREATE CONSTRAINT TRIGGER d2_fault AFTER UPDATE ON sales.customer_order_allowances
-                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sales.d2_fault();
+                CREATE CONSTRAINT TRIGGER injected_fault AFTER UPDATE ON sales.customer_order_allowances
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sales.injected_fault();
                 """,
             _ => throw new InvalidOperationException(),
         };
@@ -94,8 +94,8 @@ public sealed partial class ReactionTests
         await Sql.ExecuteAsync(
             connection,
             fault == "commit"
-                ? "DROP TRIGGER d2_fault ON sales.customer_order_allowances; DROP FUNCTION sales.d2_fault()"
-                : $"ALTER TABLE sales.{(fault == "producer" ? "draft_orders" : "customer_order_allowances")} DROP CONSTRAINT d2_fault",
+                ? "DROP TRIGGER injected_fault ON sales.customer_order_allowances; DROP FUNCTION sales.injected_fault()"
+                : $"ALTER TABLE sales.{(fault == "producer" ? "draft_orders" : "customer_order_allowances")} DROP CONSTRAINT injected_fault",
             Token
         );
         await SubmitAndCommitAsync(provider, First);

@@ -1,0 +1,170 @@
+using System.Text.Json;
+using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Worker;
+using Gloaming.Samples.Wholesale.Worker.Broker;
+using Gloaming.Tests.Infrastructure;
+using Npgsql;
+
+namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
+
+// Composes: the Messaging outbox with PostgreSQL privileges on the worker's restricted logins.
+// Protects: the worker's login check, and what the broker host does without a broker.
+public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
+{
+    private static StartStockReservationOrder Request() =>
+        LocalWorkflowProof.Request(Guid.NewGuid(), Guid.NewGuid());
+
+    // The clauses of the shared login check that no API login test covers. The next test
+    // shows that the worker's roles run the check before business work.
+    [Theory(Timeout = 60_000)]
+    [InlineData("GRANT SELECT (display_name) ON sales.customer_profiles TO PUBLIC", "holds SELECT")]
+    [InlineData("GRANT pg_read_all_data TO {role}", "member of pg_read_all_data")]
+    [InlineData("ALTER ROLE {role} BYPASSRLS", "BYPASSRLS")]
+    [InlineData(
+        "ALTER TABLE sales.customer_profiles OWNER TO {role}; REVOKE ALL ON sales.customer_profiles FROM {role}",
+        "owns sales.customer_profiles"
+    )]
+    [InlineData(
+        "ALTER SCHEMA sales OWNER TO {role}; REVOKE CREATE ON SCHEMA sales FROM {role}",
+        "owns or may create in schema sales"
+    )]
+    [InlineData(
+        "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}",
+        "owns or may create in the database"
+    )]
+    [InlineData(
+        "GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION",
+        "holds a grant option on sales.outbox_messages"
+    )]
+    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(
+        string fault,
+        string problem
+    )
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        await WorkerLogins.VerifySalesAsync(proof.SalesLogin, token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        var login = new NpgsqlConnectionStringBuilder(proof.SalesLogin);
+        await Sql.ExecuteAsync(
+            proof.Sales,
+            fault
+                .Replace(
+                    "{role}",
+                    identifiers.QuoteIdentifier(login.Username!),
+                    StringComparison.Ordinal
+                )
+                .Replace(
+                    "{database}",
+                    identifiers.QuoteIdentifier(login.Database!),
+                    StringComparison.Ordinal
+                ),
+            token
+        );
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            WorkerLogins.VerifySalesAsync(proof.SalesLogin, token)
+        );
+        Assert.Contains(problem, refused.Message, StringComparison.Ordinal);
+    }
+
+    // The local host's own case is in ProcessRecoveryTests.
+    [Fact(Timeout = 60_000)]
+    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var broker = new ConnectionListener();
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        // The migrated databases' owner, which is the container's superuser.
+        var environment = proof.Environment;
+        environment["Transport"] = "broker";
+        environment["ConnectionStrings__RabbitMq"] = broker.Amqp;
+        environment["QueuePrefix"] = "unused";
+        environment["ConnectionStrings__Sales"] = proof.Sales;
+        environment["ConnectionStrings__Inventory"] = proof.Inventory;
+        string stock = Guid.NewGuid().ToString("D");
+        await using var child = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            environment,
+            "--role",
+            "run",
+            "--StockId",
+            stock,
+            "--OrderId",
+            Guid.NewGuid().ToString("D"),
+            "--FirstStockId",
+            stock,
+            "--SecondStockId",
+            Guid.NewGuid().ToString("D")
+        );
+        Assert.NotEqual(0, await child.WaitForExitAsync(token));
+        Assert.False(broker.Reached);
+        Assert.Equal(
+            0,
+            await Sql.CountAsync(
+                proof.Inventory,
+                "SELECT count(*) FROM inventory.event_streams",
+                token
+            )
+        );
+        Assert.Equal(
+            0,
+            await Sql.CountAsync(
+                proof.Sales,
+                "SELECT count(*) FROM sales.workflow_instances",
+                token
+            )
+        );
+    }
+
+    [Fact(Timeout = 60_000)]
+    public async Task OutboxInspectionReadsBothTenantsWithoutBrokerAndLeavesClaimsUnchanged()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        await proof.StartAsync(Request(), token);
+        await proof.StartAsync(Request(), token, LocalWorkflowProof.Beta);
+        var environment = proof.Environment;
+        environment["Transport"] = "broker";
+        await using var inspection = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            environment,
+            "--role",
+            "inspect-sales-outbox"
+        );
+        Assert.True(await inspection.WaitForExitAsync(token) == 0, inspection.Output);
+        var expected = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            ["inventory.reserve-stock"] = 2,
+            ["inventory.release-reservation"] = 0,
+        };
+
+        var lines = inspection.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string line in lines)
+        {
+            using var document = JsonDocument.Parse(line);
+            var result = document.RootElement;
+            var route = Assert.IsType<string>(result.GetProperty("RouteKey").GetString());
+            Assert.True(
+                expected.Remove(route, out long count),
+                $"Unexpected or repeated route: {route}"
+            );
+            var backlog = result.GetProperty("Backlog");
+            Assert.Equal(count, backlog.GetProperty("Pending").GetInt64());
+            Assert.Equal(count, backlog.GetProperty("Eligible").GetInt64());
+            Assert.Equal(0, backlog.GetProperty("Leased").GetInt64());
+        }
+
+        Assert.Empty(expected);
+        Assert.Equal(
+            2,
+            await Sql.CountAsync(
+                proof.Sales,
+                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 0 AND revision = 0 AND lease_token IS NULL",
+                token
+            )
+        );
+        Assert.DoesNotContain("Payload", inspection.Output, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("TenantKey", inspection.Output, StringComparison.OrdinalIgnoreCase);
+    }
+}

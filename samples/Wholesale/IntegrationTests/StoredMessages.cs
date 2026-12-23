@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
 
 // Read-only views of a module's stored outbox and inbox rows, so proofs can assert stored state
-// with LINQ. The module models no longer map these tables, so the rows are read with SQL on the
+// with LINQ. The module models do not map these tables, so the rows are read with SQL on the
 // context's own connection and transaction. The views apply no tenant filter: a proof that reads
 // one tenant's rows says so with a predicate.
 internal static class StoredMessages

@@ -33,7 +33,7 @@ them.
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
 | `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
 | `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
-| `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
+| `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals, and the worker's login check. |
 | Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
 
 The project starts one PostgreSQL and one RabbitMQ container. Every test creates its own databases,
