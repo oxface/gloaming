@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference
+      Include="../../samples/PersistenceDemo/PersistenceDemo.csproj"
+      ChildHost="true"
+    />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <ProjectReference Include="../../../../tests/Support/Processes/TestSupport.Processes.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <Import Project="../../../../tests/Support/Processes/ChildHost.targets" />
+</Project>

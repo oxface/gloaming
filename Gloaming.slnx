@@ -142,6 +142,7 @@
     <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
   </Folder>
   <Folder Name="/Libraries/Persistence/Tests/">
+    <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.IntegrationTests/PersistencePostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj" />
