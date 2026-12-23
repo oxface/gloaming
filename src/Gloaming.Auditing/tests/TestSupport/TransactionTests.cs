@@ -201,16 +201,11 @@ public abstract class TransactionTests(TestDatabase provider)
         Assert.Equal((1, 1), await CountsAsync(connection));
     }
 
-    [Theory]
-    [InlineData("depth")]
-    [InlineData("size")]
-    public async Task Details_AtTheAdmissionLimits_AreStoredAndReadBack(string limit)
+    [Fact]
+    public async Task Details_AtTheDepthLimit_AreStoredAndReadBack()
     {
         string connection = await SetupAsync();
-        var details =
-            limit == "depth"
-                ? AuditConsumer.NestedArrays(64)
-                : AuditConsumer.Sized(JsonAdmission.DefaultMaximumBytes);
+        var details = AuditConsumer.NestedArrays(64);
         await using (var database = AuditDatabase.Open(provider, connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -234,6 +229,7 @@ public abstract class TransactionTests(TestDatabase provider)
     {
         string connection = await SetupAsync();
         int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
+        var largest = AuditConsumer.Sized(budget);
         await using (var database = AuditDatabase.Open(provider, connection))
         {
             Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -252,12 +248,15 @@ public abstract class TransactionTests(TestDatabase provider)
             );
             Assert.Empty(database.ChangeTracker.Entries<AuditRecord>());
 
-            audit.Stage(AuditConsumer.Entry(details: AuditConsumer.Sized(budget)));
+            audit.Stage(AuditConsumer.Entry(details: largest));
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
 
         Assert.Equal((0, 1), await CountsAsync(connection));
+        await using var read = AuditDatabase.Open(provider, connection);
+        var stored = await read.Set<AuditRecord>().SingleAsync(Token);
+        Assert.True(JsonElement.DeepEquals(largest, stored.Details));
     }
 
     // The widest admitted text, 256 code units of three-byte UTF-8 in every text column, is

@@ -6,8 +6,8 @@ using Npgsql;
 
 namespace Gloaming.Auditing.Postgres.Tests;
 
-// What the shared behaviour can't state for every database: PostgreSQL's index definition, its
-// JSONB storage and a session it ends.
+// What the shared behaviour can't state for every database: PostgreSQL's index definition and a
+// session it ends.
 public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
 {
     private readonly PostgreSqlDatabase _provider = new(postgres);
@@ -29,28 +29,6 @@ public sealed class PostgresStorageTests(PostgreSqlFixture postgres)
             )
             .SingleAsync(Token);
         Assert.Contains("(tenant_key, subject_type, subject_key, occurred_at, audit_id)", index);
-    }
-
-    [Fact]
-    public async Task Details_AtTheDepthLimit_AreStoredWholeInPostgres()
-    {
-        string connection = await SetupAsync();
-        var details = AuditConsumer.NestedArrays(64);
-        await using (var database = AuditDatabase.Open(_provider, connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            new EfAudit<AuditDatabase>(database).Stage(AuditConsumer.Entry(details: details));
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var read = AuditDatabase.Open(_provider, connection);
-        var rendered = await read
-            .Database.SqlQueryRaw<int>(
-                "SELECT octet_length(details::text) AS \"Value\" FROM operations.accepted_log"
-            )
-            .SingleAsync(Token);
-        Assert.Equal(128, rendered);
     }
 
     // The shared retry case with Npgsql's own retry and a session the server really ended.
