@@ -72,6 +72,7 @@ public sealed class SampleModuleBoundaryTests
         [
             EntityFrameworkPrefix,
             "Microsoft.AspNetCore",
+            "Microsoft.Extensions.Http",
             "Npgsql",
             "System.Net.Http",
         ];
@@ -174,7 +175,10 @@ public sealed class SampleModuleBoundaryTests
             .SelectMany(relay => relay.Dependencies)
             // ArchUnit gives a full assembly name for a type outside the loaded assemblies.
             .Select(dependency => dependency.Target.Assembly.Name.Split(',')[0])
-            .Where(name => name.StartsWith(EntityFrameworkPrefix, StringComparison.Ordinal))
+            .Where(name =>
+                name.StartsWith(EntityFrameworkPrefix, StringComparison.Ordinal)
+                || name.StartsWith("Npgsql.EntityFrameworkCore", StringComparison.Ordinal)
+            )
             .Distinct()
             .ToArray();
         Assert.Empty(entityFramework);
