@@ -24,7 +24,7 @@ public sealed class KeyRuleTests
     [InlineData("lone low surrogate")]
     [InlineData("257 code units")]
     [InlineData("blank")]
-    public void AKeyOutsideTheRuleIsRefusedWithTheCallersParameterName(string refused)
+    public void Key_OutsideTheRule_IsRejectedNamingTheCallersParameter(string refused)
     {
         string key = RefusedKeys[refused];
 
@@ -49,7 +49,7 @@ public sealed class KeyRuleTests
     }
 
     [Fact]
-    public void AKeyOfTheFullLengthWithInnerOrLeadingSpacesIsAdmitted()
+    public void Key_AtTheLengthLimitOrWithLeadingOrInnerSpaces_IsAdmitted()
     {
         MessagingStorageRules.AdmitKey(new string('k', 256), "routeKey");
         MessagingStorageRules.AdmitKey("orders east", "routeKey");
@@ -71,7 +71,9 @@ public sealed class KeyRuleTests
     [InlineData("lone high surrogate")]
     [InlineData("129 code units")]
     [InlineData("blank")]
-    public void AFailureCodeFollowsTheSameTextRule(string refused)
+    public void FailureCode_OutsideTheTextRule_IsRejectedDirectlyAndInAPolicyDecision(
+        string refused
+    )
     {
         string code = refused switch
         {
@@ -99,7 +101,7 @@ public sealed class KeyRuleTests
     }
 
     [Fact]
-    public void EnvelopeRouteAndProducerKeysFollowTheKeyRule()
+    public void RouteAndProducerKeys_WithATrailingSpace_AreRejectedWhileAMessageNameIsAdmitted()
     {
         var payload = JsonSerializer.SerializeToElement(new { amount = 7 });
 
@@ -126,7 +128,7 @@ public sealed class KeyRuleTests
     // The comparison that SQL Server and SQLite intake run in .NET, and that PostgreSQL's jsonb
     // equality runs in SQL; the shared storage suite proves all three agree.
     [Fact]
-    public void ARetainedDeliveryHasTheSameContentAsAnEqualJsonValueAndIgnoresTraceContext()
+    public void RetainedDelivery_ComparedWithAMessage_MatchesByJsonValueAndIgnoresTraceContext()
     {
         var message = new IncomingMessage(
             Guid.NewGuid(),
