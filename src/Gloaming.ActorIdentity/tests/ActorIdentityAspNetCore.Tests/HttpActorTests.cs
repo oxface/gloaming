@@ -254,15 +254,15 @@ public sealed class HttpActorTests
     }
 
     [Fact]
-    public async Task CancelledRequest_IgnoredByTheResolver_PublishesNoActorAndRunsNoEndpoint()
+    public async Task CancelledRequest_WithAResolverThatIgnoresCancellation_PublishesNoActorAndRunsNoEndpoint()
     {
-        using var cancellation = new CancellationTokenSource();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var observations = new RequestObservations
         {
-            BeforeActor = context => context.RequestAborted = cancellation.Token,
-            Resolve = async (_, _) =>
+            Resolve = async (_, token) =>
             {
                 await cancellation.CancelAsync();
+                Assert.True(token.IsCancellationRequested);
                 return new ActorContext(Actor.Human(new ActorId("application-alpha")));
             },
         };
@@ -270,7 +270,7 @@ public sealed class HttpActorTests
         using var client = app.GetTestClient();
         using var request = TestApplication.Request(app, "/protected", "external-alpha");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            client.SendAsync(request, Token)
+            client.SendAsync(request, cancellation.Token)
         );
         Assert.False(
             await observations.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(10), Token)

@@ -170,13 +170,6 @@ internal static class TestApplication
         );
         app.UseRouting();
         app.UseAuthentication();
-        app.Use(
-            (context, next) =>
-            {
-                observations.BeforeActor?.Invoke(context);
-                return next(context);
-            }
-        );
         app.UseAuthorization();
         if (replacePrincipalAt is not null)
             app.Use(
@@ -296,7 +289,6 @@ internal sealed class RequestObservations
     internal ConcurrentDictionary<string, int> EndpointCalls { get; } = new();
     internal ConcurrentQueue<(string? Subject, string Actor)> AuthorizationActors { get; } = new();
     internal Func<HttpContext, CancellationToken, ValueTask<ActorContext?>>? Resolve { get; init; }
-    internal Action<HttpContext>? BeforeActor { get; init; }
 
     // Null until the host sees a failure, so an unobserved failure cannot pass as unpublished.
     internal bool? FailurePublished { get; set; }
