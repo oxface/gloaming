@@ -23,7 +23,7 @@ public abstract class EfInboxHandler<TContext>(TContext database) : IInboxHandle
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The delivery's transaction is not this context's
-    /// transaction, or the handler replaced it.</exception>
+    /// transaction, or the handler replaced or ended it.</exception>
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
@@ -34,7 +34,14 @@ public abstract class EfInboxHandler<TContext>(TContext database) : IInboxHandle
             );
 
         await HandleAsync(delivery.Message, delivery.Transaction, cancellationToken);
-        if (!ReferenceEquals(Database.Database.CurrentTransaction, transaction))
+        // EF keeps its wrapper when the native transaction ends underneath it, and where EF sets
+        // no savepoint around its save, that save can then run in autocommit. SqlClient and
+        // Microsoft.Data.Sqlite clear the ended transaction's connection, as does Npgsql once the
+        // connection was closed. After a commit or rollback, Npgsql keeps it and refuses the save.
+        if (
+            !ReferenceEquals(Database.Database.CurrentTransaction, transaction)
+            || delivery.Transaction.Connection is null
+        )
             throw new InvalidOperationException(
                 "Inbox handlers must retain the processing step's transaction."
             );

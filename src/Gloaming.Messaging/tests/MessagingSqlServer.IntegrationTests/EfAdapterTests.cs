@@ -69,6 +69,57 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         Assert.Equal(0, handler.Calls);
     }
 
+    // With MultipleActiveResultSets, EF sets no savepoint around its save, so a save after the
+    // native transaction ended would run in autocommit, again on every retry.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TrackedChanges_WhenTheHandlerEndedTheNativeTransaction_AreNotSaved(
+        bool commits
+    )
+    {
+        var (connection, reads) = await SqlServerBilling.CreateAsync(sqlServer, true, Token);
+        await using var _ = reads;
+        await ReceiveAsync(reads);
+        var multipleResultSets = new SqlConnectionStringBuilder(connection)
+        {
+            MultipleActiveResultSets = true,
+        };
+        await using var services = Services(multipleResultSets.ConnectionString);
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<Invoicing>();
+        var handler = new InvoiceHandler(database)
+        {
+            AfterStaging = native =>
+                commits ? native.CommitAsync(Token) : native.RollbackAsync(Token),
+        };
+        var processor = new SqlServerInboxProcessor<Invoicing>(
+            SqlServerBilling.Inbox,
+            new(TimeSpan.Zero)
+        );
+
+        await using (
+            var transaction = await new EfInboxTransactionSource<Invoicing>(database).BeginAsync(
+                Token
+            )
+        )
+        {
+            var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
+                processor.ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
+            );
+            Assert.IsType<InvalidOperationException>(failure.ProcessingFailure);
+        }
+
+        Assert.Equal(0, await CountAsync(reads, "billing.invoices"));
+        Assert.Equal(
+            1,
+            await CountAsync(
+                reads,
+                "billing.inbox WHERE processed_at IS NULL AND failure_count = 0"
+            )
+        );
+    }
+
     private static async Task<Guid> ReceiveAsync(SqlConnection reads)
     {
         var message = Incoming();
@@ -123,6 +174,8 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
     {
         public int Calls { get; private set; }
 
+        public Func<System.Data.Common.DbTransaction, Task>? AfterStaging { get; init; }
+
         protected override Task HandleAsync(
             IncomingMessage message,
             System.Data.Common.DbTransaction transaction,
@@ -131,7 +184,7 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         {
             Calls++;
             Database.Add(new Invoice { Id = message.MessageId });
-            return Task.CompletedTask;
+            return AfterStaging?.Invoke(transaction) ?? Task.CompletedTask;
         }
     }
 }
