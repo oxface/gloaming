@@ -1,5 +1,4 @@
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
@@ -26,17 +25,19 @@ public abstract partial class WorkflowBehaviour
         Assert.Equal(started, await Runner(db, methods).ReadAsync(started.Key, Token));
     }
 
-    // A reply finds no workflow, and a start inserts a new process. Where the column collation
-    // equates the key with the stored one (always for a tenant variant, since the primary key is
-    // the type and ID, and on SQL Server for a type variant), its insert fails at save. Neither
-    // touches the stored process or its outgoing request.
+    // The primary key is the type and ID, so a tenant variant's start fails at save. Whether a type
+    // variant's does depends on the database, so each database's own suite proves that.
     [Theory]
     [InlineData("beta", "workspace")]
     [InlineData("ALPHA", "workspace")]
     [InlineData("alpha ", "workspace")]
-    [InlineData("alpha", "Workspace")]
-    [InlineData("alpha", "workspace ")]
-    public async Task KeyVariantsRunNoTurn(string tenant, string type)
+    public Task KeyVariantsRunNoTurn(string tenant, string type) =>
+        AssertKeyVariantRunsNoTurn(tenant, type, taken: true);
+
+    // A reply finds no workflow, and a start inserts a new process, which fails at save where the
+    // database equates its primary key with the stored one (taken). Neither touches the stored
+    // process or its outgoing request.
+    protected async Task AssertKeyVariantRunsNoTurn(string tenant, string type, bool taken)
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -57,12 +58,10 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            bool taken = await db.Set<WorkflowInstanceRecord>()
-                .AnyAsync(row => row.WorkflowType == type && row.Id == started.Key.Id, Token);
-            // Only SQL Server's equality matches a type that differs in case or trailing spaces.
             Assert.Equal(
-                type == "workspace" || Provider.Provider == DatabaseProvider.SqlServer,
-                taken
+                taken,
+                await db.Set<WorkflowInstanceRecord>()
+                    .AnyAsync(row => row.WorkflowType == type && row.Id == started.Key.Id, Token)
             );
             await Runner(db, methods.Define(type: type))
                 .StartAsync(variant.Key, new("workspace"), Token);
