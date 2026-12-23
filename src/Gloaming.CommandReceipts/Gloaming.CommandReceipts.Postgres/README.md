@@ -51,6 +51,5 @@ changes it.
 The [PostgreSQL suite](../tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj)
 runs the shared behaviour suite and checks the V1 vector by holding the literal lock and
 observing that an acquisition waits for it. It also checks that cancelling a waiting attempt
-faults only that attempt while the holder still commits, the key text rules shared by every
-store, the isolation and identifier rules, and an EF caller that saves business changes on the
-context's transaction.
+faults only that attempt while the holder still commits, the isolation and identifier rules, and
+an EF caller that saves business changes on the context's transaction.

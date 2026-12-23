@@ -3,7 +3,7 @@ using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Auditing.TestSupport;
 
-namespace Gloaming.Auditing.Postgres.Tests;
+namespace Gloaming.Auditing.Tests;
 
 public sealed class EnvelopeTests
 {

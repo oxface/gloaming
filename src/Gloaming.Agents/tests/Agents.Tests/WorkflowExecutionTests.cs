@@ -2,7 +2,7 @@ using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI.Workflows;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.Tests;
 
 // Every entry point applies the same turn rule. "resume" answers a pending request whose
 // response reaches the executor under test; an inert instance of the same executor type

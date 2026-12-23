@@ -9,7 +9,7 @@ using Microsoft.Agents.AI.Workflows;
 using Microsoft.Agents.AI.Workflows.Checkpointing;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.Persistence.Tests;
+namespace Gloaming.Agents.Tests;
 
 public sealed class ReviewedAgentTests
 {
