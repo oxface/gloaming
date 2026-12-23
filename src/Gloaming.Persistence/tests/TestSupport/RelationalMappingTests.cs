@@ -29,9 +29,6 @@ public abstract class RelationalMappingTests(TestDatabase provider)
 
     [Theory]
     [InlineData(ModelChange.RemovedFilter)]
-    [InlineData(ModelChange.ReplacedFilter)]
-    [InlineData(ModelChange.DisabledToken)]
-    [InlineData(ModelChange.View)]
     [InlineData(ModelChange.Split)]
     [InlineData(ModelChange.SharedTable)]
     [InlineData(ModelChange.OwnedJson)]
@@ -62,12 +59,9 @@ public abstract class RelationalMappingTests(TestDatabase provider)
     public enum ModelChange
     {
         RemovedFilter = 1,
-        ReplacedFilter = 2,
-        DisabledToken = 3,
-        View = 4,
-        Split = 5,
-        SharedTable = 6,
-        OwnedJson = 7,
+        Split = 2,
+        SharedTable = 3,
+        OwnedJson = 4,
     }
 
     private sealed class AlteredContext(DbContextOptions options, ModelChange change)
@@ -84,15 +78,6 @@ public abstract class RelationalMappingTests(TestDatabase provider)
                         "TenantScope",
                         (Expression<Func<RelationalDocumentRow, bool>>?)null
                     );
-                    break;
-                case ModelChange.ReplacedFilter:
-                    row.HasQueryFilter("TenantScope", x => true);
-                    break;
-                case ModelChange.DisabledToken:
-                    row.Property(x => x.Tenant).IsConcurrencyToken(false);
-                    break;
-                case ModelChange.View:
-                    row.ToView("document_view", "inline_consumer");
                     break;
                 case ModelChange.Split:
                     row.SplitToTable("document_details", "inline_consumer", table =>

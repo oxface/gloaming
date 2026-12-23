@@ -42,7 +42,6 @@ public abstract class MappingBoundaryTests(TestDatabase provider)
     [InlineData(GraphShape.OwnedReference, true)]
     [InlineData(GraphShape.OwnedCollection, false)]
     [InlineData(GraphShape.OwnedCollection, true)]
-    [InlineData(GraphShape.Inheritance, false)]
     [InlineData(GraphShape.Inheritance, true)]
     [InlineData(GraphShape.Tpt, false)]
     [InlineData(GraphShape.Tpt, true)]

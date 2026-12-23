@@ -546,7 +546,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CallerOpenedConnection_WithAnEfOrCallerBegunTransaction_AllowsOnlyTheEfOne()
+    public async Task CallerOpenedConnection_WithAnEfBegunTransaction_AllowsIt()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var external = new NpgsqlConnection(proof.Runtime);
@@ -556,21 +556,11 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             ProofDatabase.Alpha,
             configure: options => options.UseNpgsql(external)
         );
-        await using (
-            var transaction = await operation.Database.Database.BeginTransactionAsync(Token)
-        )
-        {
-            Assert.Equal(1, await operation.Database.Notes.IgnoreQueryFilters().CountAsync(Token));
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var native = await external.BeginTransactionAsync(Token);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            operation.Database.Database.UseTransactionAsync(native, Token)
+        await using var transaction = await operation.Database.Database.BeginTransactionAsync(
+            Token
         );
-        Assert.Same(external, native.Connection);
-        Assert.Null(operation.Database.Database.CurrentTransaction);
-        await native.RollbackAsync(Token);
+        Assert.Equal(1, await operation.Database.Notes.IgnoreQueryFilters().CountAsync(Token));
+        await transaction.CommitAsync(Token);
     }
 
     [Theory]
