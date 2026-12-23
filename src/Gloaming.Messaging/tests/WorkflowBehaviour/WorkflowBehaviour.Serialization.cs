@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 public abstract partial class WorkflowBehaviour
 {
     [Fact]
-    public async Task MaximumReplyPayloadDepthSurvivesRetainedLedgerAndDuplicateRecovery()
+    public async Task ReplyPayload_AtTheMaximumDepth_IsStoredAndReadBackForADuplicate()
     {
         var connection = await Database();
         var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
@@ -65,7 +65,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task StateSerializationFailureLeavesLoadedProcessAndOutgoingWorkUntouched()
+    public async Task State_ThatFailsToSerialize_LeavesTheWorkflowAndOutboxUnchanged()
     {
         var connection = await Database();
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -132,7 +132,7 @@ public abstract partial class WorkflowBehaviour
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
-    public async Task StoredInputAndStateAreReadToTheAdmissionDepth(int depth)
+    public async Task InputAndState_AtTheDepthLimitOrOneOver_AreReadBackOnlyAtTheLimit(int depth)
     {
         var connection = await Database();
         var definition = new WorkflowBuilder<Nested, Nested>(

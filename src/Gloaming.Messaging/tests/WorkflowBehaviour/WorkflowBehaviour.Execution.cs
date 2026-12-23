@@ -12,7 +12,7 @@ public abstract partial class WorkflowBehaviour
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SavedContinuationTakesExistingOrCreatedResourceBranchWithoutReplayingStart(
+    public async Task SavedContinuation_OnEitherResourceBranch_RunsToCompletionWithoutReplayingStart(
         bool existing
     )
     {
@@ -41,7 +41,9 @@ public abstract partial class WorkflowBehaviour
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ActivationRefusalCompensatesOnlyResourceCreatedByThisConsumer(bool existing)
+    public async Task ActivationRefusal_ForACreatedOrExistingResource_ReleasesOnlyTheCreatedOne(
+        bool existing
+    )
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -70,7 +72,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task EqualStartReturnsCurrentStateWithoutRegeneratingBusinessIdsOrRequests()
+    public async Task Start_RepeatedForAStoredKey_ReturnsTheCurrentStateOnlyWithEqualInput()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -88,7 +90,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task SemanticDuplicateIgnoresNewDeliveryIdTraceAndJsonObjectOrder()
+    public async Task Reply_WithAnEqualOutcomeUnderANewMessageId_ReturnsCurrentStateWithoutRunningAgain()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -118,7 +120,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task ConflictingHistoricalOutcomeCannotChangeCurrentState()
+    public async Task Reply_ConflictingWithARetainedOutcome_IsRejectedAndChangesNothing()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -133,7 +135,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task OperatorRetryKeepsResourceIdAndOlderRefusalCannotOverwriteNewOperation()
+    public async Task OperatorRetry_WhenTheOlderRefusalArrivesAgain_StaysPendingWithTheSameResource()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -165,7 +167,9 @@ public abstract partial class WorkflowBehaviour
     [InlineData("alias")]
     [InlineData("schema")]
     [InlineData("resource")]
-    public async Task WrongEnvelopeOrBusinessIdentityLeavesStateAndOutboxUntouched(string mismatch)
+    public async Task Reply_WithAMismatchedEnvelopeValueOrResource_IsRejectedAndChangesNothing(
+        string mismatch
+    )
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -199,7 +203,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task RequiredReplyFieldFailureDoesNotRecordOutcomeOrEnqueueNextRequest()
+    public async Task Reply_MissingARequiredField_IsRejectedAndRecordsNoOutcomeOrRequest()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -231,7 +235,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task DefinitionMismatchRequiresExplicitMigration()
+    public async Task StoredWorkflow_ReadWithAnotherDefinitionVersion_IsRejected()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -246,7 +250,7 @@ public abstract partial class WorkflowBehaviour
     // SqlClient would run each command of an ended transaction in autocommit, so the runner refuses
     // the transaction itself.
     [Fact]
-    public async Task Turn_AfterItsTransactionEndedNatively_IsRefusedAndStoresNothing()
+    public async Task Turn_AfterItsTransactionEndedNatively_IsRejectedAndStoresNothing()
     {
         var connection = await Database();
         var definition = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
@@ -280,7 +284,7 @@ public abstract partial class WorkflowBehaviour
     [InlineData("status = 9, pending_command_id = NULL")]
     [InlineData("pending_command_id = NULL")]
     [InlineData("continuation_name = NULL")]
-    public async Task ProcessRow_WithAContradictoryLifecycle_IsRefusedByTheTable(string change)
+    public async Task WorkflowRow_WithAContradictoryLifecycle_IsRejectedByTheTable(string change)
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();

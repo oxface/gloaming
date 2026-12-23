@@ -13,7 +13,7 @@ public abstract partial class WorkflowBehaviour
     [InlineData("alpha ", "workspace")]
     [InlineData("alpha", "Workspace")]
     [InlineData("alpha", "workspace ")]
-    public async Task KeyVariantsReadNoWorkflow(string tenant, string type)
+    public async Task KeyVariant_OnRead_FindsNoWorkflow(string tenant, string type)
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -31,8 +31,10 @@ public abstract partial class WorkflowBehaviour
     [InlineData("beta", "workspace")]
     [InlineData("ALPHA", "workspace")]
     [InlineData("alpha ", "workspace")]
-    public Task KeyVariantsRunNoTurn(string tenant, string type) =>
-        AssertKeyVariantRunsNoTurn(tenant, type, taken: true);
+    public Task TenantVariant_OfAStoredKey_FindsNoWorkflowAndCannotStartAnother(
+        string tenant,
+        string type
+    ) => AssertKeyVariantRunsNoTurn(tenant, type, taken: true);
 
     // A reply finds no workflow, and a start inserts a new process, which fails at save where the
     // database equates its primary key with the stored one (taken). Neither touches the stored

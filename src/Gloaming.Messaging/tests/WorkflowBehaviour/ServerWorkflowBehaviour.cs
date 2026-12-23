@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 public abstract class ServerWorkflowBehaviour(TestDatabase provider) : WorkflowBehaviour(provider)
 {
     [Fact]
-    public async Task CompetingNativeTransactionsCommitOneTurnAndLosingRequestRollsBack()
+    public async Task CompetingTurn_LosingTheRace_FailsOnSaveAndItsRequestRollsBackWithTheCallerTransaction()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
