@@ -8,7 +8,6 @@ using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
-using Microsoft.AspNetCore.Http;
 using static ArchUnitNET.Fluent.ArchRuleDefinition;
 using ReflectionAssembly = System.Reflection.Assembly;
 
@@ -29,8 +28,7 @@ public sealed class SampleModuleBoundaryTests
         typeof(ICustomerProfiles).Assembly,
     ];
 
-    private static readonly ReflectionAssembly EntityFramework =
-        typeof(Microsoft.EntityFrameworkCore.DbContext).Assembly;
+    private const string EntityFrameworkPrefix = "Microsoft.EntityFrameworkCore";
 
     // Every shipping package, so a new package is checked without editing this list.
     private static readonly ReflectionAssembly[] Libraries = RepositoryProjects
@@ -44,8 +42,6 @@ public sealed class SampleModuleBoundaryTests
             .. Libraries,
             typeof(Samples.Wholesale.Worker.Broker.WorkflowComposition).Assembly,
             typeof(DemoComposition).Assembly,
-            EntityFramework,
-            typeof(HttpContext).Assembly,
             typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
             typeof(RabbitMQ.Client.IConnection).Assembly,
         ])
@@ -71,11 +67,28 @@ public sealed class SampleModuleBoundaryTests
         string contract
     )
     {
+        // Matched by name, so that providers and other EF, HTTP and Npgsql assemblies count too.
+        string[] prefixes =
+        [
+            EntityFrameworkPrefix,
+            "Microsoft.AspNetCore",
+            "Microsoft.Extensions.Http",
+            "Npgsql",
+            "System.Net.Http",
+        ];
+        string[] references = ReflectionAssembly
+            .Load(contract)
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name!)
+            .Where(name =>
+                prefixes.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+            )
+            .ToArray();
+        Assert.Empty(references);
+
         foreach (
             ReflectionAssembly forbidden in new[]
             {
-                EntityFramework,
-                typeof(HttpContext).Assembly,
                 typeof(Gloaming.Messaging.RabbitMQ.RabbitMqSession).Assembly,
                 typeof(RabbitMQ.Client.IConnection).Assembly,
             }
@@ -157,7 +170,19 @@ public sealed class SampleModuleBoundaryTests
             .That()
             .ResideInNamespace("Gloaming.Samples.Wholesale.Worker.Local.Delivery");
         Assert.NotEmpty(relays.GetObjects(Architecture));
-        foreach (ReflectionAssembly forbidden in Modules.Append(EntityFramework))
+        string[] entityFramework = relays
+            .GetObjects(Architecture)
+            .SelectMany(relay => relay.Dependencies)
+            // ArchUnit gives a full assembly name for a type outside the loaded assemblies.
+            .Select(dependency => dependency.Target.Assembly.Name.Split(',')[0])
+            .Where(name =>
+                name.StartsWith(EntityFrameworkPrefix, StringComparison.Ordinal)
+                || name.StartsWith("Npgsql.EntityFrameworkCore", StringComparison.Ordinal)
+            )
+            .Distinct()
+            .ToArray();
+        Assert.Empty(entityFramework);
+        foreach (ReflectionAssembly forbidden in Modules)
             relays
                 .Should()
                 .NotDependOnAny(Types().That().ResideInAssembly(forbidden))
