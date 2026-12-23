@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
-using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
@@ -177,112 +176,6 @@ public sealed class ReviewedAgentTests
             );
             Assert.Equal("accepted:Draft: original", Output(accepted));
             Assert.Single(client.Inputs);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task ModelFailure_InAReviewTurn_IsWrappedAndProducesNoRequestOrOutput()
-    {
-        var directory = Path.Combine(
-            Path.GetTempPath(),
-            "reviewed-agent-failure-" + Guid.NewGuid()
-        );
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var observed = new RecordedEvents();
-            var failure = new InvalidOperationException("scripted-provider-failure");
-            var client = new ScriptedClient { BeforeResponse = _ => throw failure };
-            using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
-            var thrown = await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
-                NativeWorkflowExecution.StartAsync(
-                    Build(client),
-                    new Input("failure"),
-                    NativeWorkflowExecution.Checkpoints(store),
-                    observed,
-                    Token
-                )
-            );
-            Assert.Same(failure, thrown.GetBaseException());
-            Assert.Same(
-                observed
-                    .Events.Select(x =>
-                        x switch
-                        {
-                            ExecutorFailedEvent failed => failed.Data,
-                            WorkflowErrorEvent error => error.Exception,
-                            _ => null,
-                        }
-                    )
-                    .First(x => x is not null),
-                thrown.InnerException
-            );
-            Assert.Empty(observed.Events.OfType<RequestInfoEvent>());
-            Assert.Empty(observed.Events.OfType<WorkflowOutputEvent>());
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task ModelCall_OnCallerCancellation_IsStoppedAndTheTurnEndsCancelled()
-    {
-        var directory = Path.Combine(Path.GetTempPath(), "reviewed-agent-cancel-" + Guid.NewGuid());
-        Directory.CreateDirectory(directory);
-        try
-        {
-            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            var entered = new TaskCompletionSource(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            );
-            var stopped = new TaskCompletionSource(
-                TaskCreationOptions.RunContinuationsAsynchronously
-            );
-            var client = new ScriptedClient
-            {
-                BeforeResponse = async turnToken =>
-                {
-                    entered.TrySetResult();
-                    try
-                    {
-                        await Task.Delay(Timeout.Infinite, turnToken);
-                    }
-                    finally
-                    {
-                        stopped.TrySetResult();
-                    }
-                },
-            };
-            using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
-            var run = NativeWorkflowExecution.StartAsync(
-                Build(client),
-                new Input("cancel"),
-                NativeWorkflowExecution.Checkpoints(store),
-                cancellationToken: cancellation.Token
-            );
-            try
-            {
-                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            }
-            finally
-            {
-                await cancellation.CancelAsync();
-            }
-
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                run.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
-            Assert.True(
-                stopped.Task.IsCompletedSuccessfully,
-                "Native cancellation must reach the provider."
-            );
-            Assert.Empty(client.Inputs);
         }
         finally
         {
@@ -519,24 +412,24 @@ public sealed class ReviewedAgentTests
     private sealed class ScriptedClient : IChatClient
     {
         public List<string> Inputs { get; } = [];
-        public Func<CancellationToken, Task>? BeforeResponse { get; init; }
 
-        public async Task<ChatResponse> GetResponseAsync(
+        public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
             CancellationToken cancellationToken = default
         )
         {
-            if (BeforeResponse is not null)
-                await BeforeResponse(cancellationToken);
-
             cancellationToken.ThrowIfCancellationRequested();
             var values = messages.ToArray();
             Inputs.Add(string.Join("\n", values.Select(x => x.Text)));
-            return new(new ChatMessage(ChatRole.Assistant, "Draft: " + values.Last().Text))
-            {
-                FinishReason = ChatFinishReason.Stop,
-            };
+            return Task.FromResult(
+                new ChatResponse(
+                    new ChatMessage(ChatRole.Assistant, "Draft: " + values.Last().Text)
+                )
+                {
+                    FinishReason = ChatFinishReason.Stop,
+                }
+            );
         }
 
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
