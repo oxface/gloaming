@@ -131,23 +131,20 @@ public sealed class EstablishmentTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ResolverException_FromAdmissionOrAFault_PropagatesUnchangedAndRunsNoEndpoint(
+    public async Task ResolverException_FromAdmissionOrAFault_PropagatesUnchangedPublishesNoTenantAndRunsNoEndpoint(
         bool admission
     )
     {
         Exception failure = admission
             ? new UnauthorizedAccessException("Consumer admission denied.")
             : new InvalidOperationException("Consumer lookup failed.");
-        bool published = false;
         var observations = new RequestObservations
         {
             Resolve = (context, _) =>
             {
                 if (context.Request.Path == "/scope/acme")
-                {
-                    published = TestApplication.IsPublished(context);
                     throw failure;
-                }
+
                 return ValueTask.FromResult<TenantContext?>(
                     TenantContext.ForTenant(new TenantId("tenant-beta"))
                 );
@@ -159,7 +156,7 @@ public sealed class EstablishmentTests
             client.GetAsync("/scope/acme", TestContext.Current.CancellationToken)
         );
         Assert.Same(failure, thrown);
-        Assert.False(published);
+        Assert.False(observations.FailurePublished);
         Assert.Empty(observations.EndpointCalls);
         Assert.Equal(
             "tenant-beta",

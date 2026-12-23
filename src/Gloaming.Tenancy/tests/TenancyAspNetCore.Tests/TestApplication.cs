@@ -77,15 +77,15 @@ internal static class TestApplication
                     observations.FailurePublished = IsPublished(context);
                     context.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
                 }
-                catch (InvalidOperationException)
-                {
-                    observations.FailurePublished = IsPublished(context);
-                    throw;
-                }
                 catch (OperationCanceledException)
                     when (context.RequestAborted.IsCancellationRequested)
                 {
                     observations.Cancelled.TrySetResult(IsPublished(context));
+                    throw;
+                }
+                catch (Exception)
+                {
+                    observations.FailurePublished = IsPublished(context);
                     throw;
                 }
             }
@@ -202,7 +202,9 @@ internal sealed class RequestObservations
     internal bool FromUser { get; init; }
     internal Func<HttpContext, CancellationToken, ValueTask<TenantContext?>>? Resolve { get; init; }
     internal Action<HttpContext>? BeforeTenant { get; init; }
-    internal bool FailurePublished { get; set; }
+
+    // Null until the host sees a failure, so an unobserved failure cannot pass as unpublished.
+    internal bool? FailurePublished { get; set; }
     internal TaskCompletionSource<bool> Cancelled { get; } =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal TaskCompletionSource BothEntered { get; } =
