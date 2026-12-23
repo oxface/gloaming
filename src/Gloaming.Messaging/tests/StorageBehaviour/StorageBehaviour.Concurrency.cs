@@ -7,7 +7,9 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task APublisherThatOutlivesItsLeaseKeepsItsClaimUntilAReclaim(bool lateFailure)
+    public async Task PublicationOutcome_AfterLeaseExpiryWithNoReclaim_IsStillRecorded(
+        bool lateFailure
+    )
     {
         await using var harness = await HarnessAsync();
         var message = Message();

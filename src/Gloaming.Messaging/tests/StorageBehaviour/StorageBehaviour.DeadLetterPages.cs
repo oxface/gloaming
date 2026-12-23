@@ -185,7 +185,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task OutboxRetry_OtherRevisionOrRoute_IsNotApplied()
+    public async Task OutboxRedrive_OtherRevisionOrRoute_IsNotApplied()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -234,7 +234,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task InboxRetry_OtherReceiptRevisionOrLane_IsNotApplied()
+    public async Task InboxRedrive_OtherReceiptRevisionOrLane_IsNotApplied()
     {
         await using var harness = await HarnessAsync();
         var message = Incoming();

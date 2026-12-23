@@ -50,7 +50,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
 
     [Fact]
-    public async Task TheRequiredContributionEnqueuesOneNoticeAndSuppressesTheTimeoutSignal()
+    public async Task RequiredContribution_OnArrival_EnqueuesOneNoticeAndSuppressesTheTimeoutSignal()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -75,7 +75,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ATimeoutClosesTheSetFromItsDueInstantWithItsOutcomeOnly()
+    public async Task Timeout_FromItsDueInstant_ClosesTheSetWithOnlyTheTimeoutNotice()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -108,7 +108,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AReleasedSignalClosesNothingAndIsNotRecalled(bool completes)
+    public async Task TimeoutSignal_AlreadyReleased_ClosesNothingAndIsNotRecalled(bool completes)
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -137,7 +137,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ARepeatedContributionIsComparedAsJsonAndADifferentOneConflicts()
+    public async Task RepeatedContribution_RespelledOrChanged_IsADuplicateOnlyForEqualContent()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -193,7 +193,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task EveryContributionOperationRollsBackWithTheCallersTransaction()
+    public async Task ContributionWrites_RegisterAddAndTimeout_RollBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -228,7 +228,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task AReusedSetKeyFailsAndKeepsTheFirst()
+    public async Task Registration_ReusedSetKey_FailsAtTheDatabaseAndKeepsTheFirst()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -254,7 +254,9 @@ public abstract partial class SchedulingBehaviour<TStore>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ARetainedNoticeKeepsItsCompleteEnvelope(bool completes)
+    public async Task RetainedNotice_OnCompletionOrTimeout_IsEnqueuedWithItsCompleteEnvelope(
+        bool completes
+    )
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -280,7 +282,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // Contributions and all three notices are bounded where they enter the database. The outbox
     // applies its own budget to a notice, before the closing operation writes anything.
     [Fact]
-    public async Task PayloadsBeyondABudgetAreRefusedBeforeAnyWrite()
+    public async Task ContributionPayload_BeyondABudget_IsRejectedBeforeAnyWrite()
     {
         const int budget = 128;
         await using var harness = await HarnessAsync();
@@ -450,7 +452,7 @@ public abstract partial class SchedulingBehaviour<TStore>
 
     // Timing out reads no contributions, so an unreadable one cannot keep a set open.
     [Fact]
-    public async Task ATimeoutClosesASetWithAnUnreadableContribution()
+    public async Task Timeout_WithAnUnreadableContribution_StillClosesTheSet()
     {
         await using var harness = await HarnessAsync();
         var key = Set();

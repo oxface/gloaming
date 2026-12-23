@@ -12,7 +12,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
         await ServerHarnessAsync();
 
     [Fact]
-    public async Task CompetingReleasersTakeDifferentOccurrencesWithoutWaiting()
+    public async Task Release_BesideAnOpenRelease_TakesOtherOccurrencesWithoutWaiting()
     {
         await using var harness = await ServerHarnessAsync();
         List<Guid> staged = [];
@@ -36,7 +36,9 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ReleaseSkipsAnOccurrenceASuppressionHolds(bool suppressionCommits)
+    public async Task Release_BesideAnOpenSuppression_SkipsItsOccurrenceWithoutWaiting(
+        bool suppressionCommits
+    )
     {
         await using var harness = await ServerHarnessAsync();
         var key = Occurrence();
@@ -59,7 +61,9 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SuppressionWaitsForTheReleaseThatHoldsItsOccurrence(bool releaseCommits)
+    public async Task Suppression_OfAnOccurrenceAnOpenReleaseHolds_WaitsAndFollowsItsOutcome(
+        bool releaseCommits
+    )
     {
         await using var harness = await ServerHarnessAsync();
         var key = Occurrence();
@@ -87,7 +91,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     // The waited-for occurrence is gone when the lock arrives, so the batch takes the next one and
     // reports what is really left.
     [Fact]
-    public async Task ABatchSuppressionWaitsForAReleaseAndCountsOnlyWhatItCancelled()
+    public async Task BatchSuppression_BesideAnOpenRelease_WaitsAndCountsOnlyWhatItCancelled()
     {
         await using var harness = await ServerHarnessAsync();
         var schedule = Guid.NewGuid();
@@ -111,7 +115,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     }
 
     [Fact]
-    public async Task ACancelledWaitLeavesTheOccurrenceToItsHolder()
+    public async Task Suppression_CancelledWhileWaiting_LeavesTheOccurrenceToTheHoldingRelease()
     {
         await using var harness = await ServerHarnessAsync();
         var key = Occurrence();
@@ -134,7 +138,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     }
 
     [Fact]
-    public async Task RacingContributorsAreBothRetainedAndCompleteTheSetOnce()
+    public async Task Contributions_FromRacingContributors_AreBothRetainedAndCompleteTheSetOnce()
     {
         await using var harness = await ServerHarnessAsync();
         var key = Set();
@@ -221,7 +225,9 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ALastContributionAndADueTimeoutHaveOneWinner(bool timeoutFirst)
+    public async Task LastContributionAndDueTimeout_Competing_CloseTheSetWithOneNotice(
+        bool timeoutFirst
+    )
     {
         await using var harness = await ServerHarnessAsync();
         var key = Set();

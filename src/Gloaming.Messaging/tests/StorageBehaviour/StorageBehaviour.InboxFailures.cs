@@ -163,7 +163,10 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(0, InboxProcessingResult.FailureRecorded)]
     [InlineData(3600, InboxProcessingResult.NoWork)]
-    public async Task AnInboxRetryDelayDefersTheDelivery(int seconds, InboxProcessingResult next)
+    public async Task InboxRetryDelay_ZeroOrAnHour_DefersTheNextAttemptOnlyWhenPositive(
+        int seconds,
+        InboxProcessingResult next
+    )
     {
         await using var harness = await HarnessAsync();
         await ReceiveCommittedAsync(harness, Incoming());

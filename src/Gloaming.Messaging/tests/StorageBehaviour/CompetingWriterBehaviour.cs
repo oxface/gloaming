@@ -11,7 +11,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     protected abstract Task<ServerStorageHarness<TStore>> HarnessAsync();
 
     [Fact]
-    public async Task DispatchSkipsAnOpenProducersMessagesWithoutWaitingForIt()
+    public async Task UncommittedMessage_OnDispatch_IsSkippedWithoutWaitingAndPublishedAfterCommit()
     {
         await using var harness = await HarnessAsync();
         var committed = Message();
@@ -51,7 +51,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task ConcurrentIntakesOfOneIdentityQueueItOnce()
+    public async Task Intakes_ConcurrentForOneIdentity_QueueItOnce()
     {
         const int rounds = 8;
         const int intakes = 4;
@@ -98,7 +98,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task ConcurrentProcessingStepsSkipADeliveryAnotherStepHolds()
+    public async Task InboxStep_BesideAStepHoldingADelivery_SkipsItAndTakesTheNext()
     {
         await using var harness = await HarnessAsync();
         var held = Incoming();
@@ -177,7 +177,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     // range up to the next identity, so the held identity's only neighbours are "order", which is
     // stored beside the open step and sorts just before it, and identities that sort after it.
     [Fact]
-    public async Task OpenStep_OtherOperationsBesideIt_CompleteWithoutWaiting()
+    public async Task OtherOperations_BesideAnOpenInboxStep_CompleteWithoutWaiting()
     {
         const string after = "payments";
         await using var harness = await HarnessAsync();
@@ -333,7 +333,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task FinishingThatWaitsOutTheLeaseIsFencedOnlyByASuccessorsClaim(
+    public async Task PublicationOutcome_WaitingOnAnotherTransaction_IsFencedOnlyByASuccessorsClaim(
         bool publicationFails,
         bool successorClaims
     )

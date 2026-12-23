@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 public abstract partial class SchedulingBehaviour<TStore>
 {
     [Fact]
-    public async Task AReleasedEnvelopeReachesThePublisherUnchangedAndOnce()
+    public async Task DueIntent_OnRelease_ReachesThePublisherUnchangedAndOnce()
     {
         await using var harness = await HarnessAsync();
         var message = Complete();
@@ -24,7 +24,7 @@ public abstract partial class SchedulingBehaviour<TStore>
 
     // Instants are compared and stored at whole microseconds.
     [Fact]
-    public async Task ReleaseTakesWhatIsDueAtTheCutoffInDueOrderUpToTheMaximum()
+    public async Task Release_AtACutoff_TakesDueOccurrencesInDueOrderUpToTheMaximum()
     {
         await using var harness = await HarnessAsync();
         List<Guid> staged = [];
@@ -64,7 +64,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ScopesAreOrdinalAndDoNotShareReleaseOrSuppression()
+    public async Task Scopes_DifferingOnlyInCase_DoNotShareReleaseOrSuppression()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();
@@ -89,7 +89,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task SuppressionReportsWhatItFoundAndACancelledOccurrenceIsNeverReleased()
+    public async Task Suppression_OfEachOccurrenceState_ReportsItAndKeepsCancelledOnesUnreleased()
     {
         await using var harness = await HarnessAsync();
         var cancelled = Occurrence();
@@ -111,7 +111,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ABatchSuppressionCancelsTheEarliestPendingOccurrencesOfOneSchedule()
+    public async Task BatchSuppression_OfOneSchedule_CancelsItsEarliestPendingOccurrences()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();
@@ -240,7 +240,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // Each operation writes at once, so nothing but the caller's transaction decides whether it
     // lasts.
     [Fact]
-    public async Task EveryOperationRollsBackWithTheCallersTransaction()
+    public async Task DueIntentWrites_StagingReleaseAndSuppression_RollBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
         var schedule = Guid.NewGuid();
@@ -276,7 +276,9 @@ public abstract partial class SchedulingBehaviour<TStore>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AReusedOccurrenceOrDeliveryIdentityFailsAndKeepsTheFirst(bool reuseKey)
+    public async Task Staging_ReusedOccurrenceOrDeliveryIdentity_FailsAtTheDatabaseAndKeepsTheFirst(
+        bool reuseKey
+    )
     {
         await using var harness = await HarnessAsync();
         var key = Occurrence();
@@ -303,7 +305,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // A producer that enqueued an occurrence's delivery identity itself blocks the scope's release;
     // suppressing that occurrence by key lets the rest go.
     [Fact]
-    public async Task ADeliveryIdentityTheOutboxHoldsFailsReleaseUntilItsOccurrenceIsSuppressed()
+    public async Task Release_WithADeliveryIdentityTheOutboxHolds_FailsUntilThatOccurrenceIsSuppressed()
     {
         await using var harness = await HarnessAsync();
         var key = Occurrence();
@@ -333,7 +335,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // Release copies the stored columns without rebuilding the envelope, so a row that current
     // admission rejects reaches the outbox, where the dispatcher dead-letters it.
     [Fact]
-    public async Task AnUnreadableOccurrenceIsReleasedAndDeadLetteredWithoutHoldingUpItsScope()
+    public async Task UnreadableOccurrence_AfterRelease_IsDeadLetteredWithoutBlockingLaterWork()
     {
         await using var harness = await HarnessAsync();
         var unreadable = await StageAsync(harness, Occurrence(), Due);
@@ -387,7 +389,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ArgumentsOutsideTheContractAreRefusedBeforeAnyStatement()
+    public async Task DueIntentArgument_OutsideTheContract_IsRejectedAndChangesNothing()
     {
         await using var harness = await HarnessAsync();
         var key = Occurrence();
