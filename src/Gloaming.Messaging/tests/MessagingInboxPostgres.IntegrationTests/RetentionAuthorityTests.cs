@@ -48,7 +48,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task RetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
+    public async Task InboxRetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
     {
         string connection = await DatabaseAsync(postgres);
         await using var intake = Provider(connection);
