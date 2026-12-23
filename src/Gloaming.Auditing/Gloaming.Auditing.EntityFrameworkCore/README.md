@@ -131,7 +131,7 @@ services.AddScoped<IAudit<SalesDbContext>>(provider =>
 
 The budget bounds the text written, not what a later read materializes: on PostgreSQL, JSONB
 renders a space after every `,` and `:`, up to about one and a half times the text, and numbers
-written with an exponent in full, up to 32 characters longer each. Admission doesn't decide which
+written with an exponent in full, up to 320 characters longer each. Admission doesn't decide which
 fields are safe to keep, so classify and minimize details.
 
 ## Subject timeline index

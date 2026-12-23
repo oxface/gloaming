@@ -165,7 +165,7 @@ after SaveChanges. Discard the context and aggregate after rollback or faults.
 
 Each event payload supports at most 64 nested JSON containers, only numbers and strings
 PostgreSQL JSONB can store, no object that repeats a property name, which JSONB would
-collapse to its last value, and no number whose positional form is more than 32 characters
+collapse to its last value, and no number whose positional form is more than 320 characters
 longer than written: the same rule as
 [message payloads](../../Gloaming.Messaging/Gloaming.Messaging/README.md#payload-admission),
 applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule). Its JSON text can

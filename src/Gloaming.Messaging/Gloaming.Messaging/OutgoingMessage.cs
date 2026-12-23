@@ -18,7 +18,7 @@ public sealed class OutgoingMessage
     /// <param name="routeKey">Logical routing key interpreted by the consumer's publisher.</param>
     /// <param name="messageName">Stable wire-contract alias, independent of CLR type names and routing.</param>
     /// <param name="schemaVersion">Positive version of the named wire contract.</param>
-    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, only values jsonb can store, no property name repeated within an object and no number whose positional form is more than 32 characters longer than written. Its size is checked by the store that writes it; serialization policy belongs to the consumer.</param>
+    /// <param name="payload">Already serialized, non-null JSON admitted by <see cref="JsonAdmission"/>: at most 64 nested containers, only values jsonb can store, no property name repeated within an object and no number whose positional form is more than 320 characters longer than written. Its size is checked by the store that writes it; serialization policy belongs to the consumer.</param>
     /// <param name="tenantKey">Optional opaque tenant metadata. This neither admits a tenant nor grants authority.</param>
     /// <param name="correlationId">Optional conversation identity; does not deduplicate delivery.</param>
     /// <param name="causationId">Optional identity of the immediate cause of this message.</param>

@@ -102,7 +102,7 @@ pending is never released, so nothing then prompts the timeout.
 - Contributions and all three messages are bounded by the store's `maximumPayloadBytes` (1 MiB by
   default) where they enter the database. The outbox applies its own budget when a notice is
   enqueued, before the closing operation writes anything, and fails the call with `JsonException`.
-  PostgreSQL renders numbers written with an exponent in positional form, up to 32 characters
+  PostgreSQL renders numbers written with an exponent in positional form, up to 320 characters
   longer each, so give the outbox a budget that allows for them
   ([size budget](../../Gloaming.Json/README.md#size-budget)).
 - When a call throws, roll the transaction back. After a failed database statement, retry on a new

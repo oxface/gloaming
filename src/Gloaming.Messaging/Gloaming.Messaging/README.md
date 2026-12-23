@@ -252,7 +252,7 @@ processor, before the handler does, remove that whitespace with
 [`JsonbRendering.Compact`](../../Gloaming.Json/README.md#jsonb-rendering). A payload without
 exponent numbers is therefore handed on no longer than its store measured it, and a receiving
 inbox with the same budget accepts it. Each number written with an exponent, however, arrives up
-to 32 characters longer ([number expansion](../../Gloaming.Json/README.md#admission-rule)), so a
+to 320 characters longer ([number expansion](../../Gloaming.Json/README.md#admission-rule)), so a
 receiver with the same budget can refuse such a payload after the producer committed. Give a
 receiving inbox fed by a PostgreSQL outbox a budget that allows for that expansion, or lower the
 producer's budget, and keep the transport's own record limit above both.

@@ -48,19 +48,14 @@ and `0e1073741823` is rejected.
 JSONB also renders each number in that positional form on every read, so a few bytes of
 exponent become many digits: `1e131000`, 8 bytes, renders as 131,001 characters. A store
 measures the text as written ([size budget](#size-budget)), so admission also bounds the
-expansion: a number's positional form may be at most 32 characters longer than its JSON text.
-`1e35` (36 characters) and `1e-35` (37) are admitted; `1e36`, `1e-36` and `1e131000` are
-rejected with `The receipt payload contains a number whose positional form, as PostgreSQL
-renders it, is more than 32 characters longer than its JSON text.` The constant is fixed.
-`System.Text.Json` writes integers, `decimal` values and every `double` of magnitude from 1e-4
-up to, not including, 1e17 positionally, so they never expand. The bound also admits every
-`double` and `float` of magnitude from 1e-35 up to, not including, 1e37, written with an
-exponent. Beyond that range it rejects those whose exponent form is short enough to expand
-more, such as `1e37`, `double.MaxValue` (286 characters longer) and `double.Epsilon` (320
-longer); a consumer that needs them writes them as strings. A bound of 320 would admit every
-`double`, but would let an array of short exponents (`[1e324,…]`) render about 55 times its
-size; at 32, a value of more than a few bytes renders at most about 7.6 times its size
-(`[1e35,…]`), and a lone `1e35` 9 times.
+expansion: a number's positional form may be at most 320 characters longer than its JSON text.
+This read-amplification limit is policy, not a storage rule: databases store longer numbers. 320
+is the smallest limit that admits every finite `double` as `System.Text.Json` writes it;
+`double.Epsilon` (`5E-324`) reaches it. `1e325`, `1E-16383` and `1e131000` are rejected with
+`The receipt payload contains a number beyond the read-amplification limit: its positional form
+is more than 320 characters longer than its JSON text.` In the worst case, an array of short
+exponents (`[1e324,…]`), a value renders about 55 times its size, so 1 MiB of text can read back
+as about 55 MiB. The constant is fixed.
 
 JSONB strings are PostgreSQL text, which cannot hold NUL, and
 JSONB accepts an escaped surrogate only as a high-low pair. Admission therefore rejects `\u0000`
@@ -99,10 +94,10 @@ Readers of stored rows don't measure size, so lowering a budget doesn't make ret
 unreadable.
 
 PostgreSQL reads return the text JSONB renders, not the text that was measured. That rendering
-adds a space after each separator and writes every number in positional form, at most 32
+adds a space after each separator and writes every number in positional form, at most 320
 characters longer than written ([admission rule](#admission-rule)), so a value within the
-budget renders at most about 7.6 times as long, as a large array of `1e35` does. A store budget
-above about 134 MiB can
+budget renders at most about 55 times as long, as a large array of `1e324` does. A store budget
+above about 18 MiB can
 therefore admit a value whose rendering passes PostgreSQL's 1 GB text limit, which fails every
 read of the row. The Gloaming PostgreSQL stores that hand a retained value on (outbox dispatch,
 inbox processing and contribution notices) remove the whitespace the
@@ -118,7 +113,7 @@ stored value inside the database and measures nothing.
 such as the spaces PostgreSQL renders after every `,` and `:` of a JSONB value. Strings, escapes
 included, and numbers are copied unchanged, and the text is not validated; the caller parses the
 result. JSONB renders a string no longer than it was written, so a compacted value is no longer
-than its admitted text except for numbers written with an exponent, each at most 32 characters
+than its admitted text except for numbers written with an exponent, each at most 320 characters
 longer. A consumer that reads a JSONB column as text and passes the value
 to another store or transport can apply it the same way:
 
