@@ -21,20 +21,18 @@ Scalar Version advances once per accepted turn and arbitrates native competing w
 
 The runner allocates request IDs, matches replies, restores detached candidate state, executes
 the selected method, tracks the process and inserts the returned outgoing request at once
-through the module's `IOutbox` on the same transaction. Mandatory native
-save validation binds the tracked process proposals to their originating transaction. Direct callers
+through the module's `IOutbox` on the same transaction. Direct callers
 own save/commit; in inbox processing the EF inbox handler saves and the processing step's caller
 commits with completion. Existing outbox
 workers deliver requests. No workflow worker or transport dependency is introduced.
 
-Save validation verifies any unchanged process proposal against native stored values
-in that same transaction. Matching tracked values alone cannot distinguish completed writes
-from premature acceptance or savepoint rollback. JSON comparison remains semantic. Repeated
-saves require native SELECT access to all mapped
-process columns. Native key lookup ignores EF filters while database permissions/RLS
-remain effective. The save coordinator runs the validation: sync saves read synchronously and
-async saves await the native reads with cancellation. No new public lifecycle hook, schema or execution protocol
-is introduced.
+There is no save guard. Competing turns are decided by EF's concurrency tokens. The request is
+written at once and the process row at the caller's save, so the caller saves in the transaction of
+the turn and discards the context after a rollback. A guard for that rule would protect only
+against the consumer's own code, which the
+[library test](../conventions/library-design.md#library-test) excludes. The runner refuses a process
+that its context already tracks, because an EF retry on the same context would otherwise continue
+from a turn that was never committed.
 
 ## Consequences
 

@@ -566,7 +566,7 @@ opened a closed connection themselves, so the open-connection rule rests on the 
   [design guide](../design.md#operation-and-transaction-ownership) and [0010](0010-durable-inbox.md)
   state. Outbox, inbox, due-intent, contribution and recurrence rows, command receipts and the
   outgoing rows of workflows are not staged participants of
-  [0047](0047-shared-staged-participation.md); Workflows and audit stay in staged participation.
+  [0047](0047-shared-staged-participation.md); only audit is.
 - An EF consumer awaits `EnqueueAsync` on its context's transaction, registers the Hosting
   connection source, names the table identity in the database package's registration, and
   expects `FailureRecorded`, not an exception, for an accounted publication failure; that
