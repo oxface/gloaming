@@ -75,13 +75,13 @@ registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it 
   It takes an open `DbConnection` with no transaction on it, never opens, closes or disposes it,
   and begins its transactions on it with ADO.NET.
 - **The inbox processing step runs in the caller's transaction.** It locks one delivery, sets a
-  savepoint, calls the handler, then either marks it processed or rolls back to the savepoint
-  and records the failure, and returns `Processed`, `FailureRecorded` or `NoWork`. A storage
-  package that began the transaction with ADO.NET would force an EF handler to adopt it with
-  `UseTransaction`. On a `UseRls` context whose model selects RLS tables, adoption accepts only
-  an open transaction that a selected context in the operation scope began through EF and
-  initialized for its setting and tenant; a transaction begun with ADO.NET has no such owner, so
-  the RLS interceptor refuses it.
+  savepoint, calls the handler, then either marks it processed and releases the savepoint or
+  rolls back to the savepoint and records the failure, and returns `Processed`,
+  `FailureRecorded` or `NoWork`. A storage package that began the transaction with ADO.NET would
+  force an EF handler to adopt it with `UseTransaction`. On a `UseRls` context whose model
+  selects RLS tables, adoption accepts only an open transaction that a selected context in the
+  operation scope began through EF and initialized for its setting and tenant; a transaction
+  begun with ADO.NET has no such owner, so the RLS interceptor refuses it.
   With the caller's transaction, an EF handler uses its context as it is. The handler receives
   the message and the transaction (`InboxDelivery`): a Dapper handler writes on the
   transaction; an EF handler uses the context that began it.
@@ -327,6 +327,10 @@ outside the consumer's control:
 - the driver's refusal of an ended transaction. After commit, Npgsql keeps
   `DbTransaction.Connection` and refuses the command ("Transaction is already completed");
   SqlClient and Microsoft.Data.Sqlite clear it, which the storage package's null check rejects.
+  Npgsql refuses only until another transaction begins on the connection, and Microsoft.Data.Sqlite
+  does not learn of a `COMMIT` sent as SQL text. The inbox processing step therefore also releases
+  its savepoint after the completion, which fails when the handler's end of the transaction took
+  the savepoint with it.
 
 For EF consumers the save coordinator has no `outbox` or `inbox` capability and no command
 receipt participation; it serves the capabilities that stage tracked rows
