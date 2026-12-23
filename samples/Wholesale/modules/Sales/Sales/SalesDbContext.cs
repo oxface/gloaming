@@ -1,7 +1,6 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
@@ -16,10 +15,9 @@ public sealed class SalesDbContext(
     ITenantContextAccessor tenancy
 ) : DbContext(options)
 {
-    public static StorageTable Workflows { get; } = new("sales", "workflow_instances");
-
-    // The inbox and outbox are not in the EF model: the module's migration creates them from the
+    // The workflow, inbox and outbox tables are not in the EF model: the module's migration creates them from the
     // storage DDL.
+    public static StorageTable Workflows { get; } = new("sales", "workflow_instances");
     public static StorageTable Inbox { get; } = new("sales", "inbox_messages");
     public static StorageTable Outbox { get; } = new("sales", "outbox_messages");
 
@@ -51,7 +49,6 @@ public sealed class SalesDbContext(
         DraftOrderGrantRow.Configure(modelBuilder, () => RequiredOrganizationKey);
         OrderAllowanceRow.Configure(modelBuilder, () => RequiredOrganizationKey);
         SalesCommandReceiptRow.Configure(modelBuilder, () => RequiredOrganizationKey);
-        modelBuilder.ConfigureWorkflows("sales", "workflow_instances", "jsonb");
         var audit = modelBuilder.ConfigureAudit("sales", "audit_entries");
         audit.Property(row => row.Details).HasColumnType("jsonb");
         audit.HasTenantOwnership(row => row.TenantKey!, () => RequiredOrganizationKey);

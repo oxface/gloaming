@@ -98,6 +98,29 @@ public partial class InitialSales : Migration
             """
         );
 
+        // Gloaming.Messaging.Postgres: PostgresMessagingSchema.CreateWorkflowTableSql(SalesDbContext.Workflows).
+        migrationBuilder.Sql(
+            """
+            CREATE TABLE "sales"."workflow_instances" (
+                workflow_type character varying(256) COLLATE "C" NOT NULL,
+                id uuid NOT NULL,
+                tenant_key character varying(256) COLLATE "C",
+                definition_version integer NOT NULL,
+                version bigint NOT NULL,
+                status integer NOT NULL,
+                continuation_name text,
+                pending_command_id uuid,
+                initial_input jsonb NOT NULL,
+                state jsonb NOT NULL,
+                operations jsonb NOT NULL,
+                PRIMARY KEY (workflow_type, id),
+                CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+                CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),
+                CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
+            );
+            """
+        );
+
         // Every sales message belongs to an Organization.
         migrationBuilder.Sql(
             """
@@ -202,49 +225,6 @@ public partial class InitialSales : Migration
                     x.id,
                 });
                 table.CheckConstraint("positive_version", "version >= 1");
-            }
-        );
-
-        migrationBuilder.CreateTable(
-            name: "workflow_instances",
-            schema: "sales",
-            columns: table => new
-            {
-                workflow_type = table.Column<string>(
-                    type: "character varying(256)",
-                    maxLength: 256,
-                    nullable: false
-                ),
-                id = table.Column<Guid>(type: "uuid", nullable: false),
-                tenant_key = table.Column<string>(
-                    type: "character varying(256)",
-                    maxLength: 256,
-                    nullable: true
-                ),
-                definition_version = table.Column<int>(type: "integer", nullable: false),
-                version = table.Column<long>(type: "bigint", nullable: false),
-                status = table.Column<int>(type: "integer", nullable: false),
-                continuation_name = table.Column<string>(
-                    type: "character varying(256)",
-                    maxLength: 256,
-                    nullable: true
-                ),
-                pending_command_id = table.Column<Guid>(type: "uuid", nullable: true),
-                initial_input = table.Column<string>(type: "jsonb", nullable: false),
-                state = table.Column<string>(type: "jsonb", nullable: false),
-                operations = table.Column<string>(type: "jsonb", nullable: false),
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_workflow_instances", x => new { x.workflow_type, x.id });
-                table.CheckConstraint(
-                    "ck_workflow_instances_continuation",
-                    "(status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)"
-                );
-                table.CheckConstraint(
-                    "ck_workflow_instances_pending_command",
-                    "(status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)"
-                );
             }
         );
 
@@ -499,6 +479,7 @@ public partial class InitialSales : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.Sql("""DROP TABLE "sales"."workflow_instances";""");
         migrationBuilder.Sql("""DROP TABLE "sales"."outbox_messages";""");
         migrationBuilder.Sql("""DROP TABLE "sales"."inbox_messages";""");
 
@@ -513,8 +494,6 @@ public partial class InitialSales : Migration
         migrationBuilder.DropTable(name: "draft_order_grants", schema: "sales");
 
         migrationBuilder.DropTable(name: "draft_order_lines", schema: "sales");
-
-        migrationBuilder.DropTable(name: "workflow_instances", schema: "sales");
 
         migrationBuilder.DropTable(name: "draft_orders", schema: "sales");
 

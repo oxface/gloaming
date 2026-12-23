@@ -55,8 +55,8 @@ The stock positions show the event-sourcing libraries:
   enqueues the outcome, including a business refusal, in the same transaction. See the
   [inbox contract](../../../src/Gloaming.Messaging/docs/inbox.md).
 
-Sales and Inventory expose their inbox and outbox identities as `StorageTable` properties on
-`SalesDbContext` and `InventoryDbContext`. Their module migrations create the tables from the
+Sales and Inventory expose the identities of their inbox, outbox and, in Sales, workflow tables as
+`StorageTable` properties on `SalesDbContext` and `InventoryDbContext`. Their module migrations create the tables from the
 [PostgreSQL storage DDL](../../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tables),
 not from EF entity mappings.
 
