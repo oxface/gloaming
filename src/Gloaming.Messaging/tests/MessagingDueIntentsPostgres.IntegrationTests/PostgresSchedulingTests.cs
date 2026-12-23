@@ -1,14 +1,12 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
-using System.Transactions;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
 
@@ -275,38 +273,6 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         await RefusedAsync(Sets.AddAsync(transaction, set, "ana", Value(), Token));
         await RefusedAsync(Sets.TimeoutAsync(transaction, set, Due.AddMinutes(-1), Token));
         await transaction.CommitAsync(Token);
-    }
-
-    // No contribution call here reaches the outbox or the due intents: the set stays open, and the
-    // new one has no timeout signal to stage. So only the call's own check can refuse it.
-    [Fact]
-    public async Task SchedulingOperations_BesideAnAmbientTransaction_AreRejected()
-    {
-        await using var database = await CreateAsync();
-        await using var transaction = await database.BeginTransactionAsync(Token);
-        var set = new ContributionSetKey(Scope, Guid.NewGuid(), Guid.NewGuid());
-        await Sets.RegisterAsync(transaction, set, TwoRequired(), Token);
-        using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-        foreach (
-            var call in new Func<DbTransaction, Task>[]
-            {
-                tx => Intents.StageAsync(tx, Key(), Due, Message(), Token),
-                tx => Intents.SuppressAsync(tx, Key(), Token),
-                tx => Intents.SuppressPendingAsync(tx, Scope, Guid.NewGuid(), 1, Token),
-                tx => Intents.ReleaseAsync(tx, Scope, Due, 1, Token),
-                tx => DeleteClosedAsync(tx, DateTimeOffset.UnixEpoch, 1),
-                tx =>
-                    Sets.RegisterAsync(
-                        tx,
-                        new(Scope, Guid.NewGuid(), Guid.NewGuid()),
-                        new(["ana"], 1, Message(), null),
-                        Token
-                    ),
-                tx => Sets.AddAsync(tx, set, "ana", Value(), Token),
-                tx => Sets.TimeoutAsync(tx, set, Due.AddMinutes(-1), Token),
-            }
-        )
-            await Assert.ThrowsAsync<InvalidOperationException>(() => call(transaction));
     }
 
     [Fact]

@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // The due-intent and contribution-set behaviours every storage path keeps. A suite derives this
-// class once and supplies the harness. Every fact holds on every database; what needs two
-// concurrent writers is in CompetingSchedulingBehaviour.
+// class once and supplies the harness. Every fact holds on every database; what needs row locks is in
+// CompetingSchedulingBehaviour.
 public abstract partial class SchedulingBehaviour<TStore>
 {
     protected const string Scope = "billing";
