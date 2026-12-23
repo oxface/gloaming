@@ -30,7 +30,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
         var order = await PauseAsync(proof);
         await LocalWorkflowProof.SqlAsync(
             proof.Sales,
-            "UPDATE sales.workflow_instances SET \"State\" = jsonb_set(\"State\", '{status}', '"
+            "UPDATE sales.workflow_instances SET state = jsonb_set(state, '{status}', '"
                 + status
                 + "'::jsonb)",
             Token

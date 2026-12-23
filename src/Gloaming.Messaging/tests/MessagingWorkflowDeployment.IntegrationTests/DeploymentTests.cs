@@ -174,9 +174,9 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     )
     {
         private JsonElement Row => JsonSerializer.Deserialize<JsonElement>(Process);
-        internal long Version => Row.GetProperty(nameof(Version)).GetInt64();
-        internal string InitialInput => Row.GetProperty(nameof(InitialInput)).GetRawText();
-        internal JsonElement State => Row.GetProperty(nameof(State));
+        internal long Version => Row.GetProperty("version").GetInt64();
+        internal string InitialInput => Row.GetProperty("initial_input").GetRawText();
+        internal JsonElement State => Row.GetProperty("state");
     }
 
     private static async Task<Observation> Capture(string connectionString, CancellationToken token)

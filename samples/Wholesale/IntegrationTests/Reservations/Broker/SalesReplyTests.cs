@@ -247,7 +247,7 @@ public sealed partial class SalesReplyTests(PostgreSqlFixture postgres, RabbitMq
             Assert.Equal(
                 0,
                 await database.Database.ExecuteSqlRawAsync(
-                    "UPDATE sales.workflow_instances SET \"Version\" = 999 WHERE \"Id\" = {0}",
+                    "UPDATE sales.workflow_instances SET version = 999 WHERE id = {0}",
                     [beta.OrderId],
                     token
                 )

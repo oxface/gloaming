@@ -98,36 +98,65 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<string>("WorkflowType")
                     .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("workflow_type");
 
-                b.Property<Guid>("Id").HasColumnType("uuid");
+                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
 
                 b.Property<string>("ContinuationName")
                     .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("continuation_name");
 
-                b.Property<int>("DefinitionVersion").HasColumnType("integer");
+                b.Property<int>("DefinitionVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("definition_version");
 
-                b.Property<string>("InitialInput").IsRequired().HasColumnType("jsonb");
+                b.Property<string>("InitialInput")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("initial_input");
 
-                b.Property<string>("Operations").IsRequired().HasColumnType("jsonb");
+                b.Property<string>("Operations")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("operations");
 
-                b.Property<Guid?>("PendingCommandId").HasColumnType("uuid");
+                b.Property<Guid?>("PendingCommandId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("pending_command_id");
 
-                b.Property<string>("State").IsRequired().HasColumnType("jsonb");
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("state");
 
-                b.Property<int>("Status").HasColumnType("integer");
+                b.Property<int>("Status").HasColumnType("integer").HasColumnName("status");
 
                 b.Property<string>("TenantKey")
                     .IsConcurrencyToken()
                     .HasMaxLength(256)
-                    .HasColumnType("character varying(256)");
+                    .HasColumnType("character varying(256)")
+                    .HasColumnName("tenant_key");
 
-                b.Property<long>("Version").IsConcurrencyToken().HasColumnType("bigint");
+                b.Property<long>("Version")
+                    .IsConcurrencyToken()
+                    .HasColumnType("bigint")
+                    .HasColumnName("version");
 
                 b.HasKey("WorkflowType", "Id");
 
-                b.ToTable("workflow_instances", "sales");
+                b.ToTable("workflow_instances", "sales", t =>
+                {
+                    t.HasCheckConstraint(
+                        "ck_workflow_instances_continuation",
+                        "(status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)"
+                    );
+                    t.HasCheckConstraint(
+                        "ck_workflow_instances_pending_command",
+                        "(status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)"
+                    );
+                });
             }
         );
 

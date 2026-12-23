@@ -1,9 +1,9 @@
 # Gloaming.Messaging.Workflows.EntityFrameworkCore
 
 One optional package for explicit durable-continuation definitions, typed return instructions,
-detached snapshots and native EF execution. It supplies a module-owned workflow table, scalar
-optimistic concurrency. Dependencies are Messaging, the EF messaging adapter and EF Relational.
-There is no save guard and no Npgsql, transport or Hosting dependency.
+detached snapshots and native EF execution. It supplies a module-owned workflow table with scalar
+optimistic concurrency. Dependencies are Messaging and EF Relational. There is no save guard and no
+Npgsql, transport or Hosting dependency.
 
 Import `Gloaming.Messaging.Workflows` for definition/turn/snapshot types and
 `Gloaming.Messaging.Workflows.EntityFrameworkCore` for native EF setup and execution. This
@@ -19,10 +19,12 @@ branching, state, compensation, payload meaning and authorization remain consume
 Definitions and serializer options are frozen. The runner executes only the saved method;
 there is no replay/graph engine, human-assignment model, scheduler or workflow worker.
 
-Register the built definition with `AddWorkflow<TDbContext,TStart,TState>(definition)`; every
+Register the built definition with `AddWorkflow<TContext,TStart,TState>(definition)`; every
 scope's runner shares it, so its methods may run concurrently and must not capture scoped services.
-Configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context. The runner is
-proven on PostgreSQL, SQL Server and SQLite; see [Databases](#databases).
+Configure `ConfigureWorkflows(schema, table, jsonColumnType)` in the owning context. The table has
+snake_case columns, such as `workflow_type` and `pending_command_id`, and two check constraints
+that keep the pending command and the continuation consistent with the status. The runner is proven
+on PostgreSQL, SQL Server and SQLite; see [Databases](#databases).
 
 Run each turn in a fresh context: the runner refuses a process that its context already tracks.
 Save that context in the transaction of the turn, with no savepoint and no change to the tracked
@@ -31,7 +33,7 @@ reports a breach: the request and its process change can then commit apart, and 
 `Entry(row)` is stored as it is.
 
 The runner executes only the saved method, retains requested identities/outcomes and enqueues a
-returned request through the context's registered `IOutbox<TDbContext>`, inserting it at once on
+returned request through the context's registered `IOutbox<TContext>`, inserting it at once on
 the context's current transaction before the caller's save. Direct callers own native
 transaction, save and commit; in inbox processing an `EfInboxHandler` saves and the step's
 caller commits. Use fresh scopes.

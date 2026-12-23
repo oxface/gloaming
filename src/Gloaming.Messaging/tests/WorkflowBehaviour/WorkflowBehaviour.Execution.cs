@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
@@ -269,5 +270,27 @@ public abstract partial class WorkflowBehaviour
 
         await using var observer = Context(connection);
         Assert.Equal(0, await observer.Set<WorkflowInstanceRecord>().CountAsync(Token));
+    }
+
+    // A waiting process (status 1) has a pending command and a continuation; no change below keeps
+    // the row consistent. The check constraints' text must hold on every database.
+    [Theory]
+    [InlineData("status = 2")]
+    [InlineData("status = 3")]
+    [InlineData("status = 9, pending_command_id = NULL")]
+    [InlineData("pending_command_id = NULL")]
+    [InlineData("continuation_name = NULL")]
+    public async Task ProcessRow_WithAContradictoryLifecycle_IsRefusedByTheTable(string change)
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        string update = $"UPDATE {Provider.Table("operations", "processes")} SET {change}";
+        await using (var db = Context(connection))
+            await Assert.ThrowsAnyAsync<DbException>(() =>
+                db.Database.ExecuteSqlRawAsync(update, Token)
+            );
+
+        await AssertStored(connection, methods, first.Key, first, 1);
     }
 }

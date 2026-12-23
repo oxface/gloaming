@@ -7,13 +7,13 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
 /// <summary>Executes explicit continuations and tracks state/request changes in the owning native EF transaction.</summary>
-public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, TState>
-    where TDbContext : DbContext
+public sealed class EfWorkflow<TContext, TStart, TState> : IWorkflow<TStart, TState>
+    where TContext : DbContext
     where TStart : class
     where TState : class
 {
-    private readonly TDbContext database;
-    private readonly IOutbox<TDbContext> outbox;
+    private readonly TContext database;
+    private readonly IOutbox<TContext> outbox;
     private readonly WorkflowDefinition<TStart, TState> definition;
 
     /// <summary>
@@ -21,8 +21,8 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
     /// here; the context maps the workflow table with <c>ConfigureWorkflows</c>.
     /// </summary>
     public EfWorkflow(
-        TDbContext database,
-        IOutbox<TDbContext> outbox,
+        TContext database,
+        IOutbox<TContext> outbox,
         WorkflowDefinition<TStart, TState> definition
     )
     {
@@ -239,8 +239,6 @@ public sealed class EfWorkflow<TDbContext, TStart, TState> : IWorkflow<TStart, T
         var state = JsonSerializer.SerializeToElement(turn.State, definition.Json);
         var detachedState = Restore(state);
         var ledger = JsonSerializer.SerializeToElement(operations, WorkflowLedger.Json);
-        if (row.Version == long.MaxValue)
-            throw new InvalidDataException("Workflow version is exhausted.");
 
         // The request is inserted at once on the context's transaction; the caller's save then
         // writes the process row, and the caller commits both.
