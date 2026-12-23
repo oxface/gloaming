@@ -3,7 +3,7 @@
 PostgreSQL storage for the [Messaging roles](../Gloaming.Messaging/README.md#role-contracts)
 over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, locked processing steps, dead letters, retention, backlog diagnostics, due intents,
-contribution sets, [workflows](#workflows) and the tables' DDL. The package references
+contribution sets, recurrence, [workflows](#workflows) and the tables' DDL. The package references
 `Gloaming.Messaging` and Npgsql, and no EF, transport, hosting or business contract. Plain Npgsql, Dapper and EF callers use the same types.
 
 ```bash
@@ -15,7 +15,7 @@ The shared contracts are in the guides: [outbox](../docs/outbox.md),
 [inbox recovery](../docs/inbox-recovery.md), retention ([outbox](../docs/outbox-retention.md),
 [inbox](../docs/inbox-retention.md), [due intents](../docs/due-intents.md#retention)), [backlog](../docs/outbox-observability.md),
 [due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md),
-[workflows](../docs/workflows.md) and
+[recurrence](../Gloaming.Messaging.Recurrence/README.md), [workflows](../docs/workflows.md) and
 [observability](../docs/observability.md). This page covers PostgreSQL setup and what is
 specific to PostgreSQL. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
@@ -49,7 +49,9 @@ DDL of the optional [due-intent](../docs/due-intents.md) and
 index over pending occurrences in release order, another over released and cancelled ones for
 retention, and a unique message ID. Contributions reference
 their set. All four tables of a module belong in one database, because the operations write them in
-one transaction. `CreateWorkflowTableSql(table)` returns the DDL of the [workflow](#workflows) table.
+one transaction. `CreateRecurringIntentTableSql(table)` returns the DDL of the
+[recurrence](../Gloaming.Messaging.Recurrence/README.md) generation table, which belongs beside the
+due-intent table, and `CreateWorkflowTableSql(table)` returns the DDL of the [workflow](#workflows) table.
 
 The schema must exist before the table statements run. In an EF migration, call
 `migrationBuilder.EnsureSchema("billing")` first, then pass the generated table DDL as a string
@@ -93,6 +95,8 @@ name the same quoted identifiers.
 | `PostgresDueIntents.StageAsync`, `PostgresContributionSets.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
 | `PostgresDueIntents.SuppressAsync`, `SuppressPendingAsync`, `ReleaseAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresContributionSets.AddAsync`, `TimeoutAsync` | The caller's transaction | ReadCommitted | The caller |
+| `PostgresRecurringIntents.RegisterAsync` | The caller's transaction | Any isolation level | The caller |
+| `PostgresRecurringIntents.PlanAsync`, `StopAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `PostgresWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
@@ -259,6 +263,7 @@ runs the same behaviour suite through a context.
 | `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maximumPayloadBytes, maximumExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
+| `AddPostgresRecurrence<TStore>(table)` | `PostgresRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 The registrations resolve their dependencies as the

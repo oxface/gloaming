@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Fixtures/Recurrence/Recurrence.Proof.csproj" />
-    <ProjectReference Include="../../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Recurrence/Gloaming.Messaging.Recurrence.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />

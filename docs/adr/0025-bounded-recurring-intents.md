@@ -13,9 +13,10 @@ relevance stay with the consuming application.
 
 ## Decision
 
-`Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` is one optional package over Cronos and
-the module's `IDueIntents<TStore>`. It runs on PostgreSQL, with and without EF. SQLite follows
-before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). It retains
+Recurrence is an optional operation over the module's `IDueIntents<TStore>`. Its rules and the
+calendar contract are in `Gloaming.Messaging`, its storage is in the database packages, and only
+`Gloaming.Messaging.Recurrence` references Cronos. It runs on PostgreSQL, with and without EF. SQLite
+follows before 0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)). It retains
 immutable generations and versioned progress, and locks one complete generation in the caller's
 ReadCommitted transaction. Consumers explicitly register, plan and stop, then commit; no scheduler
 runtime or implicit clock is introduced.
@@ -63,5 +64,5 @@ behavior equivalent. Retain definitions and progress for the module lifetime; re
 and progress protection. Before 1.0 a release may change the stored format without reading earlier
 rows ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)). No FIFO, business holiday engine,
 human workflow policy or external exactly-once guarantee is selected. The
-[owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
+[owning contract](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/README.md)
 defines complete setup, operational and compatibility obligations.

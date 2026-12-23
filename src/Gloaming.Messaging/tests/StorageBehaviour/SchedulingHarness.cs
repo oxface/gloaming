@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.Json;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -36,13 +35,15 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage) 
     public abstract Task RegisterGenerationAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
-        RecurrenceDefinition definition
+        IRecurrenceCalendar calendar,
+        MissedOccurrences missed
     );
 
     public abstract Task<RecurrencePlan> PlanGenerationAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
-        RecurrenceDefinition definition,
+        IRecurrenceCalendar calendar,
+        MissedOccurrences missed,
         DateTimeOffset observedAt,
         Func<RecurringOccurrence, OutgoingMessage> envelope
     );

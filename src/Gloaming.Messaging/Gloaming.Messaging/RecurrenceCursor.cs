@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging;
 
 // How far one generation is planned. Next is the first occurrence not yet decided, Armed the staged
 // future one, and Observed the latest instant planned at. While Coalesce scans, Window is its cutoff
@@ -40,7 +40,7 @@ internal sealed record RecurrenceCursor(
                 }
             )
                 if (instant is { } value)
-                    RecurrenceDefinition.RequireInstant(value);
+                    MessagingStorageRules.AdmitInstant(value, nameof(progress));
         }
         catch (Exception error) when (error is ArgumentException or JsonException)
         {

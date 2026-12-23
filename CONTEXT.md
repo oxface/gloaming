@@ -185,6 +185,11 @@ Its occurrence identity is distinct from delivery identity; handoff does not pro
 is still relevant or that its external effect completed.
 _Avoid_: Retry delay, business deadline, recurring schedule
 
+**Recurrence calendar**:
+The rule that gives the due instants of repeated work, with a description that is stored and compared.
+It reads neither the clock nor the machine's time zone.
+_Avoid_: Schedule, business calendar
+
 **Contribution set**:
 One retained work generation with explicit named contributors, their original content and a
 consumer-selected distinct count for technical completion. That completion is separate from

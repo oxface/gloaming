@@ -43,7 +43,7 @@
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/Gloaming.Messaging.Recurrence.csproj" />
     <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />

@@ -1,6 +1,5 @@
 using System.Data.Common;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;

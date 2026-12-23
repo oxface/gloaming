@@ -9,5 +9,5 @@ read-only row views. The maintenance and zoned indication payloads are consumer 
 dotnet test --project src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj
 ```
 
-The [recurrence package](../../../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md)
+The [recurrence guide](../../../Gloaming.Messaging.Recurrence/README.md)
 states the contract.

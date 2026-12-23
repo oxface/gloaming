@@ -1,4 +1,3 @@
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
 using Gloaming.Messaging.StorageBehaviour;
 
 namespace Gloaming.Messaging.Postgres.Tests;

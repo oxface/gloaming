@@ -1,5 +1,3 @@
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
-
 namespace Gloaming.Messaging.StorageBehaviour;
 
 public abstract partial class SchedulingBehaviour<TStore>
@@ -11,14 +9,10 @@ public abstract partial class SchedulingBehaviour<TStore>
     {
         await using var harness = await HarnessAsync();
         var key = new RecurringIntentKey(Scope, Guid.NewGuid(), Guid.NewGuid());
-        var definition = RecurrenceDefinition.Every(
-            "hourly-v1",
-            Due,
-            TimeSpan.FromHours(1),
-            MissedOccurrences.CatchUp(10)
-        );
+        var calendar = new IntervalRecurrenceCalendar("hourly-v1", Due, TimeSpan.FromHours(1));
+        var missed = MissedOccurrences.CatchUp(10);
         await harness.CommitAsync(transaction =>
-            harness.RegisterGenerationAsync(transaction, key, definition)
+            harness.RegisterGenerationAsync(transaction, key, calendar, missed)
         );
 
         Assert.Equal(new(3, 2, false), await PlanAsync());
@@ -30,7 +24,8 @@ public abstract partial class SchedulingBehaviour<TStore>
                 harness.PlanGenerationAsync(
                     transaction,
                     key,
-                    definition,
+                    calendar,
+                    missed,
                     Due.AddHours(2),
                     occurrence =>
                         new(occurrence.MessageId, "billing.route", "billing.hourly", 1, Json("{}"))

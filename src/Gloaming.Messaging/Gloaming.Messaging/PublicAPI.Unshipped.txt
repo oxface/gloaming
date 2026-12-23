@@ -22,6 +22,9 @@ abstract Gloaming.Messaging.OutboxDispatcher<TStore>.BeginTransactionAsync(Syste
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.ClaimAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid leaseToken, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.RetainedOutgoing?>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.CompleteAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.Messaging.OutboxDispatcher<TStore>.RecordFailureAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, System.Guid messageId, System.Guid leaseToken, Gloaming.Messaging.AccountedFailure failure) -> System.Threading.Tasks.Task<bool>!
+abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.InsertAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.LockAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent?>!
+abstract Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.UpdateAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent! generation, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.FindAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, string! workflowType, Gloaming.Messaging.WorkflowKey! key, bool forTurn, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.StorageAuthoring.RetainedWorkflow?>!
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.RequireLocking(System.Data.Common.DbTransaction! transaction) -> void
 abstract Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.TryInsertAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow! workflow, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
@@ -305,6 +308,10 @@ Gloaming.Messaging.IncomingMessage.SchemaVersion.get -> int
 Gloaming.Messaging.IncomingMessage.TenantKey.get -> string?
 Gloaming.Messaging.IncomingMessage.TraceParent.get -> string?
 Gloaming.Messaging.IncomingMessage.TraceState.get -> string?
+Gloaming.Messaging.IntervalRecurrenceCalendar
+Gloaming.Messaging.IntervalRecurrenceCalendar.Descriptor.get -> string!
+Gloaming.Messaging.IntervalRecurrenceCalendar.IntervalRecurrenceCalendar(string! version, System.DateTimeOffset anchor, System.TimeSpan interval) -> void
+Gloaming.Messaging.IntervalRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
 Gloaming.Messaging.IOutbox<TStore>
 Gloaming.Messaging.IOutbox<TStore>.EnqueueAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.OutgoingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Messaging.IOutboxConnectionSource<TStore>
@@ -317,6 +324,9 @@ Gloaming.Messaging.IOutboxDispatcher<TStore>
 Gloaming.Messaging.IOutboxDispatcher<TStore>.DispatchNextAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxDispatchResult>!
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>
 Gloaming.Messaging.IOutboxFailurePolicy<TStore>.Decide(Gloaming.Messaging.OutboxFailure! failure) -> Gloaming.Messaging.FailureDecision!
+Gloaming.Messaging.IRecurrenceCalendar
+Gloaming.Messaging.IRecurrenceCalendar.Descriptor.get -> string!
+Gloaming.Messaging.IRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
 Gloaming.Messaging.IWorkflow<TStart, TState>
 Gloaming.Messaging.IWorkflow<TStart, TState>.HandleReplyAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, Gloaming.Messaging.IncomingMessage! reply, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>!>!
 Gloaming.Messaging.IWorkflow<TStart, TState>.ReadAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>?>!
@@ -327,6 +337,7 @@ Gloaming.Messaging.MessagingFailureRules
 Gloaming.Messaging.MessagingInstrumentation
 Gloaming.Messaging.MessagingServiceCollectionExtensions
 Gloaming.Messaging.MessagingStorageRules
+Gloaming.Messaging.MissedOccurrences
 Gloaming.Messaging.OutboxBacklogSnapshot
 Gloaming.Messaging.OutboxBacklogSnapshot.<Clone>$() -> Gloaming.Messaging.OutboxBacklogSnapshot!
 Gloaming.Messaging.OutboxBacklogSnapshot.DeadLetters.get -> long
@@ -432,6 +443,48 @@ Gloaming.Messaging.OutgoingMessage.SchemaVersion.get -> int
 Gloaming.Messaging.OutgoingMessage.TenantKey.get -> string?
 Gloaming.Messaging.OutgoingMessage.TraceParent.get -> string?
 Gloaming.Messaging.OutgoingMessage.TraceState.get -> string?
+Gloaming.Messaging.RecurrencePlan
+Gloaming.Messaging.RecurrencePlan.<Clone>$() -> Gloaming.Messaging.RecurrencePlan!
+Gloaming.Messaging.RecurrencePlan.Deconstruct(out int Staged, out int Examined, out bool MoreWork) -> void
+Gloaming.Messaging.RecurrencePlan.Equals(Gloaming.Messaging.RecurrencePlan? other) -> bool
+Gloaming.Messaging.RecurrencePlan.Examined.get -> int
+Gloaming.Messaging.RecurrencePlan.Examined.init -> void
+Gloaming.Messaging.RecurrencePlan.MoreWork.get -> bool
+Gloaming.Messaging.RecurrencePlan.MoreWork.init -> void
+Gloaming.Messaging.RecurrencePlan.RecurrencePlan(int Staged, int Examined, bool MoreWork) -> void
+Gloaming.Messaging.RecurrencePlan.Staged.get -> int
+Gloaming.Messaging.RecurrencePlan.Staged.init -> void
+Gloaming.Messaging.RecurrenceStop
+Gloaming.Messaging.RecurrenceStop.<Clone>$() -> Gloaming.Messaging.RecurrenceStop!
+Gloaming.Messaging.RecurrenceStop.Deconstruct(out int Suppressed, out bool MoreWork) -> void
+Gloaming.Messaging.RecurrenceStop.Equals(Gloaming.Messaging.RecurrenceStop? other) -> bool
+Gloaming.Messaging.RecurrenceStop.MoreWork.get -> bool
+Gloaming.Messaging.RecurrenceStop.MoreWork.init -> void
+Gloaming.Messaging.RecurrenceStop.RecurrenceStop(int Suppressed, bool MoreWork) -> void
+Gloaming.Messaging.RecurrenceStop.Suppressed.get -> int
+Gloaming.Messaging.RecurrenceStop.Suppressed.init -> void
+Gloaming.Messaging.RecurringIntentKey
+Gloaming.Messaging.RecurringIntentKey.<Clone>$() -> Gloaming.Messaging.RecurringIntentKey!
+Gloaming.Messaging.RecurringIntentKey.Equals(Gloaming.Messaging.RecurringIntentKey? other) -> bool
+Gloaming.Messaging.RecurringIntentKey.GenerationId.get -> System.Guid
+Gloaming.Messaging.RecurringIntentKey.RecurringIntentKey(string! scopeKey, System.Guid scheduleId, System.Guid generationId) -> void
+Gloaming.Messaging.RecurringIntentKey.ScheduleId.get -> System.Guid
+Gloaming.Messaging.RecurringIntentKey.ScopeKey.get -> string!
+Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.RecurringIntentState.Active = 1 -> Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.RecurringIntentState.Stopped = 3 -> Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.RecurringIntentState.Stopping = 2 -> Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.RecurringOccurrence
+Gloaming.Messaging.RecurringOccurrence.<Clone>$() -> Gloaming.Messaging.RecurringOccurrence!
+Gloaming.Messaging.RecurringOccurrence.Deconstruct(out System.Guid MessageId, out System.Guid OccurrenceId, out System.DateTimeOffset DueAt) -> void
+Gloaming.Messaging.RecurringOccurrence.DueAt.get -> System.DateTimeOffset
+Gloaming.Messaging.RecurringOccurrence.DueAt.init -> void
+Gloaming.Messaging.RecurringOccurrence.Equals(Gloaming.Messaging.RecurringOccurrence? other) -> bool
+Gloaming.Messaging.RecurringOccurrence.MessageId.get -> System.Guid
+Gloaming.Messaging.RecurringOccurrence.MessageId.init -> void
+Gloaming.Messaging.RecurringOccurrence.OccurrenceId.get -> System.Guid
+Gloaming.Messaging.RecurringOccurrence.OccurrenceId.init -> void
+Gloaming.Messaging.RecurringOccurrence.RecurringOccurrence(System.Guid MessageId, System.Guid OccurrenceId, System.DateTimeOffset DueAt) -> void
 Gloaming.Messaging.RetainedContribution
 Gloaming.Messaging.RetainedContribution.<Clone>$() -> Gloaming.Messaging.RetainedContribution!
 Gloaming.Messaging.RetainedContribution.Deconstruct(out string! Name, out int SchemaVersion, out string! Payload) -> void
@@ -523,6 +576,22 @@ Gloaming.Messaging.RetainedOutgoing.TraceParent.get -> string?
 Gloaming.Messaging.RetainedOutgoing.TraceParent.init -> void
 Gloaming.Messaging.RetainedOutgoing.TraceState.get -> string?
 Gloaming.Messaging.RetainedOutgoing.TraceState.init -> void
+Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>
+Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.PlanAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.DateTimeOffset observedAt, int maximumExamined, System.Func<Gloaming.Messaging.RecurringOccurrence!, Gloaming.Messaging.OutgoingMessage!>! envelope, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RecurrencePlan!>!
+Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.RecurringIntents(Gloaming.Messaging.IDueIntents<TStore>! dueIntents) -> void
+Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.RegisterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, Gloaming.Messaging.IRecurrenceCalendar! calendar, Gloaming.Messaging.MissedOccurrences! missed, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.Messaging.StorageAuthoring.RecurringIntents<TStore>.StopAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.RecurringIntentKey! key, int maximum, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.RecurrenceStop!>!
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent!
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Deconstruct(out string! Definition, out string! Progress, out Gloaming.Messaging.RecurringIntentState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Definition.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Definition.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Equals(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? other) -> bool
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Progress.get -> string!
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Progress.init -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.RetainedRecurringIntent(string! Definition, string! Progress, Gloaming.Messaging.RecurringIntentState State) -> void
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.State.get -> Gloaming.Messaging.RecurringIntentState
+Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.State.init -> void
 Gloaming.Messaging.StorageAuthoring.RetainedWorkflow
 Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.<Clone>$() -> Gloaming.Messaging.StorageAuthoring.RetainedWorkflow!
 Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.ContinuationName.get -> string?
@@ -668,6 +737,18 @@ override Gloaming.Messaging.OutboxFailure.Equals(object? obj) -> bool
 override Gloaming.Messaging.OutboxFailure.GetHashCode() -> int
 override Gloaming.Messaging.OutboxFailure.ToString() -> string!
 override Gloaming.Messaging.OutboxFailureAccountingException.ToString() -> string!
+override Gloaming.Messaging.RecurrencePlan.Equals(object? obj) -> bool
+override Gloaming.Messaging.RecurrencePlan.GetHashCode() -> int
+override Gloaming.Messaging.RecurrencePlan.ToString() -> string!
+override Gloaming.Messaging.RecurrenceStop.Equals(object? obj) -> bool
+override Gloaming.Messaging.RecurrenceStop.GetHashCode() -> int
+override Gloaming.Messaging.RecurrenceStop.ToString() -> string!
+override Gloaming.Messaging.RecurringIntentKey.Equals(object? obj) -> bool
+override Gloaming.Messaging.RecurringIntentKey.GetHashCode() -> int
+override Gloaming.Messaging.RecurringIntentKey.ToString() -> string!
+override Gloaming.Messaging.RecurringOccurrence.Equals(object? obj) -> bool
+override Gloaming.Messaging.RecurringOccurrence.GetHashCode() -> int
+override Gloaming.Messaging.RecurringOccurrence.ToString() -> string!
 override Gloaming.Messaging.RetainedContribution.Equals(object? obj) -> bool
 override Gloaming.Messaging.RetainedContribution.GetHashCode() -> int
 override Gloaming.Messaging.RetainedContribution.ToString() -> string!
@@ -680,6 +761,9 @@ override Gloaming.Messaging.RetainedIncoming.ToString() -> string!
 override Gloaming.Messaging.RetainedOutgoing.Equals(object? obj) -> bool
 override Gloaming.Messaging.RetainedOutgoing.GetHashCode() -> int
 override Gloaming.Messaging.RetainedOutgoing.ToString() -> string!
+override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.Equals(object? obj) -> bool
+override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.GetHashCode() -> int
+override Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.ToString() -> string!
 override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.Equals(object? obj) -> bool
 override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.GetHashCode() -> int
 override Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.ToString() -> string!
@@ -736,6 +820,9 @@ static Gloaming.Messaging.MessagingStorageRules.AdmitKey(string? key, string! pa
 static Gloaming.Messaging.MessagingStorageRules.AdmitProcessingOptions(Gloaming.Messaging.InboxProcessingOptions! options) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRegistration<TService>(Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> void
 static Gloaming.Messaging.MessagingStorageRules.AdmitRetentionBatchSize(int batchSize) -> void
+static Gloaming.Messaging.MissedOccurrences.CatchUp(int maximum) -> Gloaming.Messaging.MissedOccurrences!
+static Gloaming.Messaging.MissedOccurrences.Coalesce.get -> Gloaming.Messaging.MissedOccurrences!
+static Gloaming.Messaging.MissedOccurrences.Skip.get -> Gloaming.Messaging.MissedOccurrences!
 static Gloaming.Messaging.OutboxBacklogSnapshot.operator !=(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
 static Gloaming.Messaging.OutboxBacklogSnapshot.operator ==(Gloaming.Messaging.OutboxBacklogSnapshot? left, Gloaming.Messaging.OutboxBacklogSnapshot? right) -> bool
 static Gloaming.Messaging.OutboxDeadLetter.operator !=(Gloaming.Messaging.OutboxDeadLetter? left, Gloaming.Messaging.OutboxDeadLetter? right) -> bool
@@ -745,6 +832,14 @@ static Gloaming.Messaging.OutboxDispatchOptions.operator ==(Gloaming.Messaging.O
 static Gloaming.Messaging.OutboxFailure.operator !=(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
 static Gloaming.Messaging.OutboxFailure.operator ==(Gloaming.Messaging.OutboxFailure? left, Gloaming.Messaging.OutboxFailure? right) -> bool
 static Gloaming.Messaging.OutgoingMessage.FromPayload<TPayload>(System.Guid messageId, string! routeKey, string! messageName, int schemaVersion, TPayload payload, System.Text.Json.JsonSerializerOptions! serializerOptions, string? tenantKey = null, string? correlationId = null, string? causationId = null, string? traceParent = null, string? traceState = null) -> Gloaming.Messaging.OutgoingMessage!
+static Gloaming.Messaging.RecurrencePlan.operator !=(Gloaming.Messaging.RecurrencePlan? left, Gloaming.Messaging.RecurrencePlan? right) -> bool
+static Gloaming.Messaging.RecurrencePlan.operator ==(Gloaming.Messaging.RecurrencePlan? left, Gloaming.Messaging.RecurrencePlan? right) -> bool
+static Gloaming.Messaging.RecurrenceStop.operator !=(Gloaming.Messaging.RecurrenceStop? left, Gloaming.Messaging.RecurrenceStop? right) -> bool
+static Gloaming.Messaging.RecurrenceStop.operator ==(Gloaming.Messaging.RecurrenceStop? left, Gloaming.Messaging.RecurrenceStop? right) -> bool
+static Gloaming.Messaging.RecurringIntentKey.operator !=(Gloaming.Messaging.RecurringIntentKey? left, Gloaming.Messaging.RecurringIntentKey? right) -> bool
+static Gloaming.Messaging.RecurringIntentKey.operator ==(Gloaming.Messaging.RecurringIntentKey? left, Gloaming.Messaging.RecurringIntentKey? right) -> bool
+static Gloaming.Messaging.RecurringOccurrence.operator !=(Gloaming.Messaging.RecurringOccurrence? left, Gloaming.Messaging.RecurringOccurrence? right) -> bool
+static Gloaming.Messaging.RecurringOccurrence.operator ==(Gloaming.Messaging.RecurringOccurrence? left, Gloaming.Messaging.RecurringOccurrence? right) -> bool
 static Gloaming.Messaging.RetainedContribution.operator !=(Gloaming.Messaging.RetainedContribution? left, Gloaming.Messaging.RetainedContribution? right) -> bool
 static Gloaming.Messaging.RetainedContribution.operator ==(Gloaming.Messaging.RetainedContribution? left, Gloaming.Messaging.RetainedContribution? right) -> bool
 static Gloaming.Messaging.RetainedContributionSet.operator !=(Gloaming.Messaging.RetainedContributionSet? left, Gloaming.Messaging.RetainedContributionSet? right) -> bool
@@ -753,6 +848,8 @@ static Gloaming.Messaging.RetainedIncoming.operator !=(Gloaming.Messaging.Retain
 static Gloaming.Messaging.RetainedIncoming.operator ==(Gloaming.Messaging.RetainedIncoming? left, Gloaming.Messaging.RetainedIncoming? right) -> bool
 static Gloaming.Messaging.RetainedOutgoing.operator !=(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
 static Gloaming.Messaging.RetainedOutgoing.operator ==(Gloaming.Messaging.RetainedOutgoing? left, Gloaming.Messaging.RetainedOutgoing? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? left, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? right) -> bool
+static Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? left, Gloaming.Messaging.StorageAuthoring.RetainedRecurringIntent? right) -> bool
 static Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.operator !=(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? left, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? right) -> bool
 static Gloaming.Messaging.StorageAuthoring.RetainedWorkflow.operator ==(Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? left, Gloaming.Messaging.StorageAuthoring.RetainedWorkflow? right) -> bool
 static Gloaming.Messaging.StorageTable.operator !=(Gloaming.Messaging.StorageTable? left, Gloaming.Messaging.StorageTable? right) -> bool

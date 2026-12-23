@@ -1,5 +1,3 @@
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
-
 namespace Gloaming.Messaging.RecurrenceProof;
 
 // A read-only view of the stored generations, so proofs can assert them with LINQ.

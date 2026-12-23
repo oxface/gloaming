@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
@@ -20,7 +20,7 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
 
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    protected async Task<string> SetupAsync(RecurrenceDefinition definition)
+    protected async Task<string> SetupAsync(PlannedSchedule definition)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var database = RecurrenceDatabase.Open(connection))
@@ -29,7 +29,7 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
             await database.CreateOutboxAsync(RecurrenceDatabase.OutboxTable, Token);
             await database.CreateDueIntentsAsync(RecurrenceDatabase.DueIntentTable, Token);
             await database.Database.ExecuteSqlRawAsync(
-                PostgresRecurrenceSchema.CreateRecurringIntentTableSql(
+                PostgresMessagingSchema.CreateRecurringIntentTableSql(
                     RecurrenceDatabase.GenerationTable
                 ),
                 Token
@@ -43,20 +43,24 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
     protected static Task RegisterAsync(
         string connection,
         RecurringIntentKey key,
-        RecurrenceDefinition definition
+        PlannedSchedule definition
     ) => WriteAsync(connection, async database =>
         {
             await RecurrenceDatabase.Recurrence.RegisterAsync(
                 database.Transaction,
                 key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 Token
             );
             return true;
         });
 
-    protected static RecurrenceDefinition Interval(MissedOccurrences missed) =>
-        RecurrenceDefinition.Every("rotation-v1", Anchor, TimeSpan.FromMinutes(5), missed);
+    protected static PlannedSchedule Interval(MissedOccurrences missed) =>
+        new PlannedSchedule(
+            new IntervalRecurrenceCalendar("rotation-v1", Anchor, TimeSpan.FromMinutes(5)),
+            missed
+        );
 
     protected static OutgoingMessage Maintenance(RecurringOccurrence occurrence) =>
         new(
@@ -71,7 +75,7 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
 
     protected static Task<RecurrencePlan> PlanAsync(
         string connection,
-        RecurrenceDefinition definition,
+        PlannedSchedule definition,
         DateTimeOffset observed,
         int budget = 100,
         Func<RecurringOccurrence, OutgoingMessage>? envelope = null
@@ -80,7 +84,8 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
             RecurrenceDatabase.Recurrence.PlanAsync(
                 database.Transaction,
                 Key,
-                definition,
+                definition.Calendar,
+                definition.Missed,
                 observed,
                 budget,
                 envelope ?? Maintenance,

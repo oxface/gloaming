@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres;
+namespace Gloaming.Messaging;
 
 // The numbers are part of the retained definition.
 internal enum MissedOccurrencePolicy

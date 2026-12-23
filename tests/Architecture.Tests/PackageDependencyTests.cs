@@ -113,10 +113,11 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["RabbitMQ.Client"]
         ),
-        // PostgreSQL recurrence over the caller's ADO.NET transaction. The EF in its name goes with issue #404.
-        ["Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres"] = Declares(
+        // The cron calendar. Recurrence itself is in the core and the storage packages, which stay
+        // free of Cronos.
+        ["Gloaming.Messaging.Recurrence"] = Declares(
             projects: ["Gloaming.Messaging"],
-            packages: ["Cronos", "Npgsql"]
+            packages: ["Cronos"]
         ),
         ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore"],

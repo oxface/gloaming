@@ -31,6 +31,9 @@ Gloaming.Messaging.Postgres.PostgresOutboxDispatcher<TStore>
 Gloaming.Messaging.Postgres.PostgresOutboxDispatcher<TStore>.PostgresOutboxDispatcher(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null, System.TimeProvider? timeProvider = null) -> void
 Gloaming.Messaging.Postgres.PostgresOutboxRetention
 Gloaming.Messaging.Postgres.PostgresOutboxServiceCollectionExtensions
+Gloaming.Messaging.Postgres.PostgresRecurrenceServiceCollectionExtensions
+Gloaming.Messaging.Postgres.PostgresRecurringIntents<TStore>
+Gloaming.Messaging.Postgres.PostgresRecurringIntents<TStore>.PostgresRecurringIntents(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IDueIntents<TStore>! dueIntents) -> void
 Gloaming.Messaging.Postgres.PostgresWorkflow<TStore, TStart, TState>
 Gloaming.Messaging.Postgres.PostgresWorkflow<TStore, TStart, TState>.PostgresWorkflow(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>! definition) -> void
 Gloaming.Messaging.Postgres.PostgresWorkflowServiceCollectionExtensions
@@ -45,10 +48,12 @@ static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateContributionTab
 static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateDueIntentTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateInboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateOutboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
+static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateRecurringIntentTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Postgres.PostgresMessagingSchema.CreateWorkflowTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Postgres.PostgresOutboxDiagnostics.ReadBacklogAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! routeKey, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.OutboxBacklogSnapshot!>!
 static Gloaming.Messaging.Postgres.PostgresOutboxRetention.DeleteCompletedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! routeKey, System.DateTimeOffset completedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 static Gloaming.Messaging.Postgres.PostgresOutboxServiceCollectionExtensions.AddPostgresOutbox<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, int maximumPayloadBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Postgres.PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxDeadLetters<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Postgres.PostgresOutboxServiceCollectionExtensions.AddPostgresOutboxDispatcher<TStore, TPublisher>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.OutboxDispatchOptions! options) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Postgres.PostgresRecurrenceServiceCollectionExtensions.AddPostgresRecurrence<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Postgres.PostgresWorkflowServiceCollectionExtensions.AddPostgresWorkflow<TStore, TStart, TState>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>! definition) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
