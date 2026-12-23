@@ -22,7 +22,11 @@ public static class SqliteBilling
         {SqliteMessagingSchema.CreateInboxTableSql(Inbox)}
         """;
 
-    // A new database file in the temporary directory; pooling is off so disposal releases it.
+    // A new database file in the temporary directory; pooling is off so disposal releases it. The
+    // driver polls for the write lock and has no queue, so of several dispatchers one can empty the
+    // backlog while the others wait for all of it. Every commit waits for the disk: on a loaded
+    // machine 200 messages took longer than the driver's default of 30 seconds, and the waiting
+    // dispatchers failed with "database is locked".
     public static string NewDatabase() =>
         new SqliteConnectionStringBuilder
         {
@@ -31,6 +35,7 @@ public static class SqliteBilling
                 $"gloaming-messaging-{Guid.NewGuid():N}.db"
             ),
             Pooling = false,
+            DefaultTimeout = 120,
         }.ConnectionString;
 
     // After every connection to it is closed.
