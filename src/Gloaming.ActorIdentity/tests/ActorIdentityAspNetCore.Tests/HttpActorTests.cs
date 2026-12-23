@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Claims;
 using Microsoft.AspNetCore.TestHost;
 
 namespace Gloaming.ActorIdentity.AspNetCore.Tests;
@@ -291,6 +292,29 @@ public sealed class HttpActorTests
         Assert.False(observations.FailurePublished);
         Assert.Empty(observations.EndpointCalls);
         Assert.Equal(1, observations.MappingCalls["/protected"]);
+    }
+
+    [Fact]
+    public async Task ReplacedPrincipal_DuringResolution_IsRejectedWithoutPublishingTheActor()
+    {
+        var observations = new RequestObservations
+        {
+            Resolve = (context, _) =>
+            {
+                context.User = new ClaimsPrincipal(
+                    new ClaimsIdentity([new Claim("sub", "external-beta")], "replacement")
+                );
+                return ValueTask.FromResult<ActorContext?>(
+                    new ActorContext(Actor.Human(new ActorId("application-alpha")))
+                );
+            },
+        };
+        await using var app = await TestApplication.StartAsync(observations);
+        using var client = app.GetTestClient();
+        using var request = TestApplication.Request(app, "/protected", "external-alpha");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.SendAsync(request, Token));
+        Assert.False(observations.FailurePublished);
+        Assert.Empty(observations.EndpointCalls);
     }
 
     [Fact]
