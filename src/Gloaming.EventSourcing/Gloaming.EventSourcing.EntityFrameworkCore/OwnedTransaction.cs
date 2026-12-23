@@ -1,15 +1,94 @@
 using System.Runtime.ExceptionServices;
+using System.Transactions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-// How an operation that owns its scope and transaction commits and cleans up.
+// How an operation that owns its scope and transaction runs: a fresh scope and context, a
+// ReadCommitted transaction, the operation, then commit and cleanup.
 internal static class OwnedTransaction
 {
-    // Takes no token: callers check theirs first, and a commit that has begun runs to its outcome,
-    // so only a failure leaves that outcome unknown.
-    internal static async Task CommitAsync(IDbContextTransaction transaction)
+    // What an operation answers, whether that commits, and what cleanup then threw.
+    internal sealed record Outcome<TResult>(TResult Result, bool Commit)
+    {
+        internal Exception? CleanupFailure { get; init; }
+    }
+
+    // A fresh context has no transaction and tracks nothing; requireClosedConnection adds that its
+    // connection is closed and enlisted in no transaction. resolve builds the other services the
+    // operation uses, before that check, so that it also covers what their construction did.
+    internal static async Task<Outcome<TResult>> RunAsync<TContext, TResult>(
+        IServiceScopeFactory scopes,
+        string ambientRefusal,
+        string staleRefusal,
+        bool requireClosedConnection,
+        Action<IServiceProvider>? resolve,
+        Func<TContext, IDbContextTransaction, CancellationToken, Task<Outcome<TResult>>> operation,
+        CancellationToken token
+    )
+        where TContext : DbContext
+    {
+        AsyncServiceScope? scope = null;
+        IDbContextTransaction? transaction = null;
+        Outcome<TResult> outcome;
+        try
+        {
+            if (Transaction.Current is not null)
+                throw new InvalidOperationException(ambientRefusal);
+
+            token.ThrowIfCancellationRequested();
+            scope = scopes.CreateAsyncScope();
+            var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
+            resolve?.Invoke(scope.Value.ServiceProvider);
+            if (
+                (
+                    requireClosedConnection
+                    && (
+                        database.Database.GetDbConnection().State
+                            != System.Data.ConnectionState.Closed
+                        || database.Database.GetEnlistedTransaction() is not null
+                    )
+                )
+                || database.Database.CurrentTransaction is not null
+                || database.ChangeTracker.Entries().Any()
+            )
+                throw new InvalidOperationException(staleRefusal);
+
+            transaction = await database.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                token
+            );
+            outcome = await operation(database, transaction, token);
+            // The operation can end without observing the token, whatever its outcome.
+            token.ThrowIfCancellationRequested();
+            if (outcome.Commit)
+                await CommitAsync(transaction);
+        }
+        catch
+        {
+            // Keep the operation's failure primary if cleanup also fails.
+            await DisposeAsync(transaction, scope);
+            throw;
+        }
+
+        // A cleanup failure cannot undo an acknowledged commit, so it is returned beside one, and
+        // thrown when nothing was committed.
+        var failure = await DisposeAsync(transaction, scope);
+        if (failure is not null && !outcome.Commit)
+            ExceptionDispatchInfo.Throw(failure);
+
+        return outcome with
+        {
+            CleanupFailure = failure,
+        };
+    }
+
+    // Takes no token: the caller has checked its own, and a commit that has begun runs to its
+    // outcome, so only a failure leaves that outcome unknown.
+    private static async Task CommitAsync(IDbContextTransaction transaction)
     {
         try
         {
@@ -21,23 +100,8 @@ internal static class OwnedTransaction
         }
     }
 
-    // Disposes both after an outcome. A cleanup failure is returned beside an acknowledged commit,
-    // which it cannot undo, and thrown when nothing was committed.
-    internal static async Task<Exception?> CompleteAsync(
-        IDbContextTransaction? transaction,
-        AsyncServiceScope? scope,
-        bool committed
-    )
-    {
-        var failure = await DisposeAsync(transaction, scope);
-        if (failure is not null && !committed)
-            ExceptionDispatchInfo.Throw(failure);
-
-        return failure;
-    }
-
     // Attempts both disposals and returns what they threw.
-    internal static async Task<Exception?> DisposeAsync(
+    private static async Task<Exception?> DisposeAsync(
         IDbContextTransaction? transaction,
         AsyncServiceScope? scope
     )

@@ -1,8 +1,5 @@
-using System.Transactions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
@@ -89,76 +86,44 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         CancellationToken cancellationToken
     )
     {
-        AsyncServiceScope? scope = null;
-        IDbContextTransaction? transaction = null;
-        AggregateRegenerationResult result;
-
-        try
-        {
-            if (Transaction.Current is not null)
-                throw new InvalidOperationException(
-                    "Regeneration owns its transaction; ambient transactions are unsupported."
-                );
-
-            scope = scopes.CreateAsyncScope();
-
-            var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
-            var rebuilder = scope.Value.ServiceProvider.GetRequiredService<
-                IAggregateRebuilder<TAggregate>
-            >();
-
-            if (
-                database.Database.CurrentTransaction is not null
-                || database.ChangeTracker.Entries().Any()
-            )
-                throw new InvalidOperationException(
-                    "Regeneration requires a fresh native operation context."
-                );
-
-            transaction = await database.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                cancellationToken
-            );
-
-            AggregateRebuildResult? capturedHead = null;
-            bool lostRace = false;
-            try
+        IAggregateRebuilder<TAggregate> rebuilder = null!;
+        var outcome = await OwnedTransaction.RunAsync<TContext, AggregateRegenerationResult>(
+            scopes,
+            "Regeneration owns its transaction; ambient transactions are unsupported.",
+            "Regeneration requires a fresh native operation context.",
+            requireClosedConnection: false,
+            resolve: services =>
+                rebuilder = services.GetRequiredService<IAggregateRebuilder<TAggregate>>(),
+            async (database, _, token) =>
             {
-                capturedHead = await rebuilder.RebuildAsync(id, cancellationToken);
-            }
-            catch (DbUpdateException failure) when (LostRace(failure, database, uniqueViolations))
-            {
-                lostRace = true;
-            }
+                try
+                {
+                    var head = await rebuilder.RebuildAsync(id, token);
+                    return head is null
+                        ? new(
+                            new(AggregateRegenerationStatus.NotFound, attempt, null, null),
+                            Commit: false
+                        )
+                        : new(
+                            new(AggregateRegenerationStatus.Completed, attempt, head, null),
+                            Commit: true
+                        );
+                }
+                catch (DbUpdateException failure)
+                    when (LostRace(failure, database, uniqueViolations))
+                {
+                    return new(
+                        new(AggregateRegenerationStatus.Conflict, attempt, null, null),
+                        Commit: false
+                    );
+                }
+            },
+            cancellationToken
+        );
 
-            // The rebuild can end without observing the token, whatever its outcome.
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (lostRace)
-                result = new(AggregateRegenerationStatus.Conflict, attempt, null, null);
-            else if (capturedHead is null)
-                result = new(AggregateRegenerationStatus.NotFound, attempt, null, null);
-            else
-            {
-                await OwnedTransaction.CommitAsync(transaction);
-
-                result = new(AggregateRegenerationStatus.Completed, attempt, capturedHead, null);
-            }
-        }
-        catch
+        return outcome.Result with
         {
-            // Keep the operation's failure primary if cleanup also fails.
-            await OwnedTransaction.DisposeAsync(transaction, scope);
-            throw;
-        }
-
-        return result with
-        {
-            CleanupFailure = await OwnedTransaction.CompleteAsync(
-                transaction,
-                scope,
-                committed: result.Status == AggregateRegenerationStatus.Completed
-            ),
+            CleanupFailure = outcome.CleanupFailure,
         };
     }
 

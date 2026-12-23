@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Transactions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.EventSourcing.TestSupport;
@@ -8,7 +9,7 @@ using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Tests;
 
-// Regenerations that end before their attempt opens a connection.
+// Regenerations that end before their attempt begins a transaction.
 public sealed class RegenerationRefusalTests(SqliteFixture sqlite)
     : RegenerationProof(new SqliteDatabase(sqlite))
 {
@@ -31,6 +32,33 @@ public sealed class RegenerationRefusalTests(SqliteFixture sqlite)
         Assert.Same(error, thrown);
         Assert.Equal(1, attempts);
         Assert.Empty(native.Contexts);
+        await AssertCommittedAsync(Provider, connection, id);
+    }
+
+    // A consumer's own rebuilder shares the scope's context with whatever its construction runs.
+    [Fact]
+    public async Task RebuilderConstruction_ChangingATrackedRow_IsRefusedWithNothingCommitted()
+    {
+        var (connection, id) = await SeedAsync(Provider);
+        var services = Services(connection);
+        services.AddScoped<IAggregateRebuilder<Ledger>>(scope =>
+        {
+            var database = scope.GetRequiredService<LedgerDatabase>();
+            database.Set<BalanceRow>().Single().State = JsonSerializer.SerializeToElement(
+                new Balance(99)
+            );
+            return new DelegateRebuilder(
+                async (_, cancellationToken) =>
+                {
+                    await database.SaveChangesAsync(cancellationToken);
+                    return new(2, DateTimeOffset.UnixEpoch);
+                }
+            );
+        });
+        await using var container = services.BuildServiceProvider();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Executor(container).RegenerateAsync(id, new(), cancellationToken: Token)
+        );
         await AssertCommittedAsync(Provider, connection, id);
     }
 
