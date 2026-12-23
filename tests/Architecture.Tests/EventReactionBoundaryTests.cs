@@ -15,7 +15,7 @@ public sealed class EventReactionBoundaryTests
     }
 
     [Fact]
-    public void EventReactionsEfPackage_InItsCompiledReferences_NamesOnlyItsCoreSaveCoordinatorEfAndDi()
+    public void EventReactionsEfPackage_InItsCompiledReferences_NamesOnlyTheRuntimeCoreSaveCoordinatorEfAndDi()
     {
         Assert.All(
             typeof(EventReactionServiceCollectionExtensions).Assembly.GetReferencedAssemblies(),

@@ -77,7 +77,7 @@ public sealed class VendorNeutralityTests
 
     [Theory]
     [MemberData(nameof(NeutralPackages))]
-    public void PublicNames_InNeutralPackage_NameNoVendor(string package)
+    public void PublicNames_InNeutralPackage_NameNoListedVendor(string package)
     {
         string[] named = PublicNames(package)
             .Where(name =>

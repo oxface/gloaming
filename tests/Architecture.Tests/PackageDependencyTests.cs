@@ -345,7 +345,7 @@ public sealed class PackageDependencyTests
     // namespace under the package ID other than *Authoring could be another package's ID.
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PublicTypes_InShippingPackage_AreInItsNamespace(string package)
+    public void PublicTypes_InShippingPackage_AreInItsNamespacesUnlessListed(string package)
     {
         string[] elsewhere = Assembly
             .Load(package)
@@ -365,7 +365,7 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
-    public void NamespaceExceptions_ListedType_StillExists()
+    public void PublicType_ListedAsANamespaceException_StillExists()
     {
         HashSet<string> types =
         [
@@ -396,7 +396,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void PackageProjectFile_OfAShippingPackage_HasOnlyTheNetSdkPropertiesAndDependencyItems(
+    public void ProjectFile_InShippingPackage_HoldsOnlyPropertiesReferencesAndInternalsGrants(
         string package
     )
     {
@@ -426,7 +426,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void ProjectReferences_OfAShippingPackage_PointOnlyAtShippingPackages(string package)
+    public void ProjectReferences_InShippingPackage_PointOnlyAtShippingPackages(string package)
     {
         var packagePaths = RepositoryProjects
             .Packages.Values.Select(other => other.FilePath)
@@ -441,7 +441,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(ShippingPackages))]
-    public void CompiledRepositoryReferences_OfAShippingPackage_StayInItsDeclaredClosure(
+    public void RepositoryAssemblies_ReferencedByAShippingPackage_AreInItsDeclaredClosure(
         string package
     )
     {
@@ -517,7 +517,7 @@ public sealed class PackageDependencyTests
 
     [Theory]
     [MemberData(nameof(Optional))]
-    public void OptionalPackage_InEveryOtherPackage_IsNotADependency(string optional)
+    public void OptionalPackage_InAnyOtherPackage_IsNotADependency(string optional)
     {
         foreach (string package in RepositoryProjects.Packages.Keys.Where(name => name != optional))
             AssertNoPackageInClosure(package, optional);
@@ -552,7 +552,7 @@ public sealed class PackageDependencyTests
     }
 
     [Fact]
-    public void AiDependencies_InPackageClosures_StayWithinTheAgentAndEvaluationFamilies()
+    public void MicrosoftAiDependencies_InPackageClosures_StayWithinTheAgentAndEvaluationFamilies()
     {
         foreach (string package in RepositoryProjects.Packages.Keys)
         {

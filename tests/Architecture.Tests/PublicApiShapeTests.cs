@@ -39,7 +39,7 @@ public sealed partial class PublicApiShapeTests
     }
 
     [Fact]
-    public void AllowedShapeViolation_ListedAsAnException_StillExists()
+    public void ShapeViolation_ListedAsAnException_StillExists()
     {
         HashSet<string> violations = [.. Violations()];
         string[] stale = Allowed.Keys.Where(entry => !violations.Contains(entry)).ToArray();

@@ -19,7 +19,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
     // idles: tenant row security hides every row and each call returns NoWork. The deployment
     // check is what catches it.
     [Fact]
-    public async Task LoginWithoutTheExemptRole_OnALane_FailsVerificationAndItsRelayFindsNoWork()
+    public async Task RuntimeLogin_BoundToALane_FailsLaneVerificationAndItsDispatcherFindsNoWork()
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
@@ -43,7 +43,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LaneContext_WithAnAlreadyOpenConnection_IsRejectedForDispatchAndLeftOpen()
+    public async Task CallerOpenedConnection_OnALaneContext_IsRejectedForDispatchAndLeftOpen()
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
@@ -71,7 +71,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task VerifiedLaneLogin_WithRowsOfTwoTenants_PublishesBoth()
+    public async Task Dispatcher_OnAVerifiedLaneLogin_PublishesTheRowsOfBothTenants()
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
