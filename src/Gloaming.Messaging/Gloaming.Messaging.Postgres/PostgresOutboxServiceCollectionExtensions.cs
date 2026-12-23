@@ -88,7 +88,7 @@ public static class PostgresOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = PostgresSql.Quote(table);
-        MessagingStorageRules.AdmitDispatchOptions(options);
+        options = MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
 
         services.TryAddScoped<TPublisher>();

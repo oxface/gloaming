@@ -90,7 +90,7 @@ public static class SqliteOutboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        MessagingStorageRules.AdmitDispatchOptions(options);
+        options = MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
 
         services.TryAddScoped<TPublisher>();
