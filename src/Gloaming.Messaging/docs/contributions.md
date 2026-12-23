@@ -91,6 +91,9 @@ A last contribution and a due timeout have one winner, whichever locks the set f
 reads no clock, so a contribution can still complete the set after the due instant if no timeout
 closed it. Enforce a strict business deadline before calling it.
 
+Closing a set doesn't need the signal's row in the due-intent table. A signal deleted while still
+pending is never released, so nothing then prompts the timeout.
+
 ## Transactions and failures
 
 - `RegisterAsync` accepts any isolation level. `AddAsync` and `TimeoutAsync` require ReadCommitted
@@ -111,9 +114,6 @@ closed it. Enforce a strict business deadline before calling it.
 - Adding and timing out lock the set, which needs the right to update it. When row security lets a
   role read a set but not update it, PostgreSQL hides the set from the lock, and both throw the
   `InvalidOperationException` for a missing set before any write.
-- A set whose timeout signal was deleted from the due-intent table can't close: the call throws
-  `InvalidDataException` after it enqueued the notice, so the transaction holds the notice until
-  you roll it back.
 - A refused set stalls only itself. If its signal is still pending, it can be suppressed by its
   due-intent key. Move the consumer's current-generation row to a new generation, or repair the
   rows with SQL.

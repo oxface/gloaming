@@ -158,8 +158,9 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         if (complete)
         {
             await _outbox.EnqueueAsync(transaction, definition.Completion, cancellationToken);
+            // A released signal cannot be recalled; its receiver finds the set closed.
             if (definition.Timeout is not null)
-                await SuppressSignalAsync(transaction, key, cancellationToken);
+                await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
         }
 
         await InsertContributionAsync(
@@ -217,7 +218,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 
         // The outbox can refuse the outcome's size, so it goes before every other write.
         await _outbox.EnqueueAsync(transaction, timeout.Outcome, cancellationToken);
-        await SuppressSignalAsync(transaction, key, cancellationToken);
+        await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
         await UpdateSetAsync(
             connection,
             transaction,
@@ -339,23 +340,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         var retained = await LockSetAsync(connection, transaction, key, cancellationToken)
             ?? throw new InvalidOperationException("The contribution set does not exist.");
         return (retained, retained.Rebuild());
-    }
-
-    private async Task SuppressSignalAsync(
-        DbTransaction transaction,
-        ContributionSetKey key,
-        CancellationToken cancellationToken
-    )
-    {
-        // A released signal cannot be recalled; its receiver finds the set closed. A missing one is
-        // found after the notice was enqueued, so the caller has to roll back.
-        if (
-            await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken)
-            == DueIntentSuppression.Missing
-        )
-            throw new InvalidDataException(
-                "The contribution set's timeout signal is not retained as a due intent."
-            );
     }
 
     private void AdmitNotice(OutgoingMessage notice) =>

@@ -58,9 +58,7 @@ public interface IContributionSets<TStore>
     /// <exception cref="InvalidOperationException">No visible set has the key, or row security lets
     /// the role select the set but not update it.</exception>
     /// <exception cref="InvalidDataException">The retained set or this contributor's retained
-    /// content is unreadable; nothing is written. Also thrown when this contribution completes the
-    /// set and its timeout signal is no longer retained: the transaction then holds the completion
-    /// notice and must be rolled back.</exception>
+    /// content is unreadable; nothing is written.</exception>
     /// <exception cref="System.Text.Json.JsonException">The content's JSON text is longer than the
     /// store's budget, or the outbox refuses the completion notice as longer than its own; nothing
     /// is written.</exception>
@@ -88,8 +86,7 @@ public interface IContributionSets<TStore>
     /// <exception cref="InvalidOperationException">No visible set has the key, row security lets the
     /// role select the set but not update it, or the set has no timeout.</exception>
     /// <exception cref="InvalidDataException">The retained set is unreadable; nothing is written.
-    /// Contributions are not read. Also thrown when the set times out and its timeout signal is no
-    /// longer retained: the transaction then holds the outcome and must be rolled back.</exception>
+    /// Contributions are not read.</exception>
     /// <exception cref="System.Text.Json.JsonException">The outbox refuses the outcome as longer
     /// than its budget; nothing is written.</exception>
     Task<ContributionTimeoutResult> TimeoutAsync(

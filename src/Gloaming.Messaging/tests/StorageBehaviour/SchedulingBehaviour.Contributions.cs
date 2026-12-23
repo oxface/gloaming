@@ -465,47 +465,36 @@ public abstract partial class SchedulingBehaviour<TStore>
         Assert.Equal(1L, await OutboxAsync(harness));
     }
 
-    // Only another writer can remove the signal. The closing operation finds out after it enqueued
-    // the notice, so the caller's rollback is what leaves nothing written.
+    // A signal row can be gone, so there is nothing to suppress and the set still closes.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AMissingTimeoutSignalFailsTheClosingOperationWithTheNoticeToRollBack(
-        bool completes
-    )
+    public async Task ContributionSet_WithAMissingTimeoutSignal_ClosesWithOneNotice(bool completes)
     {
         await using var harness = await HarnessAsync();
         var key = Set();
-        await RegisterAsync(harness, key, Definition());
+        var definition = Definition();
+        await RegisterAsync(harness, key, definition);
         await AddAsync(harness, key, "ana");
         Assert.Equal(
             1,
             await harness.ExecuteAsync($"DELETE FROM {harness.DueIntentTable} WHERE state = 1")
         );
 
-        var sets = harness.ContributionSets();
-        await harness.RolledBackAsync(async transaction =>
-        {
-            await Assert.ThrowsAsync<InvalidDataException>(() =>
-                completes
-                    ? sets.AddAsync(transaction, key, "ben", Value(), Token)
-                    : sets.TimeoutAsync(transaction, key, Due, Token)
-            );
+        if (completes)
+            Assert.Equal(ContributionResult.Completed, await AddAsync(harness, key, "ben"));
+        else
+            Assert.Equal(ContributionTimeoutResult.TimedOut, await TimeoutAsync(harness, key, Due));
 
-            await using var command = transaction.Connection!.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = $"SELECT count(*) FROM {harness.Storage.OutboxTable}";
-            Assert.Equal(
-                1L,
-                Convert.ToInt64(
-                    await command.ExecuteScalarAsync(Token),
-                    System.Globalization.CultureInfo.InvariantCulture
-                )
-            );
-        });
-
-        Assert.Equal(0L, await OutboxAsync(harness));
-        Assert.Equal(1L, await harness.CountAsync(harness.ContributionTable));
-        Assert.Equal(1L, await harness.CountAsync(harness.SetTable, "state = 1"));
+        Assert.Equal(
+            completes
+                ? ContributionTimeoutResult.AlreadyCompleted
+                : ContributionTimeoutResult.AlreadyTimedOut,
+            await TimeoutAsync(harness, key, Due)
+        );
+        AssertSameEnvelope(
+            completes ? definition.Completion : definition.Timeout!.Outcome,
+            Assert.Single(await DispatchAsync(harness))
+        );
     }
 }
