@@ -116,6 +116,11 @@ internal sealed class LedgerOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
+        services.AddDbContext<LedgerDatabase>(options =>
+        {
+            options.UseNpgsql(connection);
+            configure?.Invoke(options);
+        });
         services.AddPostgresTenantRowSecurity<LedgerDatabase>();
         if (validateWrites)
             services.AddTenantOwnershipValidation<LedgerDatabase>();
@@ -126,14 +131,6 @@ internal sealed class LedgerOperation : IAsyncDisposable
                 OmittedOwnershipGuard<LedgerDatabase>
             >();
 
-        services.AddDbContext<LedgerDatabase>(
-            (provider, options) =>
-            {
-                options.UseNpgsql(connection);
-                configure?.Invoke(options);
-                options.UseRls<LedgerDatabase>(provider);
-            }
-        );
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

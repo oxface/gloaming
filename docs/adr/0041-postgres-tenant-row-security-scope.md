@@ -18,8 +18,9 @@ section it governs.
 
 ### Transaction-local default
 
-The tenant setting is transaction-local by default, set by the interceptor that `UseRls`
-installs. Every option below extends this default without changing it
+The tenant setting is transaction-local by default, set by an interceptor that the capability's
+registration installs, or `UseRls` on options built by hand. Every option below extends this default
+without changing it
 ([contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction)).
 
 A transaction-local setting ends with the work it scopes, and the existing operation owner

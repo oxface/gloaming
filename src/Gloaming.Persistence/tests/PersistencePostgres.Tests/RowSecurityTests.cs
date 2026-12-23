@@ -454,31 +454,47 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
-    // Without UseRls nothing sets the tenant, so the policies hide every row and refuse the insert.
-    // Without the registration UseRls itself fails.
+    // Options built by hand without UseRls set no tenant and run no guard, so PostgreSQL alone hides
+    // every row and refuses the insert. Without the registration, reads on the options EF's DI builds
+    // see no row either, the save coordinator refuses the save, and UseRls itself fails.
     [Fact]
     public async Task RlsSetup_WithoutUseRlsOrItsRegistration_FailsClosed()
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
+        using var tenancy = new TenantContextAccessor();
+        tenancy.Initialize(TenantContext.ForTenant(new(ProofDatabase.Alpha)));
         await using (
-            var operation = new Operation(proof.Runtime, ProofDatabase.Alpha, installRls: false)
+            var database = new ConsumerDatabase(
+                new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Runtime).Options,
+                tenancy
+            )
         )
         {
-            var notes = operation.Database.Notes;
+            var notes = database.Notes;
             Assert.Equal(0, await notes.CountAsync(Token));
             Assert.Equal(0, await notes.IgnoreQueryFilters().CountAsync(Token));
-            await using var transaction = await operation.Database.Database.BeginTransactionAsync(
-                Token
-            );
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.Equal(0, await notes.CountAsync(Token));
             Assert.Equal(0, await notes.IgnoreQueryFilters().CountAsync(Token));
             notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
             var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                operation.Database.SaveChangesAsync(Token)
+                database.SaveChangesAsync(Token)
             );
             Assert.Equal(
                 PostgresErrorCodes.InsufficientPrivilege,
                 Assert.IsType<PostgresException>(failure.InnerException).SqlState
+            );
+        }
+
+        await using (
+            var operation = new Operation(proof.Runtime, ProofDatabase.Alpha, registerRls: false)
+        )
+        {
+            var notes = operation.Database.Notes;
+            Assert.Equal(0, await notes.IgnoreQueryFilters().CountAsync(Token));
+            notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                operation.Database.SaveChangesAsync(Token)
             );
         }
 

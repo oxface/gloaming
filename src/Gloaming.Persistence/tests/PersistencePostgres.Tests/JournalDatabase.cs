@@ -97,10 +97,7 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         services.AddTenantOwnershipValidation<JournalDatabase>();
         services.AddPostgresTenantRowSecurity<LedgerDatabase>();
         services.AddPostgresTenantRowSecurity<PlainDatabase>();
-        services.AddDbContext<ConsumerDatabase>(
-            (provider, options) =>
-                options.UseNpgsql(proof.Runtime).UseRls<ConsumerDatabase>(provider)
-        );
+        services.AddDbContext<ConsumerDatabase>(options => options.UseNpgsql(proof.Runtime));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

@@ -204,6 +204,6 @@ interception is installed by the owning optional package, outside this save coor
 preset is added.
 
 The optional [PostgreSQL ownership adapter](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
-installs its own native transaction/command interceptor through UseRls and composes this save
+installs its own native transaction/command interceptor with its registration and composes this save
 coordinator. This package supplies no general native-interceptor registry and retains only
 EF Core and DI abstractions dependencies.

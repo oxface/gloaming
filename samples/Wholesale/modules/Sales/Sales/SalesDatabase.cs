@@ -50,14 +50,11 @@ public static class SalesDatabase
         RlsScope scope = RlsScope.Transaction
     )
     {
-        services.AddDbContext<SalesDbContext>(
-            (provider, options) =>
-            {
-                Configure(options, connection);
-                options.ReplaceService<IModelCustomizer, SalesRowSecurityModelCustomizer>();
-                options.UseRls<SalesDbContext>(provider);
-            }
-        );
+        services.AddDbContext<SalesDbContext>(options =>
+        {
+            Configure(options, connection);
+            options.ReplaceService<IModelCustomizer, SalesRowSecurityModelCustomizer>();
+        });
         return AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
     }
 

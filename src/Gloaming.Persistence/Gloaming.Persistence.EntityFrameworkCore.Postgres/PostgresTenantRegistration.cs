@@ -9,7 +9,10 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 /// <summary>Registers scoped native PostgreSQL tenant transaction setup without choosing admission or deploying policies.</summary>
 public static class PostgresTenantRegistration
 {
-    /// <summary>Registers automatic tenant setup for caller-owned native transactions.</summary>
+    /// <summary>Registers automatic tenant setup for caller-owned native transactions and installs
+    /// it, with the save coordinator, on the options that EF's dependency injection builds for
+    /// <typeparamref name="TContext"/>, as <see cref="UseRls{TContext}"/> does on options built by
+    /// hand. Register that context with scoped <c>AddDbContext</c>.</summary>
     /// <param name="services">The application's services.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
     /// for a <typeparamref name="TContext"/>. It applies to every context of that type; a
@@ -26,9 +29,11 @@ public static class PostgresTenantRegistration
 
         services.TryAddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
-        return services.TryAddGloamingCapability<TContext, RlsGuard<TContext>>(
-            ServiceLifetime.Scoped
-        );
+        return services
+            .TryAddGloamingCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
+            .ConfigureDbContext<TContext>(
+                (provider, options) => options.UseRls<TContext>(provider)
+            );
     }
 
     private sealed class RlsGuard<TContext>(PostgresTenantInterceptor<TContext> interceptor)
@@ -45,8 +50,10 @@ public static class PostgresTenantRegistration
     /// <summary>Installs the native transaction/connection/command interceptor and existing save
     /// capabilities with the scope that
     /// <see cref="AddPostgresTenantRowSecurity{TContext}(IServiceCollection, RlsScope)"/>
-    /// registered. Use scoped, unpooled DbContext options with the operation's provider,
-    /// including for a context built on another context's connection.
+    /// registered. That registration already installs it on the options EF's dependency injection
+    /// builds, so only options built by hand need this call, including for a context built on
+    /// another context's connection. Use scoped, unpooled options with the operation's provider.
+    /// Repeated installation is idempotent.
     /// <para>A context whose model selects tables with <c>WithRls</c> or <c>WithRlsPolicy</c>
     /// may adopt, through <c>UseTransaction</c>, the open transaction that another selected
     /// context in the same operation scope began and initialized for this context's setting and

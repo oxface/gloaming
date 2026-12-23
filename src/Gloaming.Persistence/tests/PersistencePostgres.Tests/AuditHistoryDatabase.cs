@@ -70,10 +70,7 @@ internal sealed class AuditHistoryOperation : IAsyncDisposable
         );
         services.AddAuditValidation<AuditHistoryDatabase>();
         services.AddPostgresTenantRowSecurity<AuditHistoryDatabase>();
-        services.AddDbContext<AuditHistoryDatabase>(
-            (provider, options) =>
-                options.UseNpgsql(connection).UseRls<AuditHistoryDatabase>(provider)
-        );
+        services.AddDbContext<AuditHistoryDatabase>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

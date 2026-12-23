@@ -498,11 +498,14 @@ For each context:
    ```
 
    Options used only to migrate, such as design-time factories and setup that calls
-   `MigrateAsync`, need no save coordinator. EF applies every `AddDbContext` and
-   `ConfigureDbContext` configuration of a context in registration order, so a later
-   registration that only adds interceptors, as integration tests often do, keeps the save
-   coordinator that the module's registration installed. Those interceptors run after its
-   guards, so a row they add or edit is saved unchecked.
+   `MigrateAsync`, need no save coordinator. A context registered with
+   `AddPostgresTenantRowSecurity` must migrate with options built by hand: resolved from the
+   container it fails with `Tenant context has not been initialized.`
+   ([deployment](../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
+   EF applies every `AddDbContext` and `ConfigureDbContext` configuration of a context in
+   registration order, so a later registration that only adds interceptors, as integration tests
+   often do, keeps the save coordinator that the module's registration installed. Those
+   interceptors run after its guards, so a row they add or edit is saved unchecked.
 4. Don't save the context being saved from inside a capability, for example from an event
    reaction handler that injects it. That nested save fails with
    `Nested saving during a capability is unsupported.`; the outer save then fails too, and every

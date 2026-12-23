@@ -1,6 +1,7 @@
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.Extensions.DependencyInjection;
@@ -159,6 +160,38 @@ public sealed class DeclarationTests
             Assert.Throws<ArgumentException>(() => model.HasRlsSetting(setting)).ParamName
         );
         Assert.Null(model.Model.FindAnnotation("Gloaming:PostgresTenantRlsSetting"));
+    }
+
+    // The registration installs the tenant interceptor and the save coordinator on the options EF's
+    // DI builds, once each, even when it is repeated and the options also call UseRls.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RlsRegistration_WithOrWithoutUseRls_InstallsOneInterceptorOfEachKind(
+        bool explicitCall
+    )
+    {
+        var services = new ServiceCollection();
+        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
+        services.AddDbContext<UndeclaredDatabase>(
+            (provider, options) =>
+            {
+                options.UseNpgsql("Host=unused;Database=unused");
+                if (explicitCall)
+                    options.UseRls<UndeclaredDatabase>(provider);
+            }
+        );
+        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = provider.CreateAsyncScope();
+
+        var installed = scope
+            .ServiceProvider.GetRequiredService<DbContextOptions<UndeclaredDatabase>>()
+            .GetExtension<CoreOptionsExtension>()
+            .Interceptors!.ToArray();
+        Assert.Equal(2, installed.Length);
+        Assert.Single(installed, item => item is IDbTransactionInterceptor);
+        Assert.Single(installed, item => item is ISaveChangesInterceptor);
     }
 
     // The context declares its one setting once, so every selected table shares it; selecting a

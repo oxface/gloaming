@@ -98,7 +98,7 @@ internal sealed class Operation : IAsyncDisposable
     internal Operation(
         string connection,
         string? partition,
-        bool installRls = true,
+        bool registerRls = true,
         bool validateWrites = true,
         Action<DbContextOptionsBuilder>? configure = null,
         RlsScope scope = RlsScope.Transaction
@@ -109,8 +109,13 @@ internal sealed class Operation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope); // Idempotent registration.
+        services.AddDbContext<ConsumerDatabase>(options =>
+        {
+            options.UseNpgsql(connection);
+            configure?.Invoke(options);
+        });
+        if (registerRls)
+            services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
 
         if (validateWrites)
             services.AddTenantOwnershipValidation<ConsumerDatabase>();
@@ -121,18 +126,6 @@ internal sealed class Operation : IAsyncDisposable
                 OmittedOwnershipGuard<ConsumerDatabase>
             >();
 
-        services.AddDbContext<ConsumerDatabase>(
-            (provider, options) =>
-            {
-                options.UseNpgsql(connection);
-                configure?.Invoke(options);
-                if (installRls)
-                {
-                    options.UseRls<ConsumerDatabase>(provider);
-                    options.UseRls<ConsumerDatabase>(provider); // Idempotent installation.
-                }
-            }
-        );
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );

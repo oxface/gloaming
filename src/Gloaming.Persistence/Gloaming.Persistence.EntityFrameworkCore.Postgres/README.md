@@ -12,11 +12,11 @@ and rejected alternatives behind this contract.
 
 | Feature | API | When to use | Cost or obligation |
 | --- | --- | --- | --- |
-| [Tenant-owned tables](#setup-once) | `HasRlsSetting`, `HasTenantOwnership(...).WithRls()`, `AddPostgresTenantRowSecurity`, `UseRls` | A table with EF tenant ownership: `string` on `text`/`varchar` or `Guid` on `uuid` | Protects nothing in the database until its policies are deployed |
+| [Tenant-owned tables](#setup-once) | `HasRlsSetting`, `HasTenantOwnership(...).WithRls()`, `AddPostgresTenantRowSecurity` | A table with EF tenant ownership: `string` on `text`/`varchar` or `Guid` on `uuid` | Protects nothing in the database until its policies are deployed |
 | [Policy-only tables](#policy-only-tables) | `WithRlsPolicy(propertyName)` | Tables another Gloaming package configures: audit, agent and conversation history | No EF filter or save validation; NULL rows are hidden; text columns must hold the exact tenant text |
 | [Transaction-local context](#existing-operation-owner-begins-the-transaction) | Default: `RlsScope.Transaction` | The operation owner begins a transaction around the work | Every command on a selected context, reads included, needs that transaction |
 | [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
-| [Same-tenant adoption](#same-tenant-adoption) | `Database.UseTransaction` on a `UseRls` context | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
+| [Same-tenant adoption](#same-tenant-adoption) | `UseRls` on the adopting context's options, then `Database.UseTransaction` | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
 | [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
 | [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
@@ -73,26 +73,25 @@ policy only on its owner's table; such graphs remain rejected. Ordinary independ
 relationship rows remain consumer-owned and need their own ownership declarations,
 tenant-bearing relationships and policy deployment where selected.
 
-Register the capability and install its native interceptor:
+Register the capability, which also installs its native interceptor:
 
 ```csharp
+services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
 services.AddTenantOwnershipValidation<NotesContext>();
 services.AddPostgresTenantRowSecurity<NotesContext>();
-services.AddDbContext<NotesContext>((provider, options) =>
-    options.UseNpgsql(runtimeConnection).UseRls<NotesContext>(provider));
 ```
 
-`UseRls` installs one scoped interceptor implementing EF's transaction, connection and command
-interfaces. It also installs the
-[save coordinator](../../Gloaming.EntityFrameworkCore/README.md#execution-and-extension), so a
-separate `ConfigureGloamingCapabilities` call is unnecessary here; the coordinator then requires
-a registration for every capability the context's model declares. Registration and
-installation are idempotent. The registration's optional `scope` defaults to
-`RlsScope.Transaction`; see [connection scope](#opt-in-connection-scope) for
+The registration installs one scoped interceptor implementing EF's transaction, connection and
+command interfaces on the options the container builds for the context, and the [save
+coordinator](../../Gloaming.EntityFrameworkCore/README.md#execution-and-extension), which then
+requires a registration for every capability the context's model declares. Options you build by
+hand, as for [same-tenant adoption](#same-tenant-adoption), need `UseRls<NotesContext>(provider)`,
+which installs both. Registration and installation are idempotent. The registration's optional
+`scope` defaults to `RlsScope.Transaction`; see [connection scope](#opt-in-connection-scope) for
 `RlsScope.TransactionOrConnection`. It applies to every context of that type, and a repeated
-registration keeps the first value. Runtime state is per operation scope: connection-scope
-sessions, the open transactions selected contexts began, adopter bindings and the last
-connection string that passed the pool-mode check. None is process-wide.
+registration keeps the first value. Runtime state is per operation scope: connection-scope sessions,
+the open transactions selected contexts began, adopter bindings and the last connection string that
+passed the pool-mode check. None is process-wide.
 
 Registration protects nothing in the database by itself: deploy the selected tables' policies
 with [apply, then verify](#deploy-policies-apply-then-verify).
@@ -190,9 +189,8 @@ command would run under that value.
 A context type whose reads run outside a transaction can opt in at registration:
 
 ```csharp
+services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
 services.AddPostgresTenantRowSecurity<NotesContext>(RlsScope.TransactionOrConnection);
-services.AddDbContext<NotesContext>((provider, options) =>
-    options.UseNpgsql(runtimeConnection).UseRls<NotesContext>(provider));
 
 // No transaction: EF opens the connection, the tenant is set for that open lifetime.
 var notes = await database.Notes.ToArrayAsync(cancellationToken);
@@ -279,10 +277,10 @@ await journal.SaveChangesAsync(cancellationToken);
 await transaction.CommitAsync(cancellationToken); // Both writes commit or roll back together.
 ```
 
-Build the adopting context's options with `UseRls` and the owner's operation provider, like any
-other selected context. Options built with `UseNpgsql(connection)` alone skip the interceptor,
-so they have neither the adoption check nor the command guard; that setup is unsupported.
-There is no opt-in: the checks below decide every `UseTransaction` on a selected context.
+Build the adopting context's options with `UseRls` and the owner's operation provider. Options built
+with `UseNpgsql(connection)` alone skip the interceptor, so they have neither the adoption check nor
+the command guard; that setup is unsupported. There is no opt-in: the checks below decide every
+`UseTransaction` on a selected context.
 
 Each transaction a selected context begins and initializes is recorded in the operation scope
 as one owner lifetime. `TransactionUsed`/async accepts a transaction only when it is such a
@@ -342,10 +340,14 @@ Policies are deployed from the model, not written into migrations. Deployment is
 two calls, after the migrations are applied: `ApplyAsync` on a context connected as the migration
 authority, then the [verifier](#verify-the-deployment) with the restricted runtime login.
 
+Build the migration context's options by hand, without `UseRls`. A context from the container has
+the tenant interceptor that `AddPostgresTenantRowSecurity` installs, and deployment has no operation
+tenant, so `MigrateAsync`, `EnsureCreatedAsync` and `ApplyAsync` fail on it with `Tenant context has
+not been initialized.` Initializing a tenant is no remedy: in the default scope `MigrateAsync` then
+fails because it has no owning transaction.
+
 ```csharp
-// The same context type, so the same selected model, on the migration connection and without
-// UseRls: its interceptor needs an operation tenant, and deployment runs no tenant query, so
-// the tenancy context is never initialized.
+// The same context type, so the same selected model, on the migration connection.
 var ownerOptions = new DbContextOptionsBuilder<NotesContext>()
     .UseNpgsql(migrationConnection)
     .Options;
@@ -665,10 +667,10 @@ tenancy.Initialize(TenantContext.Tenantless());
 var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
 ```
 
-Keep `HasTenantOwnership`, `WithRls` and `WithRlsPolicy` out of the lane's model and don't
-install `UseRls` on it. Gloaming doesn't check the lane's model, options or tenancy. Tenant
-contexts are unchanged. Their filters and validators still require a tenant and fail on a
-tenantless context, so lanes don't loosen ordinary ownership.
+Keep `HasTenantOwnership`, `WithRls` and `WithRlsPolicy` out of the lane's model, and don't register
+`AddPostgresTenantRowSecurity` for it or install `UseRls` on it. Gloaming doesn't check the lane's
+model, options or tenancy. Tenant contexts are unchanged. Their filters and validators still require
+a tenant and fail on a tenantless context, so lanes don't loosen ordinary ownership.
 
 **Provision** a separate lane login that inherits the exempt role, and grant data privileges
 to the role:
@@ -745,11 +747,15 @@ Consumer obligations:
   logins; runtime setup alone neither deploys nor certifies policies and roles.
 - Audit the tables the model doesn't select yourself. Permission and grant checks within a
   tenant remain consumer-owned.
-- Register the capability and install `UseRls`; both are required. Missing registration fails
-  in `UseRls`, which resolves the scoped interceptor. Without `UseRls`, nothing sets the tenant
-  or guards commands, and Gloaming doesn't detect the omission. Under the deployed policies the
-  restricted login then reads no rows, the database refuses its inserts, and its updates and
-  deletes match no row. A login that bypasses row security isn't protected by it at all.
+- Register `AddPostgresTenantRowSecurity` for the context type that EF builds, and call `UseRls` on
+  options you build by hand; `UseRls` fails without the registration. Without the interceptor
+  nothing sets the tenant or guards commands. A save then names the missing registration only where
+  [the save coordinator is
+  installed](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks); Gloaming
+  doesn't detect the omission in reads or on options built by hand without the call. Under the
+  deployed policies the restricted login then reads no rows, the database refuses its inserts, and
+  its updates and deletes match no row. A login that bypasses row security isn't protected by it at
+  all.
 - Use scoped DbContext options built with the operation's provider and, in connection scope,
   reset-enabled Npgsql.
 - Direct ADO.NET commands are not intercepted: use the initialized native transaction or

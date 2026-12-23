@@ -290,16 +290,14 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<FolderDatabase>(RlsScope.TransactionOrConnection);
-        services.AddDbContext<FolderDatabase>(
-            (provider, options) =>
-                options
-                    .UseNpgsql(proof.Runtime, npgsql =>
-                        npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
-                    )
-                    .AddInterceptors(trace)
-                    .UseRls<FolderDatabase>(provider)
+        services.AddDbContext<FolderDatabase>(options =>
+            options
+                .UseNpgsql(proof.Runtime, npgsql =>
+                    npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
+                )
+                .AddInterceptors(trace)
         );
+        services.AddPostgresTenantRowSecurity<FolderDatabase>(RlsScope.TransactionOrConnection);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );
