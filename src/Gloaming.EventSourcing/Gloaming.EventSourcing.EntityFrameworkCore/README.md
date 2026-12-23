@@ -436,16 +436,25 @@ sealed class SqlServerUniqueViolations : IUniqueViolationClassifier
 ```
 
 The classifier needs no registration and reads nothing. A failure that names any other row,
-such as a unique violation in a table the same save writes, returns false. Npgsql can report
-every row of the failed command batch, so a lost race in a save that also writes other rows
-returns false as well (observed for both a lost creation and a lost event position). Any
-unique violation among stream rows counts, including a duplicate event id, which only a writer
-that bypasses the store can cause.
+such as a unique violation in a table the same save writes (for SQL Server see below), returns
+false. Npgsql can report every row of the failed command batch, so a lost race in a save that
+also writes other rows returns false as well (observed for both a lost creation and a lost event
+position; on SQL Server, for a lost creation). Any unique violation among stream rows counts,
+including a duplicate event id, which only a writer that bypasses the store can cause.
 SqlClient leaves `SqlState` null, so on SQL Server the single-argument overload doesn't recognize
 a lost insert (error 2627 or 2601); pass the classifier above, and set it as
 `AggregateRegenerationOptions.UniqueViolations` so `AggregateRegenerator` retries a lost insert
 of missing inline state. SQLite's single writer prevents the race. A lost concurrency-token
 update is a conflict whatever the provider.
+
+On SQL Server a unique violation in your own table can also return true with the classifier, when
+the same `SaveChanges` appends events. SqlClient names the violated constraint only in the message
+text, and in a batched save EF can name an event envelope although your row failed. Save your own
+rows first and the append in a second `SaveChanges`, in one transaction: your duplicate then
+returns false, and a lost creation or event position returns true. If your rows reference a stream
+that the same transaction creates, save the append first and your rows second; the answers are the
+same. The second save adds a cost that doesn't grow with the number of events, unlike
+`MaxBatchSize(1)`, which also makes EF name the right row.
 
 Dispose the whole transaction/context and aggregate after faults or rollback; reload and decide
 again. Direct store/rebuilder calls have no automatic retry or completion; the optional executor
