@@ -34,6 +34,18 @@ public sealed record RetainedIncoming(
     string? TraceState
 )
 {
+    /// <summary>The arrival time stored with the delivery, or null when the store doesn't read
+    /// it.</summary>
+    /// <remarks>With <see cref="ReceiptId"/>, the address of the locked row for a database whose
+    /// step writes its result through the row it holds, not through the delivery's identity.
+    /// SQL Server's does, so that a step never waits for a lock on the primary key.</remarks>
+    public DateTimeOffset? ReceivedAt { get; init; }
+
+    /// <summary>The receipt generation stored with the delivery, or null when the store doesn't read
+    /// it.</summary>
+    /// <remarks>See <see cref="ReceivedAt"/>.</remarks>
+    public Guid? ReceiptId { get; init; }
+
     /// <summary>Whether a redelivery of this delivery's identity carries the same business content,
     /// which makes it <see cref="InboxReceiveResult.AlreadyReceived"/> rather than a conflict.</summary>
     /// <param name="message">The redelivery, which the store matched to this row by subscription,

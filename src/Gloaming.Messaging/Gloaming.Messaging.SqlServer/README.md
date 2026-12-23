@@ -150,13 +150,20 @@ parameter declarations.
   - Retention can wait for the handler when SQL Server finds the processed rows through another
     index than `ix_processed`, which it did in a small table with misleading statistics.
   - `RetryAsync` waits when it names the delivery the step holds, for example when an operator
-    retries the same dead letter twice and a step has already taken it. That call then holds the
-    primary key entry the step needs to record its result, so the two deadlock and SQL Server ends
-    one with error 1205. If it ends the step, the handler's work rolls back and the delivery stays
-    eligible.
+    retries the same dead letter twice and a step has already taken it. It returns `NotApplied` once
+    the step's transaction ends, and the step keeps its work.
 
   After the step has written its result, an intake of the same identity waits until the caller
   commits if `READ_COMMITTED_SNAPSHOT` is off.
+- **Lock order of the inbox.** An operation that finds a delivery by its identity locks the
+  delivery's primary key entry first and its row in the clustered index second. A processing step
+  starts at the row, so it never asks for the primary key entry. Once the handler has started, the
+  step writes its result through the row it holds; the only locks it adds are on that row's own
+  entries in `ix_pending`, `ix_processed` and `ix_dead_letters`. A session that holds the primary key
+  entry can therefore wait for the step, but the two cannot deadlock over it. The suite proves it with a stale
+  `RetryAsync` and with a session that keeps the entry locked for the whole step, each with
+  `READ_COMMITTED_SNAPSHOT` on and off. Locks that your handler or your own queries take are
+  outside this rule.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
   key-range lock makes a concurrent intake of the same identity wait for the first transaction:
   it then compares with the committed row as any duplicate intake does, or inserts after a

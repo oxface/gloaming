@@ -530,6 +530,10 @@ Gloaming.Messaging.RetainedIncoming.Payload.get -> string!
 Gloaming.Messaging.RetainedIncoming.Payload.init -> void
 Gloaming.Messaging.RetainedIncoming.ProducerKey.get -> string!
 Gloaming.Messaging.RetainedIncoming.ProducerKey.init -> void
+Gloaming.Messaging.RetainedIncoming.ReceiptId.get -> System.Guid?
+Gloaming.Messaging.RetainedIncoming.ReceiptId.init -> void
+Gloaming.Messaging.RetainedIncoming.ReceivedAt.get -> System.DateTimeOffset?
+Gloaming.Messaging.RetainedIncoming.ReceivedAt.init -> void
 Gloaming.Messaging.RetainedIncoming.RetainedIncoming(string! ProducerKey, System.Guid MessageId, long FailureCount, long FailuresSinceRedrive, string! MessageName, int SchemaVersion, string! Payload, string? TenantKey, string? CorrelationId, string? CausationId, string? TraceParent, string? TraceState) -> void
 Gloaming.Messaging.RetainedIncoming.SchemaVersion.get -> int
 Gloaming.Messaging.RetainedIncoming.SchemaVersion.init -> void
