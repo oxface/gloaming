@@ -92,10 +92,21 @@ public static class JsonAdmission
             throw new JsonException($"The {subject} contains invalid UTF-8.");
 
         RequireStorableTokens(utf8, subject);
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
-        var admitted = JsonElement.ParseValue(ref reader);
-        RequireUniqueProperties(admitted, subject);
-        return admitted;
+        try
+        {
+            return JsonElement.Parse(
+                utf8,
+                new JsonDocumentOptions { MaxDepth = Depth, AllowDuplicateProperties = false }
+            );
+        }
+        catch (JsonException)
+        {
+            // The token pass has refused every other invalid value. The parser's message names
+            // the repeated property, so it is neither repeated nor kept as the inner exception.
+            throw new JsonException(
+                $"The {subject} repeats a property name within one object, and PostgreSQL JSONB keeps only the last one."
+            );
+        }
     }
 
     /// <summary>
@@ -129,41 +140,10 @@ public static class JsonAdmission
             throw new JsonException($"The {subject} exceeds {maximumBytes} bytes of JSON text.");
     }
 
-    // The native AllowDuplicateProperties parser option names the repeated property in its
-    // message; admission messages never include any part of the value.
-    private static void RequireUniqueProperties(JsonElement root, string subject)
-    {
-        var pending = new Stack<JsonElement>();
-        pending.Push(root);
-        while (pending.TryPop(out var value))
-        {
-            if (value.ValueKind == JsonValueKind.Object)
-            {
-                var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var property in value.EnumerateObject())
-                {
-                    if (!names.Add(property.Name))
-                        throw new JsonException(
-                            $"The {subject} repeats a property name within one object, and PostgreSQL JSONB keeps only the last one."
-                        );
-
-                    if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                        pending.Push(property.Value);
-                }
-            }
-            else if (value.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in value.EnumerateArray())
-                    if (item.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-                        pending.Push(item);
-            }
-        }
-    }
-
     // Reads every token once. The reader enforces standard JSON and the retained readers'
     // default 64-container depth, even when the producer parsed or serialized its document with
     // a larger limit. A number or string that jsonb cannot store throws when the walk reaches
-    // it, before repeated names are compared.
+    // it, before the parser compares repeated names.
     private static void RequireStorableTokens(ReadOnlySpan<byte> utf8, string subject)
     {
         var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
