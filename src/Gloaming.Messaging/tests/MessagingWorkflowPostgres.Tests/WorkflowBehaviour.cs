@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowPostgres.Tests;
 
-public sealed class PostgresWorkflowBehaviour(PostgreSqlFixture postgres)
+public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres)
     : WorkflowBehaviour.ServerWorkflowBehaviour(new PostgreSqlDatabase(postgres))
 {
     protected override string MessagingTablesSql =>

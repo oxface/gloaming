@@ -16,7 +16,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
 public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 {
-    private static ServiceProvider RecoveryProvider(
+    internal static ServiceProvider RecoveryProvider(
         string connection,
         HandlerScenario handler,
         FailureScenario? policy = null,
@@ -55,7 +55,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             );
     }
 
-    private static async Task<InboxRow> ReadAsync(string connection, Guid messageId)
+    internal static async Task<InboxRow> ReadAsync(string connection, Guid messageId)
     {
         await using var database = Context(connection);
         return await database

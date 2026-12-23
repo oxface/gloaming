@@ -298,13 +298,6 @@ public sealed partial class RetentionTests
         );
     }
 
-    private static string RoleConnection(string connection, string role) =>
-        new NpgsqlConnectionStringBuilder(connection)
-        {
-            Username = role,
-            Password = "proof",
-        }.ConnectionString;
-
     public sealed class FilteredInbox(DbContextOptions<FilteredInbox> options) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder modelBuilder) =>

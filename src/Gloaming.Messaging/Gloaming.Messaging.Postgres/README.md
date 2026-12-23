@@ -306,20 +306,21 @@ EF mappings, ownership filters or save guards, so EF filters never scope it. Bef
 tenant-scoped recovery on a shared table, install and verify equivalent PostgreSQL row
 policies under the actual recovery login, or use separate tenant stores. A route or subscription
 key alone does not restrict an inspection to one tenant. An EF consumer whose policies are
-deployed from its model can map the tenant column read-only and exclude it from migrations, as
-the Sales [reply lane](../../../samples/Wholesale/modules/Sales/Sales/SalesReservationReplyDatabase.cs)
-does. Intake, processing and dead-letter reads under row security need the delivery visible to
-the login; a hidden retained key makes intake throw `DBConcurrencyException`.
+deployed from its model can map the tenant column read-only and exclude it from migrations.
+Intake, processing and dead-letter reads under row security need the delivery visible to the
+login; a hidden retained key makes intake throw `DBConcurrencyException`.
 
 Under
 [`UseRls`](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
 the tenant is fixed before the processing step reads a delivery: the interceptor takes the scope's
 tenant when EF begins the transaction and sets it for that transaction. The step then sees one
 tenant's deliveries, and `NoWork` means that this tenant has none. The tenant can't come from the
-delivery, because its row is hidden until the tenant is set.
+delivery, because its row is hidden until the tenant is set. The
+[composition test](../../../tests/ContextComposition.Tests/RlsContextProcessingTests.cs) runs the
+step on such a context.
 
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
 creates a scope, initializes that tenant, and runs steps, each in its own transaction, until
-`NoWork`. In Wholesale, the
-[reply processor](../../../samples/Wholesale/Worker/Broker/sales-inbox-rls.md) under row security
-serves one Organization per process instead.
+`NoWork`. The
+[row security tests](../tests/MessagingInboxPostgres.IntegrationTests/RowSecurityTests.cs) run the
+step, its failure accounting and the dead-letter store under a tenant policy, without `UseRls`.
