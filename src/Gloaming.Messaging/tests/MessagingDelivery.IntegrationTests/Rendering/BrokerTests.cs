@@ -338,7 +338,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
-    public async Task Publication_WhoseCompletionTheDatabaseRejects_IsRepeatedAndProcessedOnce(
+    public async Task Publication_WhoseCompletionTheDatabaseRefuses_IsRepeatedAndProcessedOnce(
         int schema
     )
     {

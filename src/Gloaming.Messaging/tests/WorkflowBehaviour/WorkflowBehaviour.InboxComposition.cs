@@ -29,7 +29,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task ProcessingStep_WhenTheDatabaseRejectsTheNextRequest_RollsBackTheTurnAndRecoversLater()
+    public async Task ProcessingStep_WhenTheDatabaseRefusesTheNextRequest_RollsBackTheTurnAndRecoversLater()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();

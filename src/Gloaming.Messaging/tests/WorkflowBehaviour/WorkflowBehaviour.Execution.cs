@@ -284,7 +284,7 @@ public abstract partial class WorkflowBehaviour
     [InlineData("status = 9, pending_command_id = NULL")]
     [InlineData("pending_command_id = NULL")]
     [InlineData("continuation_name = NULL")]
-    public async Task WorkflowRow_WithAContradictoryLifecycle_IsRejectedByTheTable(string change)
+    public async Task WorkflowRow_WithAContradictoryLifecycle_IsRefusedByTheTable(string change)
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
