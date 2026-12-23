@@ -39,7 +39,8 @@ internal sealed class InboxRows(StorageTable table)
     // The columns of a retained delivery, in the order Retained reads them.
     internal const string RetainedColumns = """
         producer_key, message_id, failure_count, failures_since_redrive, message_name,
-        schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+        schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state,
+        received_at, receipt_id
         """;
 
     internal static RetainedIncoming Retained(DbDataReader reader) =>
@@ -56,5 +57,9 @@ internal sealed class InboxRows(StorageTable table)
             SqlServerSql.Text(reader, 9),
             SqlServerSql.Text(reader, 10),
             SqlServerSql.Text(reader, 11)
-        );
+        )
+        {
+            ReceivedAt = reader.GetFieldValue<DateTimeOffset>(12),
+            ReceiptId = reader.GetGuid(13),
+        };
 }

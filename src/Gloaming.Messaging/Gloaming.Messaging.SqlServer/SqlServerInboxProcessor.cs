@@ -68,6 +68,11 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         // handler. The seek needs both clustered keys, so that it visits one row: deliveries can
         // share a received_at, and passing thousands of them also ended in a table lock. MAXDOP 1 is
         // there because each thread of a parallel plan locks a delivery of its own.
+        //
+        // The lock order of the inbox is the primary key entry first, then the clustered row. The step
+        // starts at the row, so from here on it must not ask for the entry: an operation that found the
+        // delivery by its identity can hold that entry and wait for the row. Completion and failure
+        // accounting therefore write through the clustered key read here.
         await using var command = SqlServerSql.Command(
             connection,
             transaction,
@@ -110,15 +115,10 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
             transaction,
             $"""
             UPDATE {table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
-            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id AND processed_at IS NULL AND dead_lettered_at IS NULL
+            WHERE {LockedRow}
             """
         );
-        InboxRows.IdentityParameters(
-            command,
-            subscriptionKey,
-            delivery.ProducerKey,
-            delivery.MessageId
-        );
+        LockedRowParameters(command, delivery);
         return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
     }
 
@@ -139,15 +139,20 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
                 revision = revision + 1, last_failed_at = {SqlServerSql.Now}, last_failure_code = @code,
                 dead_lettered_at = CASE WHEN @deadLetter = 1 THEN {SqlServerSql.Now} ELSE NULL END,
                 available_at = {available}
-            WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
-                AND processed_at IS NULL AND dead_lettered_at IS NULL
+            WHERE {LockedRow}
             """;
-        InboxRows.IdentityParameters(
-            command,
-            subscriptionKey,
-            delivery.ProducerKey,
-            delivery.MessageId
-        );
+        LockedRowParameters(command, delivery);
         return await SqlServerSql.ExecuteCountAsync(command, CancellationToken.None) == 1;
+    }
+
+    // The row the step holds, by the clustered key it was locked through and nothing else: a predicate
+    // on the identity would lock the primary key entry.
+    private const string LockedRow =
+        "received_at = @received AND receipt_id = @receipt AND processed_at IS NULL AND dead_lettered_at IS NULL";
+
+    private static void LockedRowParameters(DbCommand command, RetainedIncoming delivery)
+    {
+        SqlServerSql.Parameter(command, "received", delivery.ReceivedAt);
+        SqlServerSql.Parameter(command, "receipt", delivery.ReceiptId);
     }
 }

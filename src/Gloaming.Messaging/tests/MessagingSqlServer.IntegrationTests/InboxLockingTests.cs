@@ -129,6 +129,63 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         Assert.Equal(1, held.Rows);
     }
 
+    // The lock-order rule of the SQL Server inbox: the step locks its delivery's row in the clustered
+    // index and never asks for the primary key entry. A retry finds the delivery by that entry, keeps
+    // it locked and waits for the row, so a step that asked for the entry would deadlock with it. An
+    // operator gets here by retrying one dead letter twice.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StaleRetry_WhileAStepHoldsTheDelivery_IsNotAppliedAndLeavesTheStepItsWork(
+        bool readCommittedSnapshot
+    )
+    {
+        await SetReadCommittedSnapshotAsync(readCommittedSnapshot);
+        var message = Incoming();
+        await ReceiveAsync(message);
+        Assert.Equal(
+            InboxProcessingResult.FailureRecorded,
+            await ProcessAsync(
+                _ => throw new InvalidOperationException("Refused."),
+                deadLetterCode: "refused"
+            )
+        );
+        var receipt = await ScalarAsync<Guid>("SELECT receipt_id FROM billing.inbox");
+        Assert.Equal(InboxRetryResult.Retried, await RetryAsync());
+
+        Task<InboxRetryResult>? stale = null;
+        var step = await ProcessAsync(async _ =>
+        {
+            stale = RetryAsync();
+            await Harness.WaitForBlockedSessionAsync();
+        });
+
+        Assert.Equal(InboxProcessingResult.Processed, step);
+        Assert.Equal(
+            InboxRetryResult.NotApplied,
+            await stale!.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        Assert.Equal(1, await CountAsync("billing.inbox", "processed_at IS NOT NULL"));
+        Assert.Equal(1, await CountAsync("billing.invoices"));
+
+        // The operator's call, with the receipt and revision of the dead letter both times.
+        async Task<InboxRetryResult> RetryAsync()
+        {
+            await using var transaction = await Harness.BeginAsync();
+            var result = await Harness.InboxDeadLetters.RetryAsync(
+                transaction.Transaction,
+                Subscription,
+                message.ProducerKey,
+                message.MessageId,
+                receipt,
+                expectedRevision: 1,
+                Token
+            );
+            await transaction.CommitAsync();
+            return result;
+        }
+    }
+
     // Documented limit: the key-range locks intake holds until commit can deadlock two
     // transactions that each take intakes of distinct identities in crossing key gaps.
     [Fact]
@@ -185,12 +242,21 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             );
     }
 
-    // One committed step in its own transaction.
-    private async Task<InboxProcessingResult> ProcessAsync(Func<InboxDelivery, Task> handle)
+    // The proof's database has the snapshot on. The change needs the database to itself.
+    private Task SetReadCommittedSnapshotAsync(bool on) =>
+        ExecuteAsync(
+            $"ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT {(on ? "ON" : "OFF")} WITH ROLLBACK IMMEDIATE"
+        );
+
+    // One committed step in its own transaction; a failure retries at once or is dead-lettered.
+    private async Task<InboxProcessingResult> ProcessAsync(
+        Func<InboxDelivery, Task> handle,
+        string? deadLetterCode = null
+    )
     {
         await using var transaction = await Harness.BeginAsync();
         var result = await Harness
-            .Processor()
+            .Processor(deadLetterCode is null ? null : new InboxPolicy<Billing>(deadLetterCode))
             .ProcessNextAsync(
                 transaction.Transaction,
                 Subscription,
