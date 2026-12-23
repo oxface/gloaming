@@ -25,7 +25,6 @@ internal sealed class InventoryAudit(
                 "stock-position.issued",
                 "stock-position",
                 stockPositionId.ToString("D"),
-                "accepted",
                 StockIssuedDetailsV1.SchemaVersion,
                 JsonSerializer.SerializeToElement(new StockIssuedDetailsV1(version, quantity)),
                 tenantKey: tenancy.Current.RequireTenant().Value

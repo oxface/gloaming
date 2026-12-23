@@ -3,7 +3,7 @@ Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Action.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Attribution.get -> Gloaming.ActorIdentity.ActorContext!
-Gloaming.Auditing.EntityFrameworkCore.AuditEntry.AuditEntry(System.Guid id, System.DateTimeOffset occurredAt, Gloaming.ActorIdentity.ActorContext! attribution, string! source, string! action, string! subjectType, string? subjectKey, string! outcome, int schemaVersion, System.Text.Json.JsonElement details, string? reasonCode = null, string? tenantKey = null) -> void
+Gloaming.Auditing.EntityFrameworkCore.AuditEntry.AuditEntry(System.Guid id, System.DateTimeOffset occurredAt, Gloaming.ActorIdentity.ActorContext! attribution, string! source, string! action, string! subjectType, string? subjectKey, int schemaVersion, System.Text.Json.JsonElement details, string! outcome = "accepted", string? reasonCode = null, string? tenantKey = null) -> void
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Details.get -> System.Text.Json.JsonElement
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Id.get -> System.Guid
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.OccurredAt.get -> System.DateTimeOffset

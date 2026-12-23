@@ -301,9 +301,9 @@ public abstract class TransactionTests(TestDatabase provider)
                     Widest,
                     Widest,
                     Widest,
-                    Widest,
                     1,
                     JsonSerializer.SerializeToElement(new { version = 1 }),
+                    Widest,
                     Widest,
                     Widest
                 )

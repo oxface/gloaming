@@ -74,7 +74,6 @@ public static class AuditConsumer
             "document.changed",
             "document",
             subjectKey,
-            "accepted",
             2,
             details ?? JsonSerializer.SerializeToElement(new { Version = 4 }),
             reasonCode: reasonCode

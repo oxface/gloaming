@@ -27,9 +27,9 @@ public sealed class AuditEntry
         string action,
         string subjectType,
         string? subjectKey,
-        string outcome,
         int schemaVersion,
         JsonElement details,
+        string outcome = "accepted",
         string? reasonCode = null,
         string? tenantKey = null
     )
@@ -103,7 +103,7 @@ public sealed class AuditEntry
     /// <summary>Opaque item/aggregate identity; null denotes a subject-wide or global event.</summary>
     public string? SubjectKey { get; }
 
-    /// <summary>The consumer-selected audited outcome; it does not independently establish commit.</summary>
+    /// <summary>The consumer-selected audited outcome, <c>accepted</c> unless set; it does not independently establish commit.</summary>
     public string Outcome { get; }
 
     /// <summary>Positive version of the consumer safe-details schema.</summary>
