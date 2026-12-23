@@ -158,9 +158,32 @@ exceptions fail the attempt.
 Handlers must retain the step's transaction and must not commit, roll back, replace it or
 perform external effects in it. Enqueue external work instead. This is a contract for trusted
 application code, not a sandbox against manual native commits/SQL. A handler that commits or
-rolls back the transaction also ends the step's savepoint, so the attempt throws
+rolls back the transaction, whether or not it then begins another, also ends the step's savepoint,
+so the attempt throws
 [`InboxFailureAccountingException`](inbox-recovery.md#what-commits-after-a-failure): the delivery
-stays pending with no recorded failure, and anything the handler committed stays committed.
+stays pending with no recorded failure, anything the handler committed stays committed, and an
+`EfInboxHandler<TContext>` leaves none of its tracked changes stored.
+
+When a handler ends the step's transaction with ADO.NET or SQL text on PostgreSQL and returns with
+another one open on the same connection, or sends `COMMIT` as SQL text on SQLite, the exception's
+`ProcessingFailure`, which is also its inner exception, is the driver's error that the savepoint
+`gloaming_inbox_work` does not exist. After a closed connection, or a replacement through EF's
+`Database` methods, it is an `InvalidOperationException` that says the handler must retain the
+transaction.
+
+SQLite differs in one case: Microsoft.Data.Sqlite does not learn of a `COMMIT` sent as SQL text.
+If the handler begins no other transaction after it, the step's completion and an EF handler's
+tracked changes commit on their own. The delivery is then processed, although the step throws.
+Disposing the transaction throws the driver's `SqliteException` as well. With the worker that
+exception replaces the step's, so the worker logs an ordinary processing error, not the critical
+one for unconfirmed failure accounting.
+
+A handler must close its readers before it returns. On SQLite, a return while a reader of a
+writing statement such as `INSERT ... RETURNING` is still open makes the step return
+`FailureRecorded` and roll the handler's writes back, because SQLite releases no savepoint while
+such a statement runs. Committing with the reader still open fails too, and then nothing is
+recorded.
+
 Another context's writes are not made atomic by resolving it in the same DI scope. Different
 deliveries touching the same business row still need consumer constraints/version predicates;
 inbox exclusion is only per retained delivery.
