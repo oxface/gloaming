@@ -3,16 +3,14 @@ using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Access.Contracts;
-using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -21,18 +19,20 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity and Tenancy.
 // Protects: private draft permissions and antiforgery.
-public sealed partial class CompositionTests
+public sealed class DraftOrderTests(PostgreSqlFixture postgres)
 {
-    private static string DraftPath(string organization = "north-supply") =>
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    internal static string DraftPath(string organization = "north-supply") =>
         $"/organizations/{organization}/draft-orders/{DraftOrderAccessDemoSeed.OrderId:D}";
 
     [Fact]
     public async Task MembershipAdministrationGrantDoesNotGrantPrivateDraftAccess()
     {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
-        using var request = Request(app, DraftPath(), AdministratorIssuer);
+        await using var app = await ApiHost.StartAsync(postgres);
+        await MembershipTests.PrepareMembershipsAsync(app);
+        using var client = app.SecureClient();
+        using var request = app.Request(DraftPath(), MembershipTests.AdministratorIssuer);
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -40,8 +40,8 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AdmittedOperationKeepsItsContextWhileFreshAdmissionStopsAfterSuspension()
     {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        await MembershipTests.PrepareMembershipsAsync(app);
         await using var operation = app.Services.CreateAsyncScope();
         var access = operation.ServiceProvider.GetRequiredService<IApplicationAccess>();
         var user = await access.ResolveUserAsync(
@@ -56,8 +56,10 @@ public sealed partial class CompositionTests
         operation
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new(organization.Value)));
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        var draft = await InSalesTransactionAsync(operation, () =>
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await MembershipTests.ChangeMembershipAsync(app, true, 1)
+        );
+        var draft = await ApiHost.InSalesTransactionAsync(operation, () =>
             operation
                 .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
                 .ReadAsync(DraftOrderAccessDemoSeed.OrderId, Token)
@@ -70,8 +72,8 @@ public sealed partial class CompositionTests
                 .Current.RequireTenant()
                 .Value
         );
-        using var client = SecureClient(app);
-        using var next = Request(app, DraftPath(), "https://identity.test");
+        using var client = app.SecureClient();
+        using var next = app.Request(DraftPath(), "https://identity.test");
         using var denied = await client.SendAsync(next, Token);
         Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
     }
@@ -79,9 +81,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task ActiveMembershipDoesNotGrantEveryDraftAndTenantCollidingIdsStayPrivate()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        using (var own = Request(app, DraftPath(), "https://identity.test"))
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        using (var own = app.Request(DraftPath(), "https://identity.test"))
         using (var response = await client.SendAsync(own, Token))
         {
             response.EnsureSuccessStatusCode();
@@ -89,13 +91,12 @@ public sealed partial class CompositionTests
         }
 
         // Alpha is an active South member, but the identically keyed South draft belongs to Beta.
-        using (var foreign = Request(app, DraftPath("south-supply"), "https://identity.test"))
+        using (var foreign = app.Request(DraftPath("south-supply"), "https://identity.test"))
         using (var response = await client.SendAsync(foreign, Token))
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         using (
-            var list = Request(
-                app,
+            var list = app.Request(
                 "/organizations/south-supply/draft-orders?limit=1",
                 "https://identity.test"
             )
@@ -108,7 +109,7 @@ public sealed partial class CompositionTests
             Assert.Empty(page.Items);
         }
 
-        using var beta = Request(app, DraftPath("south-supply"), "https://other-identity.test");
+        using var beta = app.Request(DraftPath("south-supply"), "https://other-identity.test");
         using var betaResponse = await client.SendAsync(beta, Token);
         betaResponse.EnsureSuccessStatusCode();
         Assert.Equal(70, (await betaResponse.Content.ReadFromJsonAsync<DraftOrder>(Token))!.Total);
@@ -117,9 +118,8 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task LateHttpReadAndEditChecksUseTheSameModuleGrantsAsDirectCalls()
     {
-        await using var app = await StartAsync();
-        await ExecuteAsync(
-            app,
+        await using var app = await ApiHost.StartAsync(postgres);
+        await app.ExecuteAsync(
             """
             INSERT INTO access.memberships (id, organization_id, user_id, status)
             VALUES (gen_random_uuid(), 'wholesale-alpha', 'application-beta', 1);
@@ -128,17 +128,17 @@ public sealed partial class CompositionTests
             """,
             new NpgsqlParameter("order", DraftOrderAccessDemoSeed.OrderId)
         );
-        using var client = SecureClient(app);
-        using (var read = Request(app, DraftPath(), "https://other-identity.test"))
+        using var client = app.SecureClient();
+        using (var read = app.Request(DraftPath(), "https://other-identity.test"))
         using (var response = await client.SendAsync(read, Token))
             response.EnsureSuccessStatusCode();
 
-        var reader = await IssueTokenAsync(app, client, "https://other-identity.test");
+        var reader = await app.IssueTokenAsync(client, "https://other-identity.test");
         using (var change = DraftEditRequest(reader))
         using (var response = await client.SendAsync(change, Token))
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
-        await using (var direct = AdministrationScope(app, "application-beta"))
+        await using (var direct = MembershipTests.AdministrationScope(app, "application-beta"))
         {
             var database = direct.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -163,7 +163,7 @@ public sealed partial class CompositionTests
             Assert.False(database.ChangeTracker.HasChanges());
         }
 
-        var editor = await IssueTokenAsync(app, client);
+        var editor = await app.IssueTokenAsync(client);
         using (var change = DraftEditRequest(editor))
         using (var response = await client.SendAsync(change, Token))
         {
@@ -183,8 +183,8 @@ public sealed partial class CompositionTests
     [InlineData("/organizations/north-supply/draft-orders/a2000000-0000-0000-0000-000000000001")]
     public async Task PrivateDraftHttpKeepsNativeChallenge(string path)
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         using var response = await client.GetAsync(path, Token);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
@@ -192,9 +192,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task PrivateDraftMutationRequiresAntiforgeryAndRejectsInvalidQueryInput()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
         using (var edit = DraftEditRequest(session))
         {
             edit.Headers.Remove("X-CSRF-TOKEN");
@@ -202,8 +202,7 @@ public sealed partial class CompositionTests
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
         }
 
-        using var list = Request(
-            app,
+        using var list = app.Request(
             "/organizations/north-supply/draft-orders?limit=101",
             "https://identity.test"
         );
@@ -215,13 +214,13 @@ public sealed partial class CompositionTests
     public async Task DraftMutationsAuthorizeInsideTheirOneSalesTransaction()
     {
         var transactions = new TransactionCounter();
-        await using var app = await StartAsync(configureHost: builder =>
+        await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
             builder.Services.ConfigureDbContext<SalesDbContext>(options =>
                 options.AddInterceptors(transactions)
             )
         );
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
         transactions.Started = 0;
         using (var change = DraftEditRequest(session))
         using (var response = await client.SendAsync(change, Token))
@@ -229,15 +228,15 @@ public sealed partial class CompositionTests
 
         Assert.Equal(1, transactions.Started);
         transactions.Started = 0;
-        using (var submit = new HttpRequestMessage(HttpMethod.Post, DraftPath() + "/submit"))
+        using (
+            var submit = session.Request(
+                HttpMethod.Post,
+                DraftPath() + "/submit",
+                new SubmitDraft(2, Guid.NewGuid())
+            )
+        )
+        using (var response = await client.SendAsync(submit, Token))
         {
-            submit.Content = JsonContent.Create(new SubmitDraft(2, Guid.NewGuid()));
-            submit.Headers.Add(
-                "Cookie",
-                session.AuthenticationCookie + "; " + session.AntiforgeryCookie
-            );
-            submit.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
-            using var response = await client.SendAsync(submit, Token);
             // The seed has no order allowance, so the reaction rejects the submission.
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         }
@@ -271,24 +270,15 @@ public sealed partial class CompositionTests
         }
     }
 
-    private static HttpRequestMessage DraftEditRequest(ProtectedSession session)
-    {
-        var request = new HttpRequestMessage(HttpMethod.Put, DraftPath() + "/lines")
-        {
-            Content = JsonContent.Create(
-                new DraftLinesEdit(
-                    1,
-                    [],
-                    [new DraftOrderLineEdit(DraftOrderAccessDemoSeed.LineId, 2, 25)],
-                    []
-                )
-            ),
-        };
-        request.Headers.Add(
-            "Cookie",
-            session.AuthenticationCookie + "; " + session.AntiforgeryCookie
+    internal static HttpRequestMessage DraftEditRequest(ProtectedSession session) =>
+        session.Request(
+            HttpMethod.Put,
+            DraftPath() + "/lines",
+            new DraftLinesEdit(
+                1,
+                [],
+                [new DraftOrderLineEdit(DraftOrderAccessDemoSeed.LineId, 2, 25)],
+                []
+            )
         );
-        request.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
-        return request;
-    }
 }

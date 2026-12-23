@@ -1,8 +1,8 @@
 using System.Net;
 using Gloaming.Samples.Wholesale.Api;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
@@ -10,12 +10,14 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: the HTTP host's redirect to HTTPS, its shared data protection keys and the answer to a
 // sign-out without a session. Signing out of a session needs a real provider, so the browser suite
 // proves it.
-public sealed partial class CompositionTests
+public sealed class BrowserSessionTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task Request_OverHttpWithAKnownHttpsPort_IsRedirectedToHttps()
     {
-        await using var app = await StartAsync(configureHost: builder =>
+        await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
             builder.Configuration["HTTPS_PORT"] = "7443"
         );
         using var client = app.GetTestClient();
@@ -30,8 +32,8 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task SignOut_WithoutAnApplicationSession_IsUnauthorizedAndStartsNoLogin()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
 
         using var response = await client.PostAsync("/logout", content: null, Token);
 

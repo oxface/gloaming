@@ -1,15 +1,8 @@
-using System.Net;
 using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
-using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
@@ -17,12 +10,14 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity and Tenancy admission.
 // Protects: Access schema invariants and finite setup.
-public sealed partial class CompositionTests
+public sealed class PersistenceTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task ActualMigrationEnforcesAccessIdentityAndMembershipInvariants()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         foreach (
             var (sql, state) in new[]
             {
@@ -82,13 +77,12 @@ public sealed partial class CompositionTests
             }
         )
         {
-            var failure = await Record.ExceptionAsync(() => ExecuteAsync(app, sql));
+            var failure = await Record.ExceptionAsync(() => app.ExecuteAsync(sql));
             Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
         }
 
         using var client = app.GetTestClient();
-        using var request = Request(
-            app,
+        using var request = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );

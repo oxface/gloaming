@@ -3,7 +3,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
-public sealed partial class CompositionTests
+public sealed partial class RowSecurityTests
 {
     // Row security proofs keep one pooled Sales backend, so consecutive requests reuse it.
     private async Task<RowSecurityHost> StartRowSecurityAsync(
@@ -11,13 +11,13 @@ public sealed partial class CompositionTests
         bool prepareMemberships = false
     )
     {
-        var logins = await NewLoginsAsync(pooledSales: true);
+        var logins = await ApiHostLogins.CreateAsync(postgres, pooledSales: true);
         var proof = new RowSecurityHost(logins);
         try
         {
-            proof.App = await StartAsync(logins: logins, configureApp: endpoints);
+            proof.App = await ApiHost.StartAsync(postgres, logins: logins, configureApp: endpoints);
             if (prepareMemberships)
-                await PrepareMembershipsAsync(proof.App);
+                await MembershipTests.PrepareMembershipsAsync(proof.App);
 
             return proof;
         }
@@ -28,9 +28,9 @@ public sealed partial class CompositionTests
         }
     }
 
-    private sealed class RowSecurityHost(TestLogins logins) : IAsyncDisposable
+    private sealed class RowSecurityHost(ApiHostLogins logins) : IAsyncDisposable
     {
-        internal WebApplication App { get; set; } = null!;
+        internal ApiHost App { get; set; } = null!;
         internal string SalesConnection => logins.Sales;
         internal string AccessConnection => logins.Access;
         internal string OwnerConnection => logins.Owner;

@@ -1,12 +1,10 @@
 using System.Net.Http.Json;
-using System.Text.Json;
-using Gloaming.ActorIdentity;
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -17,8 +15,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: Tenancy and the EntityFrameworkCore save coordinator.
 // Protects: Sales profile schema rules.
-public sealed partial class CompositionTests
+public sealed class ProfilePersistenceTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task SalesMigrationPreservesExistingAccessInventoryRowsAndHistories()
     {
@@ -55,13 +55,13 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(accessHistory, await access.Database.GetAppliedMigrationsAsync(Token));
         Assert.Equal(inventoryHistory, await inventory.Database.GetAppliedMigrationsAsync(Token));
-        await using var app = await StartAsync(
-            logins: await NewLoginsAsync(connection),
+        await using var app = await ApiHost.StartAsync(
+            postgres,
+            logins: await ApiHostLogins.CreateAsync(postgres, connection),
             initialize: false
         );
-        using var client = SecureClient(app);
-        using var request = Request(
-            app,
+        using var client = app.SecureClient();
+        using var request = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );
@@ -87,7 +87,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task SalesMigrationEnforcesTenantParentVersionAndCodeRules()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         foreach (
             var (sql, state) in new[]
             {
@@ -106,11 +106,14 @@ public sealed partial class CompositionTests
             }
         )
         {
-            var failure = await Record.ExceptionAsync(() => ExecuteAsync(app, sql));
+            var failure = await Record.ExceptionAsync(() => app.ExecuteAsync(sql));
             Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
         }
 
-        using var client = SecureClient(app);
-        Assert.Equal("Alpha Customer", (await ReadProfileAsync(app, client)).DisplayName);
+        using var client = app.SecureClient();
+        Assert.Equal(
+            "Alpha Customer",
+            (await ProfileTests.ReadProfileAsync(app, client)).DisplayName
+        );
     }
 }

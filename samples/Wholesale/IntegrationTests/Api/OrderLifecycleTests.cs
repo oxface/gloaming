@@ -4,35 +4,38 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Api.Endpoints;
-using Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity, Tenancy, CommandReceipts and EventReactions.
 // Protects: the draft lifecycle and allowance reservation.
-public sealed partial class CompositionTests
+public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task ProductApiCreatesChangesAndSubmitsWithRequiredAllowanceRollback()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await AssertRestrictedRuntimeLoginsAsync(app);
-        await StageAllowanceAsync(app, 50);
+        await app.StageAllowanceAsync(50);
 
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
         var line = Guid.NewGuid();
         var added = Guid.NewGuid();
         var path = DraftCollection();
         var create = NewDraftRequest() with { Lines = [new(line, "DEMO-NOTEBOOK", 2, 20)] };
-        using (var unprotected = Request(app, path, "https://identity.test"))
+        using (var unprotected = app.Request(path, "https://identity.test"))
         {
             unprotected.Method = HttpMethod.Post;
             unprotected.Content = JsonContent.Create(create);
@@ -41,7 +44,7 @@ public sealed partial class CompositionTests
         }
 
         DraftOrder created;
-        using (var request = ProductOrderRequest(session, HttpMethod.Post, path, create))
+        using (var request = session.Request(HttpMethod.Post, path, create))
         using (var response = await client.SendAsync(request, Token))
         {
             response.EnsureSuccessStatusCode();
@@ -54,8 +57,7 @@ public sealed partial class CompositionTests
 
         path += "/" + created.Id.ToString("D");
         using (
-            var request = ProductOrderRequest(
-                session,
+            var request = session.Request(
                 HttpMethod.Put,
                 path + "/lines",
                 new DraftLinesEdit(1, [new(added, "DEMO-NOTEBOOK", 1, 20)], [], [])
@@ -72,18 +74,11 @@ public sealed partial class CompositionTests
         Assert.Equal(created.Version, replay.Version);
         Assert.Equal(created.Total, replay.Total);
 
-        using (
-            var request = ProductOrderRequest(
-                session,
-                HttpMethod.Post,
-                path + "/submit",
-                new SubmitDraft(2)
-            )
-        )
+        using (var request = session.Request(HttpMethod.Post, path + "/submit", new SubmitDraft(2)))
         using (var response = await client.SendAsync(request, Token))
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        using (var read = Request(app, path, "https://identity.test"))
+        using (var read = app.Request(path, "https://identity.test"))
         using (var response = await client.SendAsync(read, Token))
         {
             var unchanged = await response.Content.ReadFromJsonAsync<DraftOrder>(Token);
@@ -92,8 +87,7 @@ public sealed partial class CompositionTests
         }
 
         using (
-            var request = ProductOrderRequest(
-                session,
+            var request = session.Request(
                 HttpMethod.Put,
                 path + "/lines",
                 new DraftLinesEdit(2, [], [], [added])
@@ -106,8 +100,7 @@ public sealed partial class CompositionTests
         for (int attempt = 0; attempt < 2; attempt++)
         {
             using (
-                var request = ProductOrderRequest(
-                    session,
+                var request = session.Request(
                     HttpMethod.Post,
                     path + "/submit",
                     new SubmitDraft(3, submissionId)
@@ -123,8 +116,7 @@ public sealed partial class CompositionTests
         }
 
         using (
-            var request = ProductOrderRequest(
-                session,
+            var request = session.Request(
                 HttpMethod.Post,
                 path + "/submit",
                 new SubmitDraft(4, submissionId)
@@ -133,7 +125,7 @@ public sealed partial class CompositionTests
         using (var response = await client.SendAsync(request, Token))
             Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
 
-        await using var databaseAfter = OwnerSales(app);
+        await using var databaseAfter = app.OwnerSales();
         Assert.Equal(
             40,
             await databaseAfter
@@ -147,9 +139,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task DraftCreateRejectsClientAssignedIdentityAndLeavesRejectedKeysReusable()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
         var create = NewDraftRequest();
 
         foreach (
@@ -164,12 +156,7 @@ public sealed partial class CompositionTests
                 .SerializeToNode(create, JsonSerializerOptions.Web)!
                 .AsObject();
             body[field] = value;
-            using var request = ProductOrderRequest(
-                session,
-                HttpMethod.Post,
-                DraftCollection(),
-                body
-            );
+            using var request = session.Request(HttpMethod.Post, DraftCollection(), body);
             using var response = await client.SendAsync(request, Token);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
@@ -192,12 +179,7 @@ public sealed partial class CompositionTests
             }
         )
         {
-            using var request = ProductOrderRequest(
-                session,
-                HttpMethod.Post,
-                DraftCollection(),
-                invalid
-            );
+            using var request = session.Request(HttpMethod.Post, DraftCollection(), invalid);
             using var response = await client.SendAsync(request, Token);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
@@ -208,12 +190,12 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task SubmitWithoutAnAllowanceInTheDraftCurrencyReturnsConflictWithoutChanges()
     {
-        await using var app = await StartAsync();
-        await StageAllowanceAsync(app, 50);
+        await using var app = await ApiHost.StartAsync(postgres);
+        await app.StageAllowanceAsync(50);
 
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
-        string connection = Owner(app);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        string connection = app.Owner;
         // Any valid currency may be drafted; only submission requires a matching allowance.
         var created = await CreateDraftAsync(
             client,
@@ -228,8 +210,7 @@ public sealed partial class CompositionTests
         string path = DraftCollection() + "/" + created.Id.ToString("D");
         Guid submissionId = Guid.NewGuid();
         using (
-            var request = ProductOrderRequest(
-                session,
+            var request = session.Request(
                 HttpMethod.Post,
                 path + "/submit",
                 new SubmitDraft(1, submissionId)
@@ -249,7 +230,7 @@ public sealed partial class CompositionTests
             );
         }
 
-        using (var read = Request(app, path, "https://identity.test"))
+        using (var read = app.Request(path, "https://identity.test"))
         using (var response = await client.SendAsync(read, Token))
         {
             var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
@@ -278,10 +259,10 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task DraftLineMaximumRejectsCreateAndBatchEditsBeforeAnyChange()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
-        string connection = Owner(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        string connection = app.Owner;
         const string drafts =
             "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'";
         long before = await Sql.CountAsync(connection, drafts, Token);
@@ -294,14 +275,7 @@ public sealed partial class CompositionTests
                     .Select(_ => new DraftOrderLine(Guid.NewGuid(), "DEMO-NOTEBOOK", 1, 0)),
             ],
         };
-        using (
-            var request = ProductOrderRequest(
-                session,
-                HttpMethod.Post,
-                DraftCollection(),
-                oversized
-            )
-        )
+        using (var request = session.Request(HttpMethod.Post, DraftCollection(), oversized))
         using (var response = await client.SendAsync(request, Token))
             await AssertLineMaximumProblemAsync(response);
 
@@ -328,8 +302,7 @@ public sealed partial class CompositionTests
 
         string path = DraftCollection() + "/" + created.Id.ToString("D");
         using (
-            var request = ProductOrderRequest(
-                session,
+            var request = session.Request(
                 HttpMethod.Put,
                 path + "/lines",
                 new DraftLinesEdit(1, [oversized.Lines[1_000]], [], [])
@@ -338,7 +311,7 @@ public sealed partial class CompositionTests
         using (var response = await client.SendAsync(request, Token))
             await AssertLineMaximumProblemAsync(response);
 
-        using (var read = Request(app, path, "https://identity.test"))
+        using (var read = app.Request(path, "https://identity.test"))
         using (var response = await client.SendAsync(read, Token))
         {
             var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
@@ -375,28 +348,27 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task DraftCreateRetryKeysBelongToTheAdmittedCreatorAndOrganization()
     {
-        await using var app = await StartAsync();
-        await ExecuteAsync(
-            app,
+        await using var app = await ApiHost.StartAsync(postgres);
+        await app.ExecuteAsync(
             """
             INSERT INTO access.memberships (id, organization_id, user_id, status)
             VALUES (gen_random_uuid(), 'wholesale-alpha', 'application-beta', 1);
             """
         );
-        using var client = SecureClient(app);
-        var alpha = await IssueTokenAsync(app, client);
-        var beta = await IssueTokenAsync(app, client, "https://other-identity.test");
+        using var client = app.SecureClient();
+        var alpha = await app.IssueTokenAsync(client);
+        var beta = await app.IssueTokenAsync(client, "https://other-identity.test");
         var create = NewDraftRequest();
         var alphaDraft = await CreateDraftAsync(client, alpha, create);
         var betaDraft = await CreateDraftAsync(client, beta, create);
         Assert.NotEqual(alphaDraft.Id, betaDraft.Id);
         Assert.NotEqual(alphaDraft.Code, betaDraft.Code);
-        var linked = await IssueTokenAsync(app, client, "https://linked-identity.test");
+        var linked = await app.IssueTokenAsync(client, "https://linked-identity.test");
         Assert.Equal(alphaDraft.Id, (await CreateDraftAsync(client, linked, create)).Id);
         Assert.Equal(betaDraft.Id, (await CreateDraftAsync(client, beta, create)).Id);
 
         // A later release compares a repeated request with this stored text.
-        await using (var sales = OwnerSales(app))
+        await using (var sales = app.OwnerSales())
         {
             string input = await sales
                 .Database.SqlQuery<string>(
@@ -413,8 +385,7 @@ public sealed partial class CompositionTests
         }
 
         using (
-            var read = Request(
-                app,
+            var read = app.Request(
                 $"{DraftCollection()}/{alphaDraft.Id:D}",
                 "https://other-identity.test"
             )
@@ -437,52 +408,45 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task DraftCreateReplayStillRequiresAdmissionAntiforgeryAndEditGrant()
     {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
-        var other = await IssueTokenAsync(app, client, "https://other-identity.test");
+        await using var app = await ApiHost.StartAsync(postgres);
+        await MembershipTests.PrepareMembershipsAsync(app);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
+        var other = await app.IssueTokenAsync(client, "https://other-identity.test");
         var create = NewDraftRequest();
         var draft = await CreateDraftAsync(client, session, create);
 
         using (
-            var invalidToken = ProductOrderRequest(
+            var invalidToken = (
                 other with
                 {
                     AuthenticationCookie = session.AuthenticationCookie,
-                },
-                HttpMethod.Post,
-                DraftCollection(),
-                create
-            )
+                }
+            ).Request(HttpMethod.Post, DraftCollection(), create)
         )
         using (var denied = await client.SendAsync(invalidToken, Token))
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
 
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        using (
-            var suspended = ProductOrderRequest(session, HttpMethod.Post, DraftCollection(), create)
-        )
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await MembershipTests.ChangeMembershipAsync(app, true, 1)
+        );
+        using (var suspended = session.Request(HttpMethod.Post, DraftCollection(), create))
         using (var denied = await client.SendAsync(suspended, Token))
             Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, false, 2));
+        Assert.IsType<MembershipChangeResult.Changed>(
+            await MembershipTests.ChangeMembershipAsync(app, false, 2)
+        );
         Assert.Equal(draft.Id, (await CreateDraftAsync(client, session, create)).Id);
 
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             """
             DELETE FROM sales.draft_order_grants
             WHERE organization_key = 'wholesale-alpha' AND order_id = @draft AND subject_key = 'application-alpha';
             """,
             new NpgsqlParameter("draft", draft.Id)
         );
-        using var revoked = ProductOrderRequest(
-            session,
-            HttpMethod.Post,
-            DraftCollection(),
-            create
-        );
+        using var revoked = session.Request(HttpMethod.Post, DraftCollection(), create);
         using var unavailable = await client.SendAsync(revoked, Token);
         Assert.Equal(HttpStatusCode.NotFound, unavailable.StatusCode);
         Assert.Equal(
@@ -490,8 +454,7 @@ public sealed partial class CompositionTests
             unavailable.Content.Headers.ContentType?.MediaType
         );
 
-        using var changed = ProductOrderRequest(
-            session,
+        using var changed = session.Request(
             HttpMethod.Post,
             DraftCollection(),
             create with
@@ -505,11 +468,13 @@ public sealed partial class CompositionTests
     }
 
     // The host's Access and Sales logins are neither superusers nor exempt from row security.
-    private static async Task AssertRestrictedRuntimeLoginsAsync(WebApplication app)
+    private static async Task AssertRestrictedRuntimeLoginsAsync(ApiHost app)
     {
         foreach (string name in new[] { "Access", "Sales" })
         {
-            string? connection = app.Configuration.GetConnectionString(name);
+            string? connection = app
+                .Services.GetRequiredService<IConfiguration>()
+                .GetConnectionString(name);
             Assert.False(string.IsNullOrEmpty(connection), $"The host has no {name} login.");
             await using var runtime = new NpgsqlConnection(connection);
             await runtime.OpenAsync(Token);
@@ -521,10 +486,10 @@ public sealed partial class CompositionTests
         }
     }
 
-    private static string DraftCollection(string organization = "north-supply") =>
+    internal static string DraftCollection(string organization = "north-supply") =>
         $"/organizations/{organization}/draft-orders";
 
-    private static CreateDraftBody NewDraftRequest() =>
+    internal static CreateDraftBody NewDraftRequest() =>
         new(
             Guid.NewGuid(),
             SalesDemoSeed.AlphaCustomerId,
@@ -533,45 +498,24 @@ public sealed partial class CompositionTests
             [new(Guid.NewGuid(), "DEMO-NOTEBOOK", 1, 20)]
         );
 
-    private static async Task<DraftOrder> CreateDraftAsync(
+    internal static async Task<DraftOrder> CreateDraftAsync(
         HttpClient client,
         ProtectedSession session,
         CreateDraftBody create,
         string organization = "north-supply"
     )
     {
-        using var request = ProductOrderRequest(
-            session,
-            HttpMethod.Post,
-            DraftCollection(organization),
-            create
-        );
+        using var request = session.Request(HttpMethod.Post, DraftCollection(organization), create);
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
     }
 
-    private sealed record CreateDraftBody(
+    internal sealed record CreateDraftBody(
         Guid OperationId,
         Guid CustomerId,
         string Currency,
         decimal TotalLimit,
         DraftOrderLine[] Lines
     );
-
-    private static HttpRequestMessage ProductOrderRequest<T>(
-        ProtectedSession session,
-        HttpMethod method,
-        string path,
-        T body
-    )
-    {
-        var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
-        request.Headers.Add(
-            "Cookie",
-            session.AuthenticationCookie + "; " + session.AntiforgeryCookie
-        );
-        request.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
-        return request;
-    }
 }

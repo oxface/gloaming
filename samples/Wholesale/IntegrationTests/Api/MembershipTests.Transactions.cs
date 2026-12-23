@@ -1,10 +1,7 @@
 using System.Data.Common;
 using Gloaming.ActorIdentity;
-using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Access.Persistence;
-using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +14,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity, Tenancy and Auditing in one transaction.
 // Protects: membership administration under concurrency and faults.
-public sealed partial class CompositionTests
+public sealed partial class MembershipTests
 {
     [Theory]
     [InlineData(false)]
@@ -26,9 +23,9 @@ public sealed partial class CompositionTests
         bool opposing
     )
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
-        await using var connection = new NpgsqlConnection(Owner(app));
+        await using var connection = new NpgsqlConnection(app.Owner);
         await connection.OpenAsync(Token);
         await using var barrier = await connection.BeginTransactionAsync(Token);
         await using (
@@ -44,7 +41,7 @@ public sealed partial class CompositionTests
         try
         {
             await Wait.UntilBlockedAsync(
-                Owner(app),
+                app.Owner,
                 2,
                 Token,
                 statement: "%access.organizations%FOR UPDATE%"
@@ -71,9 +68,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task ConcurrentAdministratorsCannotSuspendEachOtherAndLeaveNoActiveAdministrator()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
-        await using var connection = new NpgsqlConnection(Owner(app));
+        await using var connection = new NpgsqlConnection(app.Owner);
         await connection.OpenAsync(Token);
         await using var barrier = await connection.BeginTransactionAsync(Token);
         await using (
@@ -95,7 +92,7 @@ public sealed partial class CompositionTests
         try
         {
             await Wait.UntilBlockedAsync(
-                Owner(app),
+                app.Owner,
                 2,
                 Token,
                 statement: "%access.organizations%FOR UPDATE%"
@@ -120,18 +117,16 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task FailureOfAnyTransactionalParticipantLeavesNeitherTransitionNorAcceptedAudit()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE access.audit_entries ADD CONSTRAINT proof_membership_audit CHECK (schema_version > 1)"
         );
         await Assert.ThrowsAsync<DbUpdateException>(() => ChangeMembershipAsync(app, true, 1));
         Assert.Equal(1, (await StoredMembershipAsync(app)).Status);
         Assert.Equal(1, (await StoredMembershipAsync(app)).Revision);
         Assert.Empty(await MembershipAuditsAsync(app));
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE access.audit_entries DROP CONSTRAINT proof_membership_audit"
         );
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
@@ -141,7 +136,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task DirectAdministrationRequiresExplicitSelectedTenantAndHumanActor()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
         var organization = TenantContext.ForTenant(new TenantId("wholesale-alpha"));
         var administrator = Actor.Human(new ActorId(Administrator));
@@ -183,17 +178,16 @@ public sealed partial class CompositionTests
     public async Task UncoordinatedTargetWriteStillLosesThroughNativeRevisionOrOrganizationPredicate()
     {
         var writer = new OutsideMembershipRevision();
-        await using var app = await StartAsync(configureHost: builder =>
+        await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
             builder.Services.AddDbContext<AccessDbContext>(options =>
                 options.AddInterceptors(writer)
             )
         );
         await PrepareMembershipsAsync(app);
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "INSERT INTO access.organizations (id, slug) VALUES ('foreign-proof', 'foreign-proof')"
         );
-        writer.ConnectionString = Owner(app);
+        writer.ConnectionString = app.Owner;
         writer.Assignment = "revision = revision + 1";
         Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 1));
         Assert.Null(writer.Assignment);

@@ -1,11 +1,11 @@
 using System.Net;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
-using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,16 +14,18 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity, Tenancy and Auditing.
 // Protects: the accepted profile-change audit.
-public sealed partial class CompositionTests
+public sealed class ProfileAuditTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task AcceptedProfileChangeRetainsTrustedActorTenantAndVersionWithoutPrivateText()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
-        using var request = EditRequest(session);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var before = await ProfileTests.ReadProfileAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
+        using var request = ProfileTests.EditRequest(session);
         using var response = await client.SendAsync(request, Token);
         response.EnsureSuccessStatusCode();
 
@@ -45,11 +47,11 @@ public sealed partial class CompositionTests
         Assert.Equal(2, audit.Details.GetProperty("Version").GetInt64());
         Assert.Equal(3, audit.Details.EnumerateObject().Count());
         Assert.Empty(await ReadAuditsAsync(app, "wholesale-beta"));
-        Assert.Equal(2, (await ReadProfileAsync(app, client)).Version);
+        Assert.Equal(2, (await ProfileTests.ReadProfileAsync(app, client)).Version);
 
         foreach (long version in new[] { 1, 3 })
         {
-            using var mismatched = EditRequest(
+            using var mismatched = ProfileTests.EditRequest(
                 session,
                 new ProfileEdit(before.AddressId, version, "Loser", "Loser street")
             );
@@ -63,24 +65,23 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AuditInsertFaultAfterCustomerSaveRollsBackProfileAndFreshRequestRecovers()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
-        await ExecuteAsync(
-            app,
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var before = await ProfileTests.ReadProfileAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
+        await app.ExecuteAsync(
             "ALTER TABLE sales.audit_entries ADD CONSTRAINT proof_audit CHECK (schema_version > 1)"
         );
-        using var request = EditRequest(session);
+        using var request = ProfileTests.EditRequest(session);
         using var failed = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
-        Assert.Equal(before, await ReadProfileAsync(app, client));
+        Assert.Equal(before, await ProfileTests.ReadProfileAsync(app, client));
         Assert.Empty(await ReadAuditsAsync(app));
-        await ExecuteAsync(app, "ALTER TABLE sales.audit_entries DROP CONSTRAINT proof_audit");
-        using var retry = EditRequest(session);
+        await app.ExecuteAsync("ALTER TABLE sales.audit_entries DROP CONSTRAINT proof_audit");
+        using var retry = ProfileTests.EditRequest(session);
         using var recovered = await client.SendAsync(retry, Token);
         recovered.EnsureSuccessStatusCode();
-        Assert.Equal(2, (await ReadProfileAsync(app, client)).Version);
+        Assert.Equal(2, (await ProfileTests.ReadProfileAsync(app, client)).Version);
         Assert.Single(await ReadAuditsAsync(app));
     }
 
@@ -90,7 +91,7 @@ public sealed partial class CompositionTests
     [InlineData("system")]
     public async Task ConsumerHumanRequirementRejectsOtherActorsBeforeMutation(string actor)
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await using var scope = app.Services.CreateAsyncScope();
         scope
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
@@ -105,7 +106,7 @@ public sealed partial class CompositionTests
                 );
 
         var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
-        var before = await InSalesTransactionAsync(scope, () =>
+        var before = await ApiHost.InSalesTransactionAsync(scope, () =>
             profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token)
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -122,7 +123,7 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(
             before,
-            await InSalesTransactionAsync(scope, () =>
+            await ApiHost.InSalesTransactionAsync(scope, () =>
                 profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token)
             )
         );
@@ -130,11 +131,11 @@ public sealed partial class CompositionTests
     }
 
     private static async Task<AuditRecord[]> ReadAuditsAsync(
-        WebApplication app,
+        ApiHost app,
         string tenant = "wholesale-alpha"
     )
     {
-        await using var sales = OwnerSales(app, tenant);
+        await using var sales = app.OwnerSales(tenant);
         return await sales.Set<AuditRecord>().AsNoTracking().ToArrayAsync(Token);
     }
 }

@@ -6,7 +6,7 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: Persistence RLS policies with the Sales migrations.
-public sealed partial class CompositionTests
+public sealed partial class RowSecurityTests
 {
     // The Sales policies are applied from the selected model over the ordinarily migrated tables,
     // and applying them again leaves the same policies.

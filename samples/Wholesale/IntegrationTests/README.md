@@ -36,8 +36,11 @@ them.
 | `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
 | Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
 
-Classes that inspect process-wide telemetry join the `Native telemetry` collection, which runs
-alone. `Scenarios` holds the module compositions and fixture data that the tests share.
+The project starts one PostgreSQL and one RabbitMQ container. Every test creates its own databases,
+logins and queues in them, so classes run in parallel. `Api/ApiHost` runs the host that the Api's
+`Program` runs, on a test server. A class that inspects process-wide telemetry joins the
+`Native telemetry` collection, which runs alone. `Scenarios` holds the module compositions and
+fixture data that the tests share.
 `TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They use the database in
 `WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the

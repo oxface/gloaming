@@ -8,6 +8,7 @@ using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,8 +18,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity, Tenancy and Auditing.
 // Protects: membership administration.
-public sealed partial class CompositionTests
+public sealed partial class MembershipTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     private static readonly Guid TargetMembership = Guid.Parse(
         "a1100000-0000-0000-0000-000000000001"
     );
@@ -26,24 +29,24 @@ public sealed partial class CompositionTests
         "a1100000-0000-0000-0000-000000000002"
     );
     private const string Administrator = "membership-administrator";
-    private const string AdministratorIssuer = "https://membership-administrator.test";
+    internal const string AdministratorIssuer = "https://membership-administrator.test";
     private const string OrdinaryIssuer = "https://ordinary-member.test";
 
     [Fact]
     public async Task AdministrativeSuspensionBlocksSameCookieBusinessWorkAndReactivationPreservesIdentity()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
-        using var client = SecureClient(app);
-        var profile = await ReadProfileAsync(app, client);
-        var other = await ReadProfileAsync(
+        using var client = app.SecureClient();
+        var profile = await ProfileTests.ReadProfileAsync(app, client);
+        var other = await ProfileTests.ReadProfileAsync(
             app,
             client,
             SalesDemoSeed.BetaCustomerId,
             "south-supply"
         );
-        var targetSession = await IssueTokenAsync(app, client);
-        var administrator = await IssueTokenAsync(app, client, AdministratorIssuer);
+        var targetSession = await app.IssueTokenAsync(client);
+        var administrator = await app.IssueTokenAsync(client, AdministratorIssuer);
 
         using (var request = MembershipRequest(administrator, suspend: true, revision: 1))
         using (var response = await client.SendAsync(request, Token))
@@ -55,14 +58,14 @@ public sealed partial class CompositionTests
             Assert.True(changed.CanAdministerMemberships);
         }
 
-        using (var read = new HttpRequestMessage(HttpMethod.Get, ProfilePath()))
+        using (var read = new HttpRequestMessage(HttpMethod.Get, ProfileTests.ProfilePath()))
         {
             read.Headers.Add("Cookie", targetSession.AuthenticationCookie);
             using var denied = await client.SendAsync(read, Token);
             Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
         }
 
-        using (var mutation = EditRequest(targetSession))
+        using (var mutation = ProfileTests.EditRequest(targetSession))
         using (var denied = await client.SendAsync(mutation, Token))
             Assert.Equal(HttpStatusCode.NotFound, denied.StatusCode);
 
@@ -80,7 +83,7 @@ public sealed partial class CompositionTests
         using (
             var otherRead = new HttpRequestMessage(
                 HttpMethod.Get,
-                ProfilePath(other.CustomerId, "south-supply")
+                ProfileTests.ProfilePath(other.CustomerId, "south-supply")
             )
         )
         {
@@ -90,10 +93,10 @@ public sealed partial class CompositionTests
         }
 
         using (
-            var otherEdit = EditRequest(
+            var otherEdit = ProfileTests.EditRequest(
                 targetSession,
                 new ProfileEdit(other.AddressId, 1, "Other Organization", "Other street"),
-                ProfilePath(other.CustomerId, "south-supply")
+                ProfileTests.ProfilePath(other.CustomerId, "south-supply")
             )
         )
         using (var response = await client.SendAsync(otherEdit, Token))
@@ -101,8 +104,7 @@ public sealed partial class CompositionTests
 
         // Public Organization routes deliberately remain public after protected admission closes.
         using (
-            var catalog = Request(
-                app,
+            var catalog = app.Request(
                 "/organizations/north-supply/catalog",
                 "https://identity.test"
             )
@@ -112,8 +114,8 @@ public sealed partial class CompositionTests
 
         await using (var inspect = AdministrationScope(app))
         {
-            await using var sales = OwnerSales(app);
-            var persisted = await InSalesTransactionAsync(inspect, () =>
+            await using var sales = app.OwnerSales();
+            var persisted = await ApiHost.InSalesTransactionAsync(inspect, () =>
                 inspect
                     .ServiceProvider.GetRequiredService<Gloaming.Samples.Wholesale.Sales.Contracts.ICustomerProfiles>()
                     .ReadAsync(profile.CustomerId, Token)
@@ -135,9 +137,9 @@ public sealed partial class CompositionTests
         using (var response = await client.SendAsync(request, Token))
             response.EnsureSuccessStatusCode();
 
-        Assert.Equal(profile, await ReadProfileAsync(app, client));
+        Assert.Equal(profile, await ProfileTests.ReadProfileAsync(app, client));
         // Retained administration authority is eligible again, checked from persisted state.
-        using (var selfRead = Request(app, MembershipPath(), "https://identity.test"))
+        using (var selfRead = app.Request(MembershipPath(), "https://identity.test"))
         using (var response = await client.SendAsync(selfRead, Token))
             response.EnsureSuccessStatusCode();
 
@@ -175,7 +177,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task RepeatConflictAndAbaOutcomesDoNotDuplicateTransitionsOrAudits()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
         Assert.IsType<MembershipChangeResult.Conflict>(await ChangeMembershipAsync(app, true, 1));
@@ -193,8 +195,7 @@ public sealed partial class CompositionTests
         Assert.Equal(2, (await MembershipAuditsAsync(app)).Length);
 
         // A new/repeated request reauthorizes even when its target is already in that state.
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "UPDATE access.memberships SET can_administer_memberships = false WHERE user_id = 'membership-administrator'"
         );
         Assert.IsType<MembershipChangeResult.NotFound>(await ChangeMembershipAsync(app, false, 3));
@@ -204,13 +205,12 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task SelfSuspensionAndLastAdministratorLossAreRejected()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
         Assert.IsType<MembershipChangeResult.LastAdministrator>(
             await ChangeMembershipAsync(app, true, 1, AdministratorMembership)
         );
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "UPDATE access.memberships SET can_administer_memberships = true WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'"
         );
         Assert.IsType<MembershipChangeResult.SelfSuspensionNotAllowed>(
@@ -223,11 +223,10 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task ReactivationDoesNotRecreateAGrantRevokedDuringSuspension()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "UPDATE access.memberships SET can_administer_memberships = false WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'"
         );
         Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, false, 2));
@@ -243,9 +242,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task UnauthorizedAndForeignTargetsHaveTheSameNonDisclosingOutcome()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
+        using var client = app.SecureClient();
         foreach (
             var (issuer, target) in new[]
             {
@@ -258,14 +257,14 @@ public sealed partial class CompositionTests
             }
         )
         {
-            var session = await IssueTokenAsync(app, client, issuer);
+            var session = await app.IssueTokenAsync(client, issuer);
             using var request = MembershipRequest(session, true, 1, target);
             using var response = await client.SendAsync(request, Token);
             Assert.Equal(
                 (issuer, target, HttpStatusCode.NotFound),
                 (issuer, target, response.StatusCode)
             );
-            using var read = Request(app, MembershipPath(target), issuer);
+            using var read = app.Request(MembershipPath(target), issuer);
             using var readResponse = await client.SendAsync(read, Token);
             Assert.Equal(
                 (issuer, target, HttpStatusCode.NotFound),
@@ -280,10 +279,10 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task InvalidAdministrativeHttpRequestsLeaveNoEffects()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client, AdministratorIssuer);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client, AdministratorIssuer);
         foreach (
             var (revision, target, omitted, status) in new (long, Guid, string?, HttpStatusCode)[]
             {
@@ -309,13 +308,12 @@ public sealed partial class CompositionTests
         Assert.Empty(await MembershipAuditsAsync(app));
     }
 
-    private static async Task PrepareMembershipsAsync(
-        WebApplication app,
+    internal static async Task PrepareMembershipsAsync(
+        ApiHost app,
         bool targetAdministrator = false
     )
     {
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             """
             UPDATE access.memberships SET id = 'a1100000-0000-0000-0000-000000000001',
                 can_administer_memberships = @target_admin
@@ -335,30 +333,20 @@ public sealed partial class CompositionTests
     private static string MembershipPath(Guid? id = null) =>
         $"/organizations/north-supply/memberships/{id ?? TargetMembership}";
 
-    private static HttpRequestMessage MembershipRequest(
+    internal static HttpRequestMessage MembershipRequest(
         ProtectedSession session,
         bool suspend,
         long revision,
         Guid? id = null
-    )
-    {
-        var request = new HttpRequestMessage(
+    ) =>
+        session.Request(
             HttpMethod.Post,
-            MembershipPath(id) + (suspend ? "/suspend" : "/reactivate")
-        )
-        {
-            Content = JsonContent.Create(new MembershipEdit(revision)),
-        };
-        request.Headers.Add(
-            "Cookie",
-            session.AuthenticationCookie + "; " + session.AntiforgeryCookie
+            MembershipPath(id) + (suspend ? "/suspend" : "/reactivate"),
+            new MembershipEdit(revision)
         );
-        request.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
-        return request;
-    }
 
-    private static AsyncServiceScope AdministrationScope(
-        WebApplication app,
+    internal static AsyncServiceScope AdministrationScope(
+        ApiHost app,
         string user = Administrator,
         string organization = "wholesale-alpha"
     )
@@ -373,8 +361,8 @@ public sealed partial class CompositionTests
         return scope;
     }
 
-    private static async Task<MembershipChangeResult> ChangeMembershipAsync(
-        WebApplication app,
+    internal static async Task<MembershipChangeResult> ChangeMembershipAsync(
+        ApiHost app,
         bool suspend,
         long revision,
         Guid? target = null,
@@ -390,7 +378,7 @@ public sealed partial class CompositionTests
     }
 
     private static async Task<MembershipSnapshot> StoredMembershipAsync(
-        WebApplication app,
+        ApiHost app,
         Guid? target = null
     )
     {
@@ -407,11 +395,7 @@ public sealed partial class CompositionTests
             .SingleAsync(Token);
     }
 
-    private static async Task<Guid> MembershipIdAsync(
-        WebApplication app,
-        string user,
-        string organization
-    )
+    private static async Task<Guid> MembershipIdAsync(ApiHost app, string user, string organization)
     {
         await using var scope = app.Services.CreateAsyncScope();
         return await scope
@@ -424,7 +408,7 @@ public sealed partial class CompositionTests
             .SingleAsync(Token);
     }
 
-    private static async Task<AuditRecord[]> MembershipAuditsAsync(WebApplication app)
+    private static async Task<AuditRecord[]> MembershipAuditsAsync(ApiHost app)
     {
         await using var scope = app.Services.CreateAsyncScope();
         return await scope

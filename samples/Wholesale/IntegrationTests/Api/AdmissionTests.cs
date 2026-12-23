@@ -4,25 +4,27 @@ using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity and Tenancy in the HTTP pipeline.
 // Protects: Access membership admission.
-public sealed partial class CompositionTests
+public sealed class AdmissionTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task PrelinkedExternalAccountRetainsTheGlobalUser()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
-        using var request = Request(app, "/identity", "https://linked-identity.test");
+        using var request = app.Request("/identity", "https://linked-identity.test");
         using var response = await client.SendAsync(request, Token);
         response.EnsureSuccessStatusCode();
         Assert.Equal(
@@ -36,9 +38,9 @@ public sealed partial class CompositionTests
     [InlineData("https://identity.test/")]
     public async Task IssuerKeyIsExactRatherThanHostnameCanonicalized(string issuer)
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
-        using var request = Request(app, "/identity", issuer);
+        using var request = app.Request("/identity", issuer);
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -46,10 +48,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AuthenticatedNonMemberCanReadPublicCatalogButCannotEnterProtectedOrganization()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
-        using var publicRequest = Request(
-            app,
+        using var publicRequest = app.Request(
             "/organizations/north-supply/catalog",
             "https://other-identity.test"
         );
@@ -63,15 +64,13 @@ public sealed partial class CompositionTests
             await response.Content.ReadFromJsonAsync<CatalogResponse>(Token)
         );
 
-        using var denied = Request(
-            app,
+        using var denied = app.Request(
             "/organizations/north-supply/identity",
             "https://other-identity.test"
         );
         using var denial = await client.SendAsync(denied, Token);
         Assert.Equal(HttpStatusCode.NotFound, denial.StatusCode);
-        using var allowed = Request(
-            app,
+        using var allowed = app.Request(
             "/organizations/south-supply/identity",
             "https://other-identity.test"
         );
@@ -89,19 +88,17 @@ public sealed partial class CompositionTests
     public async Task MissingSuspendedAndRemovedMembershipDenyWithoutPublishingTenant(int status)
     {
         bool published = true;
-        await using var app = await StartAsync(configureHost: builder =>
+        await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
             ObservePublication(builder, value => published = value)
         );
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             status == 0
                 ? "DELETE FROM access.memberships WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'"
                 : "UPDATE access.memberships SET status = @status WHERE user_id = 'application-alpha' AND organization_id = 'wholesale-alpha'",
             status == 0 ? [] : [new Npgsql.NpgsqlParameter("status", status)]
         );
         using var client = app.GetTestClient();
-        using var request = Request(
-            app,
+        using var request = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );
@@ -109,11 +106,7 @@ public sealed partial class CompositionTests
         Assert.False(published);
         var denial = await response.Content.ReadFromJsonAsync<ProblemDetails>(Token);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        using var unknown = Request(
-            app,
-            "/organizations/unknown/identity",
-            "https://identity.test"
-        );
+        using var unknown = app.Request("/organizations/unknown/identity", "https://identity.test");
         using var unknownResponse = await client.SendAsync(unknown, Token);
         var missing = await unknownResponse.Content.ReadFromJsonAsync<ProblemDetails>(Token);
         Assert.Equal(denial!.Status, missing!.Status);
@@ -123,7 +116,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AllowAnonymousAloneDoesNotMakeOrganizationAccessPublic()
     {
-        await using var app = await StartAsync(configureApp: app =>
+        await using var app = await ApiHost.StartAsync(postgres, configureApp: app =>
             app.MapGet("/organizations/{organization}/member-without-auth", () => Results.Ok())
                 .AllowAnonymous()
         );
@@ -140,7 +133,8 @@ public sealed partial class CompositionTests
     {
         bool published = true;
         int downstream = 0;
-        await using var app = await StartAsync(
+        await using var app = await ApiHost.StartAsync(
+            postgres,
             configureHost: builder => ObservePublication(builder, value => published = value),
             configureApp: app =>
                 app.Use(
@@ -151,10 +145,9 @@ public sealed partial class CompositionTests
                     }
                 )
         );
-        await ExecuteAsync(app, "ALTER TABLE access.memberships RENAME TO memberships_unavailable");
+        await app.ExecuteAsync("ALTER TABLE access.memberships RENAME TO memberships_unavailable");
         using var client = app.GetTestClient();
-        using var request = Request(
-            app,
+        using var request = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );
@@ -162,9 +155,8 @@ public sealed partial class CompositionTests
         Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.False(published);
         Assert.Equal(0, downstream);
-        await ExecuteAsync(app, "ALTER TABLE access.memberships_unavailable RENAME TO memberships");
-        using var retry = Request(
-            app,
+        await app.ExecuteAsync("ALTER TABLE access.memberships_unavailable RENAME TO memberships");
+        using var retry = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );
@@ -183,7 +175,7 @@ public sealed partial class CompositionTests
         int status
     )
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
         using var response = await client.GetAsync($"/organizations/{candidate}/catalog", Token);
         Assert.Equal(status, (int)response.StatusCode);
