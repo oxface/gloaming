@@ -1,6 +1,8 @@
 using System.Net;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ActorIdentity.AspNetCore.Tests;
 
@@ -28,6 +30,21 @@ public sealed class HttpActorTests
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void Resolver_RegisteredAgainWithAnotherType_IsRefusedNamingTheService()
+    {
+        var services = new ServiceCollection();
+        services.AddHttpActorContext<FixtureResolver>();
+        var registered = services.ToArray();
+
+        var refusal = Assert.Throws<InvalidOperationException>(() =>
+            services.AddHttpActorContext<OtherResolver>()
+        );
+
+        Assert.Contains(typeof(IHttpActorContextResolver).FullName!, refusal.Message);
+        Assert.Equal(registered, services);
+    }
 
     [Fact]
     public async Task PublicRequest_WithoutAPolicy_KeepsTheAuthenticatedActorOrExplicitAnonymity()
@@ -345,5 +362,13 @@ public sealed class HttpActorTests
             "System:maintenance:initiating-user",
             await response.Content.ReadAsStringAsync(Token)
         );
+    }
+
+    private sealed class OtherResolver : IHttpActorContextResolver
+    {
+        public ValueTask<ActorContext?> ResolveAsync(
+            HttpContext httpContext,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
     }
 }
