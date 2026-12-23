@@ -89,10 +89,6 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
             b.ToTable("audit_entries", "sales");
 
             b.HasAnnotation("Gloaming:Audit", true)
-                .HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
                 .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "TenantKey");
         });
@@ -161,11 +157,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
 
             b.ToTable("customer_addresses", "sales");
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -206,11 +198,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("positive_version", "version >= 1");
             });
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -246,11 +234,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_draft_grant_subject", "subject_kind IN (2, 3)");
             });
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -285,11 +269,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_draft_line_quantity", "quantity > 0");
             });
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -341,11 +321,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_draft_order_version", "version > 0");
             });
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
         });
 
@@ -387,11 +363,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                     t.HasCheckConstraint("ck_order_allowance_version", "version > 0");
                 });
 
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             }
         );
@@ -428,11 +400,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                 t.HasCheckConstraint("ck_command_receipt_format", "format_version > 0");
             });
 
-            b.HasAnnotation(
-                    "Gloaming:TenantContextMember",
-                    "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                )
-                .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+            b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                 .HasAnnotation("Gloaming:TenantOwnershipProperty", "ScopeKey");
         });
 
@@ -488,11 +456,7 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
                     );
                 });
 
-                b.HasAnnotation(
-                        "Gloaming:TenantContextMember",
-                        "Gloaming.Samples.Wholesale.Sales.SalesDbContext|RequiredOrganizationKey"
-                    )
-                    .HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
+                b.HasAnnotation("Gloaming:TenantOwnershipFilter", "OrganizationScope")
                     .HasAnnotation("Gloaming:TenantOwnershipProperty", "OrganizationKey");
             }
         );

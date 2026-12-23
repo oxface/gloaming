@@ -92,21 +92,6 @@ public sealed class SampleModuleSchemaTests
         }
 
         Assert.False(context.Database.HasPendingModelChanges());
-
-        // Gloaming's bookkeeping annotations name the context member without an assembly
-        // version, so a version bump or a rebuild doesn't rewrite the module's snapshot.
-        object?[] members =
-        [
-            .. context
-                .Model.GetEntityTypes()
-                .Concat<IReadOnlyEntityType>(assembly.ModelSnapshot!.Model.GetEntityTypes())
-                .Select(entity => entity.FindAnnotation("Gloaming:TenantContextMember")?.Value)
-                .Where(value => value is not null),
-        ];
-        Assert.Equal(2 * ownedTypes.Length, members.Length);
-        Assert.All(members, member =>
-            Assert.Equal($"{context.GetType().FullName}|RequiredOrganizationKey", member)
-        );
     }
 
     // Every table operation and foreign key stays in the module's schema. Other operations, such

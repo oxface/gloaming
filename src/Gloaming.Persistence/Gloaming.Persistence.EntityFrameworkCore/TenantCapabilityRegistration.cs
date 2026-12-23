@@ -10,9 +10,9 @@ public static class TenantCapabilityRegistration
     /// <summary>Registers validation for one context; configuration and worker activation remain explicit.</summary>
     /// <remarks>
     /// Each tenant-owned write is checked against the operation tenant that the entity's ownership
-    /// filter reads: the context member the <c>HasTenantOwnership</c> key expression named, read
-    /// on the saving context, whatever its accessibility. The key type is each ownership
-    /// property's CLR type. Repeated registration for a context is ignored.
+    /// filter reads: the context member the filter compares the owner with, read on the saving
+    /// context, whatever its accessibility. The key type is each ownership property's CLR type.
+    /// Repeated registration for a context is ignored.
     /// </remarks>
     /// <typeparam name="TContext">The saving context.</typeparam>
     /// <param name="services">The application's service collection.</param>
