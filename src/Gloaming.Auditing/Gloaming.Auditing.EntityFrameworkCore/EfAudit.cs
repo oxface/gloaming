@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 
@@ -45,10 +44,7 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
     {
         ArgumentNullException.ThrowIfNull(entry);
         JsonAdmission.AdmitSize(entry.Details, "audit details value", maximumDetailsBytes);
-        var transaction = ParticipationTransactions.Current(
-            database,
-            ParticipationTransaction.Pinned
-        )
+        var transaction = AuditTransaction.Current(database)
             ?? throw new InvalidOperationException(
                 "Audit staging requires an active native EF transaction."
             );
