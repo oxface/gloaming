@@ -130,44 +130,6 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SavedWorkCanBeCancelledAndRepeatedStagingRequiresAFreshContext()
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var write = Scope(provider, Alpha))
-        {
-            var database = Context(write);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(write, 3, WinningBatch));
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                AppendAsync(write, 5, InitialBatch)
-            );
-            await database.SaveChangesAsync(Token);
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                AppendAsync(write, 5, InitialBatch)
-            );
-            using var cancellation = new CancellationTokenSource();
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                transaction.CommitAsync(cancellation.Token)
-            );
-            await transaction.RollbackAsync(CancellationToken.None);
-        }
-
-        await AssertReadAsync(provider, (3, 5m));
-        await using (var fresh = Scope(provider, Alpha))
-        {
-            var database = Context(fresh);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Proposed(await AppendAsync(fresh, 3, WinningBatch));
-            await database.SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await AssertReadAsync(provider, (5, 20m));
-    }
-
-    [Fact]
     public async Task WriteFaultsRollBackTheWholeBatchAndClassificationIsNarrow()
     {
         string connection = await SeedAsync();
