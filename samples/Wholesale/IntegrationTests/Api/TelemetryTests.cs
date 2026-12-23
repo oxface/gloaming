@@ -46,6 +46,15 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             databaseFault ? HttpStatusCode.InternalServerError : HttpStatusCode.OK,
             response.StatusCode
         );
+        // The test server answers before the host ends the request's activity.
+        await Wait.EventuallyAsync(
+            _ =>
+                Task.FromResult(
+                    activities.ToArray().Any(activity => activity is { Kind: ActivityKind.Server })
+                ),
+            TimeSpan.FromSeconds(30),
+            Token
+        );
         // Stop request producers before inspecting native exporter collections.
         await app.StopAsync();
         Assert.True(app.Services.GetRequiredService<TracerProvider>().ForceFlush());
