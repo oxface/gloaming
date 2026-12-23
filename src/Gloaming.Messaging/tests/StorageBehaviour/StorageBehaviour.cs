@@ -1,19 +1,14 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // The outbox and inbox behaviours every storage path keeps. A suite derives this class once and
 // supplies the harness; xUnit runs the inherited facts under the derived class's name. The
-// caller owns every connection and transaction, and nothing is registered.
-public abstract partial class StorageBehaviour<TStore>
+// caller owns every connection and transaction, and nothing is registered. Every fact holds on
+// every database, so none asks which one it runs on. What needs two concurrent writers is in
+// CompetingWriterBehaviour, which only the server databases' suites derive beside this one.
+public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
 {
-    protected const string Route = "billing.invoiced";
-    protected const string Subscription = "billing";
-    protected const string Producer = "orders";
-
-    protected static CancellationToken Token => TestContext.Current.CancellationToken;
-
     // A fresh database with the outbox, inbox and invoices tables.
     protected abstract Task<StorageHarness<TStore>> HarnessAsync();
 
@@ -84,14 +79,14 @@ public abstract partial class StorageBehaviour<TStore>
         var newConnection = await harness.DispatchConnectionAsync();
         var probeConnection = await harness.DispatchConnectionAsync();
         var old = new BlockedPublisher(lateFailure);
-        var winner = new BlockedPublisher(fails: false);
+        var winner = new BlockedPublisher();
         var probe = new RecordingPublisher();
         var probeDispatcher = harness.Dispatcher(probe);
         var timeout = TimeSpan.FromSeconds(10);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(timeout);
         var staleDispatch = harness
-            .Dispatcher(old, new DeadLetterEveryOutboxFailure())
+            .Dispatcher(old, new OutboxPolicy<TStore>("billing.publish-failed"))
             .DispatchNextAsync(oldConnection, deadline.Token);
         Task<OutboxDispatchResult>? winningDispatch = null;
         try
@@ -163,7 +158,10 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         var publisher = new RecordingPublisher { Failing = true };
-        var dispatcher = harness.Dispatcher(publisher, new DeadLetterEveryOutboxFailure());
+        var dispatcher = harness.Dispatcher(
+            publisher,
+            new OutboxPolicy<TStore>("billing.publish-failed")
+        );
         var connection = await harness.DispatchConnectionAsync();
         Assert.Equal(
             OutboxDispatchResult.FailureRecorded,
@@ -188,6 +186,8 @@ public abstract partial class StorageBehaviour<TStore>
             );
             Assert.Equal(message.MessageId, letter.MessageId);
             Assert.Equal("billing.publish-failed", letter.LastFailureCode);
+            Assert.Equal(1, letter.Attempts);
+            Assert.Equal(1, letter.FailureCount);
             Assert.Equal(
                 OutboxRetryResult.Retried,
                 await harness.OutboxDeadLetters.RetryAsync(
@@ -214,7 +214,7 @@ public abstract partial class StorageBehaviour<TStore>
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
 
-        DateTimeOffset cutoff = await CutoffAfterCompletedWorkAsync(harness);
+        DateTimeOffset cutoff = await harness.CutoffAfterCompletedWorkAsync();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -243,6 +243,22 @@ public abstract partial class StorageBehaviour<TStore>
         await using var harness = await HarnessAsync();
         var incoming = Incoming();
 
+        // An intake is provisional until the caller commits it.
+        await using (var transaction = await harness.BeginAsync())
+        {
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await harness.Inbox.ReceiveAsync(
+                    transaction.Transaction,
+                    Subscription,
+                    incoming,
+                    Token
+                )
+            );
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -271,7 +287,7 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         var processor = harness.Processor();
-        var handler = new InvoiceHandler(harness);
+        var handler = new InvoiceHandler<TStore>(harness);
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -324,7 +340,15 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var handler = new CancelledAfterWriteHandler(harness.InvoiceHandler(), cancellation);
+        bool observedCancellation = false;
+        var handler = new InvoiceHandler<TStore>(harness)
+        {
+            AfterWrite = async (_, token) =>
+            {
+                await cancellation.CancelAsync();
+                observedCancellation = token.IsCancellationRequested;
+            },
+        };
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -341,7 +365,7 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        Assert.True(handler.ObservedCancellation);
+        Assert.True(observedCancellation);
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
     }
@@ -375,7 +399,7 @@ public abstract partial class StorageBehaviour<TStore>
 
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(original));
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
-        var handler = new InvoiceHandler(harness);
+        var handler = new InvoiceHandler<TStore>(harness);
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -421,8 +445,8 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        var processor = harness.Processor(new DeadLetterEveryInboxFailure());
-        var handler = new InvoiceHandler(harness) { Failing = true };
+        var processor = harness.Processor(new InboxPolicy<TStore>("billing.handler-failed"));
+        var handler = new InvoiceHandler<TStore>(harness) { Failing = true };
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -483,7 +507,7 @@ public abstract partial class StorageBehaviour<TStore>
         }
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
 
-        DateTimeOffset cutoff = await CutoffAfterCompletedWorkAsync(harness);
+        DateTimeOffset cutoff = await harness.CutoffAfterCompletedWorkAsync();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -534,8 +558,12 @@ public abstract partial class StorageBehaviour<TStore>
             await transaction.CommitAsync();
         }
 
-        var processor = harness.Processor(new DeadLetterBySubscription());
-        var handler = new InvoiceHandler(harness) { Failing = true };
+        var processor = harness.Processor(
+            new InboxPolicy<TStore>(failure => new InboxFailureDecision.DeadLetter(
+                $"{failure.SubscriptionKey}.failed"
+            ))
+        );
+        var handler = new InvoiceHandler<TStore>(harness) { Failing = true };
         foreach (string subscription in subscriptions)
         {
             await using var transaction = await harness.BeginAsync();
@@ -586,134 +614,5 @@ public abstract partial class StorageBehaviour<TStore>
         reader.GetValues(values);
         Assert.False(await reader.ReadAsync(Token));
         return values;
-    }
-
-    // A retention cutoff strictly after every completion committed before the call. Retention
-    // deletes only work completed strictly before its cutoff, and a database clock advances in
-    // steps (SQL Server's SYSDATETIMEOFFSET() by about 4 ms): read straight after a completion,
-    // it can still return the completion's own time. So wait on the database clock until it
-    // passes the first reading, which no completion before the call can be later than.
-    private static async Task<DateTimeOffset> CutoffAfterCompletedWorkAsync(
-        StorageHarness<TStore> harness
-    )
-    {
-        DateTimeOffset completedBy = await harness.DatabaseNowAsync();
-        DateTimeOffset cutoff;
-        do cutoff = await harness.DatabaseNowAsync();
-        while (cutoff <= completedBy);
-
-        return cutoff;
-    }
-
-    // Only the harness's quoted table names and this file's fixed predicates are concatenated.
-    private static async Task<long> CountAsync(
-        StorageHarness<TStore> harness,
-        string table,
-        string? where = null
-    )
-    {
-        await using var command = harness.Reads.CreateCommand();
-        command.CommandText =
-            "SELECT count(*) FROM " + table + (where is null ? "" : " WHERE " + where);
-        return Convert.ToInt64(
-            await command.ExecuteScalarAsync(Token),
-            System.Globalization.CultureInfo.InvariantCulture
-        );
-    }
-
-    private static JsonElement Amount() => JsonSerializer.SerializeToElement(new { amount = 7 });
-
-    private static OutgoingMessage Message() =>
-        new(Guid.NewGuid(), Route, Route, 1, Amount(), "tenant-alpha");
-
-    private static IncomingMessage Incoming() =>
-        new(Guid.NewGuid(), Producer, "orders.placed", 1, Amount(), "tenant-alpha");
-
-    private sealed class RecordingPublisher : IMessagePublisher
-    {
-        public ConcurrentQueue<OutgoingMessage> Messages { get; } = new();
-        public bool Failing { get; set; }
-
-        public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
-        {
-            if (Failing)
-                throw new InvalidOperationException("The broker refused the message.");
-            Messages.Enqueue(message);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class BlockedPublisher(bool fails) : IMessagePublisher
-    {
-        private readonly TaskCompletionSource<OutgoingMessage> entered = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-        private readonly TaskCompletionSource release = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-
-        public Task<OutgoingMessage> Entered => entered.Task;
-
-        public void Release() => release.TrySetResult();
-
-        public async Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
-        {
-            entered.SetResult(message);
-            await release.Task.WaitAsync(cancellationToken);
-            if (fails)
-                throw new InvalidOperationException("The stale publisher failed.");
-        }
-    }
-
-    // Records each delivery the harness's handler wrote and, when failing, throws after its write.
-    private sealed class InvoiceHandler(StorageHarness<TStore> harness) : IInboxHandler<TStore>
-    {
-        private readonly IInboxHandler<TStore> writer = harness.InvoiceHandler();
-
-        public List<IncomingMessage> Handled { get; } = [];
-        public bool Failing { get; set; }
-
-        public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
-        {
-            await writer.HandleAsync(delivery, cancellationToken);
-            if (Failing)
-                throw new InvalidOperationException("The invoice could not be issued.");
-
-            Handled.Add(delivery.Message);
-        }
-    }
-
-    // Writes through the harness's handler, cancels the step's token and returns normally.
-    private sealed class CancelledAfterWriteHandler(
-        IInboxHandler<TStore> writer,
-        CancellationTokenSource cancellation
-    ) : IInboxHandler<TStore>
-    {
-        public bool ObservedCancellation { get; private set; }
-
-        public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
-        {
-            await writer.HandleAsync(delivery, cancellationToken);
-            await cancellation.CancelAsync();
-            ObservedCancellation = cancellationToken.IsCancellationRequested;
-        }
-    }
-
-    private sealed class DeadLetterEveryOutboxFailure : IOutboxFailurePolicy<TStore>
-    {
-        public OutboxFailureDecision Decide(OutboxFailure failure) =>
-            new OutboxFailureDecision.DeadLetter("billing.publish-failed");
-    }
-
-    private sealed class DeadLetterEveryInboxFailure : IInboxFailurePolicy<TStore>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) =>
-            new InboxFailureDecision.DeadLetter("billing.handler-failed");
-    }
-
-    private sealed class DeadLetterBySubscription : IInboxFailurePolicy<TStore>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) =>
-            new InboxFailureDecision.DeadLetter($"{failure.SubscriptionKey}.failed");
     }
 }

@@ -38,44 +38,6 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         );
     }
 
-    [Fact]
-    public async Task CompetingIntakeIgnoresChangedDiagnosticsAndRetainsCommittedWinner()
-    {
-        string connection = await InboxProof.DatabaseAsync(postgres);
-        await using var provider = InboxProof.Provider(connection);
-        var first = Message();
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        await using var transaction = await database.Database.BeginTransactionAsync(
-            InboxProof.Token
-        );
-        Assert.Equal(
-            InboxReceiveResult.Queued,
-            await scope
-                .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                .ReceiveAsync(transaction.GetDbTransaction(), "render", first, InboxProof.Token)
-        );
-
-        var duplicate = InboxProof.ReceiveAsync(
-            provider,
-            Message(first.MessageId, "changed-attempt")
-        );
-        await InboxProof.AwaitBlockedAsync(connection);
-        await transaction.CommitAsync(InboxProof.Token);
-        Assert.Equal(InboxReceiveResult.AlreadyReceived, await duplicate);
-
-        await using var fresh = InboxProof.Context(connection);
-        var retained = await fresh.Set<InboxRow>().SingleAsync(InboxProof.Token);
-        Assert.Equal(Parent, retained.TraceParent);
-        Assert.Equal("proof=first", retained.TraceState);
-        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
-            InboxProof.ReceiveAsync(
-                provider,
-                Message(first.MessageId, "changed-attempt", "{\"value\":2}")
-            )
-        );
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

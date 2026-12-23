@@ -45,12 +45,25 @@ public static class SqlServerBilling
         return (connection, reads);
     }
 
-    public abstract class Harness<TStore> : StorageHarness<TStore>
+    // The same database reached through plain SqlClient.
+    public static async Task<SqlClientHarness<TStore>> SqlClientAsync<TStore>(
+        SqlServerFixture sqlServer,
+        bool readCommittedSnapshot,
+        CancellationToken cancellationToken
+    )
     {
-        private static readonly OutboxDispatchOptions Dispatch = new(
-            TimeSpan.FromSeconds(30),
-            TimeSpan.Zero
+        var (connection, reads) = await CreateAsync(
+            sqlServer,
+            readCommittedSnapshot,
+            cancellationToken
         );
+        return new(connection, reads);
+    }
+
+    public abstract class Harness<TStore> : ServerStorageHarness<TStore>
+    {
+        protected override string BlockedSessionsSql =>
+            "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0";
 
         public override string OutboxTable => "billing.[outbox]]messages]";
         public override string InboxTable => "billing.inbox";
@@ -80,52 +93,35 @@ public static class SqlServerBilling
         public override IInboxDeadLetters<TStore> InboxDeadLetters { get; } =
             new SqlServerInboxDeadLetters<TStore>(SqlServerBilling.Inbox);
 
-        public override IOutboxDispatcher<TStore> Dispatcher(
-            IMessagePublisher publisher,
-            IOutboxFailurePolicy<TStore>? failurePolicy = null
+        protected override void RegisterDispatcher(
+            IServiceCollection services,
+            OutboxDispatchOptions options
         ) =>
-            new SqlServerOutboxDispatcher<TStore>(
+            services.AddSqlServerOutboxDispatcher<TStore, IMessagePublisher>(
                 SqlServerBilling.Outbox,
-                publisher,
-                Dispatch,
-                failurePolicy
+                options
             );
 
         public override IInboxProcessor<TStore> Processor(
-            IInboxFailurePolicy<TStore>? failurePolicy = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null,
+            TimeSpan retryDelay = default
         ) =>
             new SqlServerInboxProcessor<TStore>(
                 SqlServerBilling.Inbox,
-                new(TimeSpan.Zero),
+                new(retryDelay),
                 failurePolicy
             );
 
-        public override async Task ExpireOutboxLeaseAsync(Guid messageId)
-        {
-            await using var command = Reads.CreateCommand();
-            command.CommandText = $"""
-                UPDATE {OutboxTable} SET lease_until = DATEADD(second, -1, SYSDATETIMEOFFSET())
-                WHERE message_id = @id AND lease_token IS NOT NULL
-                """;
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = "id";
-            parameter.Value = messageId;
-            command.Parameters.Add(parameter);
-            Assert.Equal(
-                1,
-                await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)
+        public override Task<OutboxBacklogSnapshot> BacklogAsync(
+            DbTransaction transaction,
+            string routeKey
+        ) =>
+            SqlServerOutboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                SqlServerBilling.Outbox,
+                routeKey,
+                TestContext.Current.CancellationToken
             );
-        }
-
-        public override async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
-            (
-                await SqlServerOutboxDiagnostics.ReadBacklogAsync(
-                    transaction,
-                    SqlServerBilling.Outbox,
-                    routeKey,
-                    TestContext.Current.CancellationToken
-                )
-            ).Pending;
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
@@ -145,7 +141,8 @@ public static class SqlServerBilling
             DbTransaction transaction,
             string subscriptionKey,
             string producerKey,
-            DateTimeOffset processedBefore
+            DateTimeOffset processedBefore,
+            CancellationToken? token = null
         ) =>
             SqlServerInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -154,7 +151,7 @@ public static class SqlServerBilling
                 producerKey,
                 processedBefore,
                 10,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override async Task<DateTimeOffset> DatabaseNowAsync()

@@ -19,9 +19,6 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // An open connection with no transaction, as the dispatcher's caller supplies it.
     public abstract Task<DbConnection> DispatchConnectionAsync();
 
-    // Move the selected lease into the past using the provider clock, without sleeping.
-    public abstract Task ExpireOutboxLeaseAsync(Guid messageId);
-
     // An open connection for the suite's own reads.
     public abstract DbConnection Reads { get; }
 
@@ -36,6 +33,12 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // resolve.
     public abstract void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes);
     public abstract void RegisterInbox(IServiceCollection services, int maximumPayloadBytes);
+
+    // The outbox table's dispatcher registration for the IMessagePublisher the services hold.
+    protected abstract void RegisterDispatcher(
+        IServiceCollection services,
+        OutboxDispatchOptions options
+    );
 
     public IOutbox<TStore> RegisteredOutbox(int maximumPayloadBytes) =>
         Registered<IOutbox<TStore>>(services => RegisterOutbox(services, maximumPayloadBytes));
@@ -56,13 +59,30 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     public abstract IOutboxDeadLetters<TStore> OutboxDeadLetters { get; }
     public abstract IInboxDeadLetters<TStore> InboxDeadLetters { get; }
 
-    public abstract IOutboxDispatcher<TStore> Dispatcher(
+    // The dispatcher the registration resolves, with the failure policy and clock it finds there. By
+    // default a claim leases for 30 seconds, a failure retries at once, every route is selected and
+    // the system clock times the publication deadline.
+    public IOutboxDispatcher<TStore> Dispatcher(
         IMessagePublisher publisher,
-        IOutboxFailurePolicy<TStore>? failurePolicy = null
-    );
+        IOutboxFailurePolicy<TStore>? failurePolicy = null,
+        OutboxDispatchOptions? options = null,
+        TimeProvider? timeProvider = null
+    ) =>
+        Registered<IOutboxDispatcher<TStore>>(services =>
+        {
+            services.AddSingleton(publisher);
+            if (failurePolicy is not null)
+                services.AddSingleton(failurePolicy);
+            if (timeProvider is not null)
+                services.AddSingleton(timeProvider);
 
+            RegisterDispatcher(services, options ?? new(TimeSpan.FromSeconds(30), TimeSpan.Zero));
+        });
+
+    // By default a failure retries at once.
     public abstract IInboxProcessor<TStore> Processor(
-        IInboxFailurePolicy<TStore>? failurePolicy = null
+        IInboxFailurePolicy<TStore>? failurePolicy = null,
+        TimeSpan retryDelay = default
     );
 
     // The consumer's business code: an invoice written with its message on the caller's
@@ -82,10 +102,7 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT INTO " + InvoiceTable + " (id) VALUES (@id)";
-        var parameter = command.CreateParameter();
-        parameter.ParameterName = "id";
-        parameter.Value = id;
-        command.Parameters.Add(parameter);
+        Bind(command, "id", id);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
@@ -95,7 +112,13 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
             harness.InsertInvoiceAsync(delivery.Transaction, delivery.Message.MessageId);
     }
 
-    public abstract Task<long> PendingAsync(DbTransaction transaction, string routeKey);
+    public abstract Task<OutboxBacklogSnapshot> BacklogAsync(
+        DbTransaction transaction,
+        string routeKey
+    );
+
+    public async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
+        (await BacklogAsync(transaction, routeKey)).Pending;
 
     public abstract Task<int> DeleteCompletedAsync(
         DbTransaction transaction,
@@ -107,15 +130,81 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
-        DateTimeOffset processedBefore
+        DateTimeOffset processedBefore,
+        CancellationToken? token = null
     );
 
     // The database's current time, which retention cutoffs must not pass.
     public abstract Task<DateTimeOffset> DatabaseNowAsync();
 
-    // Whether transactions write concurrently: dispatchers claim in parallel and a processing step
-    // skips a delivery another step holds. A single-writer database serializes them instead.
-    public virtual bool ConcurrentWriters => true;
+    // A retention cutoff strictly after every completion committed before the call. Retention
+    // deletes only work completed strictly before its cutoff, and a database clock advances in
+    // steps (SQL Server's SYSDATETIMEOFFSET() by about 4 ms): read straight after a completion,
+    // it can still return the completion's own time. So wait on the database clock until it
+    // passes the first reading, which no completion before the call can be later than.
+    public async Task<DateTimeOffset> CutoffAfterCompletedWorkAsync()
+    {
+        DateTimeOffset completedBy = await DatabaseNowAsync();
+        DateTimeOffset cutoff;
+        do cutoff = await DatabaseNowAsync();
+        while (cutoff <= completedBy);
+
+        return cutoff;
+    }
+
+    // An id and a time as the storage DDL's columns hold them.
+    protected virtual object Stored(Guid id) => id;
+
+    protected virtual object Stored(DateTimeOffset time) => time;
+
+    // Changes one retained row directly, as only another writer could: the assignments may use
+    // @at, a time. Only the suite's fixed SQL is passed.
+    public async Task SetAsync(
+        string table,
+        Guid messageId,
+        string assignments,
+        DateTimeOffset? at = null,
+        DbTransaction? transaction = null
+    )
+    {
+        await using var command = (transaction?.Connection ?? Reads).CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"UPDATE {table} SET {assignments} WHERE message_id = @id";
+        Bind(command, "id", Stored(messageId));
+        if (at is { } time)
+            Bind(command, "at", Stored(time));
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    // Moves a claimed message's lease into the past on the database clock, without sleeping.
+    public async Task ExpireOutboxLeaseAsync(Guid messageId) =>
+        await SetAsync(
+            OutboxTable,
+            messageId,
+            "lease_until = @at",
+            (await DatabaseNowAsync()).AddSeconds(-1)
+        );
+
+    // Makes the database refuse every write that leaves a row outside the condition, until
+    // AllowWritesAsync.
+    public abstract Task RefuseWritesUnlessAsync(string table, string condition);
+
+    public abstract Task AllowWritesAsync(string table);
+
+    protected async Task ExecuteAsync(string sql)
+    {
+        await using var command = Reads.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static void Bind(DbCommand command, string name, object value)
+    {
+        var parameter = command.CreateParameter();
+        parameter.ParameterName = name;
+        parameter.Value = value;
+        command.Parameters.Add(parameter);
+    }
 
     public abstract ValueTask DisposeAsync();
 }

@@ -20,12 +20,10 @@ public static class PostgresBilling
         PostgresMessagingSchema.CreateInboxTableSql(Inbox),
     ];
 
-    public abstract class Harness<TStore> : StorageHarness<TStore>
+    public abstract class Harness<TStore> : ServerStorageHarness<TStore>
     {
-        private static readonly OutboxDispatchOptions Dispatch = new(
-            TimeSpan.FromSeconds(30),
-            TimeSpan.Zero
-        );
+        protected override string BlockedSessionsSql =>
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
 
         public override string OutboxTable => "billing.outbox";
         public override string InboxTable => "billing.inbox";
@@ -55,52 +53,35 @@ public static class PostgresBilling
         public override IInboxDeadLetters<TStore> InboxDeadLetters { get; } =
             new PostgresInboxDeadLetters<TStore>(PostgresBilling.Inbox);
 
-        public override IOutboxDispatcher<TStore> Dispatcher(
-            IMessagePublisher publisher,
-            IOutboxFailurePolicy<TStore>? failurePolicy = null
+        protected override void RegisterDispatcher(
+            IServiceCollection services,
+            OutboxDispatchOptions options
         ) =>
-            new PostgresOutboxDispatcher<TStore>(
+            services.AddPostgresOutboxDispatcher<TStore, IMessagePublisher>(
                 PostgresBilling.Outbox,
-                publisher,
-                Dispatch,
-                failurePolicy
+                options
             );
 
         public override IInboxProcessor<TStore> Processor(
-            IInboxFailurePolicy<TStore>? failurePolicy = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null,
+            TimeSpan retryDelay = default
         ) =>
             new PostgresInboxProcessor<TStore>(
                 PostgresBilling.Inbox,
-                new(TimeSpan.Zero),
+                new(retryDelay),
                 failurePolicy
             );
 
-        public override async Task ExpireOutboxLeaseAsync(Guid messageId)
-        {
-            await using var command = Reads.CreateCommand();
-            command.CommandText = """
-                UPDATE billing.outbox SET lease_until = clock_timestamp() - interval '1 second'
-                WHERE message_id = @id AND lease_token IS NOT NULL
-                """;
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = "id";
-            parameter.Value = messageId;
-            command.Parameters.Add(parameter);
-            Assert.Equal(
-                1,
-                await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)
+        public override Task<OutboxBacklogSnapshot> BacklogAsync(
+            DbTransaction transaction,
+            string routeKey
+        ) =>
+            PostgresOutboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                PostgresBilling.Outbox,
+                routeKey,
+                TestContext.Current.CancellationToken
             );
-        }
-
-        public override async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
-            (
-                await PostgresOutboxDiagnostics.ReadBacklogAsync(
-                    transaction,
-                    PostgresBilling.Outbox,
-                    routeKey,
-                    TestContext.Current.CancellationToken
-                )
-            ).Pending;
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
@@ -120,7 +101,8 @@ public static class PostgresBilling
             DbTransaction transaction,
             string subscriptionKey,
             string producerKey,
-            DateTimeOffset processedBefore
+            DateTimeOffset processedBefore,
+            CancellationToken? token = null
         ) =>
             PostgresInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -129,7 +111,7 @@ public static class PostgresBilling
                 producerKey,
                 processedBefore,
                 10,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         public override async Task<DateTimeOffset> DatabaseNowAsync()

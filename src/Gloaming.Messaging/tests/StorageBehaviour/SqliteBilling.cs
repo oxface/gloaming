@@ -44,11 +44,6 @@ public static class SqliteBilling
     public abstract class Harness<TStore>(string connection, DbConnection reads)
         : StorageHarness<TStore>
     {
-        private static readonly OutboxDispatchOptions Dispatch = new(
-            TimeSpan.FromSeconds(30),
-            TimeSpan.Zero
-        );
-
         protected string Connection { get; } = connection;
 
         public override DbConnection Reads => reads;
@@ -57,8 +52,29 @@ public static class SqliteBilling
         public override string InboxTable => "\"main\".\"billing_inbox\"";
         public override string InvoiceTable => "\"invoices\"";
 
-        // SQLite has one database writer: a second write transaction waits for the first.
-        public override bool ConcurrentWriters => false;
+        // Ids are stored as lowercase text and times as Unix milliseconds.
+        protected override object Stored(Guid id) => id.ToString("D");
+
+        protected override object Stored(DateTimeOffset time) => time.ToUnixTimeMilliseconds();
+
+        // SQLite cannot add a constraint to a table; a trigger refuses the same writes. The table
+        // name in a trigger takes no schema.
+        public override Task RefuseWritesUnlessAsync(string table, string condition)
+        {
+            string name = table.Replace("\"main\".", "", StringComparison.Ordinal);
+            return ExecuteAsync(
+                $"""
+                CREATE TRIGGER refused_writes AFTER UPDATE ON {name}
+                BEGIN
+                    SELECT RAISE(ABORT, 'refused_writes')
+                    WHERE EXISTS (SELECT 1 FROM {name} WHERE NOT ({condition}));
+                END
+                """
+            );
+        }
+
+        public override Task AllowWritesAsync(string table) =>
+            ExecuteAsync("DROP TRIGGER refused_writes");
 
         public override IOutbox<TStore> Outbox { get; } =
             new SqliteOutbox<TStore>(SqliteBilling.Outbox);
@@ -84,53 +100,30 @@ public static class SqliteBilling
         public override IInboxDeadLetters<TStore> InboxDeadLetters { get; } =
             new SqliteInboxDeadLetters<TStore>(SqliteBilling.Inbox);
 
-        public override IOutboxDispatcher<TStore> Dispatcher(
-            IMessagePublisher publisher,
-            IOutboxFailurePolicy<TStore>? failurePolicy = null
+        protected override void RegisterDispatcher(
+            IServiceCollection services,
+            OutboxDispatchOptions options
         ) =>
-            new SqliteOutboxDispatcher<TStore>(
+            services.AddSqliteOutboxDispatcher<TStore, IMessagePublisher>(
                 SqliteBilling.Outbox,
-                publisher,
-                Dispatch,
-                failurePolicy
+                options
             );
 
         public override IInboxProcessor<TStore> Processor(
-            IInboxFailurePolicy<TStore>? failurePolicy = null
+            IInboxFailurePolicy<TStore>? failurePolicy = null,
+            TimeSpan retryDelay = default
+        ) => new SqliteInboxProcessor<TStore>(SqliteBilling.Inbox, new(retryDelay), failurePolicy);
+
+        public override Task<OutboxBacklogSnapshot> BacklogAsync(
+            DbTransaction transaction,
+            string routeKey
         ) =>
-            new SqliteInboxProcessor<TStore>(
-                SqliteBilling.Inbox,
-                new(TimeSpan.Zero),
-                failurePolicy
+            SqliteOutboxDiagnostics.ReadBacklogAsync(
+                transaction,
+                SqliteBilling.Outbox,
+                routeKey,
+                TestContext.Current.CancellationToken
             );
-
-        public override async Task ExpireOutboxLeaseAsync(Guid messageId)
-        {
-            await using var command = Reads.CreateCommand();
-            command.CommandText = $"""
-                UPDATE {OutboxTable}
-                SET lease_until = CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER) - 1000
-                WHERE message_id = @id AND lease_token IS NOT NULL
-                """;
-            var parameter = command.CreateParameter();
-            parameter.ParameterName = "id";
-            parameter.Value = messageId.ToString("D");
-            command.Parameters.Add(parameter);
-            Assert.Equal(
-                1,
-                await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)
-            );
-        }
-
-        public override async Task<long> PendingAsync(DbTransaction transaction, string routeKey) =>
-            (
-                await SqliteOutboxDiagnostics.ReadBacklogAsync(
-                    transaction,
-                    SqliteBilling.Outbox,
-                    routeKey,
-                    TestContext.Current.CancellationToken
-                )
-            ).Pending;
 
         public override Task<int> DeleteCompletedAsync(
             DbTransaction transaction,
@@ -150,7 +143,8 @@ public static class SqliteBilling
             DbTransaction transaction,
             string subscriptionKey,
             string producerKey,
-            DateTimeOffset processedBefore
+            DateTimeOffset processedBefore,
+            CancellationToken? token = null
         ) =>
             SqliteInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
@@ -159,7 +153,7 @@ public static class SqliteBilling
                 producerKey,
                 processedBefore,
                 10,
-                TestContext.Current.CancellationToken
+                token ?? TestContext.Current.CancellationToken
             );
 
         // The clock has whole milliseconds, so a row completed just before this call can share

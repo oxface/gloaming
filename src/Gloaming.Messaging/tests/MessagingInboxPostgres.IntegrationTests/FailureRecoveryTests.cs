@@ -284,81 +284,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(1, retried.RedriveCount);
     }
 
-    [Theory]
-    [InlineData("sql")]
-    [InlineData("policy")]
-    [InlineData("invalid")]
-    [InlineData("null")]
-    [InlineData("code")]
-    public async Task FailedAccountingPreservesErrorsAndRollsBackAllProposals(string fault)
-    {
-        string connection = await DatabaseAsync(postgres);
-        if (fault == "sql")
-            await SqlAsync(
-                connection,
-                "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_accounting CHECK (failure_count = 0)"
-            );
-
-        var policy = new FailureScenario();
-        if (fault == "policy")
-            policy.Decide = _ => throw new InvalidOperationException("classification failed");
-        if (fault == "invalid")
-            policy.Decide = _ => new InboxFailureDecision.RetryAfter(
-                TimeSpan.FromTicks(-1),
-                "invalid"
-            );
-        if (fault == "null")
-            policy.Decide = _ => null!;
-        if (fault == "code")
-            policy.Decide = _ => new InboxFailureDecision.DeadLetter(new string('c', 129));
-
-        await using var provider = RecoveryProvider(
-            connection,
-            new HandlerScenario { OnHandle = SaveThenFail() },
-            policy
-        );
-        var message = Message();
-        await ReceiveAsync(provider, message);
-        var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
-            ProcessAsync(provider)
-        );
-        Assert.Equal("render", failure.SubscriptionKey);
-        Assert.Equal(message.ProducerKey, failure.ProducerKey);
-        Assert.Equal(message.MessageId, failure.MessageId);
-        Assert.IsType<IOException>(failure.ProcessingFailure);
-        Assert.Same(failure.ProcessingFailure, failure.InnerException);
-        string? rule = fault switch
-        {
-            "policy" => "classification failed",
-            "invalid" =>
-                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
-            "null" =>
-                "An inbox failure policy must select nonnegative delayed retry or dead-letter state.",
-            "code" => "An inbox failure code must be nonblank and at most 128 characters.",
-            _ => null,
-        };
-        if (rule is not null)
-            Assert.Equal(
-                rule,
-                Assert.IsType<InvalidOperationException>(failure.AccountingFailure).Message
-            );
-        else
-            Assert.Equal(
-                PostgresErrorCodes.CheckViolation,
-                Assert.IsType<PostgresException>(failure.AccountingFailure).SqlState
-            );
-        var row = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(0, row.FailureCount);
-        Assert.Equal(0, row.Revision);
-        Assert.Null(row.DeadLetteredAt);
-        Assert.Null(row.ProcessedAt);
-        await using var read = Context(connection);
-        Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
-        Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
-    }
-
-    // A negative delay is refused by the "invalid" row of
-    // FailedAccountingPreservesErrorsAndRollsBackAllProposals.
+    // The shared storage suite proves that a negative delay is refused.
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
@@ -418,7 +344,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RecoveryRejectsAmbientTransactionsInvalidArgumentsAndPolicyRegistrationConflicts()
+    public async Task InboxRecovery_InvalidArgumentsOrSecondPolicy_AreRefused()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
@@ -432,19 +358,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var recovery = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
         await using var owned = await database.Database.BeginTransactionAsync(Token);
         var transaction = owned.GetDbTransaction();
-        using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                recovery.RetryAsync(
-                    transaction,
-                    "render",
-                    "exports",
-                    Guid.NewGuid(),
-                    Guid.NewGuid(),
-                    0,
-                    Token
-                )
-            );
-
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             recovery.RetryAsync(
                 transaction,
@@ -605,160 +518,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(0, retried.FailuresSinceRedrive);
         Assert.Equal(1, retried.RedriveCount);
         Assert.Null(retried.DeadLetteredAt);
-    }
-
-    [Theory]
-    [InlineData("depth")]
-    [InlineData("envelope")]
-    public async Task UnreadableRetainedDeliveryIsDeadLetteredWithoutBlockingLaterWork(
-        string defect
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        var mustNotHandle = new HandlerScenario
-        {
-            OnHandle = (_, _, _) => throw new InvalidOperationException("handler must not run"),
-        };
-        // A registered policy must not be called; the post-redrive attempt runs without one.
-        await using var provider = RecoveryProvider(
-            connection,
-            mustNotHandle,
-            new FailureScenario
-            {
-                Decide = _ => throw new InvalidOperationException("policy must not run"),
-            }
-        );
-        var unreadable = Message();
-        var later = Message();
-        await ReceiveAsync(provider, unreadable);
-        await ReceiveAsync(provider, later);
-        // Only direct SQL can retain values that current admission rejects.
-        string deep = new string('[', 70) + new string(']', 70);
-        string change = defect switch
-        {
-            "depth" => $"payload = '{deep}'::jsonb",
-            _ => "correlation_id = ''",
-        };
-        await SqlAsync(
-            connection,
-            $"""
-            UPDATE receiver.inbox
-            SET {change}, available_at = clock_timestamp() - interval '1 minute'
-            WHERE message_id = '{unreadable.MessageId}'
-            """
-        );
-        var retained = await RetainedAsync(connection, unreadable.MessageId);
-
-        await ProcessUnreadableAsync(provider);
-        var stopped = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(1, stopped.FailureCount);
-        Assert.Equal(1, stopped.FailuresSinceRedrive);
-        Assert.Equal(1, stopped.Revision);
-        Assert.Equal("materialization-failed", stopped.LastFailureCode);
-        Assert.NotNull(stopped.LastFailedAt);
-        Assert.NotNull(stopped.DeadLetteredAt);
-        Assert.Null(stopped.ProcessedAt);
-        Assert.Equal(retained, await RetainedAsync(connection, unreadable.MessageId));
-
-        await using (var healthy = Provider(connection))
-        {
-            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(healthy));
-            Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(healthy));
-        }
-
-        Assert.NotNull((await ReadAsync(connection, later.MessageId)).ProcessedAt);
-        var listed = Assert.Single(
-            (
-                await DeadLettersAsync(provider, store =>
-                    store.ListAsync(
-                        "render",
-                        unreadable.ProducerKey,
-                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
-                        Token
-                    )
-                )
-            ).Items
-        );
-        Assert.Equal(unreadable.MessageId, listed.MessageId);
-        Assert.Equal("materialization-failed", listed.LastFailureCode);
-
-        // Operator retry without repair returns the row to the same fixed accounting, also with
-        // no policy registered, where the default would otherwise retry after the delay.
-        Assert.Equal(
-            InboxRetryResult.Retried,
-            await RetryAsync(provider, unreadable, stopped.ReceiptId, stopped.Revision)
-        );
-        await using (var unregistered = Provider(connection, mustNotHandle))
-            await ProcessUnreadableAsync(unregistered);
-        var again = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(2, again.FailureCount);
-        Assert.Equal(1, again.FailuresSinceRedrive);
-        Assert.Equal(1, again.RedriveCount);
-        Assert.Equal(stopped.Revision + 2, again.Revision);
-        Assert.Equal("materialization-failed", again.LastFailureCode);
-        Assert.NotNull(again.DeadLetteredAt);
-    }
-
-    private static async Task ProcessUnreadableAsync(ServiceProvider provider) =>
-        Assert.Equal(InboxProcessingResult.FailureRecorded, await ProcessAsync(provider));
-
-    // Projects lifecycle metadata only; the provider cannot read every corrupted payload.
-    private static async Task<Lifecycle> LifecycleAsync(string connection, Guid messageId)
-    {
-        await using var database = Context(connection);
-        return await database
-            .Set<InboxRow>()
-            .AsNoTracking()
-            .Where(row => row.MessageId == messageId)
-            .Select(row => new Lifecycle(
-                row.ReceiptId,
-                row.Revision,
-                row.FailureCount,
-                row.FailuresSinceRedrive,
-                row.RedriveCount,
-                row.LastFailureCode,
-                row.LastFailedAt,
-                row.DeadLetteredAt,
-                row.ProcessedAt
-            ))
-            .SingleAsync(Token);
-    }
-
-    private sealed record Lifecycle(
-        Guid ReceiptId,
-        long Revision,
-        long FailureCount,
-        long FailuresSinceRedrive,
-        long RedriveCount,
-        string? LastFailureCode,
-        DateTimeOffset? LastFailedAt,
-        DateTimeOffset? DeadLetteredAt,
-        DateTimeOffset? ProcessedAt
-    );
-
-    // Digest of the retained envelope columns, so stopping a row proves it left them unchanged.
-    private static async Task<string> RetainedAsync(string connection, Guid messageId)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            $"""
-            SELECT md5(concat_ws('|', message_name, schema_version, payload::text, tenant_key,
-                                 correlation_id, causation_id, trace_parent, trace_state))
-            FROM receiver.inbox WHERE message_id = '{messageId}'
-            """,
-            database
-        );
-        return (string)(await command.ExecuteScalarAsync(Token))!;
-    }
-
-    private static async Task<T> DeadLettersAsync<T>(
-        ServiceProvider provider,
-        Func<CommittedInboxDeadLetters<InboxConsumer>, Task<T>> call
-    )
-    {
-        await using var scope = provider.CreateAsyncScope();
-        return await call(scope.ServiceProvider.InboxDeadLetters<InboxConsumer>());
     }
 
     // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
