@@ -7,4 +7,11 @@ using Gloaming.Tests.Infrastructure;
 namespace Gloaming.Agents.SqlServer.IntegrationTests;
 
 public sealed class SqlServerPersistenceTests(SqlServerFixture sqlServer)
-    : PersistenceTests(new SqlServerDatabase(sqlServer));
+    : ServerPersistenceTests(new SqlServerDatabase(sqlServer))
+{
+    protected override void AssertLockRefused(Exception refused) =>
+        Assert.Equal(
+            "SQL Server refused the document lock: sp_getapplock returned -1.",
+            Assert.IsType<InvalidOperationException>(refused).Message
+        );
+}

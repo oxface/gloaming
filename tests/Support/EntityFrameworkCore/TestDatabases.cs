@@ -58,9 +58,6 @@ public sealed class PostgreSqlDatabase(PostgreSqlFixture postgres) : TestDatabas
     public override string BlockedSessionsSql =>
         "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
 
-    public override string TryTransactionLockSql(long key) =>
-        $"SELECT pg_try_advisory_xact_lock({key}) AS \"Value\"";
-
     // Lasts until the transaction ends; a timed-out wait fails with lock_not_available (55P03).
     public override string LockWaitSql(int milliseconds) =>
         $"SET LOCAL lock_timeout = '{milliseconds}ms'";
@@ -130,14 +127,6 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommi
     public override string BlockedSessionsSql =>
         "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0 AND wait_type LIKE 'LCK%'";
 
-    // sp_getapplock returns 0 or 1 when it grants the lock and -1 when the zero wait times out.
-    public override string TryTransactionLockSql(long key) => $"""
-        DECLARE @granted int;
-        EXEC @granted = sp_getapplock @Resource = N'{key}', @LockMode = N'Exclusive',
-            @LockOwner = N'Transaction', @LockTimeout = 0;
-        SELECT CAST(CASE WHEN @granted >= 0 THEN 1 ELSE 0 END AS bit) AS [Value]
-        """;
-
     // Lasts for the session; sp_getapplock then returns -1 when its wait times out.
     public override string LockWaitSql(int milliseconds) => $"SET LOCK_TIMEOUT {milliseconds}";
 
@@ -191,12 +180,6 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
     public override string AllowInsertsSql(string schema, string table, string name) =>
         $"DROP TRIGGER {Quote(name)}";
 
-    // EF's SQLite provider stores DateTimeOffset as text and refuses to order it or translate a
-    // range comparison over it; equality still translates.
-    public override bool TranslatesDateTimeOffsetOrdering => false;
-
-    public override bool SingleWriter => true;
-
     // SQLITE_CONSTRAINT_PRIMARYKEY (1555) and SQLITE_CONSTRAINT_UNIQUE (2067).
     public override bool IsUniqueViolation(DbException exception) =>
         exception is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 };
@@ -241,19 +224,6 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
         requested == IsolationLevel.ReadUncommitted
             ? IsolationLevel.ReadUncommitted
             : IsolationLevel.Serializable;
-
-    // SQLite has no schemas and records no length: EF's SQLite provider declares every string,
-    // and also every Guid and DateTimeOffset, as TEXT.
-    public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
-        SELECT m.name || '.' || p.name || '=' AS "Value"
-        FROM sqlite_master AS m JOIN pragma_table_info(m.name) AS p
-        WHERE m.type = 'table' AND p.type = 'TEXT'
-            AND m.name IN ({string.Join(", ", tables.Select(Literal))})
-        """;
-
-    public override bool DeclaresTextLength => false;
-
-    private static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
 }
 
 // SQLite needs no server: each proof gets its own database file in a directory the suite removes.
