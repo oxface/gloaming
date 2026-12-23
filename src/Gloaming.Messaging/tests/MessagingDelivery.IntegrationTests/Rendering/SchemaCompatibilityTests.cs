@@ -23,7 +23,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         """;
 
     [Fact]
-    public async Task FutureSchemaRemainsUnsupportedAfterOperatorRetryWithoutEnvelopeEditing()
+    public async Task FutureSchemaDelivery_AfterARedrive_IsDeadLetteredAgainWithItsEnvelopeUnchanged()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))
@@ -82,7 +82,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     [InlineData(1, false)]
     [InlineData(1, true)]
     [InlineData(2, true)]
-    public async Task RetainedWorkSurvivesReaderReplacementAndConditionalOperatorRetry(
+    public async Task RetainedDelivery_AcrossAReaderUpgrade_ProducesOneJobAndKeepsItsEnvelope(
         int schema,
         bool runLegacyProcessor
     )
@@ -170,7 +170,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task IntakePreservesOriginalDeduplicationAcrossSchemaInterpretations()
+    public async Task Intake_AcrossBothSchemaVersions_KeepsOneReceiptPerIdAndOneJobPerExport()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))
@@ -210,7 +210,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task IntakeAndProcessingInterpretV2WithoutChangingItsRetainedEnvelope()
+    public async Task SchemaTwoDelivery_OnProcessing_IsAppliedWithoutChangingTheRetainedEnvelope()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))

@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
 public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
 {
     [Fact]
-    public async Task AccountingSqlFaultKeepsTheProcessRunningAndRepairResumesTheSameDelivery()
+    public async Task ProcessWorker_WhenFailureAccountingFails_KeepsRunningAndCompletesTheDeliveryAfterRepair()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
@@ -81,7 +81,7 @@ public sealed class InboxRecoveryProcessTests(PostgreSqlFixture postgres, Rabbit
     }
 
     [Fact]
-    public async Task Intake_RefusedByItsDatabase_ExitsWithOneAndLeavesTheDeliveryQueued()
+    public async Task ReceiveWorker_WhenTheDatabaseRejectsIntake_ExitsWithOneAndLeavesTheDeliveryOnTheQueue()
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var token = deadline.Token;
