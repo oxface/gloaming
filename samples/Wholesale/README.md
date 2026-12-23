@@ -22,7 +22,7 @@ These terms are Wholesale's own policy; the repository [glossary](../../CONTEXT.
 library terms.
 
 **Access model**:
-The product's model of users, Organizations, memberships, invitations, roles and permissions.
+The product's model of application users, external identities, Organizations and memberships.
 _Avoid_: Execution context, authentication provider
 
 **Application user**:

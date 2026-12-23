@@ -13,11 +13,10 @@ public partial class EnableReplyPolicies : Migration
         // Queue authority differs by command: enqueue belongs to an operation tenant, while
         // restricted delivery updates every tenant's queued rows. A role with table-wide SELECT,
         // the restricted dispatcher, reads every tenant's queued rows for its scan and its
-        // lease-fenced updates. A producer with column SELECT reads only its operation tenant's
-        // rows, so the outbox guard's key read on a repeated save cannot see another tenant's
-        // message_id. The subquery checks the privilege once per statement. The migration keeps
-        // literal values: changing SalesRowSecurityPolicies.TenantSetting means editing these
-        // policies too. The workflow and inbox tenant policies are applied from the model.
+        // lease-fenced updates. A role with column SELECT reads only its operation tenant's rows.
+        // The subquery checks the privilege once per statement. The migration keeps literal
+        // values: changing SalesRowSecurityPolicies.TenantSetting means editing these policies
+        // too. The workflow and inbox tenant policies are applied from the model.
         migrationBuilder.Sql(
             """
             ALTER TABLE sales.outbox_messages ENABLE ROW LEVEL SECURITY;

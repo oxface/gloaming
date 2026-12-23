@@ -11,7 +11,7 @@ internal sealed class SalesReplyPolicyDbContext(DbContextOptions<SalesReplyPolic
 {
     // Design-time tools never open this connection.
     internal const string DesignTimeConnection =
-        "Host=localhost;Database=not_opened;Username=not_used;Password=***";
+        "Host=localhost;Database=not_opened;Username=not_used;Password=not_used";
 
     internal static DbContextOptions<SalesReplyPolicyDbContext> Options(string connection) =>
         new DbContextOptionsBuilder<SalesReplyPolicyDbContext>()
