@@ -168,66 +168,29 @@ public abstract partial class PersistenceTests
         await next.CommitAsync(Token);
     }
 
+    // How a turn fails or is cancelled is proven without a database in Agents.Tests. Here only the
+    // rows: the checkpoints a failed turn wrote belong to the caller's transaction.
     [Fact]
-    public async Task FailedOrCancelledTurn_RolledBackByTheCaller_SurfacesItsExceptionAndLeavesNoRows()
+    public async Task FailedTurn_RolledBackByTheCaller_LeavesNoRows()
     {
         var connection = await DatabaseAsync();
         await using (var database = Open(connection))
         {
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var failure = new InvalidOperationException("deterministic-provider-failure");
-            var client = new RecordingClient { BeforeResponse = _ => throw failure };
-            var observed = new RecordedEvents();
-            var thrown = await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
+            var client = new RecordingClient
+            {
+                BeforeResponse = _ => throw new InvalidOperationException("provider failure"),
+            };
+            await Assert.ThrowsAsync<WorkflowTurnFailedException>(() =>
                 NativeWorkflowExecution.StartAsync(
                     DemoWorkflow.Build(database, client),
                     new DraftInput("failure"),
                     DemoProgram.Manager(database, Token),
-                    observed,
-                    Token
+                    cancellationToken: Token
                 )
             );
-            Assert.Same(failure, thrown.GetBaseException());
-            Assert.Same(
-                observed
-                    .Events.Select(x =>
-                        x switch
-                        {
-                            ExecutorFailedEvent failed => failed.Data,
-                            WorkflowErrorEvent error => error.Exception,
-                            _ => null,
-                        }
-                    )
-                    .First(x => x is not null),
-                thrown.InnerException
-            );
-            await transaction.RollbackAsync(Token);
-        }
-
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using (var database = Open(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var client = new RecordingClient
-            {
-                BeforeResponse = async token =>
-                {
-                    entered.TrySetResult();
-                    await Task.Delay(Timeout.Infinite, token);
-                },
-            };
-            var run = NativeWorkflowExecution.StartAsync(
-                DemoWorkflow.Build(database, client),
-                new DraftInput("cancel"),
-                DemoProgram.Manager(database, cancellation.Token),
-                cancellationToken: cancellation.Token
-            );
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-            await cancellation.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
-                await run.WaitAsync(TimeSpan.FromSeconds(10), Token)
-            );
+            // The superstep before the failing one was checkpointed.
+            Assert.NotEmpty(await database.Set<AgentCheckpoint>().ToArrayAsync(Token));
             await transaction.RollbackAsync(Token);
         }
 

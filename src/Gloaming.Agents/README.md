@@ -23,11 +23,13 @@ context registers one save guard with the save coordinator. One
 ([AgentsPersistence.Tests](tests/AgentsPersistence.Tests/AgentsPersistence.Tests.csproj)), SQLite
 and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
 checkpoint and history byte budgets, rollback, store writes without a transaction, tracked-save
-guards, the unique sequence index, multiple pending ports, failure and cancellation. Consumer
+guards, the unique sequence index, multiple pending ports and a failed turn's rollback. Turn
+failure and cancellation, and each mapping's demand for the save guard, are proved without a
+database ([Agents.Tests](tests/Agents.Tests/Agents.Tests.csproj)). Consumer
 lock acquisition and sequence collisions between concurrent unlocked appends are proved on
 PostgreSQL and SQL Server, database grants on PostgreSQL. A test-owned context with the
 [save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
-guard rejections, missing registrations and key bounds.
+guard rejections and key bounds.
 
 Consumers own admission, authorship, trusted opaque partition/conversation keys, workflow
 definitions/versions, selected heads, model configuration, quotas, schema/migrations and grants.
