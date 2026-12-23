@@ -227,11 +227,12 @@ public abstract class RebuildTests(TestDatabase provider)
         Assert.Equal(stored, await StoredAsync());
 
         // What a rebuild writes: the header's stamp and the state row, read in the transaction.
-        async Task<(Guid Stamp, long Version, int Amount)> StoredAsync()
+        async Task<(Guid Stamp, long Version, DateTimeOffset RecordedAt, int Amount)> StoredAsync()
         {
             var header = await database.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
             var row = await database.Set<BalanceRow>().AsNoTracking().SingleAsync(Token);
-            return (header.ConcurrencyStamp, row.Version, row.State.Deserialize<Balance>()!.Amount);
+            int amount = row.State.Deserialize<Balance>()!.Amount;
+            return (header.ConcurrencyStamp, row.Version, row.RecordedAt, amount);
         }
     }
 
