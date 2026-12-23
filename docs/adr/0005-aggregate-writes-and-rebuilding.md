@@ -129,8 +129,9 @@ The outcome (Completed, NotFound or Conflict, with attempts and, once completed,
 head) is returned after cleanup and is the only progress report; consumers format it. Every other
 failure and cancellation is thrown after cleanup, as other asynchronous .NET operations do, so a
 caller that checks only for Completed cannot lose one. Cancellation requested before the rebuild
-ends is thrown even when the attempt would commit nothing. Once commit begins, an acknowledgment
-failure or cancellation throws `CommitNotConfirmedException` and is never retried. A cleanup
+ends is thrown even when the attempt would commit nothing. The commit itself does not take the
+caller's token, so cancellation never leaves its outcome in doubt; an acknowledgment failure
+throws `CommitNotConfirmedException` and is never retried. A cleanup
 failure ends retries: beside an acknowledged commit the Completed result carries it, it never
 replaces the operation's own failure, and it is thrown when nothing was committed. Restart replays
 retained history, with no external effects or resumable checkpoint. No provider, hosted service,
