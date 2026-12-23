@@ -1,6 +1,5 @@
 using Gloaming.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.SqlServer;
@@ -19,6 +18,8 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
     /// positive.</exception>
+    /// <exception cref="InvalidOperationException">An inbox is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerInbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -29,7 +30,8 @@ public static class SqlServerInboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         _ = SqlServerSql.Quote(table);
-        services.TryAddScoped<IInbox<TStore>>(_ => new SqlServerInbox<TStore>(
+        MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+        services.AddScoped<IInbox<TStore>>(_ => new SqlServerInbox<TStore>(
             table,
             maximumPayloadBytes
         ));
@@ -42,6 +44,8 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerInboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -50,7 +54,8 @@ public static class SqlServerInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = SqlServerSql.Quote(table);
-        services.TryAddScoped<IInboxDeadLetters<TStore>>(_ => new SqlServerInboxDeadLetters<TStore>(
+        MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+        services.AddScoped<IInboxDeadLetters<TStore>>(_ => new SqlServerInboxDeadLetters<TStore>(
             table
         ));
         return services;
@@ -81,14 +86,7 @@ public static class SqlServerInboxServiceCollectionExtensions
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitProcessingOptions(options);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IInboxProcessor<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An inbox processor is already registered for this store."
-            );
+        MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqlServerInboxProcessor<TStore>(
             table,

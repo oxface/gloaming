@@ -15,6 +15,7 @@ public static class OutboxServiceCollectionExtensions
     /// connection, so the scope's disposal must, for example through the scoped EF context or a
     /// scoped connection. Startup fails when either is not registered. Does not register the
     /// dispatcher, connection source or transport, create tables or save producer changes.
+    /// Each call adds a worker, so a second call for the same store polls beside the first.
     /// The worker waits on the <see cref="TimeProvider"/> registered in the container, or on the
     /// system provider when none is. The worker is a singleton, so register it as a singleton too: a
     /// scoped registration fails startup under scope validation, and otherwise one instance lives as

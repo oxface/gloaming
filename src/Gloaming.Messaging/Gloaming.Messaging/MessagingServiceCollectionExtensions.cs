@@ -24,14 +24,7 @@ public static class MessagingServiceCollectionExtensions
         where TPolicy : class, IInboxFailurePolicy<TStore>
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IInboxFailurePolicy<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An inbox failure policy is already registered for this store."
-            );
+        MessagingStorageRules.AdmitRegistration<IInboxFailurePolicy<TStore>>(services);
 
         return services.AddScoped<IInboxFailurePolicy<TStore>, TPolicy>();
     }
@@ -56,16 +49,7 @@ public static class MessagingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(subscriptionKey);
 
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IInboxHandler<TStore>)
-                && item.IsKeyedService
-                && Equals(item.ServiceKey, subscriptionKey)
-            )
-        )
-            throw new InvalidOperationException(
-                "An inbox handler is already registered for this store/subscription."
-            );
+        MessagingStorageRules.AdmitRegistration<IInboxHandler<TStore>>(services, subscriptionKey);
 
         return services.AddKeyedScoped<IInboxHandler<TStore>, THandler>(subscriptionKey);
     }
@@ -84,14 +68,7 @@ public static class MessagingServiceCollectionExtensions
         where TPolicy : class, IOutboxFailurePolicy<TStore>
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IOutboxFailurePolicy<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An outbox failure policy is already registered for this store."
-            );
+        MessagingStorageRules.AdmitRegistration<IOutboxFailurePolicy<TStore>>(services);
 
         return services.AddScoped<IOutboxFailurePolicy<TStore>, TPolicy>();
     }

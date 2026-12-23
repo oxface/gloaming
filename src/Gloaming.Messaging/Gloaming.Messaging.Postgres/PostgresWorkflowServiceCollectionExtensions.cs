@@ -34,14 +34,7 @@ public static class PostgresWorkflowServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(definition);
 
         _ = PostgresSql.Quote(table);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IWorkflow<TStart, TState>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "A workflow is already registered for this start input and state."
-            );
+        MessagingStorageRules.AdmitRegistration<IWorkflow<TStart, TState>>(services);
 
         services.AddScoped<IWorkflow<TStart, TState>>(provider => new PostgresWorkflow<
             TStore,

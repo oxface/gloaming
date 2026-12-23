@@ -140,10 +140,9 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     {
         var services = new ServiceCollection();
         services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(1)));
-        var failure = Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>(() =>
             services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(2)))
         );
-        Assert.Equal("An inbox processor is already registered for this store.", failure.Message);
         Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
     }
 

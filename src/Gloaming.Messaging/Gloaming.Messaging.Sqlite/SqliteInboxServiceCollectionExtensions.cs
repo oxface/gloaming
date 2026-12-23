@@ -1,6 +1,5 @@
 using Gloaming.Json;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
@@ -19,6 +18,8 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
     /// positive.</exception>
+    /// <exception cref="InvalidOperationException">An inbox is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteInbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -28,7 +29,8 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
-        services.TryAddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(
+        MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+        services.AddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(
             table,
             maximumPayloadBytes
         ));
@@ -41,6 +43,8 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteInboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -48,7 +52,8 @@ public static class SqliteInboxServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.TryAddScoped<IInboxDeadLetters<TStore>>(_ => new SqliteInboxDeadLetters<TStore>(
+        MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+        services.AddScoped<IInboxDeadLetters<TStore>>(_ => new SqliteInboxDeadLetters<TStore>(
             table
         ));
         return services;
@@ -79,14 +84,7 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitProcessingOptions(options);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IInboxProcessor<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An inbox processor is already registered for this store."
-            );
+        MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqliteInboxProcessor<TStore>(
             table,

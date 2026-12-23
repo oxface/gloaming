@@ -18,6 +18,7 @@ public static class InboxServiceCollectionExtensions
     /// register the handler with
     /// <see cref="MessagingServiceCollectionExtensions.AddInboxHandler{TStore, THandler}"/>.
     /// Does not create schemas or establish trusted tenants.
+    /// Each call adds a worker, so a second call for the same store polls beside the first.
     /// The worker waits on the <see cref="TimeProvider"/> registered in the container, or on the
     /// system provider when none is. The worker is a singleton, so register it as a singleton too: a
     /// scoped registration fails startup under scope validation, and otherwise one instance lives as

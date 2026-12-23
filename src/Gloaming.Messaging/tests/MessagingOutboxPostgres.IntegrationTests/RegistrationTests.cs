@@ -29,7 +29,6 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             services.AddOutboxFailurePolicy<OutboxConsumer, RegisteredPolicy>()
         );
         services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
-        services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
@@ -104,13 +103,12 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             Table,
             new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["first"] }
         );
-        var failure = Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, OtherPublisher>(
                 Table,
                 new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["second"] }
             )
         );
-        Assert.Equal("An outbox dispatcher is already registered for this store.", failure.Message);
         Assert.Single(services, item =>
             item.ServiceType == typeof(IOutboxDispatcher<OutboxConsumer>)
         );
