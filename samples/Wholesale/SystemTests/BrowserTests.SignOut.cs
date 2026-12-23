@@ -8,14 +8,13 @@ namespace Gloaming.Samples.Wholesale.SystemTests;
 // Protects: sign-out from the application and the identity provider.
 public sealed partial class BrowserTests
 {
-    [Fact(Timeout = 240_000)]
+    [Fact(Timeout = 120_000)]
     public async Task SignOut_AfterLogin_EndsTheApplicationAndProviderSessions()
     {
+        var token = TestContext.Current.CancellationToken;
         const string scenario = "sign-out";
-        WriteProgress(scenario, "creating AppHost");
-        await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
-        await using var app = await StartAndInitializeAsync(builder, scenario);
-        await using var evidence = new RuntimeEvidence(app, scenario);
+        BrowserAppHost.WriteProgress(scenario, "started");
+        var app = host.App;
         await using var trace = await RecordTraceAsync(Context, scenario);
         Context.SetDefaultTimeout(15_000);
         var page = Page;
@@ -41,13 +40,13 @@ public sealed partial class BrowserTests
                 """,
                 protection.RequestToken
             )
-            .WaitAsync(Token);
-        await signedOut.WaitAsync(Token);
+            .WaitAsync(token);
+        await signedOut.WaitAsync(token);
 
         Assert.Equal(401, (await FetchAsync(page, "/identity")).Status);
         // The provider asks for credentials again, so its session ended too.
-        await page.GotoAsync(new Uri(endpoint, "/login").ToString()).WaitAsync(Token);
-        await Assertions.Expect(page.Locator("#username")).ToBeVisibleAsync().WaitAsync(Token);
-        WriteProgress(scenario, "assertions passed; collecting evidence and stopping AppHost");
+        await page.GotoAsync(new Uri(endpoint, "/login").ToString()).WaitAsync(token);
+        await Assertions.Expect(page.Locator("#username")).ToBeVisibleAsync().WaitAsync(token);
+        BrowserAppHost.WriteProgress(scenario, "assertions passed");
     }
 }

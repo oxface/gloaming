@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
@@ -16,33 +15,29 @@ namespace Gloaming.Samples.Wholesale.SystemTests;
 
 // Composes: ActorIdentity and Tenancy over OIDC and cookies, with Sales RLS and Auditing.
 // Protects: authenticated profile edits, antiforgery and refusal to provision unknown users.
-public sealed partial class BrowserTests : PageTest
+// The tests share one AppHost and each has a browser context of its own. Only the Alpha test writes.
+public sealed partial class BrowserTests(BrowserAppHost host)
+    : PageTest,
+        IClassFixture<BrowserAppHost>
 {
     private const string AlphaProfile =
         "/organizations/north-supply/customers/10000000-0000-0000-0000-000000000001/profile";
     private const string BetaProfile =
         "/organizations/south-supply/customers/10000000-0000-0000-0000-000000000002/profile";
-    private const string UserPassword = "disposable-browser-user-password";
-    private static readonly string[] LocalArguments =
-    [
-        "LocalDevelopment:UseDataVolume=false",
-        "LocalDevelopment:UseLocalIdentityProvider=true",
-    ];
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    [Fact(Timeout = 240_000)]
+    [Fact(Timeout = 120_000)]
     public async Task AlphaLogsInSelectsTwoTenantsAndCommitsProtectedProfileEditWithRowSecurity()
     {
+        var token = TestContext.Current.CancellationToken;
         const string scenario = "alpha-row-security";
-        WriteProgress(scenario, "creating AppHost");
-        await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
-        await using var app = await StartAndInitializeAsync(builder, scenario);
-        await using var evidence = new RuntimeEvidence(app, scenario);
+        BrowserAppHost.WriteProgress(scenario, "started");
+        var app = host.App;
         await using var trace = await RecordTraceAsync(Context, scenario);
         Context.SetDefaultTimeout(15_000);
         var page = Page;
         Uri endpoint = app.GetEndpoint("api", "https");
-        await page.GotoAsync(new Uri(endpoint, "/health").ToString()).WaitAsync(Token);
+        await page.GotoAsync(new Uri(endpoint, "/health").ToString()).WaitAsync(token);
         Assert.Equal(
             42,
             (await GetAsync<CatalogResponse>(page, "/organizations/north-supply/catalog"))
@@ -108,9 +103,9 @@ public sealed partial class BrowserTests : PageTest
         Assert.True(csrfCookie.HttpOnly);
         Assert.Equal(SameSiteAttribute.Strict, csrfCookie.SameSite);
         await using var database = new NpgsqlConnection(
-            await app.GetConnectionStringAsync("wholesale", Token)
+            await app.GetConnectionStringAsync("wholesale", token)
         );
-        await database.OpenAsync(Token);
+        await database.OpenAsync(token);
         await using var audit = new NpgsqlCommand(
             """
             SELECT (SELECT count(*) FROM sales.audit_entries) = 1
@@ -123,18 +118,17 @@ public sealed partial class BrowserTests : PageTest
             """,
             database
         );
-        Assert.Equal(true, await audit.ExecuteScalarAsync(Token));
-        WriteProgress(scenario, "assertions passed; collecting evidence and stopping AppHost");
+        Assert.Equal(true, await audit.ExecuteScalarAsync(token));
+        BrowserAppHost.WriteProgress(scenario, "assertions passed");
     }
 
-    [Fact(Timeout = 240_000)]
+    [Fact(Timeout = 120_000)]
     public async Task RealUnmappedAccountIsRejectedWithoutEmailLinkingOrProvisioning()
     {
+        var token = TestContext.Current.CancellationToken;
         const string scenario = "unmapped";
-        WriteProgress(scenario, "creating AppHost");
-        await using var builder = await CreateBuilderAsync(TestContext.Current.CancellationToken);
-        await using var app = await StartAndInitializeAsync(builder, scenario);
-        await using var evidence = new RuntimeEvidence(app, scenario);
+        BrowserAppHost.WriteProgress(scenario, "started");
+        var app = host.App;
         await using var trace = await RecordTraceAsync(Context, scenario);
         Context.SetDefaultTimeout(15_000);
         var page = Page;
@@ -142,40 +136,15 @@ public sealed partial class BrowserTests : PageTest
         foreach (string path in new[] { "/identity", "/organizations/north-supply/catalog" })
             Assert.Equal(403, (await FetchAsync(page, path)).Status);
         await using var connection = new NpgsqlConnection(
-            await app.GetConnectionStringAsync("wholesale", Token)
+            await app.GetConnectionStringAsync("wholesale", token)
         );
-        await connection.OpenAsync(Token);
+        await connection.OpenAsync(token);
         await using var command = new NpgsqlCommand(
             "SELECT (SELECT count(*) FROM access.users) = 2 AND (SELECT count(*) FROM access.external_identities) = 2",
             connection
         );
-        Assert.Equal(true, await command.ExecuteScalarAsync(Token));
-        WriteProgress(scenario, "assertions passed; collecting evidence and stopping AppHost");
-    }
-
-    private static void WriteProgress(string scenario, string message)
-    {
-        var line = $"[{scenario}] {message}";
-        TestContext.Current.TestOutputHelper?.WriteLine(line);
-        string? directory = Environment.GetEnvironmentVariable("WHOLESALE_RUNTIME_RESULTS");
-        if (string.IsNullOrEmpty(directory))
-            return;
-
-        // The test runner can buffer output until completion; retain each milestone as it happens.
-        try
-        {
-            Directory.CreateDirectory(directory);
-            File.AppendAllText(
-                Path.Combine(directory, "browser-progress.log"),
-                $"{DateTimeOffset.UtcNow:O} {line}{Environment.NewLine}"
-            );
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            TestContext.Current.TestOutputHelper?.WriteLine(
-                $"Could not record browser progress: {error.Message}"
-            );
-        }
+        Assert.Equal(true, await command.ExecuteScalarAsync(token));
+        BrowserAppHost.WriteProgress(scenario, "assertions passed");
     }
 
     private static async Task<BrowserTrace?> RecordTraceAsync(IBrowserContext context, string name)
@@ -207,50 +176,6 @@ public sealed partial class BrowserTests : PageTest
         }
     }
 
-    private static async Task<IDistributedApplicationTestingBuilder> CreateBuilderAsync(
-        CancellationToken cancellation
-    )
-    {
-        var builder = await WholesaleTestHost.CreateAsync(LocalArguments, cancellation);
-        builder.Configuration["Parameters:postgres-password"] =
-            "disposable-browser-database-password";
-        builder.Configuration["Parameters:keycloak-password"] = "disposable-browser-admin-password";
-        builder.Configuration["Parameters:oidc-client-secret"] = "disposable-browser-client-secret";
-        builder.Configuration["Parameters:demo-user-password"] = UserPassword;
-        builder.Configuration["Parameters:access-runtime-password"] =
-            "browser access;\"quoted'password";
-        builder.Configuration["Parameters:sales-runtime-password"] =
-            "browser sales;\"quoted'password";
-        return builder;
-    }
-
-    private static async Task<DistributedApplication> StartAndInitializeAsync(
-        IDistributedApplicationTestingBuilder builder,
-        string scenario
-    )
-    {
-        var elapsed = Stopwatch.StartNew();
-        WriteProgress(scenario, "building and starting AppHost");
-        var app = await builder.BuildAsync(Token);
-        try
-        {
-            await app.StartAsync(Token);
-            await app.ResourceNotifications.WaitForResourceHealthyAsync("keycloak", Token);
-            WriteProgress(scenario, $"Keycloak healthy after {elapsed.Elapsed:c}");
-            Uri provider = app.GetEndpoint("keycloak", "http");
-            Assert.Equal(Uri.UriSchemeHttps, provider.Scheme);
-            await app.ResourceNotifications.WaitForResourceHealthyAsync("api", Token);
-            WriteProgress(scenario, $"API healthy after {elapsed.Elapsed:c}");
-            return app;
-        }
-        catch
-        {
-            await new RuntimeEvidence(app, scenario).DisposeAsync();
-            await app.DisposeAsync();
-            throw;
-        }
-    }
-
     private static async Task LoginAsync(IPage page, Uri endpoint, string username)
     {
         var callbacks = new List<int>();
@@ -267,7 +192,7 @@ public sealed partial class BrowserTests : PageTest
         {
             await page.GotoAsync(new Uri(endpoint, "/login").ToString()).WaitAsync(Token);
             await page.Locator("#username").FillAsync(username).WaitAsync(Token);
-            await page.Locator("#password").FillAsync(UserPassword).WaitAsync(Token);
+            await page.Locator("#password").FillAsync(BrowserAppHost.UserPassword).WaitAsync(Token);
             Task returned = page.WaitForURLAsync(new Uri(endpoint, "/identity").ToString());
             await page.Locator("#kc-login").ClickAsync().WaitAsync(Token);
             await returned.WaitAsync(Token);

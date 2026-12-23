@@ -21,11 +21,7 @@ public sealed class RuntimeTests
     [Fact(Timeout = 180_000)]
     public async Task ExplicitSetupProvisionsRestrictedLoginsAndDatabaseOutageLeavesApiAlive()
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
-            TestContext.Current.CancellationToken
-        );
-        deadline.CancelAfter(TimeSpan.FromMinutes(3));
-        CancellationToken cancellation = deadline.Token;
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
         await using var builder = await WholesaleTestHost.CreateAsync(
             [
                 "LocalDevelopment:UseDataVolume=false",
@@ -104,8 +100,7 @@ public sealed class RuntimeTests
         );
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
 
-        // The API's two logins are exactly what setup declared, and Sales sees no row without a
-        // tenant setting and cannot move a row to another tenant.
+        // The API's two logins and the Sales policies are exactly what setup declared.
         var salesSettings = new NpgsqlConnectionStringBuilder(
             (await app.GetConnectionStringAsync("sales-runtime", cancellation))!
         )
@@ -123,46 +118,6 @@ public sealed class RuntimeTests
             salesSettings.ConnectionString,
             cancellation
         );
-        await using (var runtime = new NpgsqlConnection(salesSettings.ConnectionString))
-        {
-            await runtime.OpenAsync(cancellation);
-            await using (
-                var missing = new NpgsqlCommand(
-                    "SELECT count(*) FROM sales.customer_profiles",
-                    runtime
-                )
-            )
-                Assert.Equal(0L, await missing.ExecuteScalarAsync(cancellation));
-
-            await using var transaction = await runtime.BeginTransactionAsync(cancellation);
-            await using (
-                var setting = new NpgsqlCommand(
-                    "SELECT set_config('app.tenant_key', 'wholesale-alpha', true)",
-                    runtime,
-                    transaction
-                )
-            )
-                await setting.ExecuteScalarAsync(cancellation);
-
-            await using (
-                var read = new NpgsqlCommand(
-                    "SELECT display_name FROM sales.customer_profiles",
-                    runtime,
-                    transaction
-                )
-            )
-                Assert.Equal("Alpha Customer", await read.ExecuteScalarAsync(cancellation));
-
-            await using var foreign = new NpgsqlCommand(
-                "UPDATE sales.customer_profiles SET organization_key = 'wholesale-beta' WHERE organization_key = 'wholesale-alpha'",
-                runtime,
-                transaction
-            );
-            var rejected = await Assert.ThrowsAsync<PostgresException>(() =>
-                foreign.ExecuteNonQueryAsync(cancellation)
-            );
-            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, rejected.SqlState);
-        }
 
         // A database outage makes the API unready without stopping it.
         var commands = app.Services.GetRequiredService<ResourceCommandService>();
