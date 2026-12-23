@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Samples.Wholesale.ServiceDefaults;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,7 +26,6 @@ public sealed partial class CompositionTests
         var metrics = new List<Metric>();
         await using var app = await StartAsync(configureHost: builder =>
         {
-            builder.AddServiceDefaults();
             builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
                 tracing.AddInMemoryExporter(activities)
             );

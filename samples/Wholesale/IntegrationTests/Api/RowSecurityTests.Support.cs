@@ -15,7 +15,7 @@ public sealed partial class CompositionTests
         var proof = new RowSecurityHost(logins);
         try
         {
-            proof.App = await StartAsync(logins: logins, afterContext: endpoints);
+            proof.App = await StartAsync(logins: logins, configureApp: endpoints);
             if (prepareMemberships)
                 await PrepareMembershipsAsync(proof.App);
 

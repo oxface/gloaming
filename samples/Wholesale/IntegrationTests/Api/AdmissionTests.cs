@@ -5,6 +5,7 @@ using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Tenancy;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
@@ -88,8 +89,8 @@ public sealed partial class CompositionTests
     public async Task MissingSuspendedAndRemovedMembershipDenyWithoutPublishingTenant(int status)
     {
         bool published = true;
-        await using var app = await StartAsync(beforeContext: app =>
-            ObservePublication(app, value => published = value)
+        await using var app = await StartAsync(configureHost: builder =>
+            ObservePublication(builder, value => published = value)
         );
         await ExecuteAsync(
             app,
@@ -122,7 +123,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AllowAnonymousAloneDoesNotMakeOrganizationAccessPublic()
     {
-        await using var app = await StartAsync(afterContext: app =>
+        await using var app = await StartAsync(configureApp: app =>
             app.MapGet("/organizations/{organization}/member-without-auth", () => Results.Ok())
                 .AllowAnonymous()
         );
@@ -140,8 +141,8 @@ public sealed partial class CompositionTests
         bool published = true;
         int downstream = 0;
         await using var app = await StartAsync(
-            beforeContext: app => ObservePublication(app, value => published = value),
-            afterContext: app =>
+            configureHost: builder => ObservePublication(builder, value => published = value),
+            configureApp: app =>
                 app.Use(
                     async (context, next) =>
                     {
@@ -193,27 +194,39 @@ public sealed partial class CompositionTests
             );
     }
 
-    private static void ObservePublication(WebApplication app, Action<bool> observe) =>
-        app.Use(
-            async (context, next) =>
+    private static void ObservePublication(WebApplicationBuilder builder, Action<bool> observe) =>
+        builder.Services.AddSingleton<IStartupFilter>(new PublicationObserver(observe));
+
+    // Runs before the host's own middleware, so it sees the tenant after the request has left them.
+    private sealed class PublicationObserver(Action<bool> observe) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>
+            app =>
             {
-                var tenant = context.RequestServices.GetRequiredService<ITenantContextAccessor>();
-                try
-                {
-                    await next(context);
-                }
-                finally
-                {
-                    try
+                app.Use(
+                    async (context, following) =>
                     {
-                        _ = tenant.Current;
-                        observe(true);
+                        var tenant =
+                            context.RequestServices.GetRequiredService<ITenantContextAccessor>();
+                        try
+                        {
+                            await following(context);
+                        }
+                        finally
+                        {
+                            try
+                            {
+                                _ = tenant.Current;
+                                observe(true);
+                            }
+                            catch (InvalidOperationException)
+                            {
+                                observe(false);
+                            }
+                        }
                     }
-                    catch (InvalidOperationException)
-                    {
-                        observe(false);
-                    }
-                }
-            }
-        );
+                );
+                next(app);
+            };
+    }
 }

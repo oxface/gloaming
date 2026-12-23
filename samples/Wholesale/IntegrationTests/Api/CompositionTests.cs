@@ -201,12 +201,11 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
     }
 
     private async Task<WebApplication> StartAsync(
-        Action<WebApplication>? beforeContext = null,
-        Action<WebApplication>? afterContext = null,
         TestLogins? logins = null,
         bool initialize = true,
         bool provision = true,
-        Action<WebApplicationBuilder>? configureHost = null
+        Action<WebApplicationBuilder>? configureHost = null,
+        Action<WebApplication>? configureApp = null
     )
     {
         logins ??= await NewLoginsAsync();
@@ -232,38 +231,13 @@ public sealed partial class CompositionTests(PostgreSqlFixture postgres)
                 ["ConnectionStrings:Sales"] = logins.Sales,
             }
         );
-        configureHost?.Invoke(builder);
-        DemoComposition.AddServices(builder.Services, builder.Configuration);
-        builder.Services.AddOrganizationTenancyFromRoute("organization");
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-        var app = builder.Build();
+        configureHost?.Invoke(builder);
+        var app = await DemoComposition.BuildAsync(builder);
         Hosts.Add(app, logins);
         try
         {
-            // As in Program: the host verifies both logins before it accepts a request.
-            await ApiLogins.VerifyAsync(
-                app.Configuration.GetConnectionString("Access")!,
-                app.Configuration.GetConnectionString("Sales")!,
-                Token
-            );
-            beforeContext?.Invoke(app);
-            DemoComposition.ConfigureHttp(app);
-            afterContext?.Invoke(app);
-            DemoComposition.MapOrganizationEndpoints(
-                app,
-                "/organizations/{organization}/catalog",
-                "/organizations/{organization}/identity",
-                "/organizations/{organization}/stock/{sku}"
-            );
-            CustomerProfileEndpoints.Map(
-                app,
-                "/organizations/{organization}/customers/{customerId:guid}/profile"
-            );
-            MembershipEndpoints.Map(
-                app,
-                "/organizations/{organization}/memberships/{membershipId:guid}"
-            );
-            DraftOrderEndpoints.Map(app, "/organizations/{organization}/draft-orders");
+            configureApp?.Invoke(app);
             await app.StartAsync(Token);
             return app;
         }
