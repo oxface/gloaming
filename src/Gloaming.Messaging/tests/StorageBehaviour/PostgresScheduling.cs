@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -24,14 +25,19 @@ public static class PostgresScheduling
     public sealed class Harness<TStore>(StorageHarness<TStore> storage)
         : ServerSchedulingHarness<TStore>(storage)
     {
-        private readonly PostgresRecurringIntents<TStore> _recurrence = new(
-            Generations,
-            new PostgresDueIntents<TStore>(PostgresScheduling.DueIntents, PostgresBilling.Outbox)
-        );
-
         public override string DueIntentTable => "billing.due_intents";
+        public override string GenerationTable => "billing.recurring_intents";
         public override string SetTable => "billing.contribution_sets";
         public override string ContributionTable => "billing.contributions";
+
+        public override RecurringIntents<TStore> Recurrence { get; } =
+            new PostgresRecurringIntents<TStore>(
+                Generations,
+                new PostgresDueIntents<TStore>(
+                    PostgresScheduling.DueIntents,
+                    PostgresBilling.Outbox
+                )
+            );
 
         public override IDueIntents<TStore> DueIntents(int maximumPayloadBytes) =>
             new PostgresDueIntents<TStore>(
@@ -67,39 +73,6 @@ public static class PostgresScheduling
                 DueIntents(maximumPayloadBytes),
                 maximumPayloadBytes,
                 maximumExpected
-            );
-
-        public override Task RegisterGenerationAsync(
-            DbTransaction transaction,
-            RecurringIntentKey key,
-            IRecurrenceCalendar calendar,
-            MissedOccurrences missed
-        ) =>
-            _recurrence.RegisterAsync(
-                transaction,
-                key,
-                calendar,
-                missed,
-                TestContext.Current.CancellationToken
-            );
-
-        public override Task<RecurrencePlan> PlanGenerationAsync(
-            DbTransaction transaction,
-            RecurringIntentKey key,
-            IRecurrenceCalendar calendar,
-            MissedOccurrences missed,
-            DateTimeOffset observedAt,
-            Func<RecurringOccurrence, OutgoingMessage> envelope
-        ) =>
-            _recurrence.PlanAsync(
-                transaction,
-                key,
-                calendar,
-                missed,
-                observedAt,
-                100,
-                envelope,
-                TestContext.Current.CancellationToken
             );
 
         protected override string BlockedSessionsSql =>

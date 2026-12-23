@@ -118,18 +118,6 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
         Assert.Equal(rows.Length, rows.Select(row => row.MessageId).Distinct().Count());
     }
 
-    // Replaces retained columns of the single generation directly, as another writer could.
-    protected static async Task UpdateAsync(string connection, string assignment)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            $"UPDATE recurrence.recurring_intents SET {assignment}",
-            database
-        );
-        Assert.Equal(1, await command.ExecuteNonQueryAsync(Token));
-    }
-
     protected static async Task WaitForLockAsync(string connection)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);

@@ -179,5 +179,7 @@ progress, so it still works.
 The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md). The
 [planner tests](../tests/Messaging.Tests/RecurrencePlannerTests.cs) prove the policies and bounds, the
 [calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) daylight saving and changed
-rules, and the [PostgreSQL suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceTransactionTests.cs)
+rules, and the [shared behaviour suite](../tests/StorageBehaviour/RecurrenceBehaviour.cs) the
+transactions. PostgreSQL's
+[own suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceTransactionTests.cs) adds
 competing planners.

@@ -1,9 +1,8 @@
-using System.Transactions;
+using System.Data;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using IsolationLevel = System.Data.IsolationLevel;
 
 namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 
@@ -94,42 +93,5 @@ public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : Recurrenc
             recurrence.StopAsync(database.Transaction, key, 1, Token)
         );
         await transaction.CommitAsync(Token);
-    }
-
-    [Fact]
-    public async Task RecurrenceOperations_BesideAnAmbientTransaction_AreRejected()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await using var database = RecurrenceDatabase.Open(connection);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-        var recurrence = RecurrenceDatabase.Recurrence;
-        foreach (
-            var call in new Func<Task>[]
-            {
-                () =>
-                    recurrence.RegisterAsync(
-                        database.Transaction,
-                        Key,
-                        definition.Calendar,
-                        definition.Missed,
-                        Token
-                    ),
-                () =>
-                    recurrence.PlanAsync(
-                        database.Transaction,
-                        Key,
-                        definition.Calendar,
-                        definition.Missed,
-                        Anchor,
-                        1,
-                        Maintenance,
-                        Token
-                    ),
-                () => recurrence.StopAsync(database.Transaction, Key, 1, Token),
-            }
-        )
-            await Assert.ThrowsAsync<InvalidOperationException>(call);
     }
 }
