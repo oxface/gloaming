@@ -12,10 +12,18 @@ internal sealed partial class WorkflowIntakeWorker(
 {
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.WhenAll(
-            PollAsync(WorkflowBroker.ReserveStock, broker.ReceiveReservationAsync, stoppingToken),
-            PollAsync(WorkflowBroker.ReleaseReservation, broker.ReceiveReleaseAsync, stoppingToken),
             PollAsync(
-                WorkflowBroker.ReservationOutcomes,
+                ReservationRoutes.ReserveStock,
+                broker.ReceiveReservationAsync,
+                stoppingToken
+            ),
+            PollAsync(
+                ReservationRoutes.ReleaseReservation,
+                broker.ReceiveReleaseAsync,
+                stoppingToken
+            ),
+            PollAsync(
+                ReservationRoutes.ReservationOutcomes,
                 broker.ReceiveReservationReplyAsync,
                 stoppingToken
             )

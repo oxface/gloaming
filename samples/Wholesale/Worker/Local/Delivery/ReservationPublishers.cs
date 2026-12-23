@@ -13,12 +13,12 @@ public sealed class ReservationCommandPublisher(IStockReservationIntake intake) 
         var delivery = ReservationHandoff.Metadata(message);
         return (message.RouteKey, message.MessageName) switch
         {
-            ("inventory.reserve-stock", "inventory.reserve-stock") => intake.ReceiveAsync(
+            (ReservationRoutes.ReserveStock, ReservationRoutes.ReserveStock) => intake.ReceiveAsync(
                 delivery,
                 ReservationHandoff.Read<ReserveStockV1>(message),
                 cancellationToken
             ),
-            ("inventory.release-reservation", "inventory.release-reservation") =>
+            (ReservationRoutes.ReleaseReservation, ReservationRoutes.ReleaseReservation) =>
                 intake.ReceiveAsync(
                     delivery,
                     ReservationHandoff.Read<ReleaseStockReservationV1>(message),
@@ -37,7 +37,7 @@ public sealed class ReservationOutcomePublisher(IStockReservationOutcomeIntake i
     public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
     {
         var delivery = ReservationHandoff.Metadata(message);
-        if (message.RouteKey != "inventory.reservation-outcomes")
+        if (message.RouteKey != ReservationRoutes.ReservationOutcomes)
             throw new InvalidDataException("The local reservation outcome route is unsupported.");
 
         return message.MessageName switch
