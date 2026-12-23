@@ -47,7 +47,7 @@ outbox work. Cancellation does not withdraw a record the producer already queued
 The value is the retained payload JSON with no wrapper, so the core's 64-level payload
 admission holds unchanged through broker bytes. The outbox accepts payloads up to its budget,
 1 MiB unless set. On PostgreSQL it publishes the payload without the whitespace JSONB renders,
-but with every number in positional form, so each number written with an exponent is up to 32
+but with every number in positional form, so each number written with an exponent is up to 320
 characters longer than measured. With headers, that can exceed Kafka's default record size limit
 of about 1 MB; such a record fails on every attempt until the application raises the broker,
 topic and producer limits or lowers the outbox's `maximumPayloadBytes` below the record limit,

@@ -17,7 +17,7 @@ public sealed class AuditEntry
     /// <paramref name="details"/> fails <c>Gloaming.Json.JsonAdmission</c>: it nests more than 64
     /// JSON containers, contains a number or string PostgreSQL JSONB cannot store, repeats a
     /// property name within one object, or contains a number whose positional form is more than
-    /// 32 characters longer than written. Staging checks their size.
+    /// 320 characters longer than written. Staging checks their size.
     /// </exception>
     public AuditEntry(
         Guid id,

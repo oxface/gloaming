@@ -136,12 +136,12 @@ ones until the caller's transaction ends.
 of at most 64 containers, so the rows it writes fit the envelope's nesting bound, and at most the
 events table's budget of JSON text, 1 MiB unless set. PostgreSQL renders a stored `jsonb` payload
 with a space after each separator and every number in positional form, so the captured payload can
-be larger than the text the budget measured: admission lets a number render at most 32 characters
-longer than written, so `1e35`, 4 bytes, renders as 36 digits. An envelope also adds the row's
+be larger than the text the budget measured: admission lets a number render at most 320 characters
+longer than written, so `1e324`, 5 bytes, renders as 325 digits. An envelope also adds the row's
 other declared columns to the payload. Choose a byte limit that covers the rendered payloads your
 producers write plus those columns; for the supplied `StoredEventRecord` columns and payloads
 without exponent notation, one and a half times the budget plus 2 KiB suffices; exponent notation
-renders up to about 7.6 times as long.
+renders up to about 55 times as long.
 Other writers, including event rows staged directly through EF, are not admitted; the producer
 must keep their payloads within the same bounds, which
 [`JsonAdmission.Admit` and `JsonAdmission.AdmitSize`](../../Gloaming.Json/README.md) apply, and

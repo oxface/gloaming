@@ -275,16 +275,16 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     // A store measures a payload as written, and PostgreSQL renders every number positionally.
-    // So admission refuses a number whose positional form is more than 32 characters longer
+    // So admission refuses a number whose positional form is more than 320 characters longer
     // than written (1e131000: 8 bytes that render 131,001 digits) before any store sees it, and
-    // every store keeps a number at that bound through both directions.
+    // every store keeps the extreme doubles, one of which is at that bound, in both directions.
     [Fact]
     public async Task Number_AtTheExpansionBoundOrBeyond_IsAdmittedAndKeptOnlyAtTheBound()
     {
         await using var harness = await HarnessAsync();
         const string expansion =
-            "The message payload contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.";
-        foreach (string heavy in new[] { "[1e131000]", """{"amount":1e36}""", "[-1e-36]" })
+            "The message payload contains a number beyond the read-amplification limit: its positional form is more than 320 characters longer than its JSON text.";
+        foreach (string heavy in new[] { "[1e131000]", """{"amount":1e325}""", "[-1e-325]" })
         {
             Assert.Equal(
                 expansion,
@@ -310,7 +310,9 @@ public abstract partial class StorageBehaviour<TStore>
             );
         }
 
-        JsonElement bound = Json("""{"amount":1e35,"rate":-1e-35}""");
+        JsonElement bound = JsonSerializer.SerializeToElement(
+            new { amount = double.MaxValue, rate = double.Epsilon }
+        );
         var outgoing = new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, bound);
         var incoming = new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, bound);
         await using (var transaction = await harness.BeginAsync())

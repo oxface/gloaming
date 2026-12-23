@@ -50,8 +50,8 @@ serializer allowed more ([admission rule](../../src/Gloaming.Json/README.md#admi
   limits of `numeric`, or with an exponent beyond ±1,073,741,822, which `numeric` input refuses
   whatever the digits (PostgreSQL 16 and later beyond ±1,073,741,823, earlier versions from that
   value);
-- a number whose positional form, the way JSONB stores and renders it, is more than 32
-  characters longer than its JSON text, such as `1e36` or `1e131000`
+- a number whose positional form, the way JSONB stores and renders it, is more than 320
+  characters longer than its JSON text, such as `1e325` or `1e131000`
   ([number expansion](#number-expansion));
 - an escaped NUL or an escaped surrogate outside a high-low pair, in a string or property name;
 - invalid UTF-8 anywhere in the value, which `System.Text.Json` does not validate inside strings;
@@ -113,17 +113,16 @@ rows unreadable.
 A store measures the text as written, but JSONB renders every number in positional form:
 `1e131000`, 8 bytes, renders as 131,001 characters on every read, so a value within any budget
 could render thousands of times larger. Admission
-therefore bounds each number's expansion with a fixed constant beside its other rules, not a
-setting: its positional form may be at most 32 characters longer than its JSON text. The
-rejection names the subject, never the number.
+therefore bounds each number's expansion: its positional form may be at most 320 characters
+longer than its JSON text. The rejection names the subject, never the number.
 
-The constant follows what serializers write. `System.Text.Json` writes integers, `decimal`
-values and every `double` of magnitude from 1e-4 up to, not including, 1e17 positionally, so
-they never expand; others it writes with an exponent. At 32, every `double` and `float` of
-magnitude from 1e-35 up to, not including, 1e37 is admitted, and a value of more than a few
-bytes renders at most about 7.6 times its text (a large array of `1e35`; a lone `1e35` renders
-9 times). Admitting every `double`, down to `double.Epsilon` (320 characters longer), would
-allow about 55 times. Values beyond the bound can be written as strings.
+Unlike the other rules, this one is policy: databases store longer numbers. 320 is the smallest
+bound that admits every finite `double` as `System.Text.Json` writes it, down to `double.Epsilon`
+(`5E-324`). A value then renders at most about 55 times its text (a large array of `1e324`), so a
+payload at the default budget reads back as at most about 55 MiB. The bound was first 32, which
+kept that factor at about 7.6 but refused `double.MaxValue` as a "no limit" value and small
+probabilities, which model and telemetry output contains. It stays a constant because envelopes
+are admitted at construction, where no store setting exists.
 
 ### Handing on retained payloads
 
@@ -136,7 +135,7 @@ a closing contribution set, before it enqueues its notice into the outbox, which
 against its own budget. JSONB renders a string no longer than it was written (it decodes escapes such as
 `\u00e9` and escapes only `"`, `\` and control characters, which JSON requires escaped anyway), and
 compaction copies strings unchanged, so a payload without exponent numbers is handed on no
-longer than it was measured; each number written with an exponent can still be up to 32
+longer than it was measured; each number written with an exponent can still be up to 320
 characters longer. SQL Server and SQLite store the given text without its insignificant
 whitespace (SQL Server with `JsonbRendering.Compact`, SQLite with `json()`) and hand it on as
 stored. The helper is public in `Gloaming.Json`, which owns the
@@ -221,13 +220,11 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   own text without insignificant whitespace. PostgreSQL renders `jsonb`, with a space after each
   separator and every number in positional form, which widens the gap. For payloads without
   exponent notation there, one and a half times the budget plus 2 KiB covers the supplied
-  `StoredEventRecord` columns, plus any consumer columns. Exponent notation renders up to about 7.6
+  `StoredEventRecord` columns, plus any consumer columns. Exponent notation renders up to about 55
   times as long ([PostgreSQL feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)).
 - On PostgreSQL the budget bounds the text written, and the expansion bound limits what every
-  read renders from it: at most about 7.6 times the text. A store budget above about 134 MiB can
+  read renders from it: at most about 55 times the text. A store budget above about 18 MiB can
   therefore admit a row whose rendering passes PostgreSQL's 1 GB text limit and fails every read.
-  The expansion bound also rejects numbers serializers can write, such as `double.MaxValue` and
-  `double.Epsilon`; producers that need them write them as strings.
 - A contribution notice is registered within the set's budget and enqueued without the rendering's
   whitespace, so it reaches an outbox with the same budget unless its numbers are written with
   exponents. A completing addition or timeout the outbox refuses fails on every attempt until the
@@ -235,7 +232,7 @@ with a row that fails it belongs to its record: [outbox](0009-transactional-outb
   outbox row can be longer than the outbox's own budget.
 - A receiver fed by a PostgreSQL outbox, through a publisher that sends the payload text as
   dispatched, gets it without the rendering's whitespace, but each number written with an
-  exponent arrives in positional form, up to 32 characters longer.
+  exponent arrives in positional form, up to 320 characters longer.
   An inbox with the same budget as the producer's outbox can therefore refuse a payload whose
   numbers use exponents, after the producer committed; give the receiving inbox a budget that
   allows for that expansion, or lower the producer's. The same holds for what a PostgreSQL inbox

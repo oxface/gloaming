@@ -71,7 +71,7 @@ ReceiveAsync refuses, with `JsonException` and before it touches the transaction
 JSON text is longer than the inbox's budget (`maximumPayloadBytes`, 1 MiB unless set); classify
 it as an invalid envelope, which redelivery cannot fix. A delivery from a PostgreSQL outbox whose
 publisher sends the dispatched payload text arrives without the whitespace JSONB renders, but
-each number its producer wrote with an exponent arrives in positional form, up to 32 characters
+each number its producer wrote with an exponent arrives in positional form, up to 320 characters
 longer. An inbox with the producer's budget can therefore refuse it after the producer
 committed: give an inbox fed by a PostgreSQL outbox a budget that allows for that expansion, or
 lower the producer's

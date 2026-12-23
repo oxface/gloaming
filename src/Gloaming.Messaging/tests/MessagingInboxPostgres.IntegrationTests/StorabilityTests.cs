@@ -21,17 +21,19 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
-        // Each digit limit is reached within the expansion bound: positional form at most 32
-        // characters longer than written.
+        // Each digit limit is reached within the read-amplification limit: positional form at most
+        // 320 characters longer than written. The last two are double.MaxValue and double.Epsilon,
+        // which reaches that limit, as System.Text.Json writes them.
         string[] limits =
         [
             "1" + new string('0', 131_040) + "e31",
             "-0." + new string('0', 16_350) + "1e-32",
             "0." + new string('0', 16_350) + "e-33",
             "0e1073741822",
-            "1e35",
+            "1.7976931348623157E+308",
+            "5E-324",
         ];
-        int[] rendered = [131_072, 16_386, 16_385, 1, 36];
+        int[] rendered = [131_072, 16_386, 16_385, 1, 309, 326];
 
         Assert.Equal(
             InboxReceiveResult.Queued,

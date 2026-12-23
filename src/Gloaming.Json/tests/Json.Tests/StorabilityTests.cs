@@ -38,8 +38,8 @@ public sealed class StorabilityTests
         AssertOutsideNumeric(json);
     }
 
-    // Each limit is reached with an exponent of at most 32 more digits than are written, and
-    // one more digit is outside numeric's range.
+    // Each limit is reached with an exponent that adds few enough digits for the expansion bound,
+    // and one more digit is outside numeric's range.
     [Fact]
     public void Digits_ExtendedByAnExponent_AreAdmittedOnlyUpToTheNumericLimit()
     {
@@ -58,80 +58,75 @@ public sealed class StorabilityTests
         AssertOutsideNumeric(zero + "e-34");
     }
 
-    // PostgreSQL stores and renders every jsonb number positionally. A number may render at most
-    // 32 characters longer than written, so a store's size budget also bounds what reads render.
+    // The read-amplification limit is policy: databases store longer numbers. Each number may be
+    // at most 320 characters longer in positional form than written, so a store's size budget
+    // also bounds what reads render.
     [Theory]
-    [InlineData("1e35")]
-    [InlineData("-1e35")]
-    [InlineData("1.5e36")]
-    [InlineData("1e-35")]
-    [InlineData("-1e-35")]
-    [InlineData("0e-35")]
-    [InlineData("12345e-39")]
-    [InlineData("1E+35")]
-    [InlineData("1E+36")]
-    [InlineData("0.0e-36")]
-    public void Number_RenderingAtMost32CharactersLonger_IsAdmitted(string json)
+    [InlineData("1e324")]
+    [InlineData("-1e324")]
+    [InlineData("1.5e325")]
+    [InlineData("1e-324")]
+    [InlineData("-1e-324")]
+    [InlineData("0e-324")]
+    [InlineData("12345e-328")]
+    [InlineData("1E+325")]
+    [InlineData("0.0e-325")]
+    public void Number_AtTheExpansionLimit_IsAdmitted(string json)
     {
         AssertAccepted(json);
     }
 
     [Theory]
-    [InlineData("1e36")]
-    [InlineData("-1e36")]
-    [InlineData("1.5e38")]
-    [InlineData("1e-36")]
-    [InlineData("-1e-36")]
-    [InlineData("0e-36")]
-    [InlineData("0.0e-37")]
-    [InlineData("12345e-40")]
-    [InlineData("1E+37")]
+    [InlineData("1e325")]
+    [InlineData("-1e325")]
+    [InlineData("1.5e327")]
+    [InlineData("1e-325")]
+    [InlineData("-1e-325")]
+    [InlineData("0e-325")]
+    [InlineData("0.0e-326")]
+    [InlineData("12345e-329")]
+    [InlineData("1E+326")]
     [InlineData("1e131000")]
     [InlineData("1e131071")]
     [InlineData("-1e131071")]
     [InlineData("9.99e131071")]
     [InlineData("1.000e131071")]
     [InlineData("0.1e131072")]
-    [InlineData("1e-16383")]
+    [InlineData("1E-16383")]
     [InlineData("-1e-16383")]
     [InlineData("1.5e-16382")]
     [InlineData("0e-16383")]
-    public void Number_RenderingOver32CharactersLonger_IsRejected(string json)
+    public void Number_OverTheExpansionLimit_IsRejected(string json)
     {
         using var document = JsonDocument.Parse(json);
 
         Assert.Equal(
-            "The value contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.",
+            "The value contains a number beyond the read-amplification limit: its positional form is more than 320 characters longer than its JSON text.",
             Assert
                 .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
                 .Message
         );
     }
 
-    // System.Text.Json writes doubles of magnitude in [1e-4, 1e17) positionally and others with
-    // an exponent; the bound admits every double in [1e-35, 1e37), not 1e37, double.MaxValue or
-    // double.Epsilon.
+    // Every finite double is admitted as System.Text.Json writes it. The first four expand the most:
+    // the largest and smallest magnitudes, of either sign.
     [Theory]
-    [InlineData(1e36, true)]
-    [InlineData(-9.87654321e36, true)]
-    [InlineData(1e-35, true)]
-    [InlineData(6.02214076e23, true)]
-    [InlineData(3.4028234663852886e38, true)]
-    [InlineData(1e37, false)]
-    [InlineData(1e-36, false)]
-    [InlineData(double.MaxValue, false)]
-    [InlineData(double.Epsilon, false)]
-    public void SerializedDouble_InOrOutOfTheExpansionBound_IsAdmittedOnlyInside(
-        double number,
-        bool admitted
-    )
+    [InlineData(double.MaxValue)]
+    [InlineData(double.MinValue)]
+    [InlineData(double.Epsilon)]
+    [InlineData(-double.Epsilon)]
+    [InlineData(2.2250738585072014e-308)]
+    [InlineData(1e308)]
+    [InlineData(1e-323)]
+    [InlineData(1e37)]
+    [InlineData(3.2e-41)]
+    [InlineData(6.02214076e23)]
+    [InlineData(3.4028234663852886e38)]
+    public void SerializedDouble_OfAnyFiniteMagnitude_IsAdmitted(double number)
     {
         var value = JsonSerializer.SerializeToElement(number);
 
-        if (admitted)
-            Assert.Equal(value.GetRawText(), JsonAdmission.Admit(value, "value").GetRawText());
-        else
-            Assert.Throws<JsonException>(() => JsonAdmission.Admit(value, "value"));
+        Assert.Equal(value.GetRawText(), JsonAdmission.Admit(value, "value").GetRawText());
     }
 
     [Fact]
@@ -143,7 +138,7 @@ public sealed class StorabilityTests
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
         Assert.Equal(
-            "The audit detail contains a number whose positional form, as PostgreSQL renders it, is more than 32 characters longer than its JSON text.",
+            "The audit detail contains a number beyond the read-amplification limit: its positional form is more than 320 characters longer than its JSON text.",
             rejection.Message
         );
     }
