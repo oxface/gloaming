@@ -61,8 +61,9 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's
         // transaction ends: a concurrent intake of the same identity waits for this one and then
         // sees its row, and retention cannot delete the retained row before the comparison reads
-        // it. No unique violation is raised or classified. Intakes of distinct identities in
-        // crossing key gaps can deadlock (error 1205), which the README documents.
+        // it. No unique violation is raised or classified. Two deadlocks (error 1205) are possible,
+        // which the README documents: intakes of distinct identities in crossing key gaps, and, with
+        // READ_COMMITTED_SNAPSHOT off, a duplicate's intake beside retention of the same receipt.
         await using (
             var insert = SqlServerSql.Command(
                 transaction,
