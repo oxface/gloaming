@@ -38,10 +38,11 @@ public sealed class HttpTenantTests
     [InlineData("/required/allowed/read", 200, "tenantless")]
     [InlineData("/required/allowed/strict", 400, "")]
     [InlineData("/allowed/required/read", 400, "")]
-    [InlineData("/last", 200, "tenantless")]
+    [InlineData("/last-allowed", 200, "tenantless")]
+    [InlineData("/last-required", 400, "")]
     [InlineData("/controller/optional", 200, "tenantless")]
     [InlineData("/controller/required", 400, "")]
-    public async Task TenantRequirement_FromEndpointMetadata_FollowsTheInnermostDeclaration(
+    public async Task TenantRequirement_FromEndpointMetadata_FollowsTheInnermostAndLatestDeclaration(
         string path,
         int status,
         string tenant
