@@ -69,8 +69,25 @@ public sealed partial class RunnerTests
             await release.Task.WaitAsync(token);
             return input;
         }) with { Metadata = metadata };
+        // The input factory is the first consumer code an attempt runs, so a runner that read
+        // identity any later than before its attempts would report the changed value.
+        var suite = Suite() with
+        {
+            Cases =
+            [
+                new(
+                    "one",
+                    () =>
+                    {
+                        metadata["prompt"] = "changed";
+                        return 1;
+                    },
+                    1
+                ),
+            ],
+        };
         var run = EvaluationRunner.RunAsync(
-            Suite(),
+            suite,
             [target],
             new() { TargetIds = selected },
             cancellationToken: Token
@@ -78,7 +95,6 @@ public sealed partial class RunnerTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), Token);
-            metadata["prompt"] = "changed";
             selected[0] = "changed";
         }
         finally

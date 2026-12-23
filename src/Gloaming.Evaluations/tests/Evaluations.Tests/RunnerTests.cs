@@ -98,6 +98,7 @@ public sealed partial class RunnerTests
             [1, 2],
             report.Attempts.Where(x => x.TargetId == "candidate").Select(x => x.Repetition)
         );
+        Assert.Equal(2, report.Comparisons.Count);
         Assert.All(report.Comparisons, x =>
         {
             Assert.Equal(EvaluationStatus.Passed, x.BaselineStatus);
