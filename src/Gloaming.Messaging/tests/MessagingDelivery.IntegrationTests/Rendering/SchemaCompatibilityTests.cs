@@ -170,7 +170,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Intake_AcrossBothSchemaVersions_KeepsOneReceiptPerIdAndOneJobPerExport()
+    public async Task ExportDeliveries_InBothSchemaVersions_KeepOneReceiptPerIdAndProduceOneJob()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         await using (var setup = RenderDbContext.Create(connection))

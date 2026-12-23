@@ -45,7 +45,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task State_ChangedByAMethodThatThenThrows_ChangesNothingTrackedOrStored()
+    public async Task State_ChangedByAMethodThatThenThrows_LeavesTheWorkflowAndOutboxUnchanged()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();

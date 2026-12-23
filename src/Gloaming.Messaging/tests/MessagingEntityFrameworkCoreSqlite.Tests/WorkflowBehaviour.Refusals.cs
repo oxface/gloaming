@@ -172,7 +172,7 @@ public sealed partial class SqliteWorkflowBehaviour
     }
 
     [Fact]
-    public async Task Definition_AfterALaterBindingOrJsonOptionChange_KeepsItsBindingsAndOptions()
+    public async Task DefinitionBindingsAndBuilderOptions_AfterTheirSourcesChange_KeepTheirOwnCopies()
     {
         var connection = await Database();
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);

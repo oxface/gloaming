@@ -77,7 +77,7 @@ public sealed class DeadLetterPageRequestTests
 
     // "bnVsbA" above is the JSON null; this is one character past the continuation bound.
     [Fact]
-    public void PageContinuation_Of1025Characters_IsRejected() =>
+    public void PageContinuation_Of1025UndecodableCharacters_IsRejected() =>
         Assert.Equal(
             "after",
             Assert.Throws<ArgumentException>(() => Admit(new string('A', 1025))).ParamName

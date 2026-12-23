@@ -22,7 +22,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task KafkaDispatch_ThroughTheIntakeWorker_ReachesTheInboxAndAdvancesTheGroupPosition()
+    public async Task KafkaIntakeWorker_ForADispatchedMessage_RetainsItAndAdvancesTheGroupPosition()
     {
         string sender = await postgres.CreateDatabaseAsync(Token);
         await using (var database = ExportDbContext.Create(sender))
@@ -326,7 +326,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
     [Theory]
     [InlineData("malformed-parent")]
     [InlineData("non-text-state")]
-    public void TraceHeader_MalformedOnAKafkaRecord_DoesNotRejectTheRecord(string defect)
+    public void KafkaRecord_WithAMalformedTraceHeader_IsAdmitted(string defect)
     {
         var outgoing = Render(
             traceParent: "00-12345678901234567890123456789012-1234567890123456-01",
