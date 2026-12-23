@@ -2,14 +2,16 @@ using System.Transactions;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
-// PostgreSQL recovery: native writer death and cancellation, installation beside native writers,
-// activation fencing an actual writer, overlapping operators and reader snapshots across cutover.
+// PostgreSQL recovery: death of a native writer's or a turn's session, writer cancellation,
+// installation beside native writers, activation fencing an actual writer, overlapping operators
+// and reader snapshots across cutover.
 public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -43,6 +45,39 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         var after = await harness.ReadAsync(connection, before.Next, Limits);
         Assert.Equal(committed ? 2 : 1, Assert.Single(after.Events).Version);
         Assert.Equal(committed ? 3 : 2, after.ObservedHead);
+    }
+
+    // The turn's session ends before the output is saved or after it, as when the projecting
+    // process dies: no client rolls back, and the server drops what the session had not committed.
+    [Theory]
+    [InlineData("staged")]
+    [InlineData("saved")]
+    public async Task Turn_WhenItsSessionDiesBeforeCommit_LeavesNoOutputAndItsEventsForTheNextTurn(
+        string phase
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        var death = new SessionDeath(phase, pid => TerminateAsync(connection, pid));
+        Exception? failure;
+        await using (var dying = harness.Services(connection, death))
+            failure = await Record.ExceptionAsync(() =>
+                harness.Runner(dying).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+            );
+
+        Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
+        await using var services = harness.Services(connection);
+        var result = await harness
+            .Runner(services)
+            .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+        Assert.Equal(ProjectionTurnStatus.Applied, result.Status);
+        await using var scope = services.CreateAsyncScope();
+        var views = scope.ServiceProvider.GetRequiredService<Views>();
+        Assert.Equal(10, (await views.Set<LedgerView>().SingleAsync(Token)).Amount);
+        Assert.Equal(
+            PostgresErrorCodes.AdminShutdown,
+            Assert.IsType<PostgresException>(failure).SqlState
+        );
     }
 
     [Fact]
@@ -357,11 +392,47 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         return (session, transaction);
     }
 
+    // Ends the session of the context that saves, before its save or after it.
+    private sealed class SessionDeath(string phase, Func<int, Task> terminate)
+        : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (phase == "staged")
+                await terminate(Session(eventData));
+
+            return result;
+        }
+
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            if (phase == "saved")
+                await terminate(Session(eventData));
+
+            return result;
+        }
+
+        private static int Session(DbContextEventData eventData) =>
+            ((NpgsqlConnection)eventData.Context!.Database.GetDbConnection()).ProcessID;
+    }
+
+    // Returns once the server process is gone, and with it the session's transaction and locks.
     private static async Task TerminateAsync(string connection, int pid)
     {
         await using var admin = new NpgsqlConnection(connection);
         await admin.OpenAsync(Token);
-        await using var terminate = new NpgsqlCommand("SELECT pg_terminate_backend(@pid)", admin);
+        await using var terminate = new NpgsqlCommand(
+            "SELECT pg_terminate_backend(@pid, 10000)",
+            admin
+        );
         terminate.Parameters.AddWithValue("pid", pid);
         Assert.True((bool)(await terminate.ExecuteScalarAsync(Token))!);
     }

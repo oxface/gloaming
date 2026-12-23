@@ -210,7 +210,7 @@ those grants after faults before and after the provider commit; the
 [PostgreSQL feed tests](../tests/EventSourcingPostgres.Tests/FeedTests.cs) and
 [recovery tests](../tests/EventSourcingPostgres.Tests/FeedRecoveryTests.cs) cover transaction
 grouping, writer fencing and source writes from native sessions without Gloaming, including
-native writer death. The [native consumers and process host](../tests/Fixtures/EventFeed/README.md)
+the death of a writer's or a turn's session. The [native consumers](../tests/Fixtures/EventFeed/README.md)
 demonstrate two reducer/key shapes.
 
 ## Not supported
