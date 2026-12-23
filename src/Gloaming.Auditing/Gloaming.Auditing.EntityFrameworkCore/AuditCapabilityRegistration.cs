@@ -20,8 +20,5 @@ public static class AuditCapabilityRegistration
         public CapabilityPhase Phase => CapabilityPhase.Validate;
 
         public void Run(TContext context) => context.ValidateAuditChanges();
-
-        public Task RunAsync(TContext context, CancellationToken cancellationToken) =>
-            context.ValidateAuditChangesAsync(cancellationToken);
     }
 }

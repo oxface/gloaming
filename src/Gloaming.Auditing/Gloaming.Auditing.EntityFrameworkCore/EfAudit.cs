@@ -53,8 +53,6 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
                 "Audit staging requires an active native EF transaction."
             );
 
-        var row = AuditRecord.Create(entry);
-        AuditStageRegistry.Register(database, row, entry, transaction);
-        database.Set<AuditRecord>().Add(row);
+        database.Set<AuditRecord>().Add(AuditRecord.Create(entry, transaction));
     }
 }
