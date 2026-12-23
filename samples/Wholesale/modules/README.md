@@ -33,7 +33,11 @@ do not stop privileged EF or raw SQL access.
 
 ## Inventory
 
-Inventory shows the event-sourcing libraries:
+The stock availability catalog is static demo data: only the demo seed writes it, and the public
+catalog and the Sales SKU check read it. It is not connected to the event-sourced stock positions,
+so receiving, reserving or issuing stock never changes a catalog quantity.
+
+The stock positions show the event-sourcing libraries:
 
 - `StockPositionAggregate` derives from the
   [aggregate base](../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md).
