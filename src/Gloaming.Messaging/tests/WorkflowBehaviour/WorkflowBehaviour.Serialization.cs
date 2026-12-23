@@ -65,55 +65,6 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task DefinitionFreezesBindingsAndCopiesConsumerJsonOptions()
-    {
-        var connection = await Database();
-        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        var builder = new WorkflowBuilder<SetupWorkspace, WorkspaceState>(
-            "frozen",
-            1,
-            json
-        ).StartWith(
-            (context, input) =>
-                WorkflowTurn.Request(
-                    new WorkspaceState(Guid.NewGuid(), true, "pending"),
-                    Command(context, input),
-                    "late"
-                )
-        );
-        var frozen = builder.Build();
-        // Changes to the builder or original options cannot change a definition already used for persistence.
-        builder.OnReply<ResourceReply>("late", "ready", 1, (context, state, reply) =>
-            WorkflowTurn.Complete(state)
-        );
-        json.PropertyNamingPolicy = null;
-        await using (var db = Context(connection))
-        {
-            await using var tx = await db.Database.BeginTransactionAsync(Token);
-            var frozenRunner = Runner(db, frozen);
-            Assert.Equal(
-                "A request must retain execution identity/tenant/correlation and name a reply binding.",
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        frozenRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token)
-                    )
-                ).Message
-            );
-            Assert.Empty(db.ChangeTracker.Entries());
-        }
-
-        await using var fresh = Context(connection);
-        await using var write = await fresh.Database.BeginTransactionAsync(Token);
-        var laterRunner = Runner(fresh, builder.Build());
-        await laterRunner.StartAsync(new(Guid.NewGuid()), new("workspace"), Token);
-        await fresh.SaveChangesAsync(Token);
-        await write.CommitAsync(Token);
-        var stored = await fresh.Set<WorkflowInstanceRecord>().SingleAsync(Token);
-        Assert.Equal("workspace", stored.InitialInput.GetProperty("name").GetString());
-        Assert.False(stored.InitialInput.TryGetProperty("Name", out _));
-    }
-
-    [Fact]
     public async Task StateSerializationFailureLeavesLoadedProcessAndOutgoingWorkUntouched()
     {
         var connection = await Database();

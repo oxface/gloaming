@@ -14,7 +14,8 @@
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>
-  <!-- The workflow behaviour suite, also EF on SQLite. -->
+  <!-- The workflow behaviour suite, also EF on SQLite, and the workflow cases that need no server:
+       definitions, registration and refusals. -->
   <ItemGroup>
     <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
   </ItemGroup>
