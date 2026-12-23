@@ -13,7 +13,7 @@
     "test:integration": "node eng/repository/test-suite.ts library",
     "test:app": "node eng/repository/test-suite.ts system",
     "package": "rm -rf .artifacts/packages && dotnet pack Gloaming.slnx --output .artifacts/packages && dotnet build tests/PackageSmoke --no-incremental ${CI_RELEASE_VERSION:+-p:GloamingPackageVersion=$CI_RELEASE_VERSION} && if [ -n \"$CI_PACKAGES_DIR\" ]; then cp -R .artifacts/packages/. \"$CI_PACKAGES_DIR\"; fi",
-    "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && dotnet restore Gloaming.slnx && dotnet format style Gloaming.slnx --verify-no-changes --no-restore && dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
+    "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
   },
   "devDependencies": {
     "@nx/dotnet": "24.1.1",

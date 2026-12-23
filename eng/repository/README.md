@@ -19,8 +19,8 @@ that a Fast suite declares each xUnit fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
 that holds no package, and that every container image is [pinned](#container-images). The root
 `npm run verify` runs `check` after
-the .NET formatting, style and analyzer checks; CI runs it in the `checks` job of every
-validated run ([CI](../../docs/development.md#ci)).
+the C# formatting check; CI runs it in the `checks` job of every validated run
+([CI](../../docs/development.md#ci)). Code style and analyzers are enforced by the build.
 
 Commands with a script in this directory:
 

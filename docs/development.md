@@ -50,7 +50,7 @@ name; the [test guide](../tests/README.md#suites) lists them.
 | Run the Wholesale system and browser suite | `npm run test:app` |
 | Run selected test projects | `npm run nx -- run-many -t test -p MessagingInboxPostgres.IntegrationTests` |
 | Pack the libraries and run the package smoke | `npm run package` |
-| Run the formatting, style, analyzer and tooling checks | `npm run verify` |
+| Run the formatting and tooling checks | `npm run verify` |
 | Start Wholesale with the configured AppHost | `aspire start` |
 
 `npm run nx -- show projects -t test` lists the selectable projects. Outside CI, Nx builds a
@@ -80,8 +80,8 @@ are never cancelled, so every merge gets a result of its own.
 
 | Job | Runs | Checks |
 | --- | --- | --- |
-| `checks` | `npm run verify` | The pull request title ([`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request)) and the commit messages ([`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), with [`commitlint.config.mjs`](../commitlint.config.mjs)), then C# formatting, code style and analyzers and the [repository tooling check](../eng/repository/README.md) |
-| `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with warnings as errors. The test jobs restore its outputs and do not build |
+| `checks` | `npm run verify` | The pull request title ([`action-semantic-pull-request`](https://github.com/amannn/action-semantic-pull-request)) and the commit messages ([`commitlint-github-action`](https://github.com/wagoid/commitlint-github-action), with [`commitlint.config.mjs`](../commitlint.config.mjs)), then C# formatting and the [repository tooling check](../eng/repository/README.md) |
+| `build` | `npm run build` | Restores and builds `Gloaming.slnx` once, with code style and analyzers enforced and warnings as errors. The test jobs restore its outputs and do not build |
 | `test` | `npm test` | The Fast suite |
 | `integration` | `npm run test:integration` | The Library suite |
 | `app` | `npm run test:app` | The Wholesale system and browser suite, after installing the Aspire CLI and its bundle, trusting the development certificate and installing Chromium |
@@ -193,18 +193,13 @@ For a new consuming application, start with
 ## Repository checks
 
 `npm run verify` runs the checks of the CI `checks` job except the title and commit-message
-lints: C# formatting, code style and analyzers, then the
+lints: C# formatting, then the
 [repository tooling check](../eng/repository/README.md) of tooling, the suite assignment of
 every test project, image pins and the local links in the repository's Markdown. Ignored local
 notes do not participate in published documentation. Project files are left to the .NET
 restore and build: restore fails on a missing solution project, and the build fails on a
-missing `Import` or `ProjectReference`. The native .NET checks run from the root:
-
-~~~bash
-dotnet csharpier check . --include-generated
-dotnet format style Gloaming.slnx --verify-no-changes --no-restore
-dotnet format analyzers Gloaming.slnx --verify-no-changes --no-restore
-~~~
+missing `Import` or `ProjectReference`. Code style and analyzers are the build's: `npm run build`
+fails on them.
 
 CSharpier checks all C# from the root, including the PackageSmoke consumer. Formatter upgrades
 are deliberate: Renovate does not update CSharpier, so a version bump lands with its reformat in
