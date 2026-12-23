@@ -637,17 +637,11 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
 
     // A transaction that the caller began is never an observed lifetime, whatever its pool mode
     // and although it carries the operation's tenant.
-    [Theory]
-    [InlineData("reset")]
-    public async Task CallerBegunTransaction_OnANoResetOnCloseConnection_IsRejectedForAdoption(
-        string mode
-    )
+    [Fact]
+    public async Task CallerBegunTransaction_OnANoResetOnCloseConnection_IsRejectedForAdoption()
     {
         await using var proof = await JournalDatabase.CreateProofAsync(postgres, Token);
-        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime)
-        {
-            NoResetOnClose = mode == "reset",
-        };
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime) { NoResetOnClose = true };
         try
         {
             await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha);

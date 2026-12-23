@@ -198,9 +198,9 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         new()
         {
             {
-                Exempt("FOR SELECT TO accounts_lane USING (tenant_id IS NOT NULL)"),
+                Exempt("FOR SELECT TO {lane} USING (tenant_id IS NOT NULL)"),
                 [
-                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane.",
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO {{lane}}; it is for {{lane}}.",
                     $"{Accounts}: policy gloaming_tenant_exempt USING (tenant_id IS NOT NULL) is not the unconditional exempt clause.",
                     $"{Accounts}: policy gloaming_tenant_exempt WITH CHECK (none) is not the unconditional exempt clause.",
                 ]
@@ -208,18 +208,18 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             {
                 $$"""
                 CREATE ROLE {role}_other NOLOGIN;
-                {{Exempt("FOR ALL TO accounts_lane, {role}_other USING (true) WITH CHECK (true)")}}
-                CREATE POLICY wide ON {{Accounts}} TO accounts_lane USING (true);
+                {{Exempt("FOR ALL TO {lane}, {role}_other USING (true) WITH CHECK (true)")}}
+                CREATE POLICY wide ON {{Accounts}} TO {lane} USING (true);
                 """,
                 [
-                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane, {{role}}_other.",
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO {{lane}}; it is for {{lane}}, {{role}}_other.",
                     $"{Accounts}: extra permissive policy wide widens access.",
                 ]
             },
             {
-                Exempt("AS RESTRICTIVE FOR ALL TO accounts_lane USING (true) WITH CHECK (true)"),
+                Exempt("AS RESTRICTIVE FOR ALL TO {lane} USING (true) WITH CHECK (true)"),
                 [
-                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO accounts_lane; it is for accounts_lane.",
+                    $"{Accounts}: policy gloaming_tenant_exempt must be permissive FOR ALL TO {{lane}}; it is for {{lane}}.",
                 ]
             },
         };
@@ -233,7 +233,9 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         await proof.Database.AdminSqlAsync(
-            fault.Replace("{role}", proof.Role, StringComparison.Ordinal),
+            fault
+                .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                .Replace("{role}", proof.Role, StringComparison.Ordinal),
             Token
         );
         await using var model = Model(proof);
@@ -244,7 +246,10 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             "PostgreSQL tenant row security verification failed:"
                 + string.Concat(
                     expected.Select(violation =>
-                        "\n- " + violation.Replace("{role}", proof.Role, StringComparison.Ordinal)
+                        "\n- "
+                        + violation
+                            .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                            .Replace("{role}", proof.Role, StringComparison.Ordinal)
                     )
                 ),
             failure.Message
@@ -265,19 +270,19 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             // A membership without INHERIT doesn't confer the role's privileges, so PostgreSQL
             // wouldn't apply the TO accounts_lane policy to this login.
             {
-                "REVOKE accounts_lane FROM {login}; GRANT accounts_lane TO {login} WITH INHERIT FALSE",
+                "REVOKE {lane} FROM {login}; GRANT {lane} TO {login} WITH INHERIT FALSE",
                 [NotHeld]
             },
-            { "REVOKE accounts_lane FROM {login}", [NotHeld] },
+            { "REVOKE {lane} FROM {login}", [NotHeld] },
             // Every violation is reported, not only the first.
             {
-                "ALTER ROLE {login} BYPASSRLS; REVOKE accounts_lane FROM {login}",
+                "ALTER ROLE {login} BYPASSRLS; REVOKE {lane} FROM {login}",
                 ["role {login}: has BYPASSRLS, which bypasses row security.", NotHeld]
             },
         };
 
     private const string NotHeld =
-        "role {login}: does not hold the privileges of exempt role accounts_lane; grant the role to the lane login with INHERIT.";
+        "role {login}: does not hold the privileges of exempt role {lane}; grant the role to the lane login with INHERIT.";
 
     [Theory]
     [MemberData(nameof(LaneLoginFaults))]
@@ -288,7 +293,9 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         await proof.Database.AdminSqlAsync(
-            fault.Replace("{login}", $"\"{proof.LaneLogin}\"", StringComparison.Ordinal),
+            fault
+                .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                .Replace("{login}", $"\"{proof.LaneLogin}\"", StringComparison.Ordinal),
             Token
         );
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -297,7 +304,9 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         Assert.Equal(
             LaneFailure([
                 .. expected.Select(violation =>
-                    violation.Replace("{login}", proof.LaneLogin, StringComparison.Ordinal)
+                    violation
+                        .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                        .Replace("{login}", proof.LaneLogin, StringComparison.Ordinal)
                 ),
             ]),
             failure.Message
@@ -320,7 +329,11 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             )
         );
         Assert.Equal(
-            LaneFailure(NotHeld.Replace("{login}", proof.Role, StringComparison.Ordinal)),
+            LaneFailure(
+                NotHeld
+                    .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                    .Replace("{login}", proof.Role, StringComparison.Ordinal)
+            ),
             failure.Message
         );
 
