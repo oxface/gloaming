@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.RecurrenceProof;
+namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 
 // A read-only view of the stored generations, so proofs can assert them with LINQ.
 public sealed class RecurringIntentRow

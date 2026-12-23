@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
@@ -10,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace Gloaming.Samples.WorkflowDeploymentDemo;
+namespace Gloaming.Messaging.WorkflowDeploymentProof;
 
 // Each invocation is one finite command over the stored rows. Tests run commands in-process
 // through RunAsync, each with a fresh provider, and launch Main only to kill a turn mid-save.

@@ -134,9 +134,6 @@
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Messaging/Tests/Fixtures/">
-    <Project Path="src/Gloaming.Messaging/tests/Fixtures/Recurrence/Recurrence.Proof.csproj" />
-  </Folder>
   <Folder Name="/Libraries/Persistence/">
     <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
     <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />

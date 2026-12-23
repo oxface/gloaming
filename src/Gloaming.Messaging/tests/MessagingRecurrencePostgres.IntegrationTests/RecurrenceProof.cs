@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -117,12 +116,6 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
         var rows = await read.Set<DueIntentRow>().OrderBy(row => row.DueAt).ToArrayAsync(Token);
         Assert.Equal(expected, rows.Select(row => row.DueAt));
         Assert.Equal(rows.Length, rows.Select(row => row.MessageId).Distinct().Count());
-    }
-
-    protected static async Task<string> ProgressAsync(string connection)
-    {
-        await using var read = RecurrenceDatabase.Open(connection);
-        return (await read.Set<RecurringIntentRow>().SingleAsync(Token)).Progress;
     }
 
     // Replaces retained columns of the single generation directly, as another writer could.

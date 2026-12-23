@@ -1,6 +1,5 @@
 using System.Transactions;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.RecurrenceProof;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
