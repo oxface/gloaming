@@ -30,14 +30,14 @@ public static class HttpTenantCandidates
 
     private static string AsciiHost(HttpRequest request)
     {
-        // Request.Host decodes punycode to Unicode, but only a lower-case "xn--". Lower-casing the
-        // header first checks and encodes a host alike in either letter case.
+        // The framework decodes only a lower-case "xn--", so the header is lower-cased first. The
+        // decoding only rejects undecodable punycode: what is encoded is the host as sent, which
+        // leaves an ASCII host unchanged.
         try
         {
-            var sent = HostString.FromUriComponent(
-                request.Headers.Host.ToString().ToLowerInvariant()
-            );
-            return new HostString(sent.Host).ToUriComponent();
+            string sent = new HostString(request.Headers.Host.ToString().ToLowerInvariant()).Host;
+            _ = HostString.FromUriComponent(sent);
+            return new HostString(sent).ToUriComponent();
         }
         catch (ArgumentException)
         {

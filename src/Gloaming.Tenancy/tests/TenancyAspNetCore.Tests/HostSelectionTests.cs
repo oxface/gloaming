@@ -113,7 +113,8 @@ public sealed class HostSelectionTests
     }
 
     // ASP.NET Core decodes an "xn--" host to Unicode in Request.Host. None of the characters used
-    // here maps differently between ICU and NLS.
+    // here maps differently between ICU and NLS. The test server delivers the two Unicode hosts;
+    // Kestrel answers them with 400.
     [Theory]
     [InlineData("xn--mnchen-3ya.tenants.example.test")]
     [InlineData("XN--MNCHEN-3YA.TENANTS.EXAMPLE.TEST.:8443")]
@@ -133,6 +134,22 @@ public sealed class HostSelectionTests
         Assert.Equal(
             "xn--mnchen-3ya",
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)
+        );
+    }
+
+    // IDNA 2003 maps the sharp s of this label to "ss"; the candidate is the label as sent.
+    [Theory]
+    [InlineData("xn--strae-oqa.tenants.example.test")]
+    [InlineData("XN--STRAE-OQA.TENANTS.EXAMPLE.TEST")]
+    public void SubdomainCandidate_FromAPunycodeHostWithASharpS_IsTheSentLabelInLowerCase(
+        string host
+    )
+    {
+        var context = new DefaultHttpContext();
+        context.Request.Headers.Host = host;
+        Assert.Equal(
+            "xn--strae-oqa",
+            HttpTenantCandidates.FromSubdomain(context, "tenants.example.test")
         );
     }
 
