@@ -30,11 +30,11 @@ The same-repository Release Please PR runs every check an ordinary PR runs, and 
 full rather than only the affected ones: Fast, Library and the Wholesale system/browser suite,
 plus the NuGet pack with PackageSmoke; [test suites and CI layers](0039-test-suites-and-ci-layers.md)
 owns the workflows and the required `ci / required` check. Squash-merging that green PR is the
-maintainer's publication decision, after confirming that the successful run validated the
+maintainer's decision to release, after confirming that the successful run validated the
 current `main` and the current PR head
 ([release operations](../releases.md#from-pr-to-publish)). Publication does not wait for
-the merge commit's `main`-push validation, and there is no per-release environment approval: the
-release PR is the only review gate.
+the merge commit's `main`-push validation. The `nuget` environment requires the maintainer's
+approval for each release, after packing and the smoke and before anything is published.
 
 ### Tag, pack, smoke, publish, announce
 
@@ -45,11 +45,12 @@ accepts only a publishing job in this repository's own workflow file. It runs Re
 GitHub Release (`draft` with `force-tag-creation` in the
 [Release Please config](../../release-please-config.json)). The same run then:
 
-1. packs the libraries from the tag with `dotnet pack`
+1. checks that the tag is the merged release commit and packs the libraries from it with
+   `dotnet pack`
    ([package candidates and smoke](../development.md#package-candidates-and-smoke));
 2. builds the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) from those archives, which
    fails unless every shipping package was packed at the tag's version;
-3. publishes those archives to NuGet with trusted publishing;
+3. publishes those archives to NuGet with trusted publishing, once the maintainer has approved;
 4. publishes the draft GitHub Release, only after the registry upload succeeded.
 
 A published GitHub Release therefore means its registry accepted the version, and it names
@@ -67,13 +68,13 @@ a commit, so a rebuild keeps them stable.
 Preparation and registry publication run in separate jobs on separate runners. Packing and the
 smoke are read-only and receive no publishing environment or OIDC permission; the smoke runs before
 the publisher downloads anything. The publisher depends on successful preparation, downloads that
-run's artifact by its ID, runs only SDK and registry tools and then publishes the draft GitHub
-Release. NuGet receives its short-lived key immediately before the push. The publisher's `nuget`
-environment keeps deployment ref restrictions without required reviewers; the branch policy,
-trusted publishing policy and tag ruleset are in [release
-operations](../releases.md#configure-publishing). Native same-run artifact handoff is the only seam
-between preparation and publication; preserve this job separation when changing tool versions or
-commands.
+run's artifact by its ID and runs only SDK and registry tools. NuGet receives its short-lived key
+immediately before the push. The publisher's `nuget` environment restricts the deployment ref and
+requires the maintainer's approval; the environment, trusted publishing policy and tag ruleset are
+in [release operations](../releases.md#configure-publishing). A last job, without the environment or
+OIDC permission, publishes the draft GitHub Release, so that each job holds only the permission it
+uses. Native same-run artifact handoff is the only seam between preparation and publication;
+preserve this job separation when changing tool versions or commands.
 
 ### Fail closed on a published version
 
@@ -81,10 +82,11 @@ The publisher pushes each NuGet package without `--skip-duplicate`, so NuGet's r
 version it already holds fails the run and the GitHub Release stays a draft.
 
 Packing runs whenever Release Please reported a tag, even when that job failed afterwards, while it
-rebuilt the release PR. A failed job is rerun in the same run, which completes a release only when
-nothing was uploaded. There is no manual publication of an existing tag: when the run can no longer
-be rerun, or after a partial publish, such as some NuGet packages pushed before a failure, release
-the next patch version; the version left behind keeps its tag and its draft. Never move a tag or
+rebuilt the release PR. A failed job is rerun in the same run. That completes a release when nothing
+was uploaded, or when every package was and only the draft remains. There is no manual publication
+of an existing tag: when the run can no longer be rerun, when the tag is not the merged release
+commit, or after a partial publish, such as some NuGet packages pushed before a failure, release the
+next patch version; the version left behind keeps its tag and its draft. Never move a tag or
 overwrite a published version; fix forward.
 The operating steps are in [failures and retries](../releases.md#failures-and-retries).
 
@@ -98,7 +100,6 @@ The operating steps are in [failures and retries](../releases.md#failures-and-re
   the next patch version already covers.
 - Custom source-set hashes, package-set receipts, remote-state reconciliation, accepted-evidence
   bundles, draft-release lookups, cross-run authority receipts or hosted-acceptance bundles.
-- A per-release environment approval in addition to the release PR review.
 - Immediate hosted smoke checks as a release gate: registry validation and propagation are
   asynchronous, so a successful upload can precede public availability.
 

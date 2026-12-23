@@ -10,9 +10,10 @@ and the changelog's breaking changes before upgrading, and retain exact versions
 Ordinary PRs run the repository checks, the NuGet pack with the package smoke, and the test
 suites their changes affect. The rolling release PR runs every suite in full, Wholesale
 included, once before merge ([CI](development.md#ci)).
-Squash-merging a green release PR is the publication decision. Publication does not wait for
+Squash-merging a green release PR is the decision to release. Publication does not wait for
 the merge's `main`-push validation; the release run checks only the archives it packs from
-the tag, with the package smoke. There is no per-release deployment approval.
+the tag, with the package smoke. Each release then needs the maintainer's approval before anything
+is published.
 [Configure publishing](#configure-publishing) before merging the first release PR.
 
 1. Merge ordinary PRs after their CI passes. On each `main` push,
@@ -38,12 +39,15 @@ the tag, with the package smoke. There is no per-release deployment approval.
    branch protection does not require PRs to be up to date.
 4. Squash-merge the release PR. The **Release** run for that merge then:
    - tags the merge commit and creates a **draft** GitHub Release;
-   - packs the libraries from the tag, in a read-only job without registry identity, and runs
-     the package smoke on those archives;
+   - checks that the tag is the merged release commit, packs the libraries from it, in a read-only
+     job without registry identity, and runs the package smoke on those archives;
+   - stops at **Waiting** until the maintainer approves the `nuget` environment for this release;
    - publishes the archives from that same run in a separate job, with trusted publishing, and
      fails if the registry already has that version;
-   - publishes the draft GitHub Release, as the last step of that job, only after the registry
-     upload succeeded.
+   - publishes the draft GitHub Release, in a last job, only after the registry upload succeeded.
+
+   While an approval is open, the run holds the workflow's concurrency group, so later pushes to
+   `main` do not refresh the release PR until it is approved or cancelled.
 
 Verify the registry versions and that the GitHub Release is no longer a draft. The release
 PR is labeled `autorelease: tagged` as soon as its tag exists.
@@ -133,7 +137,8 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 
 1. In GitHub, open **Settings → Environments**. For `nuget`, set **Deployment
    branches and tags** to **Selected branches and tags** with one rule: ref type **Branch**,
-   name `main`. It needs no **Required reviewers**. Keep the `NUGET_USER` variable in `nuget`.
+   name `main`. Under **Required reviewers**, set the maintainer, who approves each release. Keep
+   the `NUGET_USER` variable in `nuget`.
 2. Configure trusted publishing for GitHub owner `oxface`, repository
    `gloaming`, and workflow filename `release.yml` (not the Actions display name).
    - **NuGet.org → account menu → Trusted Publishing**: add the policy under the owner of the
@@ -146,9 +151,9 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 3. In **Settings → Rules → Rulesets**, keep an active tag ruleset that targets
    `refs/tags/gloaming-v*` and `refs/tags/modular-monolith-patterns-v*`, restricts updates and
    deletions, and has no bypass list. On `oxface/gloaming` it is **Release tag protection**.
-   A release run packs whatever commit its tag names, also when it is rerun later, so the ruleset
-   enforces that a release tag never moves or disappears
-   (see [Failures and retries](#failures-and-retries)).
+   The ruleset keeps a release tag in place for consumers and for a later rerun. The release run
+   itself also checks that the tag is the merged release commit; when that check fails, release the
+   next patch version (see [Failures and retries](#failures-and-retries)).
 
 ## Package smoke
 
@@ -167,17 +172,20 @@ its draft GitHub Release. Release runs retain the package artifacts for 30 days.
   uploaded, rerun jobs of that same **Release** run, within the 30 days that GitHub allows reruns
   and the run keeps its packages:
   - Only `package` or `publish` failed: select **Re-run failed jobs**. Jobs that succeeded keep
-    their result.
+    their result. When `package` failed because the tag is not the merged release commit, a rerun
+    fails again: release the next patch version.
   - `release-please` failed and `package` was skipped: select **Re-run failed jobs**, or wait for
     the next `main` push. Release Please finds the merged release PR again by its
-    `autorelease: pending` label and keeps a tag that exists. Delete a second draft for the tag if
-    one is left afterwards.
+    `autorelease: pending` label and keeps a tag that exists. If that creates no release, put the
+    label back on the merged release PR and rerun, or release the next patch version. Delete a
+    second draft for the tag if one is left afterwards.
   - `release-please` failed and `package` ran: the tag was reported and only the refresh of the
     release PR failed, which the next `main` push repeats. If `package` or `publish` failed too,
     rerun that job on its own. **Re-run failed jobs** would also rerun Release Please, which then
     reports no tag, so both jobs would be skipped.
-- If only the last step of `publish` failed, the packages are public and a rerun fails on them.
-  Publish the draft from the repository's **Releases** page.
+- If only `announce` failed, the packages are public and the draft is not. **Re-run failed jobs**
+  publishes the draft without pushing again, unless `release-please` failed too; then rerun
+  `announce` on its own.
 - Publishing fails closed on a version the registry already has: NuGet refuses each package
   version it already has. The GitHub Release then stays a draft, so a release announces only
   what its own run published. Rerunning a version that already reached the registry fails by

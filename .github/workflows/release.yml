@@ -1,8 +1,9 @@
 name: Release
 
-# Release Please keeps the rolling release PR current. Merging that PR is the publication
-# decision: its validation already ran on the PR head, so this workflow tags the merge, packs and
-# smoke-tests the tagged source, publishes those archives and then the draft GitHub release.
+# Release Please keeps the rolling release PR current. Merging that PR is the decision to release:
+# its validation already ran on the PR head, so this workflow tags the merge, packs and smoke-tests
+# the tagged source, publishes those archives once the maintainer approves the environment `nuget`,
+# and then publishes the draft GitHub release.
 # docs/releases.md describes the flow and what to do when a job fails.
 #
 # nuget.org's trusted publishing policy names this file and the environment `nuget`; keep both.
@@ -35,6 +36,7 @@ jobs:
       # Empty unless this run created a release.
       tag: ${{ steps.release.outputs.tag_name }}
       version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
       - name: Run Release Please
         id: release
@@ -58,6 +60,10 @@ jobs:
         with:
           ref: refs/tags/${{ needs.release-please.outputs.tag }}
           persist-credentials: false
+      - name: Check that the tag is the merged release commit
+        env:
+          SHA: ${{ needs.release-please.outputs.sha }}
+        run: test "$(git rev-parse HEAD)" = "$SHA"
       # No NuGet cache: a release restores from the package sources, not from an earlier run.
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
@@ -79,13 +85,13 @@ jobs:
           retention-days: 30
 
   publish:
-    needs: [release-please, package]
+    needs: package
     if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: nuget
     permissions:
-      contents: write
+      contents: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,6 +119,15 @@ jobs:
         run: >-
           dotnet nuget push "$RUNNER_TEMP"/packages/*.nupkg
           --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+  announce:
+    needs: [release-please, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
       - name: Publish the draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
