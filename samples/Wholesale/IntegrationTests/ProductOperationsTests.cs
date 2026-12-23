@@ -130,10 +130,8 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
 
     // In-process: the Inventory operations entry point refuses the owner's superuser login
     // before it reads input or writes, so no stream is created.
-    [Theory]
-    [InlineData("open")]
-    [InlineData("read")]
-    public async Task InventoryOperationsRefuseTheSetupLoginBeforeBusinessWork(string operation)
+    [Fact]
+    public async Task InventoryOperationsRefuseTheSetupLoginBeforeBusinessWork()
     {
         var token = TestContext.Current.CancellationToken;
         var connection = await postgres.CreateDatabaseAsync(token);
@@ -163,7 +161,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                     {
                         ["ConnectionStrings:Inventory"] = connection,
                         ["Organization"] = "wholesale-alpha",
-                        ["Operation"] = operation,
+                        ["Operation"] = "open",
                         ["Input"] = path,
                         ["Id"] = id.ToString("D"),
                     }

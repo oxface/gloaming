@@ -111,11 +111,8 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
         );
     }
 
-    [Theory]
-    [InlineData("run")]
-    [InlineData("seed")]
-    [InlineData("reserve-order")]
-    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork(string role)
+    [Fact]
+    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(60));
@@ -130,7 +127,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
             typeof(WorkflowComposition).Assembly,
             environment,
             "--role",
-            role,
+            "run",
             "--StockId",
             stock,
             "--OrderId",

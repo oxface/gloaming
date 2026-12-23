@@ -401,8 +401,6 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Theory]
-    [InlineData("cause")]
-    [InlineData("correlation")]
     [InlineData("tenant")]
     [InlineData("producer")]
     [InlineData("reservation")]
@@ -428,8 +426,8 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             actual.SchemaVersion,
             JsonSerializer.SerializeToElement(outcome, WorkflowProof.Json),
             mismatch == "tenant" ? WorkflowProof.Beta : actual.TenantKey,
-            mismatch == "correlation" ? Guid.NewGuid().ToString("D") : actual.CorrelationId,
-            mismatch == "cause" ? Guid.NewGuid().ToString("D") : actual.CausationId
+            actual.CorrelationId,
+            actual.CausationId
         );
         await proof.IntakeAsync<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,

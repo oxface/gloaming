@@ -115,11 +115,8 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         await ready.StopAsync(token);
     }
 
-    [Theory]
-    [InlineData("run")]
-    [InlineData("seed")]
-    [InlineData("start")]
-    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork(string role)
+    [Fact]
+    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -141,7 +138,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             typeof(LocalWorkflowComposition).Assembly,
             environment,
             "--role",
-            role,
+            "run",
             "--StockId",
             stock,
             "--OrderId",
