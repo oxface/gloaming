@@ -140,7 +140,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableMessage_OnDispatch_EmitsAFailedAttemptTaggedOnlyWithRetainedIdentity(
+    public async Task UnreadableMessage_OnDispatch_EmitsAFailedAttemptWithoutCorrelationCausationOrLinks(
         bool accountingFails
     )
     {

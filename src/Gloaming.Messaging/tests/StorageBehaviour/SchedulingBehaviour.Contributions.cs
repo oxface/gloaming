@@ -50,7 +50,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
 
     [Fact]
-    public async Task RequiredContribution_OnArrival_EnqueuesOneNoticeAndSuppressesTheTimeoutSignal()
+    public async Task LastRequiredContribution_OnArrival_EnqueuesOneNoticeAndSuppressesTheTimeoutSignal()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -193,7 +193,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ContributionWrites_RegisterAddAndTimeout_RollBackWithTheCallerTransaction()
+    public async Task RegistrationContributionAndTimeout_BeforeACallerRollback_RollBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -228,7 +228,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task Registration_ReusedSetKey_FailsAtTheDatabaseAndKeepsTheFirst()
+    public async Task ContributionSet_RegisteredWithAUsedKey_FailsAtTheDatabaseAndKeepsTheFirst()
     {
         await using var harness = await HarnessAsync();
         var key = Set();
@@ -282,7 +282,7 @@ public abstract partial class SchedulingBehaviour<TStore>
     // Contributions and all three notices are bounded where they enter the database. The outbox
     // applies its own budget to a notice, before the closing operation writes anything.
     [Fact]
-    public async Task ContributionPayload_BeyondABudget_IsRejectedBeforeAnyWrite()
+    public async Task ContributionOrNoticePayload_BeyondABudget_IsRejectedBeforeAnyWrite()
     {
         const int budget = 128;
         await using var harness = await HarnessAsync();

@@ -148,7 +148,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field, in the
     // primary key as well as the other identity columns.
     [Fact]
-    public async Task IdentityText_AtTheMaximumLength_RoundTripsThroughIntakeAndProcessing()
+    public async Task IdentityText_AtTheLengthLimit_RoundTripsThroughIntakeAndProcessing()
     {
         string connection = await DatabaseAsync(fixture);
         string widest = Widest(256);
@@ -182,7 +182,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
     [InlineData(Parent, "vendor=\0")]
-    public async Task UnusableTraceContext_AtIntake_IsOmittedAndTheDeliveryIsProcessed(
+    public async Task UnusableTraceContext_OnIntake_IsOmittedAndTheDeliveryIsProcessed(
         string parent,
         string state
     )
@@ -231,7 +231,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task Intake_WhenTheDatabaseFailsOnTraceState_PropagatesAndRetainsNothing()
+    public async Task Intake_WhenTheDatabaseFailsOnTraceState_PropagatesTheErrorAndRetainsNothing()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

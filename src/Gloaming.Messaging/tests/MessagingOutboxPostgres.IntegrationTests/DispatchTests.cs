@@ -12,7 +12,7 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class DispatchTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task UncommittedMessage_OnDispatch_IsPublishedOnlyAfterTheProducerCommits()
+    public async Task UncommittedMessage_OnDispatch_IsPublishedOnlyAfterTheCallerCommits()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();

@@ -37,7 +37,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task InboxStep_CancelledInHandler_StaysUnchargedAndRollsBackWithCaller()
+    public async Task ProcessingStep_CancelledInHandler_StaysUnchargedAndRollsBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
         await ReceiveCommittedAsync(harness, Incoming());
@@ -80,7 +80,7 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task InboxStep_HandlerEndsTheTransaction_LeavesDeliveryPendingAndUncharged(
+    public async Task ProcessingStep_HandlerEndsTheTransaction_LeavesDeliveryPendingAndUncharged(
         bool commits
     )
     {
@@ -116,7 +116,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData(false, false)]
     [InlineData(true, true)]
     [InlineData(false, true)]
-    public async Task InboxStep_HandlerBeginsAnotherTransaction_LeavesDeliveryPendingAndUncharged(
+    public async Task ProcessingStep_HandlerBeginsAnotherTransaction_LeavesDeliveryPendingAndUncharged(
         bool commits,
         bool asSql
     )
@@ -376,7 +376,7 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData("name")]
     [InlineData("depth")]
-    public async Task InboxStep_UnreadableDelivery_DeadLettersItWithoutBlockingLaterWork(
+    public async Task ProcessingStep_UnreadableDelivery_DeadLettersItWithoutBlockingLaterWork(
         string defect
     )
     {

@@ -300,7 +300,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OutboxFailure_WhoseBackendDiesWhileRecording_KeepsBothErrorsAndCanBeReclaimed()
+    public async Task OutboxFailure_WhoseBackendDiesWhileRecording_KeepsBothErrorsAndAReclaimableClaim()
     {
         string connection = await DatabaseAsync(postgres);
         var message = await EnqueueAsync(connection);

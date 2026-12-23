@@ -114,7 +114,7 @@ public sealed partial class RetentionTests
     [Theory(Timeout = 60_000)]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InboxRetention_BesideAnOpenInboxStep_DeletesItsDeliveryOnlyAfterACommittedCompletion(
+    public async Task InboxRetention_BesideAnOpenProcessingStep_DeletesItsDeliveryOnlyAfterACommittedCompletion(
         bool rejectCompletion
     )
     {

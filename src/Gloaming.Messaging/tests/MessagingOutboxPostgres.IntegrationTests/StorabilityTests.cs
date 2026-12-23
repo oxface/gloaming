@@ -66,7 +66,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
     [InlineData("tenantKey")]
     [InlineData("correlationId")]
     [InlineData("causationId")]
-    public async Task IdentityText_OverTheMaximumLength_IsRejectedOnConstruction(string field)
+    public async Task IdentityText_OverTheLengthLimit_IsRejectedOnConstruction(string field)
     {
         string connection = await DatabaseAsync(postgres);
         string bad = Widest(257);
@@ -81,7 +81,7 @@ public sealed class StorabilityTests(PostgreSqlFixture postgres)
 
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field.
     [Fact]
-    public async Task IdentityText_AtTheMaximumLength_RoundTripsThroughEnqueueAndDispatch()
+    public async Task IdentityText_AtTheLengthLimit_RoundTripsThroughEnqueueAndDispatch()
     {
         string connection = await DatabaseAsync(postgres);
         string widest = Widest(256);

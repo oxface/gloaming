@@ -5,7 +5,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 public abstract partial class StorageBehaviour<TStore>
 {
     [Fact]
-    public async Task OutboxDeadLetterPages_DistinctAndTiedTimes_ListEachLetterOnceInOrder()
+    public async Task OutboxDeadLetterPages_DistinctAndTiedTimes_ListEachLetterOnceInTimeOrder()
     {
         await using var harness = await HarnessAsync();
         var letters = Enumerable.Range(0, 3).Select(_ => Message()).ToArray();
@@ -76,7 +76,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task InboxDeadLetterPages_DistinctAndTiedTimes_ListEachLetterOnceInOrder()
+    public async Task InboxDeadLetterPages_DistinctAndTiedTimes_ListEachLetterOnceInTimeOrder()
     {
         await using var harness = await HarnessAsync();
         var letters = Enumerable.Range(0, 3).Select(_ => Incoming()).ToArray();

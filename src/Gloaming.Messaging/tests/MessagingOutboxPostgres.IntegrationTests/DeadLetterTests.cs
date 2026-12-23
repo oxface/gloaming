@@ -52,7 +52,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void OutboxDeadLetter_PublicShape_CarriesNoEnvelopeContent()
+    public void OutboxDeadLetter_PublicProperties_OmitPayloadTenantTraceCorrelationAndLeaseToken()
     {
         var names = typeof(OutboxDeadLetter).GetProperties().Select(property => property.Name);
         Assert.Empty(

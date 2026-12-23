@@ -31,7 +31,7 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
     // Microsoft.Data.Sqlite does not learn of a COMMIT sent as SQL text, so the completion commits
     // on its own before the step finds its savepoint gone: the delivery does not stay pending.
     [Fact]
-    public async Task InboxStep_HandlerCommitsWithSqlText_FailsWithTheDeliveryProcessed()
+    public async Task ProcessingStep_HandlerCommitsWithSqlText_FailsWithTheDeliveryProcessed()
     {
         await using var harness = await HarnessAsync();
         await ReceiveCommittedAsync(harness, Incoming());

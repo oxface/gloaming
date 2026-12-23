@@ -255,7 +255,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task Isolation_AboveReadCommitted_IsRejectedOnlyByTheLockingOperations(
+    public async Task SchedulingOperations_UnderAStricterIsolationLevel_AreRejectedOnlyIfTheyLock(
         IsolationLevel isolation
     )
     {
@@ -280,7 +280,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
     // No contribution call here reaches the outbox or the due intents: the set stays open, and the
     // new one has no timeout signal to stage. So only the call's own check can refuse it.
     [Fact]
-    public async Task AmbientTransaction_BesideTheCallers_IsRejectedByEveryOperation()
+    public async Task SchedulingOperations_BesideAnAmbientTransaction_AreRejected()
     {
         await using var database = await CreateAsync();
         await using var transaction = await database.BeginTransactionAsync(Token);
