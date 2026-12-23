@@ -14,7 +14,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class RegistrationTests(PostgreSqlFixture fixture)
 {
     [Fact]
-    public async Task SameSubscriptionAndIdentityStayIndependentAcrossTypedContextsAndInboxOnlyNeedsNoPublisher()
+    public async Task Inboxes_OfTwoContextsSharingSubscriptionAndMessageId_StayIndependentWithoutAPublisher()
     {
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
@@ -72,7 +72,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task RegistrationPassesItsPayloadBudgetToIntake()
+    public async Task PayloadBudget_GivenAtRegistration_IsAppliedToIntake()
     {
         var services = new ServiceCollection();
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -98,7 +98,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public void IntakeAndDeadLettersStayScopedWithoutResolvingAContext()
+    public void IntakeAndDeadLetterStores_WithoutARegisteredContext_ResolveAsScoped()
     {
         var services = new ServiceCollection();
         services.AddPostgresInbox<InboxConsumer>(Inbox);
@@ -127,7 +127,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
 
     // The registration applies the shared retry-delay rule (StorageRulesTests) to its default.
     [Fact]
-    public void ANegativeDefaultRetryDelayIsRejectedAtRegistration() =>
+    public void ProcessorRetryDelay_Negative_IsRejectedOnRegistration() =>
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
                 Inbox,
@@ -136,7 +136,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         );
 
     [Fact]
-    public void ASecondProcessorForOneContextRejectsInsteadOfDroppingItsOptions()
+    public void SecondProcessor_ForOneContext_IsRejectedOnRegistration()
     {
         var services = new ServiceCollection();
         services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(1)));
@@ -148,7 +148,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task AmbientTransactionsRejectIntakeAndProcessingBeforeAnyWork()
+    public async Task IntakeAndProcessing_BesideAnAmbientTransaction_AreRejected()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

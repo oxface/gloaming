@@ -15,7 +15,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
     private static readonly DateTimeOffset Cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task OldOperatorRequestCannotRetryARecreatedReceiptAtTheSameRevision()
+    public async Task InboxRedrive_WithTheDeletedReceiptsId_IsNotAppliedToTheRecreatedReceipt()
     {
         string connection = await DatabaseAsync(postgres);
         var scenario = new HandlerScenario
@@ -107,7 +107,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
     // The inbox DDL creates the partial index that can serve exactly that, so an index
     // scan returns those receipts in order and can stop at the batch limit.
     [Fact]
-    public async Task BatchStatementIsServedByTheMappedRetentionIndex()
+    public async Task RetentionCandidateScan_OfOneLane_UsesTheProcessedPartialIndex()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -151,7 +151,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task IntakeCanQueueAgainWhenCleanupRemovesTheConflictingReceiptBeforeComparison()
+    public async Task Intake_ReceiptDeletedBeforeComparison_QueuesTheDeliveryAgain()
     {
         var token = TestContext.Current.CancellationToken;
         string connection = await DatabaseAsync(postgres);

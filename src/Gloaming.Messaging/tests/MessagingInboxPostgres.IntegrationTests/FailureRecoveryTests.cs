@@ -65,7 +65,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CountsSurviveFreshProvidersAndRepeatedRedrivePreservesIdentityAndDeduplication()
+    public async Task Delivery_RedrivenTwiceAcrossFreshProviders_KeepsItsCountsIdentityAndDeduplication()
     {
         string connection = await DatabaseAsync(postgres);
         var original = Message();
@@ -167,7 +167,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RollbackRetainsDeliveryLockThroughAccountingWhileOtherDeliveriesProceed()
+    public async Task DeliveryLock_DuringFailureAccounting_IsHeldWhileOtherDeliveriesAreProcessed()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -256,7 +256,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingOperatorsRecheckRevisionAfterActualDatabaseWait()
+    public async Task InboxRedrive_CompetingAtOneRevision_IsAppliedOnlyOnce()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -288,7 +288,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
-    public async Task RetryDecisionsAdmitAZeroDelay(long microseconds)
+    public async Task InboxRetryDelay_OfZeroOrOneMicrosecond_IsAdmittedAndElapsesBeforeTheNextAttempt(
+        long microseconds
+    )
     {
         var delay = TimeSpan.FromMicroseconds(microseconds);
         string connection = await DatabaseAsync(postgres);
@@ -317,7 +319,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task LostCommitResponseNeverAddsCompensatingAccounting(bool handlerFails)
+    public async Task InboxStep_CommitResponseIsLost_KeepsTheCommittedOutcomeAndRecordsNothingMore(
+        bool handlerFails
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var handler = new HandlerScenario { OnHandle = handlerFails ? SaveThenFail() : null };
@@ -344,7 +348,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxRecovery_InvalidArgumentsOrSecondPolicy_AreRefused()
+    public async Task InboxRecovery_InvalidArgumentsOrSecondPolicy_AreRejected()
     {
         string connection = await DatabaseAsync(postgres);
         var services = Services(connection);
@@ -399,7 +403,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TerminatedOldAttemptCannotUndoItsSuccessorsOutcome(bool successorFails)
+    public async Task TerminatedAttempt_ResumingAfterItsSuccessor_LeavesTheSuccessorsOutcomeUnchanged(
+        bool successorFails
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var entered = new TaskCompletionSource<int>(
@@ -480,7 +486,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task OperatorRetryRejectedByTheDatabaseLeavesTheDeadLetterRetryable()
+    public async Task InboxRedrive_FailedByADatabaseConstraint_LeavesTheDeadLetterRedrivable()
     {
         string connection = await DatabaseAsync(postgres);
         var handler = new HandlerScenario { OnHandle = SaveThenFail() };
@@ -522,7 +528,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
 
     // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.
     [Fact]
-    public async Task UnreadableDeliveryAccountingPreservesFailures()
+    public async Task UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -566,7 +572,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
     // not charge the unreadable row. That raw statement bypasses EF command interceptors, so
     // the test observes it through Npgsql's activity.
     [Fact]
-    public async Task CancellationAfterSelectionDoesNotRecordFailure()
+    public async Task UnreadableDelivery_CancelledAfterSelection_StaysUncharged()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();

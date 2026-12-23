@@ -16,7 +16,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task ContinuationsStayOnTheirTableWhenLaneFilterAndPositionsMatch()
+    public async Task DeadLetterContinuation_FromAnotherTableWithIdenticalRows_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -73,7 +73,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InspectionSelectsDetachedMetadataAndExcludesOtherLifecycleStates()
+    public async Task DeadLetterInspection_BesideOtherStatesAndLanes_ReturnsOnlyDeadLettersAsMetadata()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -139,7 +139,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     // Messaging.Tests' DeadLetterPageRequestTests prove; this shows the store admits before it
     // touches the caller's transaction or the database.
     [Fact]
-    public async Task InvalidQueriesRejectBeforeUsingTheTransaction()
+    public async Task DeadLetterQuery_WithAnInvalidPageSize_IsRejectedBeforeUsingTheTransaction()
     {
         await using var provider = DeadLetterProvider(
             "Host=127.0.0.1;Port=1;Database=absent;Username=unused;Timeout=1"
@@ -153,7 +153,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDeadLetterReads_CancelledTokenOrEmptyMessageId_AreRefused()
+    public async Task InboxDeadLetterReads_CancelledTokenOrEmptyMessageId_AreRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -176,7 +176,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LiveInspectionDoesNotWaitForRetryAndAnObservedRevisionCanBecomeStale()
+    public async Task DeadLetterInspection_BesideAnUncommittedRedrive_DoesNotWaitAndCanGoStale()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -248,7 +248,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ContinuationToleratesDisappearingRowsAndFreshProvidersAfterRetry()
+    public async Task DeadLetterContinuation_AfterItsRowsAreRedriven_ReturnsAnEmptyPageOnAFreshProvider()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);

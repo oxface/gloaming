@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class ProcessingTests(PostgreSqlFixture fixture)
 {
     [Fact]
-    public async Task HandlerEffectsReplyAndCompletionCommitTogether()
+    public async Task InboxStep_WithAReply_CommitsTheHandlersWriteTheReplyAndTheCompletion()
     {
         string connection = await DatabaseAsync(fixture);
         var scenario = new HandlerScenario { Reply = true };
@@ -32,7 +32,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     [InlineData("handler")]
     [InlineData("save")]
     [InlineData("completion")]
-    public async Task FailureRollsBackLocalSqlAndReplyThenDefersWithoutBlockingOtherWork(
+    public async Task InboxStep_FailingInHandlerSaveOrCompletion_RollsBackAndDefersWithoutBlockingOthers(
         string fault
     )
     {
@@ -102,7 +102,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     // PostgreSQL. The statement is cancelled and the step's transaction rolls back without a
     // failure.
     [Fact]
-    public async Task CancellationDuringTheHandlersBlockedSaveRollsBackWithoutAFailure()
+    public async Task InboxStep_CancelledDuringABlockedSave_RollsBackUncharged()
     {
         string connection = await DatabaseAsync(fixture);
         await SqlAsync(
@@ -146,7 +146,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task HandlerReturningNormallyAfterCancellationRollsBackBeforeTheHandlerSaves()
+    public async Task InboxStep_WhenAnEfHandlerReturnsAfterCancellation_RollsBackWithoutSavingAgain()
     {
         string connection = await DatabaseAsync(fixture);
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -193,7 +193,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task HandlerThatEndsTheProcessorTransactionFailsAccountingAndLeavesTheDeliveryPending(
+    public async Task InboxStep_EfHandlerEndsTheTransaction_FailsAccountingAndStaysUncharged(
         bool commit
     )
     {
@@ -237,7 +237,7 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
     // A volatile clock can't bound an index scan, so an idle selection over delayed deliveries
     // used to read every pending entry of the subscription. The statement clock bounds it.
     [Fact]
-    public async Task IdleSelectionOverADelayedBacklogReadsNoDelayedIndexEntries()
+    public async Task IdleSelection_OverADelayedBacklog_ReadsNoDelayedIndexEntries()
     {
         string connection = await DatabaseAsync(fixture);
         await SqlAsync(

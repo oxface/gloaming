@@ -14,7 +14,7 @@ public sealed partial class RetentionTests
     [InlineData(true, true)]
     [InlineData(false, false)]
     [InlineData(false, true)]
-    public async Task IntakeWaitsForDeletionAndObservesCommittedExpiryOrRetainedContent(
+    public async Task Intake_BesideAnOpenDeletion_WaitsAndFollowsItsCommitOrRollback(
         bool deleteCommits,
         bool changed
     )
@@ -63,7 +63,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task CompetingCleanersWaitOnTheSameBatchAndUnrelatedProcessingProgresses()
+    public async Task InboxRetention_CompetingForOneBatch_WaitsWhilePendingDeliveriesAreProcessed()
     {
         var token = TestContext.Current.CancellationToken;
         string connection = await DatabaseAsync(postgres);
@@ -114,7 +114,7 @@ public sealed partial class RetentionTests
     [Theory(Timeout = 60_000)]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CleanupPreservesLockedProcessingAndUncommittedCompletionIncludingRollback(
+    public async Task InboxRetention_BesideAnOpenInboxStep_DeletesItsDeliveryOnlyAfterACommittedCompletion(
         bool rejectCompletion
     )
     {
@@ -182,7 +182,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task CleanupCannotRemoveDeadLettersOrWorkDuringAndAfterOperatorRetry()
+    public async Task DeadLetter_DuringAndAfterItsRedrive_IsKeptByRetention()
     {
         var token = TestContext.Current.CancellationToken;
         string connection = await DatabaseAsync(postgres);

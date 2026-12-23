@@ -12,7 +12,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class HostingTests(PostgreSqlFixture fixture)
 {
     [Fact]
-    public async Task OptInWorkerRetriesInFreshScopesAndStopsWithoutHoldingAClaim()
+    public async Task InboxWorker_AddedExplicitly_RetriesAFailedDeliveryInAFreshScope()
     {
         string connection = await DatabaseAsync(fixture);
         int attempts = 0;
@@ -64,7 +64,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task RecordedFailureIsLoggedOnceAndDoesNotDelayTheLane()
+    public async Task InboxWorker_AfterARecordedFailure_LogsItOnceAndProcessesTheNextDelivery()
     {
         string connection = await DatabaseAsync(fixture);
         var failing = Message();
@@ -130,7 +130,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task MissingHandlerFailsStartupAndDuplicateBindingsRejectDuringRegistration()
+    public async Task InboxHandler_DuplicateOrMissingForASubscription_IsRejectedOnRegistrationOrStartup()
     {
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
@@ -152,7 +152,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task HandlerResolutionFailureAfterStartupFaultsTheWorkerWithoutRetrying()
+    public async Task InboxWorker_WhenItsHandlerCannotBeResolvedAfterStartup_FaultsWithoutRetrying()
     {
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
@@ -192,7 +192,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task AMissingTransactionSourceFailsStartup()
+    public async Task InboxWorker_WithoutATransactionSource_FailsAtStartup()
     {
         string connection = await DatabaseAsync(fixture);
         var services = Services(connection);
@@ -212,7 +212,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task TheEfTransactionSourceRejectsAContextThatAlreadyHasATransaction()
+    public async Task InboxStep_FromAContextAlreadyInATransaction_IsRejected()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

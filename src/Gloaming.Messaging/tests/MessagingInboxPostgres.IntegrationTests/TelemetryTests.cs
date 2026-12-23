@@ -41,7 +41,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task FailedOrCancelledHandlingRollsBackAndFreshProcessingLinksRetainedContext(
+    public async Task InboxStep_FailedOrCancelledThenRetried_RollsBackAndLinksEachSpanToRetainedContext(
         bool cancel
     )
     {
@@ -126,7 +126,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableEnvelopeEmitsFailedAttemptUsingOnlyRetainedIdentity(
+    public async Task UnreadableDelivery_OnProcessing_EmitsAFailedAttemptTaggedOnlyWithRetainedIdentity(
         bool accountingFails
     )
     {
@@ -206,7 +206,9 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(null)]
     [InlineData("00-12345678901234567890123456789012-1234567890123456-00")]
-    public async Task DiagnosticsNeverDecideBusinessProcessing(string? parent)
+    public async Task InboxStep_WithAnAbsentOrUnsampledTraceParent_ProcessesTheDelivery(
+        string? parent
+    )
     {
         string connection = await InboxProof.DatabaseAsync(postgres);
         await using var provider = InboxProof.Provider(connection);

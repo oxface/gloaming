@@ -20,7 +20,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task LostConnectionBeforeSelectionRetriesWithoutChargingDelivery()
+    public async Task InboxWorker_LosingItsConnectionBeforeSelection_RetriesWithoutChargingTheDelivery()
     {
         string connection = await DatabaseAsync(postgres);
         var disconnect = new DisconnectAfterFirstBegin(connection);
@@ -81,10 +81,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     // waits the failure delay and selects the same uncharged delivery again; it never faults.
     // Which faults produce an InboxFailureAccountingException is proven at step level:
     // StorageBehaviour.InboxFailure_CannotBeRecorded_KeepsBothErrorsAndChargesNothing (policy,
-    // SQL, invalid decisions) and FailureRecoveryTests.UnreadableDeliveryAccountingPreservesFailures
+    // SQL, invalid decisions) and FailureRecoveryTests.UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged
     // (an unreadable row).
     [Fact]
-    public async Task AccountingFaultIsLoggedCriticalAndRetriedAfterTheFailureDelay()
+    public async Task InboxWorker_WhenFailureAccountingFails_LogsCriticalAndRetriesAfterTheFailureDelay()
     {
         string connection = await DatabaseAsync(postgres);
         await SqlAsync(
@@ -169,7 +169,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("rejected")]
     [InlineData("lost")]
-    public async Task RecordedFailureWhoseCommitFailsIsLoggedAndRetriedInAFreshScope(string commit)
+    public async Task InboxWorker_WhenCommittingARecordedFailureFails_LogsAnErrorAndKeepsRunning(
+        string commit
+    )
     {
         string connection = await DatabaseAsync(postgres);
         var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -266,7 +268,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task CancellationDuringAccountingWaitsAndRecordsTheFailure(
+    public async Task InboxFailure_CancelledWhileBeingRecorded_IsStillRecorded(
         bool worker,
         bool unreadable
     )
@@ -355,7 +357,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CancellationAfterTheHandlersSaveStillCompletesAndCommits()
+    public async Task InboxStep_CancelledAfterTheHandlersSave_StillCompletesAndCommits()
     {
         string connection = await DatabaseAsync(postgres);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -389,7 +391,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     // worker logs it, retries the same delivery uncharged on a new connection, and another
     // module's worker on another database keeps processing throughout.
     [Fact]
-    public async Task ALostConnectionDuringAnAttemptIsRetriedWhileTheHostsOtherWorkerKeepsRunning()
+    public async Task InboxWorker_LosingItsConnectionMidAttempt_RetriesUnchargedWhileTheOtherWorkerRuns()
     {
         string connection = await DatabaseAsync(postgres);
         string reports = await DatabaseAsync(postgres);
