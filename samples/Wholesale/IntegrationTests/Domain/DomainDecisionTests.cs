@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Ddd;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 

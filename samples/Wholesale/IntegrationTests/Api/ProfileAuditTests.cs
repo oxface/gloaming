@@ -47,9 +47,16 @@ public sealed partial class CompositionTests
         Assert.Empty(await ReadAuditsAsync(app, "wholesale-beta"));
         Assert.Equal(2, (await ReadProfileAsync(app, client)).Version);
 
-        using var stale = EditRequest(session);
-        using var conflict = await client.SendAsync(stale, Token);
-        Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        foreach (long version in new[] { 1, 3 })
+        {
+            using var mismatched = EditRequest(
+                session,
+                new ProfileEdit(before.AddressId, version, "Loser", "Loser street")
+            );
+            using var conflict = await client.SendAsync(mismatched, Token);
+            Assert.Equal((version, HttpStatusCode.Conflict), (version, conflict.StatusCode));
+        }
+
         Assert.Single(await ReadAuditsAsync(app));
     }
 

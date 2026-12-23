@@ -28,7 +28,8 @@ them.
 | Folder | Families composed |
 | --- | --- |
 | `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
-| `Domain`, `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around Sales profile and draft-order policy. |
+| `Domain` | None: Sales profile and reservation-state rules, in memory. |
+| `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around draft-order policy. |
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
 | `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
 | `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, and the Sales tables under Persistence RLS with restricted logins. |

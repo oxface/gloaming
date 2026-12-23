@@ -447,30 +447,28 @@ public sealed partial class CompositionTests
         Assert.Equal(2, (await ReadProfileAsync(app, client)).Version);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SalesContractRequiresEstablishedTenantOutsideHttp(bool tenantless)
+    [Fact]
+    public async Task SalesContractRequiresEstablishedTenantOutsideHttp()
     {
         await using var app = await StartAsync();
-        await using var scope = app.Services.CreateAsyncScope();
-        if (tenantless)
-            scope
-                .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-                .Initialize(TenantContext.Tenantless());
-        var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
-        Type expected = tenantless
-            ? typeof(TenantRequiredException)
-            : typeof(InvalidOperationException);
-        Assert.IsType(
-            expected,
-            await Record.ExceptionAsync(() =>
+        await using var missing = app.Services.CreateAsyncScope();
+        await using var tenantless = app.Services.CreateAsyncScope();
+        tenantless
+            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
+            .Initialize(TenantContext.Tenantless());
+        foreach (
+            var (scope, expected) in new[]
+            {
+                (missing, typeof(InvalidOperationException)),
+                (tenantless, typeof(TenantRequiredException)),
+            }
+        )
+        {
+            var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
+            await Assert.ThrowsAsync(expected, () =>
                 profiles.ReadAsync(SalesDemoSeed.AlphaCustomerId, Token)
-            )
-        );
-        Assert.IsType(
-            expected,
-            await Record.ExceptionAsync(() =>
+            );
+            await Assert.ThrowsAsync(expected, () =>
                 profiles.ChangeAsync(
                     new CustomerProfileChange(
                         SalesDemoSeed.AlphaCustomerId,
@@ -481,45 +479,57 @@ public sealed partial class CompositionTests
                     ),
                     Token
                 )
-            )
-        );
+            );
+        }
     }
 
-    [Theory]
-    [InlineData("address")]
-    [InlineData("version-zero")]
-    [InlineData("version-overflow")]
-    [InlineData("name-blank")]
-    [InlineData("name-long")]
-    [InlineData("address-long")]
-    public async Task InvalidProfileInputIsRejectedBeforeSave(string invalid)
+    [Fact]
+    public async Task InvalidProfileInputIsRejectedBeforeSave()
     {
         await using var app = await StartAsync();
         using var client = SecureClient(app);
         var before = await ReadProfileAsync(app, client);
         var session = await IssueTokenAsync(app, client);
-        var edit = new ProfileEdit(before.AddressId, 1, "Change", "Street");
-        edit = invalid switch
-        {
-            "address" => edit with { AddressId = Guid.Empty },
-            "version-zero" => edit with { ExpectedVersion = 0 },
-            "version-overflow" => edit with { ExpectedVersion = long.MaxValue },
-            "name-blank" => edit with { DisplayName = " " },
-            "name-long" => edit with { DisplayName = new string('a', 257) },
-            "address-long" => edit with { AddressLine = new string('a', 513) },
-            _ => throw new ArgumentOutOfRangeException(nameof(invalid)),
-        };
-        using var request = EditRequest(session, edit);
-        using var response = await client.SendAsync(request, Token);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(before, await ReadProfileAsync(app, client));
+        var valid = new ProfileEdit(before.AddressId, 1, "Change", "Street");
         await using var scope = app.Services.CreateAsyncScope();
         scope
             .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
             .Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
         var profiles = scope.ServiceProvider.GetRequiredService<ICustomerProfiles>();
-        Assert.IsAssignableFrom<ArgumentException>(
-            await Record.ExceptionAsync(() =>
+        foreach (
+            var edit in new[]
+            {
+                valid with
+                {
+                    AddressId = Guid.Empty,
+                },
+                valid with
+                {
+                    ExpectedVersion = 0,
+                },
+                valid with
+                {
+                    ExpectedVersion = long.MaxValue,
+                },
+                valid with
+                {
+                    DisplayName = " ",
+                },
+                valid with
+                {
+                    DisplayName = new string('a', 257),
+                },
+                valid with
+                {
+                    AddressLine = new string('a', 513),
+                },
+            }
+        )
+        {
+            using var request = EditRequest(session, edit);
+            using var response = await client.SendAsync(request, Token);
+            Assert.Equal((edit, HttpStatusCode.BadRequest), (edit, response.StatusCode));
+            var failure = await Record.ExceptionAsync(() =>
                 profiles.ChangeAsync(
                     new CustomerProfileChange(
                         before.CustomerId,
@@ -530,7 +540,10 @@ public sealed partial class CompositionTests
                     ),
                     Token
                 )
-            )
-        );
+            );
+            Assert.True(failure is ArgumentException, $"{edit}: {failure}");
+        }
+
+        Assert.Equal(before, await ReadProfileAsync(app, client));
     }
 }
