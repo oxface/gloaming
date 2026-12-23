@@ -31,6 +31,8 @@ public sealed class WorkspaceMethods
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public List<string> Invocations { get; } = [];
     internal bool ThrowAfterCandidateMutation { get; set; }
+    internal Action? DuringStart { get; set; }
+    internal Action? DuringCreated { get; set; }
 
     public WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
         int version = 1,
@@ -48,6 +50,7 @@ public sealed class WorkspaceMethods
     private WorkflowTurn<WorkspaceState> Start(WorkflowContext context, SetupWorkspace input)
     {
         Invocations.Add("start");
+        DuringStart?.Invoke();
         var state = new WorkspaceState(
             input.ExistingResource ?? Guid.NewGuid(),
             input.ExistingResource is null,
@@ -68,6 +71,7 @@ public sealed class WorkspaceMethods
     )
     {
         Invocations.Add("created");
+        DuringCreated?.Invoke();
         Validate(state, reply);
         if (ThrowAfterCandidateMutation)
         {

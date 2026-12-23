@@ -69,6 +69,15 @@ public sealed class DefinitionTests
         Assert.Throws<ArgumentException>(() => WorkflowTurn.WaitForInput(new State("value"), name));
     }
 
+    // The type is a key column, so it follows the rule for stored keys.
+    [Theory]
+    [InlineData("")]
+    [InlineData("setup ")]
+    public void WorkflowType_EmptyOrEndingInASpace_IsRejected(string type) =>
+        Assert.Throws<ArgumentException>(() =>
+            new WorkflowBuilder<Input, State>(type, 1, new(JsonSerializerDefaults.Web))
+        );
+
     [Fact]
     public void WorkflowTurn_WithANullStateOrRequest_IsRejected()
     {

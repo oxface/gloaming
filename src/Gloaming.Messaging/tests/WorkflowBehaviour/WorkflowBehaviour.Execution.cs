@@ -3,6 +3,7 @@ using System.Text.Json;
 using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
@@ -290,5 +291,22 @@ public abstract partial class WorkflowBehaviour
             );
 
         await AssertStored(connection, methods, first.Key, first, 1);
+    }
+
+    // A second definition would otherwise be dropped, or replace the first, without a sign.
+    [Fact]
+    public void Registration_RepeatedForOneStartInputAndState_IsRejected()
+    {
+        var services = new ServiceCollection();
+        AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+            services,
+            new WorkspaceMethods().Define()
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(
+                services,
+                new WorkspaceMethods().Define(type: "other")
+            )
+        );
     }
 }

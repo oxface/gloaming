@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Npgsql;
 
@@ -13,26 +14,7 @@ public sealed partial class PostgresWorkflowBehaviour
         var methods = new WorkspaceMethods();
         var own = await Start(connection, methods, new(Guid.NewGuid(), "alpha"));
         var foreign = await Start(connection, methods, new(Guid.NewGuid(), "beta"));
-        string role = "workflow_" + Guid.NewGuid().ToString("N");
-        await SqlAsync(
-            connection,
-            $"""
-            CREATE ROLE "{role}" LOGIN PASSWORD 'workflow-proof' NOSUPERUSER NOBYPASSRLS;
-            GRANT USAGE ON SCHEMA operations TO "{role}";
-            GRANT SELECT, UPDATE ON operations.processes TO "{role}";
-            GRANT INSERT ON operations.outgoing TO "{role}";
-            ALTER TABLE operations.processes ENABLE ROW LEVEL SECURITY;
-            ALTER TABLE operations.outgoing ENABLE ROW LEVEL SECURITY;
-            CREATE POLICY tenant ON operations.processes USING (tenant_key = 'alpha');
-            CREATE POLICY tenant ON operations.outgoing USING (tenant_key = 'alpha');
-            """
-        );
-
-        string restricted = new NpgsqlConnectionStringBuilder(connection)
-        {
-            Username = role,
-            Password = "workflow-proof",
-        }.ConnectionString;
+        string restricted = await RestrictAsync(connection, "SELECT, UPDATE", "'alpha'");
 
         var continued = await Continue(restricted, methods, own, true);
         Assert.Equal("activated", continued.ContinuationName);
@@ -53,6 +35,114 @@ public sealed partial class PostgresWorkflowBehaviour
         // Two starts and the continued turn's request.
         await AssertStored(connection, methods, own.Key, continued, outgoing: 3);
         await AssertStored(connection, methods, foreign.Key, foreign, outgoing: 3);
+    }
+
+    // The tenant comes from a setting of the caller's transaction, as UseRls makes it.
+    [Fact]
+    public async Task Workflow_UnderTenantRowSecurity_IsStartedAndReadOnlyWithItsTenantSet()
+    {
+        string connection = await Database();
+        var methods = new WorkspaceMethods();
+        string restricted = await RestrictAsync(
+            connection,
+            "SELECT, INSERT, UPDATE",
+            "current_setting('consumer.tenant_key', true)"
+        );
+        var workflow = Runner(methods);
+        var id = Guid.NewGuid();
+
+        var started = await InTenantAsync("alpha", transaction =>
+            workflow.StartAsync(transaction, new(id, "alpha"), new("workspace"), Token)
+        );
+        var continued = await InTenantAsync("alpha", transaction =>
+            workflow.HandleReplyAsync(transaction, started.Key, Reply(started, true), Token)
+        );
+        Assert.Equal(2, continued.Version);
+        Assert.Equal(
+            continued,
+            await InTenantAsync("alpha", transaction =>
+                workflow.ReadAsync(transaction, started.Key, Token)
+            )
+        );
+        Assert.Equal(
+            continued,
+            await InTenantAsync("alpha", transaction =>
+                workflow.StartAsync(transaction, started.Key, new("workspace"), Token)
+            )
+        );
+
+        // Without a tenant setting the row is hidden, and a new one is refused.
+        Assert.Null(
+            await InTenantAsync(null, transaction =>
+                workflow.ReadAsync(transaction, started.Key, Token)
+            )
+        );
+        var denied = await Assert.ThrowsAsync<PostgresException>(() =>
+            InTenantAsync(null, transaction =>
+                workflow.StartAsync(
+                    transaction,
+                    new(Guid.NewGuid(), "alpha"),
+                    new("workspace"),
+                    Token
+                )
+            )
+        );
+        Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
+        Assert.Contains("\"processes\"", denied.MessageText, StringComparison.Ordinal);
+
+        await AssertStored(connection, methods, started.Key, continued, outgoing: 2);
+
+        async Task<T> InTenantAsync<T>(string? tenant, Func<DbTransaction, Task<T>> operation)
+        {
+            await using var session = new NpgsqlConnection(restricted);
+            await session.OpenAsync(Token);
+            await using var transaction = await session.BeginTransactionAsync(Token);
+            if (tenant is not null)
+            {
+                await using var setting = new NpgsqlCommand(
+                    "SELECT set_config('consumer.tenant_key', $1, true)",
+                    session,
+                    transaction
+                )
+                {
+                    Parameters = { new() { Value = tenant } },
+                };
+                await setting.ExecuteNonQueryAsync(Token);
+            }
+
+            T result = await operation(transaction);
+            await transaction.CommitAsync(Token);
+            return result;
+        }
+    }
+
+    // A login of its own with these grants on the workflow table, an insert-only outbox, and one
+    // tenant policy on both.
+    private static async Task<string> RestrictAsync(
+        string connection,
+        string workflowGrants,
+        string tenant
+    )
+    {
+        string role = "workflow_" + Guid.NewGuid().ToString("N");
+        await SqlAsync(
+            connection,
+            $"""
+            CREATE ROLE "{role}" LOGIN PASSWORD 'workflow-proof' NOSUPERUSER NOBYPASSRLS;
+            GRANT USAGE ON SCHEMA operations TO "{role}";
+            GRANT {workflowGrants} ON operations.processes TO "{role}";
+            GRANT INSERT ON operations.outgoing TO "{role}";
+            ALTER TABLE operations.processes ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE operations.outgoing ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY tenant ON operations.processes USING (tenant_key = {tenant});
+            CREATE POLICY tenant ON operations.outgoing USING (tenant_key = {tenant});
+            """
+        );
+        return new NpgsqlConnectionStringBuilder(connection)
+        {
+            Username = role,
+            Password = "workflow-proof",
+        }.ConnectionString;
     }
 
     private static async Task SqlAsync(string connection, string sql)
