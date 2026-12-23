@@ -158,12 +158,20 @@ parameter declarations.
 - **Lock order of the inbox.** An operation that finds a delivery by its identity locks the
   delivery's primary key entry first and its row in the clustered index second. A processing step
   starts at the row, so it never asks for the primary key entry. Once the handler has started, the
-  step writes its result through the row it holds; the only locks it adds are on that row's own
-  entries in `ix_pending`, `ix_processed` and `ix_dead_letters`. A session that holds the primary key
-  entry can therefore wait for the step, but the two cannot deadlock over it. The suite proves it with a stale
-  `RetryAsync` and with a session that keeps the entry locked for the whole step, each with
-  `READ_COMMITTED_SNAPSHOT` on and off. Locks that your handler or your own queries take are
-  outside this rule.
+  step writes its result through the row it holds, and takes only these locks in the inbox:
+  - It turns its update lock on the row into an exclusive one, which waits for any session that
+    holds a shared lock on the row.
+  - It locks the row's entry in `ix_pending`.
+  - It adds the row's entry to `ix_processed` or `ix_dead_letters`. Before that it checks the gap the
+    entry goes into, which waits for any session that holds a range lock there.
+  - It takes the matching intent locks on the pages of that row and those entries.
+
+  A session that holds the primary key entry can therefore wait for the step, but the two cannot
+  deadlock over it. The suite proves it with a stale `RetryAsync` and with a session that keeps the
+  entry locked for the whole step, each with `READ_COMMITTED_SNAPSHOT` on and off. A session that
+  holds a shared lock on the row or a range lock on the gap, and then waits for the step, does
+  deadlock with it; the last row of the 1205 table below is such a case. Locks that your handler or
+  your own queries take are outside this rule.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
   key-range lock makes a concurrent intake of the same identity wait for the first transaction:
   it then compares with the committed row as any duplicate intake does, or inserts after a
@@ -179,15 +187,19 @@ parameter declarations.
   lock.
 - **Expect error 1205 beside retention and `RetryAsync`, and retry.** Retention deletes a row before
   its primary key entry, and `RetryAsync` changes a row before its entry in `ix_dead_letters`. An
-  operation that locks the same two in the other order can deadlock with them. SQL Server then ends
-  one of the two and rolls its transaction back, so nothing is half done; run it again with your own
-  policy. Tests outside the suite produced each case:
+  operation that locks the same two in the other order can deadlock with them. `RetryAsync` can also
+  deadlock with an open processing step when its transaction already read the dead letters under
+  `SERIALIZABLE`: the read's locks stay until the transaction ends, so the step waits for them while
+  the retry waits for the step. To avoid that one, read and retry in separate transactions. In every
+  case SQL Server ends one of the two and rolls its transaction back, so nothing is half done; run it
+  again with your own policy. Tests outside the suite produced each case:
 
-  | One side | The other side, on the same row | `READ_COMMITTED_SNAPSHOT` |
+  | One side | The other side, for the same delivery or message | `READ_COMMITTED_SNAPSHOT` |
   | --- | --- | --- |
   | Inbox retention | `RetryAsync` with a stale receipt or revision | On or off |
   | Inbox retention | Intake of a duplicate, or inbox `GetAsync` | Off |
   | `RetryAsync`, inbox or outbox | `ListAsync` of the same role | Off |
+  | Inbox processing step | `GetAsync` or `ListAsync`, then `RetryAsync`, in one `SERIALIZABLE` transaction | On or off |
 
 ## Differences from PostgreSQL
 
