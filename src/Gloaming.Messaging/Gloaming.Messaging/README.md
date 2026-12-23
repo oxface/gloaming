@@ -111,9 +111,9 @@ already registered), an optional `IOutboxFailurePolicy<TStore>` and a logger; it
 global `IMessagePublisher`. The processor registration resolves one optional
 `IInboxFailurePolicy<TStore>` for every subscription of the store and a logger; the processor
 calls the policy after a handler or completion failure and successful rollback to the
-savepoint. A second dispatcher, processor, due-intent or contribution-set registration for the
-same store, or workflow registration for the same start input and state, throws
-`InvalidOperationException`. Invalid table names and options throw at
+savepoint. Each registration method is called once per store, and a workflow's once per start
+input and state: a second call throws `InvalidOperationException` that names those types and adds
+nothing, whether or not its arguments differ. Invalid table names and options throw at
 registration.
 
 This package provides the registration methods for the consumer's handlers and failure
@@ -201,6 +201,8 @@ package keeps its own SQL, locking and fences, and the rules never call back int
   retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
   `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`. The bases
   apply the first two when they are constructed, and each registration applies them too.
+- `MessagingStorageRules.AdmitRegistration<TService>` refuses a service that the collection already
+  holds, with `InvalidOperationException`. Every registration method applies it.
 
 ### Failure codes
 

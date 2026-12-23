@@ -1,12 +1,14 @@
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using Gloaming.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging;
 
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
-/// subscription and producer keys, dispatcher and processor options and retention batch sizes.
+/// subscription and producer keys, dispatcher and processor options, retention batch sizes and
+/// one registration per service.
 /// </summary>
 /// <remarks>
 /// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> apply the option
@@ -121,6 +123,40 @@ public static class MessagingStorageRules
             throw new ArgumentOutOfRangeException(
                 nameof(options),
                 "Use a nonnegative inbox retry delay."
+            );
+    }
+
+    /// <summary>Checks that a service is not registered yet, before a registration method adds
+    /// it.</summary>
+    /// <remarks>
+    /// A second call is refused whether or not its arguments differ. Dropping it would hide a mistake
+    /// such as a wrong table name, and replacing the first would do the same.
+    /// </remarks>
+    /// <typeparam name="TService">The service type to add, closed over the store key, which the
+    /// refusal names.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <exception cref="InvalidOperationException"><typeparamref name="TService"/> is already
+    /// registered.</exception>
+    public static void AdmitRegistration<TService>(IServiceCollection services) =>
+        AdmitRegistration<TService>(services, null);
+
+    // An inbox handler is one service per subscription key.
+    internal static void AdmitRegistration<TService>(
+        IServiceCollection services,
+        string? serviceKey
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        if (
+            services.Any(item =>
+                item.ServiceType == typeof(TService) && Equals(item.ServiceKey, serviceKey)
+            )
+        )
+            throw new InvalidOperationException(
+                serviceKey is null
+                    ? $"{typeof(TService)} is already registered; register it once."
+                    : $"{typeof(TService)} is already registered for '{serviceKey}'; register it once."
             );
     }
 

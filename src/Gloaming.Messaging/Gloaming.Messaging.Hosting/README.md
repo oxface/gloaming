@@ -55,6 +55,10 @@ scoped one the host fails to start under scope validation, as in Development, an
 one instance for its whole life. A test clock registered there also stops the workers from polling
 until the test advances it.
 
+A second `AddOutboxWorker` or `AddInboxWorker` call for the same store adds a second worker, which
+polls beside the first with its own options; two workers for one subscription process deliveries at
+the same time.
+
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
 and `BackgroundServiceExceptionBehavior`. After startup these workers log and retry every failed
 attempt, so a failure never stops the host: alert on their log entries (see the

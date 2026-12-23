@@ -24,8 +24,7 @@ public static class PostgresRecurrenceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = RecurrenceStorage.Quote(table);
-        if (services.Any(item => item.ServiceType == typeof(PostgresRecurringIntents<TStore>)))
-            throw new InvalidOperationException("Recurrence is already registered for this store.");
+        MessagingStorageRules.AdmitRegistration<PostgresRecurringIntents<TStore>>(services);
 
         return services.AddScoped(provider => new PostgresRecurringIntents<TStore>(
             table,

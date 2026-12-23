@@ -1,0 +1,93 @@
+using Gloaming.Messaging.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Messaging.Tests;
+
+// The registration methods that need no database package.
+public sealed class RegistrationTests
+{
+    private const string Subscription = "billing";
+
+    [Fact]
+    public void HandlerOrPolicy_RegisteredTwiceForOneStore_IsRefusedNamingTheStore()
+    {
+        (Action<IServiceCollection> First, Action<IServiceCollection> Second)[] registrations =
+        [
+            (
+                services => services.AddInboxHandler<Billing, Handler>(Subscription),
+                services => services.AddInboxHandler<Billing, OtherHandler>(Subscription)
+            ),
+            (
+                services => services.AddInboxFailurePolicy<Billing, InboxPolicy>(),
+                services => services.AddInboxFailurePolicy<Billing, OtherInboxPolicy>()
+            ),
+            (
+                services => services.AddOutboxFailurePolicy<Billing, OutboxPolicy>(),
+                services => services.AddOutboxFailurePolicy<Billing, OtherOutboxPolicy>()
+            ),
+        ];
+        foreach (var (first, second) in registrations)
+        {
+            var services = new ServiceCollection();
+            first(services);
+            var registered = Assert.Single(services);
+
+            foreach (var repeated in new[] { second, first })
+            {
+                var refusal = Assert.Throws<InvalidOperationException>(() => repeated(services));
+                Assert.Contains(typeof(Billing).FullName!, refusal.Message);
+                Assert.Same(registered, Assert.Single(services));
+            }
+        }
+    }
+
+    [Fact]
+    public void Handler_ForAnotherSubscriptionOfTheStore_IsRegisteredBesideTheFirst()
+    {
+        var services = new ServiceCollection();
+
+        services.AddInboxHandler<Billing, Handler>(Subscription);
+        services.AddInboxHandler<Billing, OtherHandler>("shipping");
+
+        Assert.Equal([Subscription, "shipping"], services.Select(item => item.ServiceKey));
+    }
+
+    // A worker is a polling loop, not a service bound to the store: no call is lost.
+    [Fact]
+    public void Worker_RegisteredTwiceForOneStore_IsAddedBesideTheFirst()
+    {
+        var polling = new WorkerPollingOptions(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        var services = new ServiceCollection();
+
+        services.AddOutboxWorker<Billing>(polling).AddOutboxWorker<Billing>(polling);
+        services
+            .AddInboxWorker<Billing>(Subscription, polling)
+            .AddInboxWorker<Billing>(Subscription, polling);
+
+        Assert.Equal(4, services.Count);
+    }
+
+    private sealed class Billing;
+
+    private class Handler : IInboxHandler<Billing>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class OtherHandler : Handler;
+
+    private class InboxPolicy : IInboxFailurePolicy<Billing>
+    {
+        public FailureDecision Decide(InboxFailure failure) => throw new NotSupportedException();
+    }
+
+    private sealed class OtherInboxPolicy : InboxPolicy;
+
+    private class OutboxPolicy : IOutboxFailurePolicy<Billing>
+    {
+        public FailureDecision Decide(OutboxFailure failure) => throw new NotSupportedException();
+    }
+
+    private sealed class OtherOutboxPolicy : OutboxPolicy;
+}

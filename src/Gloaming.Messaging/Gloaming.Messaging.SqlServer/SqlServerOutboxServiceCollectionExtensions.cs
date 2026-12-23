@@ -18,6 +18,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
     /// positive.</exception>
+    /// <exception cref="InvalidOperationException">An outbox is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
@@ -28,7 +30,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         _ = SqlServerSql.Quote(table);
-        services.TryAddScoped<IOutbox<TStore>>(_ => new SqlServerOutbox<TStore>(
+        MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
+        services.AddScoped<IOutbox<TStore>>(_ => new SqlServerOutbox<TStore>(
             table,
             maximumPayloadBytes
         ));
@@ -41,6 +44,8 @@ public static class SqlServerOutboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="InvalidOperationException">A dead-letter reader is already registered for
+    /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerOutboxDeadLetters<TStore>(
         this IServiceCollection services,
         StorageTable table
@@ -49,9 +54,10 @@ public static class SqlServerOutboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         _ = SqlServerSql.Quote(table);
-        services.TryAddScoped<IOutboxDeadLetters<TStore>>(
-            _ => new SqlServerOutboxDeadLetters<TStore>(table)
-        );
+        MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
+        services.AddScoped<IOutboxDeadLetters<TStore>>(_ => new SqlServerOutboxDeadLetters<TStore>(
+            table
+        ));
         return services;
     }
 
@@ -85,14 +91,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitDispatchOptions(options);
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(IOutboxDispatcher<TStore>) && !item.IsKeyedService
-            )
-        )
-            throw new InvalidOperationException(
-                "An outbox dispatcher is already registered for this store."
-            );
+        MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
 
         services.TryAddScoped<TPublisher>();
         services.AddScoped<IOutboxDispatcher<TStore>>(

@@ -1,0 +1,48 @@
+using Gloaming.Messaging.StorageBehaviour;
+
+namespace Gloaming.Messaging.Sqlite.Tests;
+
+// The rule for a repeated registration on each registration method of the package.
+public sealed class RegistrationTests
+{
+    [Fact]
+    public void Inbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
+        RepeatedRegistration.IsRefusedNaming<Billing>(
+            (services, table) => services.AddSqliteInbox<Billing>(table),
+            (services, table) => services.AddSqliteInboxDeadLetters<Billing>(table),
+            (services, table) =>
+                services.AddSqliteInboxProcessor<Billing>(table, new(TimeSpan.Zero))
+        );
+
+    [Fact]
+    public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>
+        RepeatedRegistration.IsRefusedNaming<Billing>(
+            (services, table) => services.AddSqliteOutbox<Billing>(table),
+            (services, table) => services.AddSqliteOutboxDeadLetters<Billing>(table),
+            (services, table) =>
+                services.AddSqliteOutboxDispatcher<Billing, IMessagePublisher>(
+                    table,
+                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                )
+        );
+
+    // A workflow is registered for its start input and state; the store only names its outbox.
+    [Fact]
+    public void Workflow_RegisteredTwiceForOneStartAndState_IsRefusedNamingThem()
+    {
+        var definition = new WorkflowBuilder<Order, OrderState>("order", 1, new())
+            .StartWith((_, _) => throw new NotSupportedException())
+            .Build();
+
+        RepeatedRegistration.IsRefusedNaming<Order>(
+            (services, table) =>
+                services.AddSqliteWorkflow<Billing, Order, OrderState>(table, definition)
+        );
+    }
+
+    private sealed class Billing;
+
+    private sealed record Order;
+
+    private sealed record OrderState;
+}

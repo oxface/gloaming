@@ -33,7 +33,7 @@ public static class PostgresDueIntentServiceCollectionExtensions
 
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new PostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes);
-        RefuseDuplicate<IDueIntents<TStore>>(services, "Due intents are");
+        MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
         return services.AddScoped<IDueIntents<TStore>>(_ => new PostgresDueIntents<TStore>(
             table,
             outbox,
@@ -69,7 +69,7 @@ public static class PostgresDueIntentServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumExpected);
 
         _ = PostgresSql.QuotePair(sets, contributions);
-        RefuseDuplicate<IContributionSets<TStore>>(services, "Contribution sets are");
+        MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
         return services.AddScoped<IContributionSets<TStore>>(
             provider => new PostgresContributionSets<TStore>(
                 sets,
@@ -80,11 +80,5 @@ public static class PostgresDueIntentServiceCollectionExtensions
                 maximumExpected
             )
         );
-    }
-
-    private static void RefuseDuplicate<TService>(IServiceCollection services, string subject)
-    {
-        if (services.Any(item => item.ServiceType == typeof(TService) && !item.IsKeyedService))
-            throw new InvalidOperationException($"{subject} already registered for this store.");
     }
 }
