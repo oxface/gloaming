@@ -92,9 +92,10 @@ Provider tests require a reachable Docker Engine; the SQLite suites need none. T
 behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
 Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through an
 EF context. The [scheduling suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for
-due intents, contribution sets and recurrence's use of them, on plain Npgsql. The storage, inbox,
-outbox, due-intent and recurrence suites each share one PostgreSQL container, with separate
-databases and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's
+due intents and contribution sets, and the
+[recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on plain Npgsql.
+The storage, inbox, outbox, due-intent and recurrence suites each share one PostgreSQL container,
+with separate databases and bounded parallelism. Broker tests also require RabbitMQ, and the Delivery suite's
 Kafka proofs start a Kafka broker; that suite shares one container of each kind. Architecture tests
 remain repository-owned.
 

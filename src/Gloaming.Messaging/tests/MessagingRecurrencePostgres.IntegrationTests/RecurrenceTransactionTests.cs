@@ -7,69 +7,11 @@ using Npgsql;
 
 namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
 
-// Progress and occurrences last or vanish together with the caller's transaction, and competing
-// operations decide on what the earlier one committed.
+// An EF caller's failed save and lost commit response, and competing operations, which decide on what
+// the earlier one committed. The recurrence behaviour suite proves rollback and savepoints.
 public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
     : RecurrenceProof(postgres)
 {
-    [Fact]
-    public async Task Planning_BeforeACallerRollback_RollsBackWithTheCallerTransaction()
-    {
-        var definition = Interval(MissedOccurrences.CatchUp(2));
-        string connection = await SetupAsync(definition);
-        string progress;
-        await using (var read = RecurrenceDatabase.Open(connection))
-            progress = (await read.Set<RecurringIntentRow>().SingleAsync(Token)).Progress;
-
-        await using (var database = RecurrenceDatabase.Open(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await RecurrenceDatabase.Recurrence.PlanAsync(
-                database.Transaction,
-                Key,
-                definition.Calendar,
-                definition.Missed,
-                Anchor.AddMinutes(10),
-                100,
-                Maintenance,
-                Token
-            );
-
-            await transaction.RollbackAsync(Token);
-        }
-
-        await ExpectedAsync(connection);
-        await using (var read = RecurrenceDatabase.Open(connection))
-            Assert.Equal(
-                progress,
-                (await read.Set<RecurringIntentRow>().SingleAsync(Token)).Progress
-            );
-
-        await PlanAsync(connection, definition, Anchor.AddMinutes(10));
-        await ExpectedAsync(connection, Anchor.AddMinutes(5), Anchor.AddMinutes(10));
-    }
-
-    [Fact]
-    public async Task Stop_UndoneByASavepointRollback_LeavesTheGenerationAndItsOccurrenceActive()
-    {
-        var definition = Interval(MissedOccurrences.Skip);
-        string connection = await SetupAsync(definition);
-        await PlanAsync(connection, definition, Anchor);
-        await using (var database = RecurrenceDatabase.Open(connection))
-        {
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await transaction.CreateSavepointAsync("before", Token);
-            Assert.Equal(
-                new(1, false),
-                await RecurrenceDatabase.Recurrence.StopAsync(database.Transaction, Key, 10, Token)
-            );
-            await transaction.RollbackToSavepointAsync("before", Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        Assert.Equal(new(1, false), await StopAsync(connection, 10));
-    }
-
     [Fact]
     public async Task Planning_BeforeAFailedBusinessSave_RollsBackAndLaterStagesTheSameMessageId()
     {
