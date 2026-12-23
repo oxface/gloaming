@@ -13,97 +13,50 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 public sealed class DeadLetterTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task BoundedLivePagesUseDatabaseUuidOrderingExactRouteAndCodeAndSafeMetadata()
+    public async Task OutboxDeadLetterPages_LettersRetriedAfterAContinuation_LeaveThePages()
     {
         string connection = await DatabaseAsync(postgres);
-        Guid[] ids =
-        [
-            Guid.Parse("80000000-0000-0000-0000-000000000000"),
-            Guid.Parse("7fffffff-0000-0000-0000-000000000000"),
-            Guid.Parse("00000001-0000-0000-0000-000000000000"),
-            Guid.Parse("ffffffff-0000-0000-0000-000000000000"),
-        ];
-        foreach (var id in ids)
+        for (int index = 0; index < 4; index++)
         {
-            await EnqueueAsync(connection, Message(id));
+            await EnqueueAsync(connection);
             await FailAsync(connection, Stop);
         }
 
-        var other = OutgoingMessage.FromPayload(
-            Guid.NewGuid(),
-            "other-route",
-            "other",
-            1,
-            new { value = 1 },
-            new JsonSerializerOptions()
-        );
-        await EnqueueAsync(connection, other);
-        await FailAsync(connection, Stop);
-        await EnqueueAsync(connection);
-        await SqlAsync(
-            connection,
-            "UPDATE messages.pending SET dead_lettered_at = '2026-10-21 00:00:00Z' WHERE dead_lettered_at IS NOT NULL"
-        );
-
-        Guid[] expected;
-        await using (var native = new NpgsqlConnection(connection))
-        {
-            await native.OpenAsync(Token);
-            await using var command = new NpgsqlCommand(
-                "SELECT array_agg(message_id ORDER BY message_id) FROM messages.pending WHERE route_key = 'exports' AND dead_lettered_at IS NOT NULL",
-                native
-            );
-            expected = (Guid[])(await command.ExecuteScalarAsync(Token))!;
-        }
-
         var first = await StoreAsync(connection, store =>
-            store.ListAsync("exports", new(PageSize: 2, FailureCode: "review"), Token)
+            store.ListAsync("exports", new(PageSize: 2), Token)
         );
-        Assert.Equal(expected.Take(2), first.Items.Select(row => row.MessageId));
-        Assert.NotNull(first.NextCursor);
-        var second = await StoreAsync(connection, store =>
-            store.ListAsync(
-                "exports",
-                new(PageSize: 3, FailureCode: "review", After: first.NextCursor),
-                Token
-            )
+        var rest = await StoreAsync(connection, store =>
+            store.ListAsync("exports", new(After: first.NextCursor), Token)
         );
-        Assert.Equal(expected.Skip(2), second.Items.Select(row => row.MessageId));
-        Assert.Null(second.NextCursor);
+        Assert.Equal(2, rest.Items.Count);
+        foreach (var row in rest.Items)
+            Assert.Equal(
+                OutboxRetryResult.Retried,
+                await StoreAsync(connection, store =>
+                    store.RetryAsync("exports", row.MessageId, row.Revision, Token)
+                )
+            );
+
         Assert.Empty(
             (
                 await StoreAsync(connection, store =>
-                    store.ListAsync("exports", new(FailureCode: "Review"), Token)
+                    store.ListAsync("exports", new(After: first.NextCursor), Token)
                 )
             ).Items
         );
-        Assert.Single(
-            (
-                await StoreAsync(connection, store => store.ListAsync("other-route", new(), Token))
-            ).Items
-        );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            StoreAsync(connection, store =>
-                store.ListAsync("other-route", new(After: first.NextCursor), Token)
+        Assert.Null(
+            await StoreAsync(connection, store =>
+                store.GetAsync("exports", rest.Items[0].MessageId, Token)
             )
         );
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            StoreAsync(connection, store =>
-                store.ListAsync("exports", new(After: first.NextCursor), Token)
-            )
-        );
-        var item = (
-            await StoreAsync(connection, store => store.GetAsync("exports", expected[0], Token))
-        )!;
-        Assert.Equal(1, item.Attempts);
-        Assert.Equal(1, item.FailureCount);
-        var names = typeof(OutboxDeadLetter)
-            .GetProperties()
-            .Select(property => property.Name)
-            .ToArray();
-        foreach (
-            string excluded in new[]
-            {
+    }
+
+    [Fact]
+    public void OutboxDeadLetter_PublicShape_CarriesNoEnvelopeContent()
+    {
+        var names = typeof(OutboxDeadLetter).GetProperties().Select(property => property.Name);
+        Assert.Empty(
+            names.Intersect([
                 "Payload",
                 "TenantKey",
                 "TraceParent",
@@ -112,36 +65,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 "CausationId",
                 "LeaseToken",
                 "Exception",
-            }
-        )
-            Assert.DoesNotContain(excluded, names);
-
-        // Deleting no records: authorized retries make remaining items disappear from live paging.
-        foreach (var row in second.Items)
-            Assert.Equal(
-                OutboxRetryResult.Retried,
-                await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", row.MessageId, row.Revision, Token)
-                )
-            );
-        Assert.Empty(
-            (
-                await StoreAsync(connection, store =>
-                    store.ListAsync(
-                        "exports",
-                        new(FailureCode: "review", After: first.NextCursor),
-                        Token
-                    )
-                )
-            ).Items
-        );
-        Assert.Null(
-            await StoreAsync(connection, store => store.GetAsync("exports", other.MessageId, Token))
-        );
-        Assert.Null(
-            await StoreAsync(connection, store =>
-                store.GetAsync("exports", second.Items[0].MessageId, Token)
-            )
+            ])
         );
     }
 

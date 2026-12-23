@@ -31,7 +31,7 @@ public abstract partial class StorageBehaviour<TStore>
         await using var harness = await HarnessAsync();
         var (key, code) = RefusedText[refused];
         var processor = harness.Processor();
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler<TStore>();
         DateTimeOffset cutoff = await harness.DatabaseNowAsync();
 
         await using (var transaction = await harness.BeginAsync())
@@ -168,7 +168,7 @@ public abstract partial class StorageBehaviour<TStore>
         );
         Assert.Equal(route, Assert.Single(publisher.Messages).RouteKey);
 
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler<TStore>();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -181,7 +181,7 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         Assert.Equal(producer, Assert.Single(handler.Handled).ProducerKey);
-        DateTimeOffset cutoff = await CutoffAfterCompletedWorkAsync(harness);
+        DateTimeOffset cutoff = await harness.CutoffAfterCompletedWorkAsync();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Empty(
@@ -280,6 +280,223 @@ public abstract partial class StorageBehaviour<TStore>
             new(id, Producer, "orders.placed", 1, Json(payload));
     }
 
+    // Every envelope field takes part, a missing optional one as its own value. Trace context does
+    // not: it describes one attempt, and the first delivery's is retained.
+    [Fact]
+    public async Task Redelivery_ChangedEnvelopeField_ConflictsExceptForTraceContext()
+    {
+        const string trace = "00-12345678901234567890123456789012-1234567890123456-01";
+        await using var harness = await HarnessAsync();
+        var original = Envelope(traceParent: trace, traceState: "proof=first");
+        var bare = Envelope(tenant: null, correlation: null, causation: null);
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveCommittedAsync(harness, original));
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveCommittedAsync(harness, bare));
+
+        foreach (
+            var changed in new[]
+            {
+                Envelope(original.MessageId, name: "orders.replaced"),
+                Envelope(original.MessageId, schema: 2),
+                Envelope(original.MessageId, tenant: "tenant-beta"),
+                Envelope(original.MessageId, tenant: null),
+                Envelope(original.MessageId, correlation: "another"),
+                Envelope(original.MessageId, correlation: null),
+                Envelope(original.MessageId, causation: "another"),
+                Envelope(original.MessageId, causation: null),
+                Envelope(bare.MessageId, correlation: null, causation: null),
+                Envelope(bare.MessageId, tenant: null, causation: null),
+                Envelope(bare.MessageId, tenant: null, correlation: null),
+            }
+        )
+        {
+            var conflict = await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+                ReceiveCommittedAsync(harness, changed)
+            );
+            Assert.Equal(changed.MessageId, conflict.MessageId);
+        }
+
+        foreach (
+            var repeated in new[]
+            {
+                Envelope(original.MessageId, traceParent: null),
+                Envelope(original.MessageId, traceParent: trace.Replace('1', '2')),
+                Envelope(bare.MessageId, tenant: null, correlation: null, causation: null),
+            }
+        )
+            Assert.Equal(
+                InboxReceiveResult.AlreadyReceived,
+                await ReceiveCommittedAsync(harness, repeated)
+            );
+
+        var handler = new RecordingHandler<TStore>();
+        for (int index = 0; index < 2; index++)
+            Assert.Equal(
+                InboxProcessingResult.Processed,
+                await StepAsync(harness, harness.Processor(), handler)
+            );
+        var retained = Assert.Single(handler.Handled, message =>
+            message.MessageId == original.MessageId
+        );
+        Assert.Equal(
+            ("orders.placed", 1, "tenant-alpha", "conversation", "cause", trace, "proof=first"),
+            (
+                retained.MessageName,
+                retained.SchemaVersion,
+                retained.TenantKey,
+                retained.CorrelationId,
+                retained.CausationId,
+                retained.TraceParent,
+                retained.TraceState
+            )
+        );
+
+        static IncomingMessage Envelope(
+            Guid? id = null,
+            string name = "orders.placed",
+            int schema = 1,
+            string? tenant = "tenant-alpha",
+            string? correlation = "conversation",
+            string? causation = "cause",
+            string? traceParent = null,
+            string? traceState = null
+        ) =>
+            new(
+                id ?? Guid.NewGuid(),
+                Producer,
+                name,
+                schema,
+                Amount(),
+                tenant,
+                correlation,
+                causation,
+                traceParent,
+                traceState
+            );
+    }
+
+    // A message ID is unique within one subscription and one producer, whose keys compare exactly.
+    [Fact]
+    public async Task Intake_SameMessageIdInAnotherLane_QueuesAnotherDelivery()
+    {
+        await using var harness = await HarnessAsync();
+        var message = Incoming();
+        await ReceiveCommittedAsync(harness, message);
+        foreach (
+            var (subscription, producer) in new[]
+            {
+                (Subscription, "returns"),
+                (Subscription, Producer.ToUpperInvariant()),
+                ("billing.audit", Producer),
+                (Subscription.ToUpperInvariant(), Producer),
+            }
+        )
+            Assert.Equal(
+                InboxReceiveResult.Queued,
+                await ReceiveCommittedAsync(
+                    harness,
+                    new(message.MessageId, producer, "orders.placed", 1, Json("8")),
+                    subscription
+                )
+            );
+
+        Assert.Equal(5L, await CountAsync(harness, harness.InboxTable));
+        var handler = new RecordingHandler<TStore>();
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await StepAsync(harness, harness.Processor(), handler, subscription: "billing.audit")
+        );
+        Assert.Equal(
+            InboxProcessingResult.NoWork,
+            await StepAsync(harness, harness.Processor(), handler, subscription: "billing.audit")
+        );
+        Assert.Equal(Producer, Assert.Single(handler.Handled).ProducerKey);
+    }
+
+    // Deduplication lasts while the receipt remains, whatever became of the delivery.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Redelivery_OfFinishedReceipt_StillDeduplicatesAndConflicts(bool deadLettered)
+    {
+        await using var harness = await HarnessAsync();
+        var original = Incoming();
+        await ReceiveCommittedAsync(harness, original);
+        var handler = new InvoiceHandler<TStore>(harness) { Failing = deadLettered };
+        var processor = harness.Processor(new InboxPolicy<TStore>("billing.refused"));
+        Assert.Equal(
+            deadLettered ? InboxProcessingResult.FailureRecorded : InboxProcessingResult.Processed,
+            await StepAsync(harness, processor, handler)
+        );
+
+        Assert.Equal(
+            InboxReceiveResult.AlreadyReceived,
+            await ReceiveCommittedAsync(harness, original)
+        );
+        await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
+            ReceiveCommittedAsync(
+                harness,
+                new(original.MessageId, Producer, "orders.placed", 1, Json("8"), "tenant-alpha")
+            )
+        );
+
+        // Neither redelivery revives it.
+        Assert.Equal(InboxProcessingResult.NoWork, await StepAsync(harness, processor, handler));
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                deadLettered ? "dead_lettered_at IS NOT NULL" : "processed_at IS NOT NULL"
+            )
+        );
+    }
+
+    // The caller's transaction is explicit: beside an ambient one, no operation runs.
+    [Fact]
+    public async Task StorageOperations_BesideAnAmbientTransaction_AreRefused()
+    {
+        await using var harness = await HarnessAsync();
+        var connection = await harness.DispatchConnectionAsync();
+        var cutoff = (await harness.DatabaseNowAsync()).AddMinutes(-1);
+        await using var owned = await harness.BeginAsync();
+        var tx = owned.Transaction;
+        var id = Guid.NewGuid();
+        var outbox = harness.OutboxDeadLetters;
+        var inbox = harness.InboxDeadLetters;
+        var handler = new RecordingHandler<TStore>();
+        using (
+            var ambient = new System.Transactions.TransactionScope(
+                System.Transactions.TransactionScopeAsyncFlowOption.Enabled
+            )
+        )
+            foreach (
+                var operation in new Func<Task>[]
+                {
+                    () => harness.Outbox.EnqueueAsync(tx, Message(), Token),
+                    () =>
+                        harness
+                            .Dispatcher(new RecordingPublisher())
+                            .DispatchNextAsync(connection, Token),
+                    () => harness.BacklogAsync(tx, Route),
+                    () => harness.DeleteCompletedAsync(tx, Route, cutoff),
+                    () => outbox.ListAsync(tx, Route, new(), Token),
+                    () => outbox.GetAsync(tx, Route, id, Token),
+                    () => outbox.RetryAsync(tx, Route, id, 1, Token),
+                    () => harness.Inbox.ReceiveAsync(tx, Subscription, Incoming(), Token),
+                    () => harness.Processor().ProcessNextAsync(tx, Subscription, handler, Token),
+                    () => harness.DeleteProcessedAsync(tx, Subscription, Producer, cutoff),
+                    () => inbox.ListAsync(tx, Subscription, Producer, new(), Token),
+                    () => inbox.GetAsync(tx, Subscription, Producer, id, Token),
+                    () => inbox.RetryAsync(tx, Subscription, Producer, id, id, 1, Token),
+                }
+            )
+                await Assert.ThrowsAsync<InvalidOperationException>(operation);
+
+        await owned.CommitAsync();
+        Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
+        Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
+    }
+
     // Every store keeps the payload's value, not its insignificant whitespace, and never a longer
     // spelling of its strings than the text it measured: a padded payload is retained in a few
     // bytes, and characters such as emoji and CJK text are kept as written, not escaped.
@@ -339,23 +556,6 @@ public abstract partial class StorageBehaviour<TStore>
             InboxReceiveResult.AlreadyReceived,
             await ReceiveCommittedAsync(harness, paddedIn)
         );
-    }
-
-    private static async Task<InboxReceiveResult> ReceiveCommittedAsync(
-        StorageHarness<TStore> harness,
-        IncomingMessage message,
-        string subscription = Subscription
-    )
-    {
-        await using var transaction = await harness.BeginAsync();
-        var result = await harness.Inbox.ReceiveAsync(
-            transaction.Transaction,
-            subscription,
-            message,
-            Token
-        );
-        await transaction.CommitAsync();
-        return result;
     }
 
     // Only the harness's quoted table name is concatenated.

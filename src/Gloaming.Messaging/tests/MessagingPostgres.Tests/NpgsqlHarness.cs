@@ -15,6 +15,12 @@ internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
 
     public override DbConnection Reads => reads;
 
+    public static async Task<NpgsqlHarness<TStore>> CreateAsync(PostgreSqlFixture postgres)
+    {
+        var (connection, reads) = await CreateDatabaseAsync(postgres, PostgresBilling.Ddl);
+        return new(connection, reads);
+    }
+
     // A fresh database on the shared container, with the given migration applied.
     public static async Task<(string Connection, NpgsqlConnection Reads)> CreateDatabaseAsync(
         PostgreSqlFixture postgres,

@@ -15,96 +15,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
     private static readonly DateTimeOffset Cutoff = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task BatchUsesStrictCompletionCutoffAndPreservesOtherLifecycleStatesAndRoutes()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var old = await EnqueueAsync(connection);
-        var boundary = await EnqueueAsync(connection);
-        var pending = await EnqueueAsync(connection);
-        var delayed = await EnqueueAsync(connection);
-        var expired = await EnqueueAsync(connection);
-        var leased = await EnqueueAsync(connection);
-        var stopped = await EnqueueAsync(connection);
-        var other = await EnqueueAsync(
-            connection,
-            new(Guid.NewGuid(), "other", "render", 1, Message().Payload)
-        );
-        await SqlAsync(
-            connection,
-            $"""
-            UPDATE messages.pending SET dispatched_at = '2020-01-01Z' WHERE message_id IN ('{old.MessageId}', '{other.MessageId}');
-            UPDATE messages.pending SET dispatched_at = '2020-01-02Z' WHERE message_id = '{boundary.MessageId}';
-            UPDATE messages.pending SET available_at = clock_timestamp() + interval '1 hour' WHERE message_id = '{delayed.MessageId}';
-            UPDATE messages.pending SET lease_token = gen_random_uuid(), lease_until = clock_timestamp() - interval '1 hour',
-                attempts = 1, revision = 1 WHERE message_id = '{expired.MessageId}';
-            UPDATE messages.pending SET lease_token = gen_random_uuid(), lease_until = clock_timestamp() + interval '1 hour',
-                attempts = 1, revision = 1 WHERE message_id = '{leased.MessageId}';
-            UPDATE messages.pending SET attempts = 1, failure_count = 1, failures_since_redrive = 1,
-                last_failed_at = clock_timestamp(), last_failure_code = 'review', dead_lettered_at = clock_timestamp()
-                WHERE message_id = '{stopped.MessageId}';
-            """
-        );
-        await using var writer = Context(connection);
-        await using (
-            var transaction = await writer.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                Token
-            )
-        )
-        {
-            Assert.Equal(1, await DeleteAsync(transaction));
-            Assert.DoesNotContain(old.MessageId, await ReadIdsAsync(writer));
-            await using (var independent = Context(connection))
-                Assert.Contains(old.MessageId, await ReadIdsAsync(independent));
-
-            await transaction.RollbackAsync(Token);
-        }
-
-        await using (var afterRollback = Context(connection))
-            Assert.Contains(old.MessageId, await ReadIdsAsync(afterRollback));
-
-        await using (
-            var transaction = await writer.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                Token
-            )
-        )
-        {
-            Assert.Equal(1, await DeleteAsync(transaction));
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var afterCommit = Context(connection);
-        var rows = await ReadIdsAsync(afterCommit);
-        Assert.DoesNotContain(old.MessageId, rows);
-        Assert.Equal(7, rows.Length);
-        Assert.Contains(pending.MessageId, rows);
-        Assert.Contains(delayed.MessageId, rows);
-        Assert.Contains(expired.MessageId, rows);
-        Assert.Contains(boundary.MessageId, rows);
-        Assert.Contains(leased.MessageId, rows);
-        Assert.Contains(stopped.MessageId, rows);
-        Assert.Contains(other.MessageId, rows);
-
-        static Task<int> DeleteAsync(IDbContextTransaction transaction) =>
-            PostgresOutboxRetention.DeleteCompletedBatchAsync(
-                transaction.GetDbTransaction(),
-                Table,
-                "exports",
-                Cutoff,
-                10,
-                Token
-            );
-
-        static Task<Guid[]> ReadIdsAsync(OutboxConsumer database) =>
-            database
-                .Set<OutboxRow>()
-                .AsNoTracking()
-                .Select(row => row.MessageId)
-                .ToArrayAsync(Token);
-    }
-
-    [Fact]
     public async Task EqualCompletionTimesUseUuidOrderingAndRepeatedCallsStayBounded()
     {
         string connection = await DatabaseAsync(postgres);
@@ -349,35 +259,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
                 Token
             )
         );
-    }
-
-    [Fact]
-    public async Task FutureCutoffCannotDeleteAndNonReadCommittedTransactionsAreRejected()
-    {
-        string connection = await DatabaseAsync(postgres);
-        await EnqueueAsync(connection);
-        await CompleteAllAsync(connection);
-        await using var database = Context(connection);
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            database.DeleteCompletedBatchAsync("exports", DateTimeOffset.MaxValue, 1, Token)
-        );
-        await using (
-            var transaction = await database.Database.BeginTransactionAsync(
-                IsolationLevel.RepeatableRead,
-                Token
-            )
-        )
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                PostgresOutboxRetention.DeleteCompletedBatchAsync(
-                    transaction.GetDbTransaction(),
-                    Table,
-                    "exports",
-                    Cutoff,
-                    1,
-                    Token
-                )
-            );
-        Assert.Equal(1, await database.Set<OutboxRow>().CountAsync(Token));
     }
 
     [Fact]

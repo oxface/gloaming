@@ -78,7 +78,7 @@ public abstract partial class StorageBehaviour<TStore>
         }
 
         // A storage-only handler: the harness's business handler reads its own payload shape.
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler<TStore>();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -212,7 +212,7 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(published.Payload).Length);
         Assert.True(JsonElement.DeepEquals(payload, published.Payload));
 
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler<TStore>();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -338,7 +338,7 @@ public abstract partial class StorageBehaviour<TStore>
         var published = Assert.Single(publisher.Messages).Payload;
         Assert.True(JsonElement.DeepEquals(bound, published), published.GetRawText());
 
-        var handler = new RecordingHandler();
+        var handler = new RecordingHandler<TStore>();
         await using (var transaction = await harness.BeginAsync())
         {
             Assert.Equal(
@@ -378,16 +378,5 @@ public abstract partial class StorageBehaviour<TStore>
     {
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
-    }
-
-    private sealed class RecordingHandler : IInboxHandler<TStore>
-    {
-        public List<IncomingMessage> Handled { get; } = [];
-
-        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
-        {
-            Handled.Add(delivery.Message);
-            return Task.CompletedTask;
-        }
     }
 }
