@@ -35,17 +35,19 @@ public sealed class AdoptionDependencyTests
 
         // Modules register their handlers and failure policies through Gloaming.Messaging; only
         // the hosts that run a worker reference the worker package.
-        foreach (
-            string module in new[]
-            {
-                "samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj",
-                "samples/Wholesale/modules/Sales/Sales/Sales.csproj",
-            }
-        )
-            Assert.DoesNotContain(
-                "Gloaming.Messaging.Hosting",
-                RepositoryProjects.Load(module).Projects
-            );
+        string[] modules =
+        [
+            "samples/Wholesale/modules/Access/Access/Access.csproj",
+            "samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj",
+            "samples/Wholesale/modules/Sales/Sales/Sales.csproj",
+        ];
+        string[] workerHosting = modules
+            .Where(module =>
+                RepositoryProjects.Load(module).Projects.Contains("Gloaming.Messaging.Hosting")
+            )
+            .Select(module => Path.GetFileName(module))
+            .ToArray();
+        Assert.Empty(workerHosting);
 
         // Only the receiving sample opts into historical payload decoding; Messaging stays codec-free.
         Assert.Contains(
