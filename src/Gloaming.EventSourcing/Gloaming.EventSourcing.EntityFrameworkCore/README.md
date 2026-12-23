@@ -374,8 +374,10 @@ The [operator guide](../../../samples/Wholesale/Worker/Maintenance/stock-regener
 
 AddEventStore<TAggregate,TStore>() registers writing only. AddAggregateRebuilder<TAggregate,
 TRebuilder>() registers maintenance only; call both to register both roles. Each role is
-scoped and aliases its concrete implementation through ordinary TryAdd DI
-semantics; repeated registration keeps existing bindings. Native overrides remain possible.
+scoped and aliases its concrete implementation through ordinary DI. An existing registration of
+the implementation is kept; a second call for one aggregate, or a call where its interface is
+already registered, throws InvalidOperationException. Native overrides after the call remain
+possible.
 The writing helper supplies TimeProvider.System if absent. Separate role constructors choose
 explicit typed contexts, so a common scope never resolves an ambiguous bare DbContext. Writing
 requires no history registration; maintenance requires no writer registration.
