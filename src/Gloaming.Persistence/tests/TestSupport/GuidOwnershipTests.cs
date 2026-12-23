@@ -35,8 +35,10 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
         Assert.Null(await alpha.Accounts.SingleOrDefaultAsync(row => row.Id == BetaRow, Token));
     }
 
+    // The declaring type queries first here. EF runs a compiled query only for the context type
+    // that compiled it and types derived from that, so it refuses the opposite order.
     [Fact]
-    public async Task SharedModel_QueriedByDeclaringAndDerivedContexts_ReadsEachContextsWorkspace()
+    public async Task SharedModel_QueriedByTheDeclaringThenADerivedType_ReadsEachContextsWorkspace()
     {
         DbContextOptions options = ShareNewModel(await SeedAsync());
         await using var alpha = new GuidConsumerContext(options, Alpha);
@@ -54,14 +56,14 @@ public abstract class GuidOwnershipTests(TestDatabase provider)
     // the filter reads. No workspace applies to it, least of all the building context's. EF
     // compiles a query once per model for every context type, so the order of queries matters.
     [Fact]
-    public async Task UnrelatedContextType_QueryingASharedModelFirst_IsRefused()
+    public async Task UnrelatedContextType_QueryingASharedModelFirst_IsRejectedByEfCore()
     {
         await using var unrelated = new UnrelatedContext(ShareNewModel(await SeedAsync()));
         await Assert.ThrowsAsync<InvalidOperationException>(() => LabelsAsync(unrelated));
     }
 
     [Fact]
-    public async Task UnrelatedContextType_QueryingASharedModelLast_IsRefused()
+    public async Task UnrelatedContextType_QueryingASharedModelLast_IsRejectedByEfCore()
     {
         DbContextOptions options = ShareNewModel(await SeedAsync());
         await using var beta = new GuidConsumerContext(options, Beta);
