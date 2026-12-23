@@ -526,8 +526,11 @@ state before deciding whether to resume
 Never automatically repeat external work. If cleanup fails after an acknowledged commit, the
 result keeps its status and `CleanupFailure` holds the error; a cleanup failure never replaces the
 operation's own failure, and it is thrown when nothing was committed. The feed's own SQL runs on
-the context's connection under that connection string's timeout, not EF's; the runner's save takes
-EF's command timeout. Hosts own polling, supervision and retry presentation.
+the context's connection under that connection's default timeout; the runner's save takes EF's
+command timeout. On PostgreSQL the default is the connection string's `Command Timeout`, not EF's.
+On SQLite, EF's `CommandTimeout` option
+[sets the default](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract), so the
+feed's SQL takes it too. Hosts own polling, supervision and retry presentation.
 
 ## Not supported
 

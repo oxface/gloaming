@@ -12,8 +12,9 @@ namespace Gloaming.EventSourcing.Sqlite;
 /// writer of the database, business writes included, for as long as the reducer runs. A
 /// competitor waits for the lock up to its connection's busy timeout and then fails with the
 /// driver's <c>SQLITE_BUSY</c> error, so a SQLite turn or activation never returns
-/// <see cref="ProjectionTurnStatus.Busy"/>. Keep reducers short. Every command inherits the
-/// connection string's <c>Default Timeout</c>.
+/// <see cref="ProjectionTurnStatus.Busy"/>. Keep reducers short. Every command inherits its
+/// connection's default timeout: the connection string's <c>Default Timeout</c>, or the value of
+/// EF's <c>CommandTimeout</c> option on a connection EF uses with it set.
 /// </remarks>
 public sealed class SqliteEventFeed : EventFeed
 {

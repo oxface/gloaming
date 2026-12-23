@@ -4,8 +4,8 @@ using Microsoft.Data.Sqlite;
 namespace Gloaming.EventSourcing.Sqlite;
 
 // The package's one way to build a command and quote an identifier, after ADR 0050's ADO.NET
-// convention. Commands set no CommandTimeout, so each inherits the connection string's Default
-// Timeout, which also bounds every wait for the database write lock.
+// convention. Commands set no CommandTimeout, so each inherits the connection's default timeout,
+// which also bounds every wait for the database write lock.
 internal static class SqliteFeedSql
 {
     internal static DbCommand Command(
