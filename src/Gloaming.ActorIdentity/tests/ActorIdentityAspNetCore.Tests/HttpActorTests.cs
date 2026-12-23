@@ -253,6 +253,21 @@ public sealed class HttpActorTests
     }
 
     [Fact]
+    public async Task ResolverFault_ForAnAuthenticatedUser_PropagatesUnchangedPublishesNoActorAndRunsNoEndpoint()
+    {
+        var failure = new InvalidDataException("Consumer lookup failed.");
+        var observations = new RequestObservations { Resolve = (_, _) => throw failure };
+        await using var app = await TestApplication.StartAsync(observations);
+        using var client = app.GetTestClient();
+        using var request = TestApplication.Request(app, "/protected", "external-alpha");
+        var thrown = await Assert.ThrowsAnyAsync<Exception>(() => client.SendAsync(request, Token));
+        Assert.Same(failure, thrown);
+        Assert.False(observations.FailurePublished);
+        Assert.Empty(observations.EndpointCalls);
+        Assert.Equal(1, observations.MappingCalls["/protected"]);
+    }
+
+    [Fact]
     public async Task ReplacedPrincipal_AfterEstablishment_IsRejectedBeforeTheEndpoint()
     {
         var observations = new RequestObservations();
