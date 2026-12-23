@@ -10,8 +10,9 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
 // Composes: Persistence RLS with the Api's restricted Access and Sales logins in the AppHost graph.
-// Protects: explicit setup that provisions those logins without giving the Api owner credentials,
-// and the Api's liveness and readiness during a database outage.
+// Protects: a separate finite setup that provisions those logins without giving the Api owner
+// credentials, the start order on an empty database, and the Api's liveness and readiness during a
+// database outage.
 public sealed class RuntimeTests
 {
     private const string AccessPassword = "access runtime;\"quotes'and\\slashes";
@@ -42,32 +43,12 @@ public sealed class RuntimeTests
         await app.StartAsync(cancellation);
         await app.ResourceNotifications.WaitForResourceHealthyAsync("wholesale", cancellation);
 
-        // Starting the graph runs neither setup nor the API, and creates nothing.
-        foreach (string resource in new[] { "api", "demo-setup" })
-        {
-            Assert.True(app.ResourceNotifications.TryGetCurrentState(resource, out var state));
-            Assert.NotEqual(KnownResourceStates.Running, state.Snapshot.State?.Text);
-            Assert.NotEqual(KnownResourceStates.Finished, state.Snapshot.State?.Text);
-        }
+        // Starting the graph runs setup to completion, then the API.
+        await app.ResourceNotifications.WaitForResourceHealthyAsync("api", cancellation);
 
         string admin = (await app.GetConnectionStringAsync("wholesale", cancellation))!;
         await using var observer = new NpgsqlConnection(admin);
         await observer.OpenAsync(cancellation);
-        await using (
-            var check = new NpgsqlCommand(
-                """
-                SELECT to_regclass('access.users') IS NULL
-                    AND to_regclass('inventory.stock_availability') IS NULL
-                    AND to_regclass('sales.customer_profiles') IS NULL
-                    AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('wholesale_access', 'wholesale_sales'))
-                """,
-                observer
-            )
-        )
-            Assert.Equal(true, await check.ExecuteScalarAsync(cancellation));
-
-        await FiniteResource.RunAsync(app, "demo-setup", cancellation);
-
         await using (
             var policies = new NpgsqlCommand(
                 """
@@ -103,14 +84,6 @@ public sealed class RuntimeTests
             );
         }
 
-        var commands = app.Services.GetRequiredService<ResourceCommandService>();
-        var started = await commands.ExecuteCommandAsync(
-            "api",
-            KnownResourceCommands.StartCommand,
-            cancellation
-        );
-        Assert.True(started.Success, started.Message);
-        await app.ResourceNotifications.WaitForResourceHealthyAsync("api", cancellation);
         using var client = app.CreateHttpClient("api", "http");
         foreach (var (slug, expected) in new[] { ("north-supply", 42), ("south-supply", 7) })
             Assert.Equal(
@@ -192,6 +165,7 @@ public sealed class RuntimeTests
         }
 
         // A database outage makes the API unready without stopping it.
+        var commands = app.Services.GetRequiredService<ResourceCommandService>();
         var stopped = await commands.ExecuteCommandAsync(
             "postgres",
             KnownResourceCommands.StopCommand,

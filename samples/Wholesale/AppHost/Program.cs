@@ -31,7 +31,7 @@ var sales = builder.AddConnectionString(
     )
 );
 
-// Startup verifies both logins and the Sales policies, so the API starts after setup has run.
+// Startup verifies both logins and the Sales policies, so the API waits for the setup below.
 var api = builder
     .AddDotnetProject("api", "../Api/Wholesale.Api.csproj", options =>
         options.ExcludeLaunchProfile = true
@@ -43,10 +43,10 @@ var api = builder
     .WithHttpEndpoint(name: "http")
     .WithHttpsEndpoint(name: "https")
     .WithHttpHealthCheck("/health/ready")
-    .WaitFor(database)
-    .WithExplicitStart();
+    .WaitFor(database);
 
-// Optional finite command, not a startup dependency or seed reconciliation worker.
+// Finite command that runs once per AppHost start, before the API, and adds only what is missing.
+// It is not a seed reconciliation worker.
 var setup = builder
     .AddDotnetProject("demo-setup", "../Api/Wholesale.Api.csproj", options =>
         options.ExcludeLaunchProfile = true
@@ -57,8 +57,8 @@ var setup = builder
     .WithEnvironment("RuntimePasswords__Access", accessPassword)
     .WithEnvironment("RuntimePasswords__Sales", salesPassword)
     .WithArgs("--initialize-demo")
-    .WaitFor(database)
-    .WithExplicitStart();
+    .WaitFor(database);
+api.WaitForCompletion(setup);
 
 if (builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", false))
 {

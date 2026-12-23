@@ -1,11 +1,17 @@
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Access.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Access;
 
 // Only the explicitly invoked setup mode uses these disposable demonstration rows.
 public static class AccessDemoSeed
 {
+    public static Task<bool> IsStagedAsync(
+        AccessDbContext database,
+        CancellationToken cancellationToken
+    ) => database.Organizations.AnyAsync(cancellationToken);
+
     public static void Stage(AccessDbContext database, DemoAccessIdentities? identities = null)
     {
         identities ??= new DemoAccessIdentities(

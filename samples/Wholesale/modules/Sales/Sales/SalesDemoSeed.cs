@@ -1,8 +1,15 @@
+using Microsoft.EntityFrameworkCore;
+
 namespace Gloaming.Samples.Wholesale.Sales;
 
 // Stage demonstration rows; the caller establishes tenancy and owns save/commit.
 public static class SalesDemoSeed
 {
+    public static Task<bool> IsStagedAsync(
+        SalesDbContext database,
+        CancellationToken cancellationToken
+    ) => database.Customers.AnyAsync(cancellationToken);
+
     // Finite product setup, separate from the fixture seed used by domain/failure proofs.
     public static void StageOrderAllowance(SalesDbContext database, decimal ceiling = 1000)
     {

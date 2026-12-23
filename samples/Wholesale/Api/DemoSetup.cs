@@ -10,8 +10,9 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.Api;
 
 // Finite disposable-demo setup with the table owner's credential, ConnectionStrings:Setup. It
-// migrates and seeds the modules, then creates the HTTP host's two restricted logins. Ordinary
-// API startup never calls it. Native saves and transactions are visible here.
+// migrates and seeds the modules, then creates the HTTP host's two restricted logins. A later run
+// adds only what is missing: it changes no stored row and no existing login. Ordinary API startup
+// never calls it. Native saves and transactions are visible here.
 public static class DemoSetup
 {
     internal static async Task InitializeAsync(
@@ -69,8 +70,12 @@ public static class DemoSetup
             await using var transaction = await access.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            AccessDemoSeed.Stage(access, identities);
-            await access.SaveChangesAsync(cancellationToken);
+            if (!await AccessDemoSeed.IsStagedAsync(access, cancellationToken))
+            {
+                AccessDemoSeed.Stage(access, identities);
+                await access.SaveChangesAsync(cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
         }
 
@@ -86,8 +91,12 @@ public static class DemoSetup
             await using var transaction = await inventory.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            InventoryDemoSeed.Stage(inventory, quantity);
-            await inventory.SaveChangesAsync(cancellationToken);
+            if (!await InventoryDemoSeed.IsStagedAsync(inventory, cancellationToken))
+            {
+                InventoryDemoSeed.Stage(inventory, quantity);
+                await inventory.SaveChangesAsync(cancellationToken);
+            }
+
             await transaction.CommitAsync(cancellationToken);
             var salesOptions = new DbContextOptionsBuilder<SalesDbContext>();
             SalesDatabase.Configure(salesOptions, owner);
@@ -95,10 +104,19 @@ public static class DemoSetup
             await using var salesTransaction = await sales.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            SalesDemoSeed.Stage(sales);
-            SalesDemoSeed.StageOrderAllowance(sales);
-            DraftOrderAccessDemoSeed.Stage(sales);
-            await sales.SaveChangesAsync(cancellationToken);
+            // An earlier run forced the Sales policies on the owner too.
+            await sales.Database.ExecuteSqlAsync(
+                $"SELECT set_config({SalesRowSecurityPolicies.TenantSetting}, {organization}, true)",
+                cancellationToken
+            );
+            if (!await SalesDemoSeed.IsStagedAsync(sales, cancellationToken))
+            {
+                SalesDemoSeed.Stage(sales);
+                SalesDemoSeed.StageOrderAllowance(sales);
+                DraftOrderAccessDemoSeed.Stage(sales);
+                await sales.SaveChangesAsync(cancellationToken);
+            }
+
             await salesTransaction.CommitAsync(cancellationToken);
         }
     }
