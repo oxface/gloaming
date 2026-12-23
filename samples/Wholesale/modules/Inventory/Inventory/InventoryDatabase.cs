@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -13,14 +12,8 @@ public static class InventoryDatabase
         string connection
     )
     {
-        services.AddTenantOwnershipValidation<InventoryDbContext>();
-        return services.AddDbContext<InventoryDbContext>(
-            (provider, options) =>
-            {
-                Configure(options, connection);
-                options.ConfigureGloamingCapabilities<InventoryDbContext>(provider);
-            }
-        );
+        services.AddDbContext<InventoryDbContext>(options => Configure(options, connection));
+        return services.AddTenantOwnershipValidation<InventoryDbContext>();
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>

@@ -40,6 +40,42 @@ public sealed class CompositionTests
         Assert.Single(services, service => service.ImplementationType == typeof(CountingProbe));
     }
 
+    // EF applies the context's configurations in registration order, so where the registration
+    // stands decides whether a capability runs before or after the consumer's own interceptor.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Capability_RegisteredBeforeOrAfterAddDbContext_RunsInThatOrderWithInterceptors(
+        bool after,
+        bool synchronous
+    )
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<Counter>();
+        if (!after)
+            services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+
+        int seen = -1;
+        services.AddDbContext<ProbeContext>(
+            (provider, options) =>
+                options
+                    .UseNpgsql("Host=unused;Database=unused;Username=unused")
+                    .AddInterceptors(
+                        new OnSaving(() => seen = provider.GetRequiredService<Counter>().Count)
+                    )
+        );
+        if (after)
+            services.TryAddGloamingCapability<ProbeContext, CountingProbe>(ServiceLifetime.Scoped);
+
+        await using var provider = services.BuildServiceProvider(validateScopes: true);
+        await using var scope = provider.CreateAsyncScope();
+        await SaveAsync(scope.ServiceProvider.GetRequiredService<ProbeContext>(), synchronous);
+        Assert.Equal(after ? 0 : 1, seen);
+        Assert.Equal(1, scope.ServiceProvider.GetRequiredService<Counter>().Count);
+    }
+
     // An asynchronous save of a capability that implements only Run runs Run.
     [Fact]
     public async Task CapabilityWithOnlyRun_OnAsynchronousSave_IsRun()
@@ -728,6 +764,28 @@ public sealed class CompositionTests
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default
         ) => ValueTask.FromResult(InterceptionResult<int>.SuppressWithResult(17));
+    }
+
+    private sealed class OnSaving(Action saving) : SaveChangesInterceptor
+    {
+        public override InterceptionResult<int> SavingChanges(
+            DbContextEventData eventData,
+            InterceptionResult<int> result
+        )
+        {
+            saving();
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            saving();
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class ValidationStopped : Exception;

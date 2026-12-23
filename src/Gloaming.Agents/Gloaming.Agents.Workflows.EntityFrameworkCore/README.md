@@ -11,14 +11,12 @@ without rewriting it.
 ```csharp
 modelBuilder.ConfigureAgentCheckpoints("documents");
 
-// Register the partitioned-records guard with the save coordinator once for this context:
-services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 // Registers the context and its factory. Scoped: the factory's contexts then get the same
 // operation's services, and so the same partition, as the injected context.
 services.AddDbContextFactory<DocumentsDbContext>(
-    (provider, options) =>
-        options.UseNpgsql(connection).ConfigureGloamingCapabilities<DocumentsDbContext>(provider),
-    ServiceLifetime.Scoped);
+    options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
+// Registers the partitioned-records guard once for this context and installs the save coordinator:
+services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
 // db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var store = new EfCheckpointStore<DocumentsDbContext>(
@@ -36,9 +34,9 @@ next user.
 
 The module owns the context, schema/table, migrations, admission and native runtime grants.
 The returned entity builder supports consumer-owned filters. The mapping declares the
-`partitioned-records` save capability, which agent history and conversation transcripts share:
-the context installs the save coordinator with `ConfigureGloamingCapabilities` and registers the
-capability once, or every save fails. The guard resolves the partition key only when a save
+`partitioned-records` save capability, which agent history and conversation transcripts share.
+Register the capability once per context; without it
+[a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). The guard resolves the partition key only when a save
 inserts a partitioned record.
 
 Partition, conversation and native session keys are trusted opaque strings: non-blank and at

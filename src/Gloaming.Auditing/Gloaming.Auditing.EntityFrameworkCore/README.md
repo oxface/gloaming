@@ -15,15 +15,16 @@ Core Relational. The library resolves no actor, clock, tenant, codec, provider, 
 Register per owning context, in native scoped DI:
 
 ```csharp
+services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connection));
 services.AddScoped<IAudit<AppDbContext>, EfAudit<AppDbContext>>();
 services.AddAuditValidation<AppDbContext>();
-services.AddDbContext<AppDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<AppDbContext>(provider));
 ```
 
-`AddAuditValidation` registers the save guard, and `ConfigureGloamingCapabilities` installs the
+`AddAuditValidation` registers the save guard and installs the
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), which runs the guard on every
-save. Map the record in the context's `OnModelCreating` with explicit schema and table names and
+save. Options you build by hand need `ConfigureGloamingCapabilities` too, and
+[some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
+Map the record in the context's `OnModelCreating` with explicit schema and table names and
 the provider's JSON mapping:
 
 ```csharp
@@ -220,7 +221,7 @@ edited or deleted never blocks a later save, so a context can run several operat
 | --- | --- |
 | `InvalidOperationException`: `Configure this context's audit model before staging.` | `EfAudit` was created for a context whose model doesn't call `ConfigureAudit`. |
 | `InvalidOperationException`: `Audit staging requires an active native EF transaction.` | `Stage` ran with no current EF transaction, or its native transaction had ended. |
-| `InvalidOperationException`: `Register the 'audit' capability for <Context> with services.AddAuditValidation.` | The model calls `ConfigureAudit` but the context has no `AddAuditValidation` registration. The save coordinator throws it before any capability runs. |
+| `InvalidOperationException`: `Register the 'audit' capability for <Context> with services.AddAuditValidation.` | The model calls `ConfigureAudit` but the context has no `AddAuditValidation` registration. The save coordinator throws it before any capability runs, where another capability's registration or an explicit call installed it. |
 | `InvalidOperationException`: `Tracked audit records cannot be edited or deleted.` | A tracked audit is modified or deleted. |
 | `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An unsaved audit is saved outside its staging transaction: in a retry or a later operation on the same context, without a transaction, through another context, or after the native transaction ended. |
 | `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maximumDetailsBytes` is not positive. |

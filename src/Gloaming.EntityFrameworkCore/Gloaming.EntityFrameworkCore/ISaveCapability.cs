@@ -10,10 +10,10 @@ namespace Gloaming.EntityFrameworkCore;
 /// <remarks>
 /// Register an implementation with
 /// <see cref="CapabilityConfiguration.TryAddGloamingCapability{TContext, TCapability}(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.DependencyInjection.ServiceLifetime)"/>.
-/// The coordinator resolves the registered capabilities from the provider it was installed with,
-/// once per model, and keeps them for later saves of contexts built from the same options. A
-/// capability that keeps per-operation state therefore registers scoped and is installed with
-/// the operation's provider.
+/// The coordinator resolves the registered capabilities from the provider its context's options were
+/// built with, once per model, and keeps them for later saves of contexts built from the same
+/// options. A capability that keeps per-operation state therefore registers scoped, for a context
+/// registered with scoped <c>AddDbContext</c>.
 /// </remarks>
 public interface ISaveCapability<in TContext>
     where TContext : DbContext

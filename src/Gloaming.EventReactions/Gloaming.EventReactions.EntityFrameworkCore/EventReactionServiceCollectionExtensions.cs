@@ -14,7 +14,7 @@ public static class EventReactionServiceCollectionExtensions
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
         model.RequireGloamingCapability(CapabilityKey, nameof(AddEventReactions));
 
-    /// <summary>Registers scoped reactions and explicit sources for one typed context/module save integration.</summary>
+    /// <summary>Registers scoped reactions and explicit sources for one typed context/module, and installs the save coordinator that dispatches to them.</summary>
     public static IServiceCollection AddEventReactions<TContext, TModule>(
         this IServiceCollection services,
         Action<EventReactionRegistration<TContext, TModule>> configure
@@ -52,7 +52,9 @@ public static class EventReactionServiceCollectionExtensions
                 provider => new(provider, registration)
             )
         );
-        return services;
+        return services.ConfigureDbContext<TContext>(
+            (provider, options) => options.ConfigureGloamingCapabilities<TContext>(provider)
+        );
     }
 
     // Dispatches the events the save's sources raise, in the operation's scope.

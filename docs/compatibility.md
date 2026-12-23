@@ -451,8 +451,9 @@ Command receipts and the Messaging outbox, inbox, due intents, contribution sets
 longer take part in a save: their stores write on the caller's transaction
 ([0023](adr/0023-logical-command-receipts.md), [0050](adr/0050-messaging-storage-seam.md)).
 Workflows no longer take part either: they write on the caller's transaction too
-([0014](adr/0014-bounded-durable-continuations.md)). Every other save capability's guard runs only
-where the consumer installs the [save coordinator](../src/Gloaming.EntityFrameworkCore/README.md).
+([0014](adr/0014-bounded-durable-continuations.md)). Every other save capability's guard runs in the
+[save coordinator](../src/Gloaming.EntityFrameworkCore/README.md), which the capability's
+registration installs.
 For each context:
 
 1. Remove the `Validate…Changes` calls from its save overrides, including any outbox, inbox,
@@ -465,19 +466,20 @@ For each context:
    saving, as native EF requires.
 2. Register every capability its model declares, in every composition that registers the
    context. Each registration's type argument is its context.
-3. Install the save coordinator on every options instance that builds a context that saves.
-   With `AddDbContext` or `AddDbContextFactory`, use the overload that passes the provider:
+3. Register the capabilities after `AddDbContext` or `AddDbContextFactory` if the context has
+   interceptors that add or edit rows. Registered before, the guards run first, and a row that such
+   an interceptor adds or edits is saved unchecked. The registrations install the save coordinator
+   on the options the container builds:
 
    ```csharp
+   services.AddDbContext<HiringDbContext>(options => options.UseNpgsql(connection));
    services.AddTenantOwnershipValidation<HiringDbContext>();
    services.AddAuditValidation<HiringDbContext>();
    services.AddPartitionedRecordsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
-   services.AddDbContext<HiringDbContext>((provider, options) =>
-       options.UseNpgsql(connection).ConfigureGloamingCapabilities<HiringDbContext>(provider));
    ```
 
-   Options built outside the container need the same call, with a provider that holds the
-   context's registrations: a writer that opens a context on its caller's connection, or a test
+   Options built outside the container need `ConfigureGloamingCapabilities`, with a provider that
+   holds the context's registrations: a writer that opens a context on its caller's connection, or a test
    that constructs a context directly. The save coordinator never opens, commits or rolls back a
    transaction, so the context keeps the caller's connection and transaction:
 
@@ -499,7 +501,8 @@ For each context:
    `MigrateAsync`, need no save coordinator. EF applies every `AddDbContext` and
    `ConfigureDbContext` configuration of a context in registration order, so a later
    registration that only adds interceptors, as integration tests often do, keeps the save
-   coordinator that the module's registration installed.
+   coordinator that the module's registration installed. Those interceptors run after its
+   guards, so a row they add or edit is saved unchecked.
 4. Don't save the context being saved from inside a capability, for example from an event
    reaction handler that injects it. That nested save fails with
    `Nested saving during a capability is unsupported.`; the outer save then fails too, and every
@@ -515,8 +518,9 @@ because it can lag the model. When a registration is missing, the save fails bef
 capability runs with
 `Register the '<key>' capability for <context> with services.<registration>.` The context's own
 save override has already run by then. Options without the save coordinator get no coordinator
-validation: no registration check and no registered guard, so check every place that builds
-options. Umbrine's ten contexts need:
+validation: no registration check and no registered guard. That is so for options built by hand
+without the call and for a context with no capability registered, so check every place that builds
+options and every context. Umbrine's ten contexts need:
 
 | Context | Registrations | Options that save |
 | --- | --- | --- |

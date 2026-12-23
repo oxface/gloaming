@@ -46,8 +46,8 @@ own transaction, and not supplied by Gloaming.
 _Avoid_: Built-in, unmanaged code
 
 **Save coordinator**:
-The role of `Gloaming.EntityFrameworkCore`: one native EF interceptor that the consumer installs
-per context, which runs the save capabilities the context's model declares
+The role of `Gloaming.EntityFrameworkCore`: one native EF interceptor per context, which registering
+a save capability installs and which runs the save capabilities the context's model declares
 ([contract](src/Gloaming.EntityFrameworkCore/README.md)).
 _Avoid_: Shared save composition, shared save integration, EF capability composition or
 integration, unit of work

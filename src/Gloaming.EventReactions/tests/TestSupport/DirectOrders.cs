@@ -1,4 +1,3 @@
-using Gloaming.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
@@ -200,13 +199,7 @@ public static class DirectOrdersRegistration
             events.AddReaction<OrderDeleted, ReleaseOrderAllowance>();
             configureEvents?.Invoke(events);
         });
-        return services.AddDbContext<DirectOrdersContext>(
-            (provider, options) =>
-            {
-                options.ConfigureGloamingCapabilities<DirectOrdersContext>(provider);
-                useDatabase(options);
-            }
-        );
+        return services.AddDbContext<DirectOrdersContext>(useDatabase);
     }
 }
 

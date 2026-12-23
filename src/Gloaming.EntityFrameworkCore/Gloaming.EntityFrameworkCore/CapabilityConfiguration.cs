@@ -31,10 +31,12 @@ public enum CapabilityPhase
 /// </summary>
 /// <remarks>
 /// The save coordinator is Gloaming's installed integration with the consumer's
-/// <c>SaveChanges</c>. It runs only on a context whose options call
-/// <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>, discovers nothing and fails closed: a
-/// save of a model that declares a capability with no registration for that context throws
-/// before any capability runs. It never begins, commits or rolls back a transaction.
+/// <c>SaveChanges</c>. Registering a capability installs it on the options that EF's dependency
+/// injection builds for the context;
+/// <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>
+/// installs it on options built elsewhere. It discovers nothing and fails closed: a save of a model
+/// that declares a capability with no registration for that context throws before any capability
+/// runs. It never begins, commits or rolls back a transaction.
 /// </remarks>
 public static class CapabilityConfiguration
 {
@@ -93,7 +95,10 @@ public static class CapabilityConfiguration
         return model.FindAnnotation(Prefix + key)?.Value is string;
     }
 
-    /// <summary>Registers a save capability for one context type.</summary>
+    /// <summary>
+    /// Registers a save capability for one context type and installs the save coordinator that runs
+    /// it.
+    /// </summary>
     /// <typeparam name="TContext">The saving context type.</typeparam>
     /// <typeparam name="TCapability">The capability, constructed by the service provider.</typeparam>
     /// <param name="services">The application's service collection.</param>
@@ -107,6 +112,13 @@ public static class CapabilityConfiguration
     /// <c>TryAddEnumerable</c>: registering the same capability type again for the context is
     /// ignored, even with another lifetime. Two capability types of one context with the same key
     /// fail every save of a model that declares a capability.
+    /// <para>
+    /// The save coordinator is installed through EF's <c>ConfigureDbContext</c>, so it applies to
+    /// <c>AddDbContext</c>, a pool or a factory of <typeparamref name="TContext"/>, but not to options
+    /// built elsewhere. EF applies configurations in registration order: register the capability after
+    /// <c>AddDbContext</c> to run it after the interceptors added there. Registered before, it doesn't
+    /// see the rows that those interceptors add or edit.
+    /// </para>
     /// </remarks>
     public static IServiceCollection TryAddGloamingCapability<TContext, TCapability>(
         this IServiceCollection services,
@@ -126,17 +138,30 @@ public static class CapabilityConfiguration
                 lifetime
             )
         );
-        return services;
+        return services.InstallSaveCoordinator<TContext>();
     }
 
-    /// <summary>Installs the save coordinator for the current scoped context.</summary>
+    // Installs the save coordinator on the options EF's DI builds for the context, in the order of
+    // the registrations. A repeated installation adds no second coordinator.
+    internal static IServiceCollection InstallSaveCoordinator<TContext>(
+        this IServiceCollection services
+    )
+        where TContext : DbContext =>
+        services.ConfigureDbContext<TContext>(
+            (provider, options) => options.ConfigureGloamingCapabilities<TContext>(provider)
+        );
+
+    /// <summary>
+    /// Installs the save coordinator on options that no capability registration configures.
+    /// </summary>
     /// <remarks>
-    /// Adds one native <c>SaveChanges</c> interceptor that runs the capabilities the context's
-    /// model declares. Repeated installation is idempotent. It keeps each context lease's operation
-    /// apart, so a factory or pool may share it. It resolves the registered
-    /// <see cref="ISaveCapability{TContext}"/> services from <paramref name="provider"/>: call it
-    /// from scoped <c>AddDbContext</c> configuration with that operation's provider when a
-    /// capability is scoped.
+    /// Options built by hand or in <c>OnConfiguring</c> need this call. For a context that EF's
+    /// dependency injection configures, registering a capability makes it. Adds one native
+    /// <c>SaveChanges</c> interceptor that runs the capabilities the context's model declares.
+    /// Repeated installation is idempotent: the first one stays, in its place among the
+    /// interceptors. It keeps each context lease's operation apart, so a factory or pool may share
+    /// it. It resolves the registered <see cref="ISaveCapability{TContext}"/> services from
+    /// <paramref name="provider"/>: pass the operation's provider when a capability is scoped.
     /// </remarks>
     public static DbContextOptionsBuilder ConfigureGloamingCapabilities<TContext>(
         this DbContextOptionsBuilder options,

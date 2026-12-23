@@ -126,7 +126,6 @@ internal sealed class Operation : IAsyncDisposable
             {
                 options.UseNpgsql(connection);
                 configure?.Invoke(options);
-                options.ConfigureGloamingCapabilities<ConsumerDatabase>(provider);
                 if (installRls)
                 {
                     options.UseRls<ConsumerDatabase>(provider);

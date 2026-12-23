@@ -3,14 +3,14 @@
 The save coordinator, through which Gloaming's save capabilities guard a context's saves.
 Dependencies are EF Core and DI Abstractions; this package depends on no feature family or provider.
 
-The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`.
-The consumer installs it per context, as a native EF interceptor, with
-`ConfigureGloamingCapabilities`. It discovers nothing: it runs only the capabilities the context's
-current model declares, through the registrations the consumer added for that context. Where it is
-installed, it fails closed: a save on a context whose current model declares a capability with no
-registration throws before any Gloaming capability runs, and names the registration to add. The
-context's own `SaveChanges` override runs before the interceptor, and options without the save
-coordinator get no coordinator validation. A capability's save guard has no other public entry
+The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`: one
+native EF interceptor per context. Registering a save capability for a context installs it on the
+options that EF's dependency injection builds for that context. It discovers nothing: it runs only
+the capabilities the context's current model declares, through the registrations the consumer added
+for that context. Where it is installed, it fails closed: a save on a context whose current model
+declares a capability with no registration throws before any Gloaming capability runs, and names the
+registration to add. The context's own `SaveChanges` override runs before the interceptor, and
+[some saves run no guard](#saves-that-no-guard-checks). A capability's save guard has no other public entry
 point. The Messaging outbox and inbox and command receipts have no save guard: they write their
 rows with SQL on the caller's transaction.
 
@@ -33,12 +33,20 @@ distinguishes library contracts, adopter wiring and Wholesale business assertion
 ## Module composition
 
 ```csharp
+services.AddDbContext<OrdersContext>(options => options.UseNpgsql(connection));
 services.AddTenantOwnershipValidation<OrdersContext>();
 services.AddEventReactions<OrdersContext, OrdersModule>(events =>
     events.AddReaction<OrderSubmitted, ReserveAllowance>());
-services.AddDbContext<OrdersContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersContext>(provider));
 ```
+
+Each registration installs the save coordinator through EF's `ConfigureDbContext`, for
+`AddDbContext`, `AddDbContextFactory` and their pooled forms. Repeated installation is idempotent.
+EF applies a context's configurations in registration order, so the save coordinator runs among the
+context's interceptors where its first capability registration stands. Register the capabilities
+after `AddDbContext` if your own interceptors add or edit rows. Registered before it, the guards
+check the rows first: a row that an interceptor then adds or edits is saved unchecked, and a row
+that an interceptor would have completed, for example by setting its owner, is refused. A later
+`ConfigureGloamingCapabilities` call doesn't move the save coordinator.
 
 Feature packages supply the helpers above. Their model helpers declare requirements per context:
 HasTenantOwnership and ConfigureEventReactions in this example. Cached model
@@ -46,19 +54,21 @@ annotations contain stable keys, never scoped services. Runtime bindings are typ
 Another context's registration cannot enable a capability here. Storage declarations do not start
 workers or invent integration-message mappings.
 
-ConfigureGloamingCapabilities currently installs one native SaveChanges interceptor; its name allows
-future configuration beyond interception. Repeated installation is idempotent. The save
-coordinator keeps each context lease's operation apart, so contexts can share its options:
+The save coordinator keeps each context lease's operation apart, so contexts can share its options:
 `AddDbContextFactory`, `AddPooledDbContextFactory` and context pooling serve all their contexts
 from one installation, and a pooled instance starts each lease with a new operation.
 
-The save coordinator resolves the registered capabilities from the provider given at
-installation, once per model, and keeps them for the contexts built from those options. From
-scoped `AddDbContext` configuration that is the operation's provider. A factory or pool gives the
-root provider, which suits only singleton capabilities; event reactions and the PostgreSQL tenant
-row-security capability are scoped, so their contexts use scoped `AddDbContext`. A
-context built without DI installs the save coordinator from `OnConfiguring`, with a provider that
-holds its registrations:
+The save coordinator resolves the registered capabilities from the provider the options were built
+with, once per model, and keeps them for the contexts built from those options. Under scoped
+`AddDbContext` that is the operation's provider. A pool or a singleton factory gives the root
+provider, which suits only singleton capabilities. Event reactions and the PostgreSQL tenant
+row-security capability are scoped, so their contexts use scoped `AddDbContext`. Under a pool or a
+singleton factory, such a context fails with `Cannot resolve scoped service … from root provider.`
+only when DI scope validation is on. .NET hosts turn it on by default only in Development; without
+it the capability works on the root scope's services, not the operation's.
+
+Options that EF's dependency injection doesn't build need the explicit call. A context built without
+DI installs the save coordinator from `OnConfiguring`, with a provider that holds its registrations:
 
 ```csharp
 public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbContext(options)
@@ -73,6 +83,21 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
         options.ConfigureGloamingCapabilities<LedgerContext>(Capabilities);
 }
 ```
+
+### Saves that no guard checks
+
+These mistakes report nothing, and the save succeeds unchecked:
+
+- Options built by hand, without `ConfigureGloamingCapabilities<TContext>(provider)`, have no save
+  coordinator, even when the container holds the registrations.
+- A context with no capability registered has no save coordinator, so nothing reports the
+  registrations its model declares. Once one is registered, a save fails on the first missing one
+  and names it.
+- A registration whose type argument isn't the context type that EF builds, such as its base class,
+  installs nothing on that context.
+- Where the context's first capability registration stands before the call that adds one of your
+  interceptors, the guards run before that interceptor, and a row it adds or edits is saved
+  unchecked.
 
 ## Execution and extension
 
@@ -172,9 +197,9 @@ local event reactions require a caller transaction before dispatch. On any failu
 the transaction and dispose the scope. Retry the whole business operation from fresh state.
 There is no acknowledgment, transaction binding, post-save drain or execution-strategy retry.
 
-SQL/bulk writes, direct ADO.NET and options omitting this extension bypass this integration.
-Every runtime options instance that builds a saving context needs the save coordinator,
-including options built outside `AddDbContext` on a caller's connection. Feature-specific native
+SQL/bulk writes, direct ADO.NET and [options without the save coordinator](#saves-that-no-guard-checks)
+bypass this integration. Options built by hand on a caller's connection need the explicit
+`ConfigureGloamingCapabilities` call. Feature-specific native
 interception is installed by the owning optional package, outside this save coordinator. No template
 preset is added.
 

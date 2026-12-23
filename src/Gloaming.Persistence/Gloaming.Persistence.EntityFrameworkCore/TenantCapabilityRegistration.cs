@@ -7,7 +7,7 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 /// <summary>Registers the save guard for this capability with the save coordinator.</summary>
 public static class TenantCapabilityRegistration
 {
-    /// <summary>Registers validation for one context; configuration and worker activation remain explicit.</summary>
+    /// <summary>Registers the ownership save guard for one context and installs the save coordinator that runs it.</summary>
     /// <remarks>
     /// Each tenant-owned write is checked against the operation tenant that the entity's ownership
     /// filter reads: the context member the filter compares the owner with, read on the saving

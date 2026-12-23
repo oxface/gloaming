@@ -57,8 +57,8 @@ public sealed class EventReactionRegistration<TContext, TModule>
 
     /// <summary>
     /// Selects additional event buffers explicitly for each save; no source discovery is inferred.
-    /// On every wave the save resolves <typeparamref name="TSource"/> from the operation provider
-    /// given to <c>ConfigureGloamingCapabilities</c>, so a source can take that operation's scoped
+    /// On every wave the save resolves <typeparamref name="TSource"/> from the operation provider that
+    /// the context's options were built with, so a source can take that operation's scoped
     /// services in its constructor. It registers the source as scoped unless it is already registered.
     /// </summary>
     public EventReactionRegistration<TContext, TModule> CollectSources<TSource>()
