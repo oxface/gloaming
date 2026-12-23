@@ -1,11 +1,10 @@
-using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
-// Wire aliases, transport routes, tracing and business payloads stay with the module.
+// Wire aliases, transport routes and business payloads stay with the module.
 internal static class ReservationMessages
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -20,9 +19,7 @@ internal static class ReservationMessages
             Json,
             context.Key.TenantKey,
             context.Key.Id.ToString("D"),
-            context.CauseMessageId?.ToString("D"),
-            Activity.Current?.Id,
-            Activity.Current?.TraceStateString
+            context.CauseMessageId?.ToString("D")
         );
 
     internal static OutgoingMessage Release(WorkflowContext context, Guid reservationId) =>
@@ -35,8 +32,6 @@ internal static class ReservationMessages
             Json,
             context.Key.TenantKey,
             context.Key.Id.ToString("D"),
-            (context.CauseMessageId ?? context.Key.Id).ToString("D"),
-            Activity.Current?.Id,
-            Activity.Current?.TraceStateString
+            (context.CauseMessageId ?? context.Key.Id).ToString("D")
         );
 }

@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.EventSourcing;
@@ -156,9 +155,7 @@ internal sealed class StockReservationHandler(
                 Json,
                 cause.TenantKey,
                 cause.CorrelationId,
-                cause.MessageId.ToString("D"),
-                Activity.Current?.Id,
-                Activity.Current?.TraceStateString
+                cause.MessageId.ToString("D")
             ),
             cancellationToken
         );

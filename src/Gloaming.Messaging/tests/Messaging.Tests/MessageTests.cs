@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.Json;
@@ -280,14 +281,13 @@ public sealed class MessageTests
     [Fact]
     public void TraceContext_OnAnEnvelope_IsKeptOnlyIfTheCallerSuppliesAValidOne()
     {
-        using var ambient = new System.Diagnostics.Activity("ambient").Start();
-        var omitted = OutgoingMessage.FromPayload(
+        using var ambient = new Activity("ambient").Start();
+        var omitted = new OutgoingMessage(
             Guid.NewGuid(),
             "r",
             "m",
             1,
-            new { value = 1 },
-            new()
+            JsonSerializer.SerializeToElement(new { value = 1 })
         );
         Assert.Null(omitted.TraceParent);
         Assert.Null(omitted.TraceState);
@@ -316,6 +316,45 @@ public sealed class MessageTests
         );
         Assert.Equal(parent, incoming.TraceParent);
         Assert.Equal("opaque-state", incoming.TraceState);
+    }
+
+    [Fact]
+    public void TraceContext_NotPassedToFromPayload_IsTheCurrentActivitys()
+    {
+        var before = Activity.Current;
+        Activity.Current = null;
+        try
+        {
+            Assert.Null(Create().TraceParent);
+
+            using var current = new Activity("producer") { TraceStateString = "vendor=current" };
+            current.SetIdFormat(ActivityIdFormat.W3C).Start();
+            var implied = Create();
+            Assert.Equal(current.Id, implied.TraceParent);
+            Assert.Equal("vendor=current", implied.TraceState);
+            Assert.Equal("vendor=current", Create(state: "vendor=orphan").TraceState);
+
+            const string parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+            var selected = Create(parent);
+            Assert.Equal(parent, selected.TraceParent);
+            Assert.Null(selected.TraceState);
+        }
+        finally
+        {
+            Activity.Current = before;
+        }
+
+        static OutgoingMessage Create(string? parent = null, string? state = null) =>
+            OutgoingMessage.FromPayload(
+                Guid.NewGuid(),
+                "r",
+                "m",
+                1,
+                new { value = 1 },
+                new(),
+                traceParent: parent,
+                traceState: state
+            );
     }
 
     private sealed record WireItem(string DisplayName);

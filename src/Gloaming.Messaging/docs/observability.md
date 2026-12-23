@@ -7,18 +7,19 @@ configuration.
 
 ## Capture and schema
 
-Choose the producer activity explicitly where the consumer maps its outgoing message:
+`OutgoingMessage.FromPayload` takes the trace context of `Activity.Current`, so a message links to
+the activity that created it:
 
 ```csharp
 await outbox.EnqueueAsync(transaction.GetDbTransaction(), OutgoingMessage.FromPayload(
     messageId, routeKey, messageName, schemaVersion, payload, serializerOptions,
-    correlationId: conversationId, causationId: incomingMessageId,
-    traceParent: Activity.Current?.Id,
-    traceState: Activity.Current?.TraceStateString), cancellationToken);
+    correlationId: conversationId, causationId: incomingMessageId), cancellationToken);
 ```
 
-The library never reads Activity.Current to populate an envelope. An incoming
-adapter similarly supplies received `traceParent`/`traceState`; these identify its received
+Pass `traceParent` and `traceState` to select another activity; a `traceState` without a
+`traceParent` is ignored. The envelopes' constructors read no activity, so construct an
+`OutgoingMessage` directly for a message that must carry no trace context. An incoming
+adapter supplies the received `traceParent`/`traceState`; these identify its received
 upstream context, which can differ from the producer's original context after transport
 publication. MessageId remains delivery identity; correlation and causation remain business
 metadata. None of these diagnostic fields establishes tenant/producer/actor admission.

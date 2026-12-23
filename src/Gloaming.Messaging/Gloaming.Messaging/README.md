@@ -34,8 +34,9 @@ admit tenants, bind execution context or include it in the outbox primary key.
 
 Typed construction returns a non-generic envelope, so payload types stop at the serialization
 boundary. `FromPayload` serializes the value at construction; later changes to the object do not
-change queued JSON. The caller supplies JsonSerializerOptions; converters and native type
-metadata remain consumer choices. Already serialized JSON or Events.Serialization output uses
+change queued JSON. It takes the trace context of the current activity unless you pass one
+([observability](../docs/observability.md#capture-and-schema)). The caller supplies
+JsonSerializerOptions; converters and native type metadata remain consumer choices. Already serialized JSON or Events.Serialization output uses
 the constructor.
 
 Implement `IMessagePublisher.PublishAsync(OutgoingMessage,CancellationToken)`. Return only
