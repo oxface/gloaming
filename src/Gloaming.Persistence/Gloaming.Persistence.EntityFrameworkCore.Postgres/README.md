@@ -226,8 +226,10 @@ only the local value, so the session keeps the same tenant until the connection 
   still closed is opened by EF and qualifies.
 - Every EF open on a selected context requires the operation tenant. A tenantless or
   uninitialized tenancy context fails at the open instead of the first command.
-- Ambient transactions and `NoResetOnClose` stay rejected; an ambient transaction or an unsafe
-  pool mode fails at the open. A System.Transactions transaction enlisted with
+- `No Reset On Close` is refused when EF opens the connection. A transaction on a connection the
+  caller opened sets only a transaction-local value and accepts it.
+- Ambient transactions stay rejected; one that is current when EF opens the connection fails the
+  open. A System.Transactions transaction enlisted with
   `Database.EnlistTransaction` counts as ambient: once it is enlisted, commands on the
   initialized connection are rejected. Adopted transactions follow
   [same-tenant adoption](#same-tenant-adoption).
