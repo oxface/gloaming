@@ -11,7 +11,7 @@ public sealed class PlanTests(SqlServerFixture sqlServer) : SqlServerProof(sqlSe
     // Text parameters are declared nvarchar(4000), or nvarchar(max) past 4,000 characters, never
     // with the value's own length, so enqueues of different lengths share a cached plan.
     [Fact]
-    public async Task EnqueuesOfDifferentLengthsShareOneCachedPlanUpTo4000Characters()
+    public async Task Enqueues_OfDifferentLengths_ShareOneCachedPlanOnEachSideOf4000Characters()
     {
         var table = new StorageTable("billing", "plans_" + Guid.NewGuid().ToString("N"));
         await ExecuteAsync(SqlServerMessagingSchema.CreateOutboxTableSql(table));
@@ -34,7 +34,7 @@ public sealed class PlanTests(SqlServerFixture sqlServer) : SqlServerProof(sqlSe
     // the filter and scans the clustered index instead (12,298 against 226 logical reads in the
     // measurement in the PR).
     [Fact]
-    public async Task BacklogReadUsesThePendingAndDeadLetterIndexesAndNoDispatchedRow()
+    public async Task BacklogRead_ByItsSqlServerPlan_UsesThePendingAndDeadLetterIndexesOnly()
     {
         await ExecuteAsync(
             """

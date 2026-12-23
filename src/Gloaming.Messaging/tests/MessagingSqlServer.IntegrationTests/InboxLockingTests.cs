@@ -136,7 +136,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task StaleRetry_WhileAStepHoldsTheDelivery_IsNotAppliedAndLeavesTheStepItsWork(
+    public async Task StaleRedrive_WhileAStepHoldsTheDelivery_IsNotAppliedAndLeavesTheStepItsWork(
         bool readCommittedSnapshot
     )
     {
@@ -238,7 +238,7 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     // Documented limit: the key-range locks intake holds until commit can deadlock two
     // transactions that each take intakes of distinct identities in crossing key gaps.
     [Fact]
-    public async Task IntakesOfDistinctIdentitiesInCrossingKeyGapsCanDeadlock()
+    public async Task Intakes_OfDistinctIdentitiesInCrossingKeyGaps_DeadlockOneTransaction()
     {
         // Producer keys order the identities: retained p100 and p200 bound the gaps.
         Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(Incoming("p100")));

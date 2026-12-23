@@ -21,7 +21,7 @@ public sealed class SqlClientStorageTests(SqlServerFixture sqlServer)
     public sealed class Billing;
 
     [Fact]
-    public void TheStorageReferencesNoEntityFrameworkCoreOrDriver()
+    public void SqlServerStorage_ByItsAssemblyReferences_UsesNoEntityFrameworkCoreOrDriver()
     {
         Assert.DoesNotContain(typeof(SqlServerOutbox<>).Assembly.GetReferencedAssemblies(), name =>
             name.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
