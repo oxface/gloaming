@@ -345,8 +345,8 @@ outside the consumer's control:
   the savepoint with it.
 
 For EF consumers the save coordinator has no capability for Messaging, workflows included, and no
-command receipt participation; it serves the capabilities that stage tracked rows
-([0047](0047-shared-staged-participation.md)).
+command receipt participation; it serves the capabilities that work on a context's
+[tracked entities](../../src/Gloaming.EntityFrameworkCore/README.md).
 
 ### ADO.NET convention
 
@@ -598,8 +598,7 @@ opened a closed connection themselves, so the open-connection rule rests on the 
 - The caller owns the inbox step's transaction, as the
   [design guide](../design.md#operation-and-transaction-ownership) and [0010](0010-durable-inbox.md)
   state. Outbox, inbox, due-intent, contribution, recurrence and workflow rows and command
-  receipts are not staged participants of
-  [0047](0047-shared-staged-participation.md); only audit is.
+  receipts are not staged for a later save; audit entries are ([0011](0011-explicit-transactional-audit.md)).
 - An EF consumer awaits `EnqueueAsync` on its context's transaction, registers the Hosting
   connection source, names the table identity in the database package's registration, and
   expects `FailureRecorded`, not an exception, for an accounted publication failure; that

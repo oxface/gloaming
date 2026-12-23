@@ -5,12 +5,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EntityFrameworkCore.TestSupport;
 
-// A consumer row with one value the database generates at insert.
+// A consumer row.
 public sealed class ProbeRow
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = null!;
-    public int Generated { get; set; }
 }
 
 // A context whose model requires the probe capability, so the save coordinator runs it.
@@ -30,7 +29,7 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
                 .Options
         );
 
-    // A context without the save coordinator, for the transaction and stored-read proofs.
+    // A context without the save coordinator, which creates and reads the database.
     public static ProbeDatabase Plain(TestDatabase provider, string connection) =>
         new(provider.Use(new DbContextOptionsBuilder<ProbeDatabase>(), connection).Options);
 
@@ -42,7 +41,6 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
             row.ToTable("probe_rows");
             row.HasKey(item => item.Id);
             row.Property(item => item.Id).ValueGeneratedNever();
-            row.Property(item => item.Generated).HasDefaultValueSql("42");
         });
     }
 

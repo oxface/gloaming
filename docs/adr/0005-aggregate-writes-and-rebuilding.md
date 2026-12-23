@@ -102,9 +102,7 @@ header in a repeated observation is corruption and fails with `InvalidDataExcept
 
 The rebuild owns its save so that nothing runs between staging a repair and saving it. It starts
 from an empty tracker and stages only the header and state; anything consumer code or save hooks
-add before the save joins it unchecked. It uses
-no [staged participation](0047-shared-staged-participation.md): there is no staged proposal,
-lease or failure latch.
+add before the save joins it unchecked.
 
 ### Regeneration execution
 

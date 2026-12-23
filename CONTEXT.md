@@ -57,16 +57,9 @@ A capability's check that the save coordinator runs before EF writes
 ([contract](src/Gloaming.EntityFrameworkCore/README.md#execution-and-extension)).
 _Avoid_: Save validation, validation middleware, authorization check
 
-**Staged participation**:
-Rows that a capability stages in the caller's native transaction for the caller to save and
-commit, and the evidence its save guard uses to accept only those rows, in the same context
-lease and transaction. Capability authors use the API in
-`Gloaming.EntityFrameworkCore.CapabilityAuthoring`.
-_Avoid_: Ambient unit of work, deferred write
-
 **Context lease**:
 One use of a `DbContext` instance, identified by `DbContext.ContextId`. A pooled instance starts
-a new lease each time it is rented. Staged participation belongs to one lease.
+a new lease each time it is rented. The save coordinator keeps the saves of each lease apart.
 _Avoid_: Connection lease; "lease" alone, which means the outbox lease
 
 **EventReactions**:

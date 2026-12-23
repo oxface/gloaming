@@ -7,8 +7,8 @@ Date: 2026-12-12. Status: Implemented.
 Gloaming packages share code: storage packages derive the messaging core's dispatch and
 processing sequences ([0050](0050-messaging-storage-seam.md)), a
 row-security provider reads which entity mappings tenant ownership supports
-([0041](0041-postgres-tenant-row-security-scope.md)), and several capability packages use one
-staged-participation mechanism ([0047](0047-shared-staged-participation.md)). Without a public
+([0041](0041-postgres-tenant-row-security-scope.md)), and three packages keep their retained
+records under one partition rule ([0031](0031-native-agent-persistence.md)). Without a public
 contract, such code can be shared in two ways. A package can read a sibling's internal members
 when the sibling grants it `InternalsVisibleTo`, which is called _friend access_. Or each package
 can keep its own copy, through linked `Compile` items or a duplicated file.
@@ -24,8 +24,8 @@ Friend access between shipped packages has three costs:
   ([0033](0033-compatible-library-assembly-identities.md)). A friend from one release therefore
   binds to its grantor from another. It can fail with `MissingMethodException` or
   `TypeLoadException`, or run the other release's rules. Exact pins and a friend-side release
-  check would refuse only some of those installs
-  ([0047](0047-shared-staged-participation.md#rejected-alternatives)); Gloaming instead requires
+  check would refuse only some of those installs, because a newer direct reference to the grantor
+  raises only NuGet's `NU1608` warning; Gloaming instead requires
   [one Gloaming version](../compatibility.md#one-gloaming-version), kept by the consumer. A
   public member changes in review and in the release notes, and an incompatible change carries
   a breaking-change entry.
@@ -61,8 +61,7 @@ source attributes and grants added by imports. It accepts no other grant.
 | --- | --- |
 | Outbox dispatch and inbox processing ([0050](0050-messaging-storage-seam.md)) | The abstract `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` in `Gloaming.Messaging`, with the record types their protected steps exchange. The PostgreSQL, SQL Server and SQLite storage packages derive them; the attempt instrumentation ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)) moved inside `Gloaming.Messaging` and is internal, used only by the bases. |
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Persistence.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
-| Staged participation ([0047](0047-shared-staged-participation.md)) | The public extension API for capability authors in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`. |
-| The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` and `IPartitionedRecord` in the same namespace, which all three packages reference for their mappings; the one registration, `AddPartitionedRecordsValidation`, ships beside them in `Gloaming.EntityFrameworkCore`. |
+| The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` and `IPartitionedRecord` in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, which all three packages reference for their mappings; the one registration, `AddPartitionedRecordsValidation`, ships beside them in `Gloaming.EntityFrameworkCore`. |
 
 ### Considered options
 
