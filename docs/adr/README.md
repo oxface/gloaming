@@ -36,7 +36,7 @@ reuses it.
 | [0005 Aggregate writes and rebuilding](0005-aggregate-writes-and-rebuilding.md) | Package-free aggregate core; direct staging with the required main inline state in the caller's transaction; header-stamp optimistic conflicts; rebuilds that save inside the caller's transaction; explicit regeneration attempts with narrow retries. |
 | [0009 Transactional outbox](0009-transactional-outbox.md) | Enqueue on the caller's transaction; a lease committed before publication, fenced completion and failure accounting, unreadable rows dead-lettered, conditional operator retry. |
 | [0010 Durable inbox](0010-durable-inbox.md) | Committed intake before acknowledgement; one processing step in the caller's transaction under a held row lock; savepoint failure accounting, unreadable rows dead-lettered, receipt-generation-conditional retry. |
-| [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted-change participation; native provider configuration. |
+| [0011 Explicit audit](0011-explicit-transactional-audit.md) | Selected accepted changes, staged in the transaction that owns them; a save guard that refuses exactly two things and reads nothing from the database; native provider configuration. |
 | [0012 Diagnostic context](0012-durable-diagnostic-context-and-native-telemetry.md) | Retained W3C context, attempt instrumentation in the Messaging dispatch and processing bases, native host telemetry subscriptions. |
 | [0014 Durable continuations](0014-bounded-durable-continuations.md) | Saved methods plus atomic request progress, stored with SQL on the caller's transaction. |
 | [0016 Local reactions](0016-local-domain-event-dispatch.md) | Composable capture, explicit source selection and bounded waves. |
@@ -54,14 +54,14 @@ reuses it.
 | [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | The NuGet train starts at 0.1.0; consumers copy the application patterns from a release tag; no retained-data compatibility before 1.0. |
 | [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Suite selection by project name; a caller of the shared CI workflow with one required check, affected suites on pull requests and every suite on `main`; suites are named `<Family>[Area].<Suite>`; each Fast project shares at most one PostgreSQL container and declares each fixture type once. |
 | [0041 PostgreSQL tenant row security scope](0041-postgres-tenant-row-security-scope.md) | Transaction-local default retained; opt-in connection reads and same-tenant adoption bound to an observed owner transaction; `uuid` ownership, policy-only tables, policy deployment from the model with a deployed-policy verifier, and tenantless lanes with exempt-role policies; no core Tenancy change. |
-| [0047 Shared staged participation](0047-shared-staged-participation.md) | One public extension API for capability authors in `Gloaming.EntityFrameworkCore`: lease association, transaction requirement and pin, failure latch, value comparison and stored reads; capabilities keep proposals, rules and messages. |
 | [0049 Package boundaries without friend access](0049-package-boundaries-without-friend-access.md) | Shipped packages grant `InternalsVisibleTo` only to their own test assemblies; shared code is public API in the lowest owning package, moves into its one user, or the packages merge; no shared source or copies. |
 | [0050 Messaging storage seam](0050-messaging-storage-seam.md) | Messaging contracts in `Gloaming.Messaging` keyed by an unconstrained store type and run on the caller's transaction or connection; one ADO.NET storage package per database (PostgreSQL, SQL Server, SQLite), with each sequence that is the same on every database once in a neutral abstract base whose protected steps the database packages implement; a thin EF adapter and EF-free Hosting; no public provider interface, SQL-dialect layer or save guard for the Messaging tables. |
 
 Gaps in the numbering are retired records. 0007, 0013, 0015 and 0022 were withdrawn before
 0.1.0, and 0029 was deleted with the wakeup recipe it recorded. 0006, 0008 and 0017 are part of
 0005; 0019 of 0009; 0018 and 0020 of 0010; 0040, 0042, 0044, 0045, 0046 and 0048 of 0034; and
-0036 and 0038 of 0035. 0043 is divided among 0009, 0010, 0024, 0025 and 0027. Sample and recipe
+0036 and 0038 of 0035. 0043 is divided among 0009, 0010, 0024, 0025 and 0027, and 0047 between
+0011 and 0049. Sample and recipe
 records moved beside their subject: 0003 to the
 [Access module](../../samples/Wholesale/modules/Access/README.md#why-access-is-application-code),
 0004 to the [Wholesale modules](../../samples/Wholesale/modules/README.md#boundaries), 0026 to

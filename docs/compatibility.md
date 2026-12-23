@@ -75,7 +75,7 @@ in the shared proof asserts that, and the difference is listed below the table.
 
 | Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
 | --- | --- | --- |
-| [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/TestSupport/DatabaseBehaviourTests.cs) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing; the participation requirements accept an active native transaction (`NativeReadCommitted` only where the driver reports ReadCommitted) and reject a natively committed, rolled-back, disposed or closed one; stored reads match a saved row, reject an accepted or savepoint-undone one, and reject a changed one when they compare all columns. | — |
+| [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/TestSupport/DatabaseBehaviourTests.cs) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. | — |
 | [`Gloaming.Persistence.EntityFrameworkCore`](../src/Gloaming.Persistence/tests/TestSupport) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/TestSupport) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption and lifecycle boundaries. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
@@ -173,8 +173,6 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   with `SQLITE_BUSY`. Proofs that need a losing concurrent writer instead assert that the
   competitor's `BEGIN` fails with `SQLITE_BUSY` while the first transaction is open, so conflict
   classification and retries are not exercised on SQLite.
-- Microsoft.Data.Sqlite reports a ReadCommitted transaction as Serializable, so the
-  `NativeReadCommitted` participation requirement rejects every SQLite transaction.
 - Every string, `Guid` and `DateTimeOffset` column is `TEXT` with no declared length; the key
   length limits hold only through the packages' own checks.
 - EF's SQLite provider ignores a configured schema (EF provider behaviour; the suites drop the
