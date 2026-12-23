@@ -1,4 +1,3 @@
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,11 +12,11 @@ public static class WorkflowServiceCollectionExtensions
     /// definition's methods can therefore run concurrently in several scopes and must not capture
     /// scoped services. The owning typed outbox and context remain consumer registrations.
     /// </summary>
-    public static IServiceCollection AddWorkflow<TDbContext, TStart, TState>(
+    public static IServiceCollection AddWorkflow<TContext, TStart, TState>(
         this IServiceCollection services,
         WorkflowDefinition<TStart, TState> definition
     )
-        where TDbContext : DbContext
+        where TContext : DbContext
         where TStart : class
         where TState : class
     {
@@ -25,12 +24,12 @@ public static class WorkflowServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(definition);
 
         services.AddScoped<IWorkflow<TStart, TState>>(provider => new EfWorkflow<
-            TDbContext,
+            TContext,
             TStart,
             TState
         >(
-            provider.GetRequiredService<TDbContext>(),
-            provider.GetRequiredService<IOutbox<TDbContext>>(),
+            provider.GetRequiredService<TContext>(),
+            provider.GetRequiredService<IOutbox<TContext>>(),
             definition
         ));
         return services;
