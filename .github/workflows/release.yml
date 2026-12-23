@@ -1,65 +1,120 @@
 name: Release
 
 # Release Please keeps the rolling release PR current. Merging that PR is the publication
-# decision: its validation already ran on the PR head, so the shared release workflow of
-# oxface/workflows tags the merge and packs the tagged source (`npm run package`, which also
-# smoke-tests the archives). The publish job stays in this file because nuget.org's trusted
-# publishing policy names it.
+# decision: its validation already ran on the PR head, so this workflow tags the merge, packs and
+# smoke-tests the tagged source, publishes those archives and then the draft GitHub release.
+# docs/releases.md describes the flow and what to do when a job fails.
+#
+# nuget.org's trusted publishing policy names this file and the environment `nuget`; keep both.
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Recovery only. Publish an existing release tag (gloaming-vX.Y.Z).
-        type: string
-        required: true
 
 permissions:
   contents: read
 
+# One run at a time. A newer push replaces a waiting run, and its own run covers the same commits.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  DOTNET_NOLOGO: 'true'
+
 jobs:
-  release:
+  release-please:
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       issues: write
       pull-requests: write
-    uses: oxface/workflows/.github/workflows/release.yml@c8b1f75e67e23f1c6d7cd0d7e1563e2ce70a45d6 # v1.0.0
-    with:
-      package: true
-      tag: ${{ inputs.tag }}
-    secrets:
-      release-please-token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+    outputs:
+      # Empty unless this run created a release.
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Run Release Please
+        id: release
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
 
-  # Here, not in the reusable workflow: nuget.org checks that the token's job_workflow_ref names this file.
+  # Builds third-party code, so it has no publishing identity.
+  package:
+    needs: release-please
+    # Also when Release Please failed after it reported the tag: it rebuilds the release PR last.
+    if: ${{ !cancelled() && needs.release-please.outputs.tag != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      # No NuGet cache: a release restores from the package sources, not from an earlier run.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Pack the libraries
+        run: dotnet pack Gloaming.slnx --output .artifacts/packages
+      - name: Smoke-test the packages at the tag's version
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
+        run: dotnet build tests/PackageSmoke --no-incremental "-p:GloamingPackageVersion=$VERSION"
+      - name: Retain the packages
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages-${{ needs.release-please.outputs.version }}-${{ github.run_attempt }}
+          path: .artifacts/packages
+          include-hidden-files: true # `.artifacts` starts with a dot.
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
-    needs: release
-    if: needs.release.outputs.packages-artifact-id != ''
+    needs: [release-please, package]
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: nuget
     permissions:
-      contents: read
+      contents: write
       id-token: write
     steps:
-      - uses: oxface/workflows/.github/actions/nuget-publish@c8b1f75e67e23f1c6d7cd0d7e1563e2ce70a45d6 # v1.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          artifact-id: ${{ needs.release.outputs.packages-artifact-id }}
+          persist-credentials: false
+          sparse-checkout: global.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          digest-mismatch: error
+          path: ${{ runner.temp }}/packages
+      - uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
           user: ${{ vars.NUGET_USER }}
-
-  announce:
-    needs: [release, publish]
-    if: ${{ !cancelled() && needs.release.outputs.tag != '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Publish the draft release once its packages are on nuget.org
+      # Without --skip-duplicate, so a version nuget.org already has fails the job. Each package's
+      # .snupkg is pushed with it.
+      - name: Push the packages and their symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: >-
+          dotnet nuget push "$RUNNER_TEMP"/packages/*.nupkg
+          --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+      - name: Publish the draft GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          PUBLISHED: ${{ needs.publish.result }}
-          TAG: ${{ needs.release.outputs.tag }}
-        run: |
-          test "$PUBLISHED" = success
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

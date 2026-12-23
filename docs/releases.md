@@ -42,7 +42,8 @@ the tag, with the package smoke. There is no per-release deployment approval.
      the package smoke on those archives;
    - publishes the archives from that same run in a separate job, with trusted publishing, and
      fails if the registry already has that version;
-   - publishes the draft GitHub Release only after the registry upload succeeded.
+   - publishes the draft GitHub Release, as the last step of that job, only after the registry
+     upload succeeded.
 
 Verify the registry versions and that the GitHub Release is no longer a draft. The release
 PR is labeled `autorelease: tagged` as soon as its tag exists.
@@ -145,24 +146,38 @@ overrides; the release PR's `CHANGELOG.md` is regenerated on every run.
 3. In **Settings → Rules → Rulesets**, keep an active tag ruleset that targets
    `refs/tags/gloaming-v*` and `refs/tags/modular-monolith-patterns-v*`, restricts updates and
    deletions, and has no bypass list. On `oxface/gloaming` it is **Release tag protection**.
-   Recovery publishes whatever commit a release tag names, so the ruleset enforces that a
-   release tag never moves or disappears (see [Failures and retries](#failures-and-retries)).
+   A release run packs whatever commit its tag names, also when it is rerun later, so the ruleset
+   enforces that a release tag never moves or disappears
+   (see [Failures and retries](#failures-and-retries)).
 
 ## Package smoke
 
-`npm run package` ([package candidates and smoke](development.md#package-candidates-and-smoke))
-packs the libraries and symbols once and builds the
+Two SDK commands ([package candidates and smoke](development.md#package-candidates-and-smoke))
+pack the libraries and symbols once and build the
 [PackageSmoke consumer](../tests/PackageSmoke/README.md) from those archives: on every validated
-head, and in the release run on the archives packed from the tag, before any of them is published.
+head, through `npm run package`, and in the release run on the archives packed from the tag, before
+any of them is published.
 The release run asks for the version its tag names, so a tag whose committed version differs fails
 the smoke. A failed smoke pushes no NuGet package and leaves the tag and
 its draft GitHub Release. Release runs retain the package artifacts for 30 days.
 
 ## Failures and retries
 
-- A failure after the merge leaves the tag and a draft GitHub Release. When the failed job
-  uploaded nothing, rerun the failed jobs on that **Release** run; jobs that succeeded keep
-  their result.
+- A failure after the merge leaves the tag and a draft GitHub Release. As long as nothing was
+  uploaded, rerun jobs of that same **Release** run, within the 30 days that GitHub allows reruns
+  and the run keeps its packages:
+  - Only `package` or `publish` failed: select **Re-run failed jobs**. Jobs that succeeded keep
+    their result.
+  - `release-please` failed and `package` was skipped: select **Re-run failed jobs**, or wait for
+    the next `main` push. Release Please finds the merged release PR again by its
+    `autorelease: pending` label and keeps a tag that exists. Delete a second draft for the tag if
+    one is left afterwards.
+  - `release-please` failed and `package` ran: the tag was reported and only the refresh of the
+    release PR failed, which the next `main` push repeats. If `package` or `publish` failed too,
+    rerun that job on its own. **Re-run failed jobs** would also rerun Release Please, which then
+    reports no tag, so both jobs would be skipped.
+- If only the last step of `publish` failed, the packages are public and a rerun fails on them.
+  Publish the draft from the repository's **Releases** page.
 - Publishing fails closed on a version the registry already has: NuGet refuses each package
   version it already has. The GitHub Release then stays a draft, so a release announces only
   what its own run published. Rerunning a version that already reached the registry fails by
@@ -174,11 +189,8 @@ its draft GitHub Release. Release runs retain the package artifacts for 30 days.
   Packages are pushed in file-name order, so a pushed package can depend on a sibling that
   was never pushed: unlist the partly published version's packages on NuGet.org so that new
   installs do not select it.
-- If the run can no longer be rerun, or its Release Please job failed after creating the tag,
-  open **Actions → Release → Run workflow** on `main` and enter the tag, such as
-  `gloaming-v0.1.3`. Recovery packs and checks that tag as a release run does, publishes it
-  and then publishes the draft. It
-  only accepts a lightweight tag of a commit on `main`.
+- If the run can no longer be rerun, release the next patch version in the same way. An existing tag
+  cannot be published by hand.
 - For a source failure in a tagged release, fix forward with a new version. Never overwrite a
   published version.
 - Uploads are not an atomic transaction. After a partial or ambiguous result, inspect the
