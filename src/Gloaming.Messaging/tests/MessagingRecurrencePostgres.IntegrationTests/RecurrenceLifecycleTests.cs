@@ -15,7 +15,7 @@ public sealed class RecurrenceLifecycleTests(PostgreSqlFixture postgres) : Recur
     private const string Row = "row_to_json(intents)::text";
 
     [Fact]
-    public async Task StopIsBoundedResumableAndReleasedWorkRemainsIrrevocable()
+    public async Task Stop_InBoundedCalls_CancelsPendingOccurrencesAndKeepsReleasedOnes()
     {
         var definition = Interval(MissedOccurrences.CatchUp(3));
         string connection = await SetupAsync(definition);
@@ -56,7 +56,7 @@ public sealed class RecurrenceLifecycleTests(PostgreSqlFixture postgres) : Recur
     }
 
     [Fact]
-    public async Task ChangedGenerationRetainsOldIdentityAndRejectsOldPlanning()
+    public async Task ReplacementGeneration_AfterAStop_HasNewIdentitiesWhileTheOldStagesNothing()
     {
         var definition = Interval(MissedOccurrences.Skip);
         string connection = await SetupAsync(definition);
@@ -99,7 +99,7 @@ public sealed class RecurrenceLifecycleTests(PostgreSqlFixture postgres) : Recur
     [InlineData("protocol")]
     [InlineData("offset")]
     [InlineData("inconsistent")]
-    public async Task UnreadableProgressRefusesPlanningButStopStillDisposesTheGeneration(
+    public async Task Generation_WithUnreadableProgress_IsRejectedAsCorruptByPlanningButCanBeStopped(
         string defect
     )
     {
