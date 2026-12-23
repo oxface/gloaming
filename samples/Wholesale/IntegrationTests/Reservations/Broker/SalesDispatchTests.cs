@@ -29,7 +29,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.SalesConnection,
             """
             INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
@@ -39,13 +39,14 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         await new ReservationProof(proof).StartAsync(Request(), token);
         await using var worker = Worker(proof.Environment, "run");
-        await WorkflowProof.EventuallyAsync(
-            async () =>
+        await Wait.EventuallyAsync(
+            async waiting =>
                 await CountAsync(
                     proof,
                     "route_key = 'inventory.reserve-stock' AND dispatched_at IS NOT NULL",
-                    token
+                    waiting
                 ) == 1,
+            TimeSpan.FromSeconds(30),
             token
         );
         await worker.StopAsync(token);
@@ -98,7 +99,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.InventoryConnection,
                 $"SELECT count(*) FROM inventory.inbox_messages WHERE correlation_id = '{started.OrderId:D}'",
                 token
@@ -210,7 +211,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         await WorkerLogins.VerifySalesAsync(proof.SalesLogin, token);
         using var identifiers = new NpgsqlCommandBuilder();
         var login = new NpgsqlConnectionStringBuilder(proof.SalesLogin);
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.SalesConnection,
             fault
                 .Replace(
@@ -265,7 +266,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         string condition,
         CancellationToken token
     ) =>
-        WorkflowProof.CountAsync(
+        Sql.CountAsync(
             proof.SalesConnection,
             $"SELECT count(*) FROM sales.outbox_messages WHERE {condition}",
             token

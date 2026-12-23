@@ -50,7 +50,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 sales,
                 "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'sales'",
                 token
@@ -75,7 +75,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 inventory,
                 "SELECT count(*) FROM inventory.stock_reservations",
                 token
@@ -96,11 +96,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
-                sales,
-                "SELECT count(*) FROM sales.workflow_instances",
-                token
-            )
+            await Sql.CountAsync(sales, "SELECT count(*) FROM sales.workflow_instances", token)
         );
 
         await using var ready = new ChildHost(
@@ -109,8 +105,25 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "--role",
             "run"
         );
-        // The restricted logins alone are enough to start the relays.
-        await ready.WaitForOutputAsync("Application started.", token);
+        // The restricted logins alone are enough to start the relays: one claims this row.
+        await Sql.ExecuteAsync(
+            sales,
+            """
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
+            VALUES (gen_random_uuid(), 'inventory.reserve-stock', 'claimed.message', 1, '{}', 'wholesale-alpha', 0)
+            """,
+            token
+        );
+        await Wait.EventuallyAsync(
+            async waiting =>
+                await Sql.CountAsync(
+                    sales,
+                    "SELECT count(*) FROM sales.outbox_messages WHERE attempts > 0",
+                    waiting
+                ) == 1,
+            TimeSpan.FromSeconds(30),
+            token
+        );
         await ready.StopAsync(token);
     }
 
@@ -150,7 +163,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         Assert.NotEqual(0, await child.WaitForExitAsync(token));
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.event_streams",
                 token
@@ -158,7 +171,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             0,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Sales,
                 "SELECT count(*) FROM sales.workflow_instances",
                 token
@@ -194,7 +207,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(5, (await proof.StockAsync(stock, token)).OnHand);
         Assert.Equal(
             1,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.event_streams",
                 token
@@ -263,13 +276,12 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "--role",
             "run"
         );
-        await original.WaitForOutputAsync("Application started.", token);
-        await barrier.WaitAsync(blocked: true, token);
+        await barrier.WaitForBlockedAsync(token);
         if (cut == CrashCut.BeforeInventoryIntakeCommit)
         {
             Assert.Equal(
                 0,
-                await LocalWorkflowProof.CountAsync(
+                await Sql.CountAsync(
                     proof.Inventory,
                     "SELECT count(*) FROM inventory.inbox_messages",
                     token
@@ -279,19 +291,20 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         }
         else
         {
-            await LocalWorkflowProof.EventuallyAsync(
-                async () => (await proof.StockAsync(first, token)).Reserved == 2,
+            await Wait.EventuallyAsync(
+                async waiting => (await proof.StockAsync(first, waiting)).Reserved == 2,
+                TimeSpan.FromSeconds(60),
                 token
             );
         }
 
         await original.KillAsync(token);
         await barrier.ReleaseAsync(token);
-        await barrier.WaitAsync(blocked: false, token);
+        await barrier.WaitForNoneBlockedAsync(token);
         if (cut == CrashCut.BeforeInventoryIntakeCommit)
             Assert.Equal(
                 0,
-                await LocalWorkflowProof.CountAsync(
+                await Sql.CountAsync(
                     proof.Inventory,
                     "SELECT count(*) FROM inventory.inbox_messages",
                     token
@@ -304,26 +317,27 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "--role",
             "run"
         );
-        await replacement.WaitForOutputAsync("Application started.", token);
-        await LocalWorkflowProof.EventuallyAsync(
-            async () =>
-                (await proof.ReadAsync(started.OrderId, token)).Status
+        await Wait.EventuallyAsync(
+            async waiting =>
+                (await proof.ReadAsync(started.OrderId, waiting)).Status
                 == StockReservationOrderStatus.Reserved,
+            TimeSpan.FromSeconds(60),
             token
         );
         // Wait for the real lease clock and surviving relays to acknowledge every retained delivery.
-        await LocalWorkflowProof.EventuallyAsync(
-            async () =>
-                await LocalWorkflowProof.CountAsync(
+        await Wait.EventuallyAsync(
+            async waiting =>
+                await Sql.CountAsync(
                     proof.Sales,
                     "SELECT count(*) FROM sales.outbox_messages WHERE dispatched_at IS NULL",
-                    token
+                    waiting
                 ) == 0
-                && await LocalWorkflowProof.CountAsync(
+                && await Sql.CountAsync(
                     proof.Inventory,
                     "SELECT count(*) FROM inventory.outbox_messages WHERE dispatched_at IS NULL",
-                    token
+                    waiting
                 ) == 0,
+            TimeSpan.FromSeconds(60),
             token
         );
         await replacement.StopAsync(token);
@@ -339,7 +353,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             2,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.stock_reservations",
                 token
@@ -347,7 +361,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             2,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Inventory,
                 "SELECT count(*) FROM inventory.inbox_messages",
                 token
@@ -355,15 +369,11 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             2,
-            await LocalWorkflowProof.CountAsync(
-                proof.Sales,
-                "SELECT count(*) FROM sales.inbox_messages",
-                token
-            )
+            await Sql.CountAsync(proof.Sales, "SELECT count(*) FROM sales.inbox_messages", token)
         );
         bool replyCut = cut == CrashCut.AfterSalesReplyIntakeBeforeReplyAcknowledgment;
         Assert.True(
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 replyCut ? proof.Inventory : proof.Sales,
                 $"SELECT count(*) FROM {(replyCut ? "inventory" : "sales")}.outbox_messages WHERE attempts >= 2",
                 token

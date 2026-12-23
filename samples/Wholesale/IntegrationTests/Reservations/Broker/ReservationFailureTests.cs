@@ -66,7 +66,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
             "completion" => "processed_at IS NULL",
             _ => "false",
         };
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
             $"ALTER TABLE inventory.{table} ADD CONSTRAINT wf2_failure CHECK ({predicate}) NOT VALID",
             Token
@@ -98,7 +98,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         Assert.Equal(release ? 2 : 0, state.Reserved);
         Assert.Equal(
             release ? 2 : 0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.stock_reservations",
                 Token
@@ -106,7 +106,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         );
         Assert.Equal(
             release ? 2 : 0,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.outbox_messages",
                 Token
@@ -114,7 +114,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         );
         Assert.Equal(
             1,
-            await WorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 proof.Workflow.InventoryConnection,
                 "SELECT count(*) FROM inventory.inbox_messages WHERE processed_at IS NULL",
                 Token
@@ -126,7 +126,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
                 : StockReservationOrderStatus.AwaitingFirst,
             (await proof.ReadAsync(order.OrderId, Token))!.Status
         );
-        await WorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             proof.Workflow.InventoryConnection,
             $"ALTER TABLE inventory.{table} DROP CONSTRAINT wf2_failure",
             Token
@@ -149,13 +149,12 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
     )
         where TDatabase : DbContext
     {
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(token);
-        bounded.CancelAfter(TimeSpan.FromSeconds(20));
-        await WorkflowProof.EventuallyAsync(
-            async () =>
-                await proof.Workflow.ProcessAsync<TDatabase>(subscription, bounded.Token)
+        await Wait.EventuallyAsync(
+            async waiting =>
+                await proof.Workflow.ProcessAsync<TDatabase>(subscription, waiting)
                 == InboxProcessingResult.Processed,
-            bounded.Token
+            TimeSpan.FromSeconds(30),
+            token
         );
     }
 }

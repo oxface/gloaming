@@ -33,11 +33,12 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     {
         string connection = await SeedAsync();
         string facts = await FactsAsync(connection);
-        await SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
             missing
                 ? "DELETE FROM inventory.stock_position_current"
-                : "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+                : "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            Token
         );
         await using var provider = Maintenance(connection);
         await using (var scope = provider.CreateAsyncScope())
@@ -51,16 +52,18 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal("completed", Outcome(output));
         Assert.Equal(1, Report(output).GetProperty("attempts").GetInt32());
         Assert.Equal(3, Report(output).GetProperty("version").GetInt64());
-        string stamp = await ScalarAsync(
+        string stamp = await Sql.ScalarAsync<string>(
             connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
+            "SELECT concurrency_stamp::text FROM inventory.event_streams",
+            Token
         );
         Assert.Equal(0, await RunAsync(provider, new StringWriter()));
         Assert.NotEqual(
             stamp,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
+                "SELECT concurrency_stamp::text FROM inventory.event_streams",
+                Token
             )
         );
         Assert.Equal(facts, await FactsAsync(connection));
@@ -77,9 +80,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     {
         string connection = await SeedAsync();
         string facts = await FactsAsync(connection);
-        string stamp = await ScalarAsync(
+        string stamp = await Sql.ScalarAsync<string>(
             connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
+            "SELECT concurrency_stamp::text FROM inventory.event_streams",
+            Token
         );
         await using var provider = Maintenance(connection);
         using var output = new StringWriter();
@@ -97,9 +101,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
             stamp,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
+                "SELECT concurrency_stamp::text FROM inventory.event_streams",
+                Token
             )
         );
     }
@@ -112,16 +117,18 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SeedAsync();
-        await SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
             sqlFault
                 ? "UPDATE inventory.stock_position_current SET state = '[]'::jsonb; ALTER TABLE inventory.stock_position_current ADD CONSTRAINT regeneration_fault CHECK (state = '[]'::jsonb) NOT VALID"
-                : "UPDATE inventory.events SET schema_version = 999 WHERE stream_version = 1"
+                : "UPDATE inventory.events SET schema_version = 999 WHERE stream_version = 1",
+            Token
         );
         string facts = await FactsAsync(connection);
-        string stamp = await ScalarAsync(
+        string stamp = await Sql.ScalarAsync<string>(
             connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
+            "SELECT concurrency_stamp::text FROM inventory.event_streams",
+            Token
         );
         await using var provider = Maintenance(connection);
         using var output = new StringWriter();
@@ -133,16 +140,18 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
             stamp,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
+                "SELECT concurrency_stamp::text FROM inventory.event_streams",
+                Token
             )
         );
-        await SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
             sqlFault
                 ? "ALTER TABLE inventory.stock_position_current DROP CONSTRAINT regeneration_fault"
-                : "UPDATE inventory.events SET schema_version = 1 WHERE stream_version = 1"
+                : "UPDATE inventory.events SET schema_version = 1 WHERE stream_version = 1",
+            Token
         );
         Assert.Equal(0, await RunAsync(provider, new StringWriter()));
         Assert.Equal((3L, 5m), await ReadAsync(connection));
@@ -203,9 +212,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     )
     {
         string connection = await SeedAsync();
-        await SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            Token
         );
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         IInterceptor interceptor =
@@ -224,9 +234,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.DoesNotContain("Injected", output.ToString(), StringComparison.Ordinal);
         Assert.Equal(
             exit == 130,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT state::text FROM inventory.stock_position_current"
+                "SELECT state::text FROM inventory.stock_position_current",
+                Token
             ) == "[]"
         );
 
@@ -235,28 +246,31 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal((3L, 5m), await ReadAsync(connection));
     }
 
-    [Theory]
+    [Theory(Timeout = 120_000)]
     [InlineData("interrupt")]
     [InlineData("kill")]
     public async Task InterruptedExecutableRollsBackAndTheSameCommandRestartsInANewProcess(
         string interruption
     )
     {
+        var token = TestContext.Current.CancellationToken;
         string connection = await SeedAsync();
         // The executable runs on the worker's restricted Inventory login.
         string runtime = TestLogins.New(connection, "regeneration_");
-        await WorkerLogins.CreateInventoryAsync(connection, runtime, Token);
-        await SqlAsync(
+        await WorkerLogins.CreateInventoryAsync(connection, runtime, token);
+        await Sql.ExecuteAsync(
             connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            token
         );
-        string stamp = await ScalarAsync(
+        string stamp = await Sql.ScalarAsync<string>(
             connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
+            "SELECT concurrency_stamp::text FROM inventory.event_streams",
+            token
         );
         await using var blocker = new NpgsqlConnection(connection);
-        await blocker.OpenAsync(Token);
-        await using var transaction = await blocker.BeginTransactionAsync(Token);
+        await blocker.OpenAsync(token);
+        await using var transaction = await blocker.BeginTransactionAsync(token);
         await using (
             var command = new NpgsqlCommand(
                 "SELECT 1 FROM inventory.event_streams FOR UPDATE",
@@ -264,62 +278,64 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
                 transaction
             )
         )
-            await command.ExecuteScalarAsync(Token);
+            await command.ExecuteScalarAsync(token);
 
         var child = StartProcess(runtime);
         await using (child)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
             // The replayed repair's header UPDATE waits on the blocker's row lock.
-            await WaitForBlockedProcessAsync(connection);
+            await Wait.UntilBlockedAsync(connection, 1, token);
             if (interruption == "interrupt")
             {
                 // The executable's real Ctrl+C/SIGINT path on the Linux CI host.
-                await child.SignalAsync("-INT", timeout.Token);
-                Assert.Equal(130, await child.WaitForExitAsync(timeout.Token));
+                await child.SignalAsync("-INT", token);
+                Assert.True(await child.WaitForExitAsync(token) == 130, child.Output);
                 Assert.Equal("cancelled", Outcome(child.StandardOutput));
             }
             else
             {
-                await child.KillAsync(timeout.Token);
-                Assert.NotEqual(0, await child.WaitForExitAsync(timeout.Token));
+                await child.KillAsync(token);
+                Assert.NotEqual(0, await child.WaitForExitAsync(token));
                 Assert.Empty(child.StandardOutput);
             }
         }
 
-        await transaction.RollbackAsync(Token);
+        await transaction.RollbackAsync(token);
         Assert.Equal(
             stamp,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
+                "SELECT concurrency_stamp::text FROM inventory.event_streams",
+                token
             )
         );
         Assert.Equal(
             "[]",
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT state::text FROM inventory.stock_position_current"
+                "SELECT state::text FROM inventory.stock_position_current",
+                token
             )
         );
         for (int repeat = 0; repeat < 2; repeat++)
         {
             await using var restarted = StartProcess(runtime);
-            Assert.True(await restarted.WaitForExitAsync(Token) == 0, restarted.Output);
+            Assert.True(await restarted.WaitForExitAsync(token) == 0, restarted.Output);
             Assert.Equal("completed", Outcome(restarted.StandardOutput));
         }
 
         Assert.Equal((3L, 5m), await ReadAsync(connection));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RegenerationRefusesTheSetupLoginBeforeReadingHistory()
     {
+        var token = TestContext.Current.CancellationToken;
         string connection = await SeedAsync();
-        await SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
-            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb"
+            "UPDATE inventory.stock_position_current SET state = '[]'::jsonb",
+            token
         );
         string facts = await FactsAsync(connection);
         // The database owner, which is the container's superuser.
@@ -330,14 +346,15 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
             Owner,
             Id.ToString()
         );
-        Assert.Equal(64, await child.WaitForExitAsync(Token));
+        Assert.Equal(64, await child.WaitForExitAsync(token));
         Assert.True(child.StandardOutput.Trim().Length == 0, child.StandardOutput);
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
             "[]",
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT state::text FROM inventory.stock_position_current"
+                "SELECT state::text FROM inventory.stock_position_current",
+                token
             )
         );
     }
@@ -351,9 +368,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     {
         string connection = await SeedAsync();
         string facts = await FactsAsync(connection);
-        string stamp = await ScalarAsync(
+        string stamp = await Sql.ScalarAsync<string>(
             connection,
-            "SELECT concurrency_stamp::text FROM inventory.event_streams"
+            "SELECT concurrency_stamp::text FROM inventory.event_streams",
+            Token
         );
         var created = new List<FailedTenantInitializer>();
         var services = StockRegeneration.CreateServices(connection);
@@ -401,9 +419,10 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal(facts, await FactsAsync(connection));
         Assert.Equal(
             stamp,
-            await ScalarAsync(
+            await Sql.ScalarAsync<string>(
                 connection,
-                "SELECT concurrency_stamp::text FROM inventory.event_streams"
+                "SELECT concurrency_stamp::text FROM inventory.event_streams",
+                Token
             )
         );
     }
@@ -537,64 +556,24 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     }
 
     private static Task<string> FactsAsync(string connection) =>
-        ScalarAsync(
+        Sql.ScalarAsync<string>(
             connection,
             """
             SELECT jsonb_build_object(
                 'headers', (SELECT jsonb_agg(to_jsonb(s) - 'concurrency_stamp') FROM inventory.event_streams s),
                 'events', (SELECT jsonb_agg(to_jsonb(e) ORDER BY stream_version) FROM inventory.events e))::text
-            """
+            """,
+            Token
         );
-
-    private static async Task<string> ScalarAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        return (string)(await command.ExecuteScalarAsync(Token))!;
-    }
-
-    private static async Task SqlAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
-    }
 
     private static ChildHost StartProcess(string connection) =>
         new(
             typeof(StockRegeneration).Assembly,
-            new()
-            {
-                ["ConnectionStrings__Inventory"] = new NpgsqlConnectionStringBuilder(connection)
-                {
-                    ApplicationName = "es3-child",
-                }.ConnectionString,
-            },
+            new() { ["ConnectionStrings__Inventory"] = connection },
             "--regenerate-stock",
             Owner,
             Id.ToString()
         );
-
-    private static async Task WaitForBlockedProcessAsync(string connection)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(timeout.Token);
-        while (true)
-        {
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE application_name = 'es3-child' AND wait_event_type = 'Lock')",
-                database
-            );
-            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
-                return;
-
-            await Task.Delay(25, timeout.Token);
-        }
-    }
 
     private sealed class FailedTenantInitializer(bool cleanupFails)
         : ITenantContextInitializer,

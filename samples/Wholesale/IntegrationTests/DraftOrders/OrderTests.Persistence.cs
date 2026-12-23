@@ -81,7 +81,7 @@ public sealed partial class OrderTests
                 """,
             _ => throw new InvalidOperationException(),
         };
-        await ExecuteAsync(connection, sql);
+        await Sql.ExecuteAsync(connection, sql, Token);
         Guid added = Guid.NewGuid();
         DraftOrderLineChange[] changes =
         [
@@ -114,11 +114,12 @@ public sealed partial class OrderTests
         }
 
         await AssertOriginalAsync(provider);
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             fault == "commit"
                 ? "DROP TRIGGER d1_fault ON sales.draft_orders; DROP FUNCTION sales.d1_fault()"
-                : $"ALTER TABLE sales.{(fault == "root" ? "draft_orders" : "draft_order_lines")} DROP CONSTRAINT d1_fault"
+                : $"ALTER TABLE sales.{(fault == "root" ? "draft_orders" : "draft_order_lines")} DROP CONSTRAINT d1_fault",
+            Token
         );
         await using var recovered = DraftOrderComposition.CreateScope(provider);
         var recoveredDb = recovered.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -146,7 +147,7 @@ public sealed partial class OrderTests
                 ? $"INSERT INTO sales.draft_order_lines (organization_key, order_id, id, sku, quantity, unit_price) VALUES ('wholesale-beta', '{Id:D}', '{Guid.NewGuid():D}', 'DEMO-NOTEBOOK', 1, 1)"
                 : $"INSERT INTO sales.draft_orders (organization_key, id, customer_id, code, version, currency, total_limit, is_submitted) VALUES ('wholesale-beta', '{Guid.NewGuid():D}', '{SalesDemoSeed.AlphaCustomerId:D}', 'CROSS-TENANT', 1, 'EUR', 100, false)";
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            ExecuteAsync(connection, sql)
+            Sql.ExecuteAsync(connection, sql, Token)
         );
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, failure.SqlState);
         await using var provider = Provider(connection);
@@ -155,13 +156,5 @@ public sealed partial class OrderTests
         Assert.Null(
             await beta.ServiceProvider.GetRequiredService<IDraftOrderQueries>().ReadAsync(Id, Token)
         );
-    }
-
-    private static async Task ExecuteAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
     }
 }

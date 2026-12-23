@@ -33,18 +33,7 @@ public sealed partial class ReactionTests
             provider,
             new(First, differentInput ? 2 : 1, operationId)
         );
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        await LocalWorkflowProof.EventuallyAsync(
-            async () =>
-                competing.IsCompleted
-                || await LocalWorkflowProof.CountAsync(
-                    connection,
-                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
-                    deadline.Token
-                ) == 1,
-            deadline.Token
-        );
+        await Wait.UntilBlockedAsync(connection, 1, Token, "advisory");
         Assert.False(competing.IsCompleted);
         await Db(first).SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
@@ -116,7 +105,7 @@ public sealed partial class ReactionTests
         );
         Assert.Equal(0, await ReceiptCountAsync(connection));
         await AssertStateAsync(provider, First, false, 0, 1);
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
             "UPDATE sales.customer_order_allowances SET ceiling = 100",
             Token
@@ -132,11 +121,7 @@ public sealed partial class ReactionTests
         await using var provider = Provider(connection);
         var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
         await SubmitReceiptedAsync(provider, request);
-        await LocalWorkflowProof.SqlAsync(
-            connection,
-            "DELETE FROM sales.draft_order_grants",
-            Token
-        );
+        await Sql.ExecuteAsync(connection, "DELETE FROM sales.draft_order_grants", Token);
         await using var denied = DomainEventComposition.CreateScope(provider);
         await using var transaction = await Db(denied).Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.NotFound>(
@@ -199,7 +184,7 @@ public sealed partial class ReactionTests
         await using var provider = Provider(connection);
         var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
         await SubmitReceiptedAsync(provider, request);
-        await LocalWorkflowProof.SqlAsync(
+        await Sql.ExecuteAsync(
             connection,
             "UPDATE sales.command_receipts SET " + corruption,
             Token
@@ -230,9 +215,5 @@ public sealed partial class ReactionTests
     }
 
     private static Task<long> ReceiptCountAsync(string connection) =>
-        LocalWorkflowProof.CountAsync(
-            connection,
-            "SELECT count(*) FROM sales.command_receipts",
-            Token
-        );
+        Sql.CountAsync(connection, "SELECT count(*) FROM sales.command_receipts", Token);
 }

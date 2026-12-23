@@ -51,19 +51,14 @@ internal sealed class LocalDeliveryBarrier(NpgsqlConnection owner, string databa
         }
     }
 
-    internal Task WaitAsync(bool blocked, CancellationToken token) =>
-        LocalWorkflowProof.EventuallyAsync(
-            async () =>
-                (
-                    await LocalWorkflowProof.CountAsync(
-                        database,
-                        """
-                        SELECT count(*) FROM pg_locks locks JOIN pg_stat_activity activity ON activity.pid = locks.pid
-                        WHERE locks.locktype = 'advisory' AND NOT locks.granted AND activity.datname = current_database()
-                        """,
-                        token
-                    ) > 0
-                ) == blocked,
+    internal Task WaitForBlockedAsync(CancellationToken token) =>
+        Wait.UntilBlockedAsync(database, 1, token, "advisory");
+
+    // After the release, the killed process's session ends once PostgreSQL notices the lost client.
+    internal Task WaitForNoneBlockedAsync(CancellationToken token) =>
+        Wait.EventuallyAsync(
+            async waiting => await Wait.BlockedSessionsAsync(database, waiting, "advisory") == 0,
+            TimeSpan.FromSeconds(30),
             token
         );
 

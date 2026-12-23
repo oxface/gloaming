@@ -63,7 +63,7 @@ public sealed partial class ReactionTests
                 """,
             _ => throw new InvalidOperationException(),
         };
-        await ExecuteAsync(connection, sql);
+        await Sql.ExecuteAsync(connection, sql, Token);
         await using var provider = Provider(connection);
         await using (var scope = DomainEventComposition.CreateScope(provider))
         {
@@ -91,11 +91,12 @@ public sealed partial class ReactionTests
         }
 
         await AssertStateAsync(provider, First, false, 0, 1);
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             fault == "commit"
                 ? "DROP TRIGGER d2_fault ON sales.customer_order_allowances; DROP FUNCTION sales.d2_fault()"
-                : $"ALTER TABLE sales.{(fault == "producer" ? "draft_orders" : "customer_order_allowances")} DROP CONSTRAINT d2_fault"
+                : $"ALTER TABLE sales.{(fault == "producer" ? "draft_orders" : "customer_order_allowances")} DROP CONSTRAINT d2_fault",
+            Token
         );
         await SubmitAndCommitAsync(provider, First);
         await AssertStateAsync(provider, First, true, 40, 2);
@@ -131,14 +132,6 @@ public sealed partial class ReactionTests
         await transaction.RollbackAsync(CancellationToken.None);
         await using var observer = Provider(connection);
         await AssertStateAsync(observer, First, false, 0, 1);
-    }
-
-    private static async Task ExecuteAsync(string connection, string sql)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(sql, database);
-        await command.ExecuteNonQueryAsync(Token);
     }
 
     // Inject faults at the actual required-handler read, before tracked-save validation.

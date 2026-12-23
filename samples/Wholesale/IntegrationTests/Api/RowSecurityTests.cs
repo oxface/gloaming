@@ -32,12 +32,14 @@ public sealed partial class CompositionTests
             app.MapGet("/organizations/{organization}/rls-probe", ProbeRowSecurityAsync)
                 .RequireAuthorization()
         );
-        await proof.SqlAsync(
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
             """
             INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version)
             VALUES (gen_random_uuid(), 'wholesale-alpha ', 'TRAILING', 'Must stay hidden', 1),
                    (gen_random_uuid(), 'WHOLESALE-ALPHA', 'UPPER', 'Must stay hidden too', 1);
-            """
+            """,
+            Token
         );
         using var client = SecureClient(proof.App);
         int? backend = null;
@@ -163,7 +165,8 @@ public sealed partial class CompositionTests
     )
     {
         await using var proof = await StartRowSecurityAsync();
-        await proof.SqlAsync(
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
             fault switch
             {
                 "disabled-policy" =>
@@ -177,7 +180,8 @@ public sealed partial class CompositionTests
                 "receipt-write" =>
                     $"GRANT DELETE ON sales.command_receipts TO \"{proof.SalesRole}\"",
                 _ => $"GRANT SELECT ON sales.inbox_messages TO \"{proof.SalesRole}\"",
-            }
+            },
+            Token
         );
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
@@ -224,7 +228,11 @@ public sealed partial class CompositionTests
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
-        await proof.SqlAsync($"GRANT {grant} TO {identifiers.QuoteIdentifier(proof.AccessRole)}");
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
+            $"GRANT {grant} TO {identifiers.QuoteIdentifier(proof.AccessRole)}",
+            Token
+        );
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
@@ -245,7 +253,11 @@ public sealed partial class CompositionTests
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
         string role = login == "access" ? proof.AccessRole : proof.SalesRole;
-        await proof.SqlAsync($"ALTER ROLE {identifiers.QuoteIdentifier(role)} REPLICATION");
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
+            $"ALTER ROLE {identifiers.QuoteIdentifier(role)} REPLICATION",
+            Token
+        );
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
@@ -266,7 +278,11 @@ public sealed partial class CompositionTests
         await SubmitForEachTenantAsync(proof.App, operationId);
         Assert.Equal(
             2,
-            await proof.ScalarAsync<long>("SELECT count(*) FROM sales.command_receipts")
+            await Sql.CountAsync(
+                proof.OwnerConnection,
+                "SELECT count(*) FROM sales.command_receipts",
+                Token
+            )
         );
         await using (var alpha = AdministrationScope(proof.App, "application-alpha"))
         {

@@ -45,24 +45,10 @@ internal sealed class WorkflowBarrier(NpgsqlConnection owner, string database) :
     }
 
     internal Task WaitForAdvisoryAsync(int count, CancellationToken token) =>
-        WaitAsync("advisory", count, token);
+        Wait.UntilBlockedAsync(database, count, token, "advisory");
 
     internal Task WaitForRowWriterAsync(CancellationToken token) =>
-        WaitAsync("transactionid", 1, token);
-
-    private Task WaitAsync(string lockType, int count, CancellationToken token) =>
-        WorkflowProof.EventuallyAsync(
-            async () =>
-                await WorkflowProof.CountAsync(
-                    database,
-                    $"""
-                    SELECT count(*) FROM pg_locks locks JOIN pg_stat_activity activity ON activity.pid = locks.pid
-                    WHERE locks.locktype = '{lockType}' AND NOT locks.granted AND activity.datname = current_database()
-                    """,
-                    token
-                ) >= count,
-            token
-        );
+        Wait.UntilBlockedAsync(database, 1, token, "transactionid");
 
     internal async Task ReleaseAsync(CancellationToken token)
     {

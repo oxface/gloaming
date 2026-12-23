@@ -259,7 +259,7 @@ public sealed partial class CompositionTests
 
         Assert.Equal(
             0L,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 connection,
                 $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{submissionId:D}'",
                 Token
@@ -267,7 +267,7 @@ public sealed partial class CompositionTests
         );
         Assert.Equal(
             1L, // The EUR allowance is neither substituted nor reserved.
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 connection,
                 "SELECT count(*) FROM sales.customer_order_allowances WHERE organization_key = 'wholesale-alpha' AND reserved = 0",
                 Token
@@ -284,7 +284,7 @@ public sealed partial class CompositionTests
         string connection = Owner(app);
         const string drafts =
             "SELECT count(*) FROM sales.draft_orders WHERE organization_key = 'wholesale-alpha'";
-        long before = await LocalWorkflowProof.CountAsync(connection, drafts, Token);
+        long before = await Sql.CountAsync(connection, drafts, Token);
         var oversized = NewDraftRequest() with
         {
             Lines =
@@ -305,10 +305,10 @@ public sealed partial class CompositionTests
         using (var response = await client.SendAsync(request, Token))
             await AssertLineMaximumProblemAsync(response);
 
-        Assert.Equal(before, await LocalWorkflowProof.CountAsync(connection, drafts, Token));
+        Assert.Equal(before, await Sql.CountAsync(connection, drafts, Token));
         Assert.Equal(
             0L,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 connection,
                 $"SELECT count(*) FROM sales.command_receipts WHERE operation_id = '{oversized.OperationId:D}'",
                 Token
@@ -348,7 +348,7 @@ public sealed partial class CompositionTests
 
         Assert.Equal(
             1_000L,
-            await LocalWorkflowProof.CountAsync(
+            await Sql.CountAsync(
                 connection,
                 $"SELECT count(*) FROM sales.draft_order_lines WHERE order_id = '{created.Id:D}'",
                 Token

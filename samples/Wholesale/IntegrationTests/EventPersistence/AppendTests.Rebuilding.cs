@@ -78,11 +78,12 @@ public sealed partial class AppendTests
     {
         string connection = await SeedAsync();
         string table = $"{Schema}.events";
-        await ExecuteAsync(
+        await Sql.ExecuteAsync(
             connection,
             invalidSequence
                 ? $"UPDATE {table} AS target SET event_name = source.event_name, schema_version = source.schema_version, payload = source.payload FROM {table} AS source WHERE target.stream_version = 1 AND source.stream_version = 2"
-                : $"UPDATE {table} SET schema_version = 999 WHERE stream_version = 1"
+                : $"UPDATE {table} SET schema_version = 999 WHERE stream_version = 1",
+            Token
         );
         await using var provider = RebuildProvider(connection);
         await using var repair = Scope(provider, Alpha);
