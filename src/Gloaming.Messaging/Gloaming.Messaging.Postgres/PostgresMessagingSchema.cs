@@ -179,4 +179,28 @@ public static class PostgresMessagingSchema
             );
             """;
     }
+
+    /// <summary>The DDL of one workflow table.</summary>
+    /// <param name="table">The workflow table.</param>
+    /// <returns>A CREATE TABLE statement.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    public static string CreateWorkflowTableSql(StorageTable table) => $"""
+        CREATE TABLE {PostgresSql.Quote(table)} (
+            workflow_type character varying(256) COLLATE "C" NOT NULL,
+            id uuid NOT NULL,
+            tenant_key character varying(256) COLLATE "C",
+            definition_version integer NOT NULL,
+            version bigint NOT NULL,
+            status integer NOT NULL,
+            continuation_name text,
+            pending_command_id uuid,
+            initial_input jsonb NOT NULL,
+            state jsonb NOT NULL,
+            operations jsonb NOT NULL,
+            PRIMARY KEY (workflow_type, id),
+            CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+            CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),
+            CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
+        );
+        """;
 }
