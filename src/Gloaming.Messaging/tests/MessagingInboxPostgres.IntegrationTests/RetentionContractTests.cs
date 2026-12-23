@@ -14,7 +14,7 @@ public sealed partial class RetentionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeduplicationAndContentEvidenceExpireOnlyOnDeletionAndOldDeliveryExecutesAgain(
+    public async Task Deduplication_OfAProcessedReceipt_LastsUntilDeletionThenTheDeliveryRunsAgain(
         bool changedEnvelope
     )
     {
@@ -83,7 +83,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task EqualProcessedTimesUseDatabaseUuidOrderAndRepeatedBatchesStayBounded()
+    public async Task RetentionBatch_WithEqualProcessedTimes_DeletesInUuidOrderUpToTheBatchSize()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = Provider(connection);
@@ -118,7 +118,7 @@ public sealed partial class RetentionTests
 
     // The batch rule itself is StorageRulesTests.RetentionBatchesHoldOneThroughOneThousandRows.
     [Fact]
-    public async Task InvalidBatchRejectsWithoutOpeningStorage() =>
+    public async Task RetentionBatch_OfOneThousandAndOne_IsRejectedBeforeUsingTheTransaction() =>
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             PostgresInboxRetention.DeleteProcessedBatchAsync(
                 new UntouchableTransaction(),
@@ -132,7 +132,7 @@ public sealed partial class RetentionTests
         );
 
     [Fact]
-    public async Task InboxRetention_CancelledToken_ThrowsWithoutDeleting()
+    public async Task InboxRetention_CancelledToken_Throws()
     {
         string connection = await DatabaseAsync(postgres);
         await using var database = new NpgsqlConnection(connection);

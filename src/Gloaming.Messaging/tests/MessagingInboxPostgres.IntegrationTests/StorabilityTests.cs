@@ -17,7 +17,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     private const string Parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
 
     [Fact]
-    public async Task NumbersAtTheNumericLimitsAreRetainedAsTheServerRendersThem()
+    public async Task Number_AtTheNumericLimits_IsRetainedAsTheServerRendersIt()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);
@@ -50,7 +50,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     // and which shape the text rule rejects is proven in Messaging.Tests' EnvelopeTextTests and
     // Gloaming.Json's TextAdmissionTests and StorabilityTests.
     [Fact]
-    public async Task ValuesPostgresCannotStoreAreRefusedByTheServerAndAtConstruction()
+    public async Task Value_PostgresOrNpgsqlRefuses_IsAlsoRejectedOnEnvelopeConstruction()
     {
         string connection = await DatabaseAsync(fixture);
         await using var database = new NpgsqlConnection(connection);
@@ -108,7 +108,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task IdentityTextWithSurrogatePairsRoundTripsThroughIntakeAndProcessing()
+    public async Task IdentityText_WithSurrogatePairs_RoundTripsThroughIntakeAndProcessing()
     {
         string connection = await DatabaseAsync(fixture);
         // U+1F600 and U+10FFFF, with a pair at each end of the value.
@@ -148,7 +148,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     // The widest admitted text: 256 code units of three-byte UTF-8, 768 bytes per field, in the
     // primary key as well as the other identity columns.
     [Fact]
-    public async Task IdentityTextAtTheLengthBoundRoundTripsThroughIntakeAndProcessing()
+    public async Task IdentityText_AtTheMaximumLength_RoundTripsThroughIntakeAndProcessing()
     {
         string connection = await DatabaseAsync(fixture);
         string widest = Widest(256);
@@ -182,7 +182,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     [Theory]
     [InlineData("00-0af7651916cd43dd8448eb211c80319c\0b7ad6b7169203331-01", "vendor=value")]
     [InlineData(Parent, "vendor=\0")]
-    public async Task UnusableTraceContextIsOmittedAndTheDeliveryCommits(
+    public async Task UnusableTraceContext_AtIntake_IsOmittedAndTheDeliveryIsProcessed(
         string parent,
         string state
     )
@@ -207,7 +207,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task ValidTraceContextRoundTripsThroughIntakeAndProcessing()
+    public async Task TraceContext_WhenValid_RoundTripsThroughIntakeAndProcessing()
     {
         string connection = await DatabaseAsync(fixture);
         const string state = "congo=t61rcWkgMzE,\trojo=00f067aa0ba902b7";
@@ -231,7 +231,7 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task AStorageFaultOnTheTraceColumnsStillPropagatesWithoutRetainingTheDelivery()
+    public async Task Intake_WhenTheDatabaseFailsOnTraceState_PropagatesAndRetainsNothing()
     {
         string connection = await DatabaseAsync(fixture);
         await using var provider = Provider(connection);

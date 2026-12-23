@@ -17,7 +17,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     [InlineData("")]
     [InlineData(" ")]
     [InlineData("in\0box")]
-    public void TableIdentityRejectsNullBlankOrNulNames(string? name)
+    public void TableIdentity_WithANullBlankOrNulName_IsRejected(string? name)
     {
         Assert.ThrowsAny<ArgumentException>(() => new StorageTable(name!, "inbox"));
         Assert.ThrowsAny<ArgumentException>(() => new StorageTable("fixed", name!));
@@ -26,7 +26,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // PostgreSQL truncates longer identifiers, which would silently alias two configured
     // tables. The limit counts UTF-8 bytes, not characters.
     [Fact]
-    public async Task IdentifiersLongerThan63Utf8BytesFailBeforeAnyConnection()
+    public async Task Identifier_AtTheLimitOf63Utf8BytesOrOneOver_IsAdmittedOnlyAtTheLimit()
     {
         string longest = new string('é', 31) + "a";
         var admitted = new StorageTable(longest, longest);
@@ -75,7 +75,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDdlCreatesTheKeyChecksDefaultsAndPartialIndexesTheOperationsRelyOn()
+    public async Task InboxDdl_OnCreation_HasTheKeyChecksDefaultsAndPartialIndexes()
     {
         string connection = await DatabaseAsync(postgres);
         await using var database = new NpgsqlConnection(connection);
@@ -143,7 +143,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
     // Names are quoted, never folded: a schema and table that need quoting work end to end and
     // stay distinct from the default inbox.
     [Fact]
-    public async Task QuotedIdentifiersKeepCaseAndPunctuationThroughIntakeProcessingAndRetention()
+    public async Task QuotedIdentifiers_WithCaseAndPunctuation_WorkThroughIntakeProcessingAndRetention()
     {
         string connection = await DatabaseAsync(postgres);
         var table = new StorageTable("Mixed \"Schema\"", "Inbox.Table");

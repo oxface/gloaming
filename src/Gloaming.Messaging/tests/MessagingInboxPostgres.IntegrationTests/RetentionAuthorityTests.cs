@@ -11,7 +11,7 @@ namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 public sealed partial class RetentionTests
 {
     [Fact]
-    public async Task HiddenConflictingReceiptFailsBoundedlyWithoutInventingAContentConflictOrAcceptance()
+    public async Task Intake_OfAReceiptRowSecurityHides_FailsAsAConcurrencyErrorWithoutAccepting()
     {
         string connection = await DatabaseAsync(postgres);
         var message = Message();
@@ -48,7 +48,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task MetadataOnlyMaintenanceRespectsNativeCompletedLaneTenantPoliciesDespiteEfFilterBypass()
+    public async Task RetentionRole_UnderRowSecurityAndColumnGrants_DeletesOnlyAdmittedRowsAndIsDeniedTheRest()
     {
         string connection = await DatabaseAsync(postgres);
         await using var intake = Provider(connection);
@@ -125,7 +125,7 @@ public sealed partial class RetentionTests
     [InlineData("intake")]
     [InlineData("processor")]
     [InlineData("operator")]
-    public async Task DeliveryRolesHaveNoCleanupAuthority(string kind)
+    public async Task DeliveryRole_UnderTheDocumentedGrants_WorksButIsDeniedDelete(string kind)
     {
         string connection = await DatabaseAsync(postgres);
         string role = "inbox_" + Guid.NewGuid().ToString("N");
@@ -237,7 +237,7 @@ public sealed partial class RetentionTests
     }
 
     [Fact]
-    public async Task InspectorNeedsReceiptGenerationReadButNeverPayloadOrUpdateAuthority()
+    public async Task InspectorRole_WithoutPayloadAccess_ListsOnlyWithTheReceiptIdGrantAndIsDeniedRedrive()
     {
         string connection = await DatabaseAsync(postgres);
         await using (var intake = Provider(connection))
