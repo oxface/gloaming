@@ -26,36 +26,32 @@ public static class DraftOrderEndpoints
             .AddEndpointFilter<ValidateAntiforgeryFilter>();
     }
 
-    private static async Task<IResult> CreateAsync(
-        CreateDraft request,
-        DraftOrderEdits edits,
-        CancellationToken cancellationToken
-    )
+    private static async Task<
+        Results<Ok<DraftOrder>, ProblemHttpResult, ValidationProblem>
+    > CreateAsync(CreateDraft request, DraftOrderEdits edits, CancellationToken cancellationToken)
     {
-        try
-        {
-            return Result(
-                await edits.CreateAsync(
-                    new(
-                        request.OperationId,
-                        request.CustomerId,
-                        request.Currency,
-                        request.TotalLimit,
-                        request.Lines
-                    ),
-                    cancellationToken
-                )
-            );
-        }
-        catch (ArgumentException)
-        {
-            return Results.BadRequest();
-        }
+        if (request.OperationId == Guid.Empty || request.Lines is null)
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
+
+        return Result(
+            await edits.CreateAsync(
+                new(
+                    request.OperationId,
+                    request.CustomerId,
+                    request.Currency,
+                    request.TotalLimit,
+                    request.Lines
+                ),
+                cancellationToken
+            )
+        );
     }
 
     // Mutations authorize once: the Sales command loads the draft only through the caller's Edit
     // grant, inside the transaction that saves the change, and reports anything else as not found.
-    private static async Task<IResult> SubmitAsync(
+    private static async Task<
+        Results<Ok<DraftOrder>, ProblemHttpResult, ValidationProblem>
+    > SubmitAsync(
         Guid draftId,
         SubmitDraft edit,
         DraftOrderEdits edits,
@@ -68,7 +64,7 @@ public static class DraftOrderEndpoints
             || edit.ExpectedVersion == long.MaxValue
             || edit.OperationId == Guid.Empty
         )
-            return Results.BadRequest();
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         return Result(
             await edits.SubmitAsync(
@@ -78,7 +74,9 @@ public static class DraftOrderEndpoints
         );
     }
 
-    private static async Task<IResult> ChangeLinesAsync(
+    private static async Task<
+        Results<Ok<DraftOrder>, ProblemHttpResult, ValidationProblem>
+    > ChangeLinesAsync(
         Guid draftId,
         DraftLinesEdit edit,
         DraftOrderEdits edits,
@@ -92,44 +90,40 @@ public static class DraftOrderEndpoints
             || edit.Add is null
             || edit.Change is null
             || edit.Remove is null
+            || edit.Add.Length + edit.Change.Length + edit.Remove.Length == 0
         )
-            return Results.BadRequest();
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
-        try
-        {
-            DraftOrderLineChange[] changes =
-            [
-                .. edit.Add.Select(line =>
-                    (DraftOrderLineChange)new DraftOrderLineChange.Add(line)
-                ),
-                .. edit.Change.Select(line => new DraftOrderLineChange.Change(
-                    line.LineId,
-                    line.Quantity,
-                    line.UnitPrice
-                )),
-                .. edit.Remove.Select(id => new DraftOrderLineChange.Remove(id)),
-            ];
-            return Result(
-                await edits.ChangeAsync(
-                    new(draftId, edit.ExpectedVersion, changes),
-                    cancellationToken
-                )
-            );
-        }
-        catch (ArgumentException)
-        {
-            return Results.BadRequest();
-        }
+        DraftOrderLineChange[] changes =
+        [
+            .. edit.Add.Select(line => (DraftOrderLineChange)new DraftOrderLineChange.Add(line)),
+            .. edit.Change.Select(line => new DraftOrderLineChange.Change(
+                line.LineId,
+                line.Quantity,
+                line.UnitPrice
+            )),
+            .. edit.Remove.Select(id => new DraftOrderLineChange.Remove(id)),
+        ];
+        return Result(
+            await edits.ChangeAsync(new(draftId, edit.ExpectedVersion, changes), cancellationToken)
+        );
     }
 
-    private static IResult Result(DraftOrderChangeResult result) =>
+    private static Results<Ok<DraftOrder>, ProblemHttpResult, ValidationProblem> Result(
+        DraftOrderChangeResult result
+    ) =>
         result switch
         {
-            DraftOrderChangeResult.Changed changed => Results.Ok(changed.Proposed),
-            DraftOrderChangeResult.NotFound => Results.NotFound(),
-            DraftOrderChangeResult.CustomerNotFound or DraftOrderChangeResult.UnknownSku =>
-                Results.BadRequest(),
-            DraftOrderChangeResult.LineLimitExceeded exceeded => Results.ValidationProblem(
+            DraftOrderChangeResult.Changed changed => TypedResults.Ok(changed.Proposed),
+            DraftOrderChangeResult.NotFound => TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound
+            ),
+            DraftOrderChangeResult.CustomerNotFound
+            or DraftOrderChangeResult.UnknownSku
+            or DraftOrderChangeResult.Invalid => TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest
+            ),
+            DraftOrderChangeResult.LineLimitExceeded exceeded => TypedResults.ValidationProblem(
                 new Dictionary<string, string[]>
                 {
                     ["lines"] = [$"A draft can contain at most {exceeded.Maximum} lines."],
@@ -137,8 +131,10 @@ public static class DraftOrderEndpoints
             ),
             DraftOrderChangeResult.Conflict
             or DraftOrderChangeResult.AlreadySubmitted
-            or DraftOrderChangeResult.LimitExceeded => Results.Conflict(),
-            DraftOrderChangeResult.AllowanceUnavailable unavailable => Results.Problem(
+            or DraftOrderChangeResult.LimitExceeded => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict
+            ),
+            DraftOrderChangeResult.AllowanceUnavailable unavailable => TypedResults.Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "No order allowance exists for the draft currency.",
                 detail: $"The customer has no {unavailable.Currency} order allowance."
@@ -146,7 +142,7 @@ public static class DraftOrderEndpoints
             _ => throw new InvalidOperationException("Unexpected draft operation outcome."),
         };
 
-    private static async Task<Results<Ok<DraftOrderPage>, BadRequest>> SearchAsync(
+    private static async Task<Results<Ok<DraftOrderPage>, ProblemHttpResult>> SearchAsync(
         IDraftOrderQueries queries,
         SalesReadTransaction transactions,
         string? customerNameContains,
@@ -157,22 +153,21 @@ public static class DraftOrderEndpoints
         CancellationToken cancellationToken
     )
     {
-        try
-        {
-            await using var transaction = await transactions.BeginAsync(cancellationToken);
-            var page = await queries.SearchAsync(
-                new(customerNameContains, currency, minimumTotal, offset ?? 0, limit ?? 20),
-                cancellationToken
-            );
-            return TypedResults.Ok(page);
-        }
-        catch (ArgumentException)
-        {
-            return TypedResults.BadRequest();
-        }
+        var search = new SearchDraftOrders(
+            customerNameContains,
+            currency,
+            minimumTotal,
+            offset ?? 0,
+            limit ?? 20
+        );
+        if (!search.IsValid)
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
+
+        await using var transaction = await transactions.BeginAsync(cancellationToken);
+        return TypedResults.Ok(await queries.SearchAsync(search, cancellationToken));
     }
 
-    private static async Task<Results<Ok<DraftOrder>, NotFound, BadRequest>> ReadAsync(
+    private static async Task<Results<Ok<DraftOrder>, ProblemHttpResult>> ReadAsync(
         Guid draftId,
         HttpContext http,
         IAuthorizationService authorization,
@@ -182,7 +177,7 @@ public static class DraftOrderEndpoints
     )
     {
         if (draftId == Guid.Empty)
-            return TypedResults.BadRequest();
+            return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest);
 
         await using var transaction = await transactions.BeginAsync(cancellationToken);
         // Kept on purpose: the one route that shows native resource-based authorization
@@ -195,10 +190,12 @@ public static class DraftOrderEndpoints
             [new DraftOrderRequirement(DraftOrderAction.Read)]
         );
         if (!decision.Succeeded)
-            return TypedResults.NotFound();
+            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound);
 
         var draft = await queries.ReadAsync(draftId, cancellationToken);
-        return draft is null ? TypedResults.NotFound() : TypedResults.Ok(draft);
+        return draft is null
+            ? TypedResults.Problem(statusCode: StatusCodes.Status404NotFound)
+            : TypedResults.Ok(draft);
     }
 }
 

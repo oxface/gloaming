@@ -15,7 +15,7 @@ public static class CustomerProfileEndpoints
             .AddEndpointFilter<ValidateAntiforgeryFilter>();
     }
 
-    private static async Task<Results<Ok<CustomerProfile>, NotFound, ProblemHttpResult>> ReadAsync(
+    private static async Task<Results<Ok<CustomerProfile>, ProblemHttpResult>> ReadAsync(
         Guid customerId,
         ICustomerProfiles profiles,
         SalesReadTransaction transactions,
@@ -23,14 +23,19 @@ public static class CustomerProfileEndpoints
     )
     {
         if (customerId == Guid.Empty)
-            return TypedResults.Problem(statusCode: 400, title: "Invalid customer ID.");
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid customer ID."
+            );
 
         await using var transaction = await transactions.BeginAsync(cancellation);
         CustomerProfile? profile = await profiles.ReadAsync(customerId, cancellation);
-        return profile is null ? TypedResults.NotFound() : TypedResults.Ok(profile);
+        return profile is null
+            ? TypedResults.Problem(statusCode: StatusCodes.Status404NotFound)
+            : TypedResults.Ok(profile);
     }
 
-    private static async Task<IResult> ChangeAsync(
+    private static async Task<Results<Ok<CustomerProfile>, ProblemHttpResult>> ChangeAsync(
         Guid customerId,
         ProfileEdit edit,
         ICustomerProfiles profiles,
@@ -47,7 +52,10 @@ public static class CustomerProfileEndpoints
             || string.IsNullOrWhiteSpace(edit.AddressLine)
             || edit.AddressLine.Length > 512
         )
-            return Results.Problem(statusCode: 400, title: "Invalid profile change.");
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Invalid profile change."
+            );
         ProfileChangeResult result = await profiles.ChangeAsync(
             new CustomerProfileChange(
                 customerId,
@@ -60,9 +68,13 @@ public static class CustomerProfileEndpoints
         );
         return result switch
         {
-            ProfileChangeResult.Updated updated => Results.Ok(updated.Profile),
-            ProfileChangeResult.NotFound => Results.NotFound(),
-            ProfileChangeResult.Conflict => Results.Conflict(),
+            ProfileChangeResult.Updated updated => TypedResults.Ok(updated.Profile),
+            ProfileChangeResult.NotFound => TypedResults.Problem(
+                statusCode: StatusCodes.Status404NotFound
+            ),
+            ProfileChangeResult.Conflict => TypedResults.Problem(
+                statusCode: StatusCodes.Status409Conflict
+            ),
             _ => throw new InvalidOperationException("Unknown profile change outcome."),
         };
     }
