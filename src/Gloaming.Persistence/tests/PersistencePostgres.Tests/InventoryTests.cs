@@ -278,6 +278,63 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         Assert.Equal(2, sent[^1].Split("CREATE TEMPORARY TABLE pg_temp.").Length - 1);
     }
 
+    // The data source's connection string carries no password, so the verifier connects only
+    // through the data source. The runtime string pools one connection: a later verification
+    // needs the earlier one closed and the data source still alive.
+    [Fact]
+    public async Task RlsVerification_ThroughADataSourceWithAPasswordProvider_ReportsWhatTheConnectionStringReports()
+    {
+        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
+        await using var model = Ledger(proof);
+        var settings = new NpgsqlConnectionStringBuilder(proof.Runtime);
+        string password = settings.Password!;
+        settings.Password = null;
+        var builder = new NpgsqlDataSourceBuilder(settings.ConnectionString);
+        builder.UsePeriodicPasswordProvider(
+            (_, _) => ValueTask.FromResult(password),
+            TimeSpan.FromHours(1),
+            TimeSpan.FromSeconds(1)
+        );
+        await using var dataSource = builder.Build();
+        Assert.Equal(
+            2,
+            (await TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)).Count
+        );
+
+        // The two faults the verifier reads from the session: a missing privilege, and a role
+        // switched when the session starts.
+        await proof.AdminSqlAsync(
+            $"REVOKE TEMPORARY ON DATABASE {settings.Database} FROM PUBLIC",
+            Token
+        );
+        await AssertSameReportAsync();
+
+        await proof.AdminSqlAsync(
+            $"""
+            GRANT TEMPORARY ON DATABASE {settings.Database} TO PUBLIC;
+            GRANT pg_monitor TO {proof.Role};
+            ALTER ROLE {proof.Role} SET role = 'pg_monitor';
+            """,
+            Token
+        );
+        dataSource.Clear();
+        await using (var pooled = new NpgsqlConnection(proof.Runtime))
+            NpgsqlConnection.ClearPool(pooled);
+
+        await AssertSameReportAsync();
+
+        async Task AssertSameReportAsync()
+        {
+            var expected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+            );
+            var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)
+            );
+            Assert.Equal(expected.Message, actual.Message);
+        }
+    }
+
     // Each row arranges several faults in one database and expects the whole report, so that
     // every fact the rules use is read at least once. RlsRulesTests proves the rules themselves.
     // Don't make two facts of one kind faulty only together: a reader that takes one column for
