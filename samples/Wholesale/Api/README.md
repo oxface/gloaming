@@ -28,6 +28,7 @@ Use normal .NET configuration and secret providers; environment variables use `_
 | `RuntimePasswords:Access`, `RuntimePasswords:Sales` | Optional passwords added to the matching connection string through Npgsql. |
 | `Oidc:Authority`, `Oidc:ClientId`, `Oidc:ClientSecret` | OIDC authority and authorization-code client, required for every HTTP start; the client secret is optional. |
 | `DemoIdentity:Issuer`, `DemoIdentity:AlphaSubject`, `DemoIdentity:BetaSubject` | Optional finite-setup identity links. Supply all three, with an HTTPS issuer and distinct subjects. |
+| `DataProtection:KeysDirectory` | Optional directory for the keys that protect the identity and antiforgery cookies. Without it the framework keeps them in the user's profile, which suits one developer machine. A container needs a persistent directory and replicas need a shared one, or a restart or another replica rejects the cookies. The sample doesn't encrypt the keys at rest. |
 
 Point `ConnectionStrings__Setup` at a fresh, disposable database, give `ConnectionStrings__Access`
 and `ConnectionStrings__Sales` the names and passwords of the two logins to create, and run the
@@ -55,7 +56,9 @@ pair to an application user; requests never create users or link accounts by ema
 
 ## Run HTTP
 
-Configure OIDC, HTTPS and the provider's `/signin-oidc` callback. Remove
+Configure OIDC, HTTPS, the provider's `/signin-oidc` callback and its `/signout-callback-oidc`
+post-logout redirect. Over plain HTTP the host redirects to HTTPS once it knows the HTTPS port,
+from `HTTPS_PORT` or its own addresses. Remove
 `ConnectionStrings__Setup`, because the HTTP host refuses to start with it, then run:
 
 ```bash
@@ -68,10 +71,17 @@ available `DEMO-NOTEBOOK` units. `?sku=` selects another SKU: an unknown SKU ret
 blank one returns 400. The default challenge uses cookies, so protected JSON API endpoints
 return 401 instead of redirecting to the provider.
 
+`POST /logout` with the antiforgery token ends the cookie session and then the provider's, through
+the end-session endpoint in the provider's discovery document, and returns to `/health`. The token
+goes in the `X-CSRF-TOKEN` header or, because the browser has to navigate to the provider, in a
+form field named `__RequestVerificationToken`. The identity cookie keeps the ID token, which the
+provider needs as `id_token_hint`; access and refresh tokens are not kept.
+
 | Endpoint | Access |
 | --- | --- |
 | `/health`, `/health/live`, `/health/ready` | Anonymous, tenantless. `live` runs the `self` check; `ready` adds connectivity and required tables. |
 | `/login` | Anonymous, tenantless; OIDC challenge returning to `/identity`. |
+| `POST /logout` | Authenticated, tenantless; antiforgery-protected sign-out. |
 | `/identity` | Authenticated, tenantless; the mapped application actor. |
 | `GET /antiforgery` | Authenticated, tenantless; issues a token bound to the application actor. |
 | `/organizations/{organization}/catalog` | Public Organization access for anonymous callers and non-members. |

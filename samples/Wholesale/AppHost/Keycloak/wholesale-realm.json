@@ -14,7 +14,10 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "redirectUris": ["${WHOLESALE_CALLBACK}"],
-      "attributes": { "pkce.code.challenge.method": "S256" }
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${WHOLESALE_SIGNOUT_CALLBACK}"
+      }
     }
   ],
   "users": [

@@ -9,7 +9,9 @@ using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Tenancy.AspNetCore;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +22,14 @@ public static class DemoComposition
     public static void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         NativeAuthentication.Configure(services, configuration);
+        // By default the framework keeps keys in the user's profile and isolates them by the
+        // application's path. A container loses the first and replicas can differ in the second.
+        var dataProtection = services
+            .AddDataProtection()
+            .SetApplicationName("Gloaming.Samples.Wholesale.Api");
+        if (configuration["DataProtection:KeysDirectory"] is { Length: > 0 } keys)
+            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keys));
+
         services.AddAuthorization(options =>
         {
             var authenticated = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
@@ -72,6 +82,8 @@ public static class DemoComposition
     public static void ConfigureHttp(WebApplication app)
     {
         app.UseExceptionHandler();
+        // Redirects once an HTTPS port is known, from HTTPS_PORT or the server's own addresses.
+        app.UseHttpsRedirection();
         app.UseRouting();
         app.UseAuthentication();
         app.UseAuthorization();
@@ -96,6 +108,21 @@ public static class DemoComposition
             )
             .AllowAnonymous()
             .AllowTenantless();
+        // Ends the cookie session, then the provider's at its discovered end-session endpoint.
+        app.MapPost("/logout", () =>
+                TypedResults.SignOut(
+                    new AuthenticationProperties { RedirectUri = "/health" },
+                    [
+                        CookieAuthenticationDefaults.AuthenticationScheme,
+                        NativeAuthentication.OidcScheme,
+                    ]
+                )
+            )
+            .RequireAuthorization()
+            .AllowTenantless()
+            // A redirect to /login would sign an anonymous caller back in at the provider.
+            .DisableCookieRedirect()
+            .AddEndpointFilter<ValidateAntiforgeryFilter>();
     }
 
     public static void MapOrganizationEndpoints(
