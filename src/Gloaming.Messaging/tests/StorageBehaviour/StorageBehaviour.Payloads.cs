@@ -15,7 +15,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData("true")]
     [InlineData("""{"amount":7}""")]
     [InlineData("[7]")]
-    public async Task EveryAdmittedJsonValueIsEnqueuedAndDispatched(string json)
+    public async Task JsonValue_OfEachKindButNull_IsEnqueuedAndDispatchedUnchanged(string json)
     {
         await using var harness = await HarnessAsync();
         JsonElement payload = Json(json);
@@ -50,7 +50,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData("true", "false")]
     [InlineData("""{"amount":7}""", """{"amount":8}""")]
     [InlineData("[7]", "[8]")]
-    public async Task EveryAdmittedJsonValueIsReceivedComparedAndProcessed(
+    public async Task JsonValue_OfEachKindButNull_IsProcessedAndConflictsWithAnotherValue(
         string json,
         string differentJson
     )
@@ -117,7 +117,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData(null, false)]
     [InlineData(64, false)]
     [InlineData(64, true)]
-    public async Task EachStoreWritesAPayloadAtItsBudgetAndRefusesOneMoreByte(
+    public async Task Payload_AtTheBudgetOrOneByteOver_IsWrittenOnlyAtTheBudget(
         int? configured,
         bool registered
     )
@@ -184,7 +184,7 @@ public abstract partial class StorageBehaviour<TStore>
     // inbox with the same budget receives it, and its handler gets text that an outbox with the
     // same budget accepts again.
     [Fact]
-    public async Task APayloadAtTheBudgetIsHandedOnWithinTheSameBudget()
+    public async Task Payload_AtTheBudget_IsHandedOnWithinTheSameBudget()
     {
         await using var harness = await HarnessAsync();
         int budget = JsonAdmission.DefaultMaximumBytes;
@@ -259,7 +259,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task AStoreBudgetMustBePositive()
+    public async Task PayloadBudget_OfZero_IsRejectedOnConstructionAndRegistration()
     {
         await using var harness = await HarnessAsync();
 
@@ -279,7 +279,7 @@ public abstract partial class StorageBehaviour<TStore>
     // than written (1e131000: 8 bytes that render 131,001 digits) before any store sees it, and
     // every store keeps a number at that bound through both directions.
     [Fact]
-    public async Task ExponentHeavyNumbersAreRefusedAtAdmissionAndNumbersAtTheBoundAreKept()
+    public async Task Number_AtTheExpansionBoundOrBeyond_IsAdmittedAndKeptOnlyAtTheBound()
     {
         await using var harness = await HarnessAsync();
         const string expansion =

@@ -12,7 +12,7 @@ public abstract class ServerStorageBehaviour<TStore> : StorageBehaviour<TStore>
     [Theory]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
-    public async Task OperationsThatDependOnReadCommittedRefuseAnotherIsolationLevel(
+    public async Task ReadCommittedDependentOperations_UnderAStricterIsolationLevel_AreRejected(
         IsolationLevel isolation
     )
     {

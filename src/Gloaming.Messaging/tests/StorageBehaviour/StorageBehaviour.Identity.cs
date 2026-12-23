@@ -26,7 +26,9 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData("unpaired surrogate")]
     [InlineData("too long")]
     [InlineData("blank")]
-    public async Task EveryStoreRefusesAKeyOrCodeOutsideTheSharedRuleBeforeAnySql(string refused)
+    public async Task KeyOrFailureCode_OutsideTheSharedRule_IsRejectedAndLeavesTheTransactionUsable(
+        string refused
+    )
     {
         await using var harness = await HarnessAsync();
         var (key, code) = RefusedText[refused];
@@ -125,7 +127,7 @@ public abstract partial class StorageBehaviour<TStore>
 
     // Keys of the full 256 code units the rule admits work in every statement of every store.
     [Fact]
-    public async Task KeysOfTheFullAdmittedLengthWorkInEveryStatement()
+    public async Task Key_AtTheMaximumLength_IsAcceptedFromEnqueueAndIntakeThroughRetention()
     {
         await using var harness = await HarnessAsync();
         string route = new('r', TextAdmission.MaximumLength);
@@ -226,7 +228,7 @@ public abstract partial class StorageBehaviour<TStore>
     // insignificant whitespace, string escapes and number spelling don't matter; array order and
     // values do. Another producer or subscription is another identity.
     [Fact]
-    public async Task ARedeliveryIsComparedAsTheSameJsonValueOnEveryDatabase()
+    public async Task Redelivery_PayloadRespelledOrChanged_IsADuplicateOnlyForTheSameJsonValue()
     {
         await using var harness = await HarnessAsync();
         var original = Received(Guid.NewGuid(), """{"amount":7,"lines":[1,2],"currency":"EUR"}""");
@@ -453,7 +455,7 @@ public abstract partial class StorageBehaviour<TStore>
 
     // The caller's transaction is explicit: beside an ambient one, no operation runs.
     [Fact]
-    public async Task StorageOperations_BesideAnAmbientTransaction_AreRefused()
+    public async Task StorageOperations_BesideAnAmbientTransaction_AreRejected()
     {
         await using var harness = await HarnessAsync();
         var connection = await harness.DispatchConnectionAsync();
@@ -501,7 +503,7 @@ public abstract partial class StorageBehaviour<TStore>
     // spelling of its strings than the text it measured: a padded payload is retained in a few
     // bytes, and characters such as emoji and CJK text are kept as written, not escaped.
     [Fact]
-    public async Task EveryStoreRetainsThePayloadWithoutWhitespaceAndWithoutLongerEscapes()
+    public async Task StoredPayload_WithPaddingAndNonAsciiText_DropsThePaddingAndKeepsTheTextUnescaped()
     {
         await using var harness = await HarnessAsync();
         string padding = new(' ', 100_000);

@@ -8,7 +8,7 @@ namespace Gloaming.Messaging.StorageBehaviour;
 public abstract partial class StorageBehaviour<TStore>
 {
     [Fact]
-    public async Task CancellationLeavesAnAbandonedClaimRecoverableAndDoesNotFalselyComplete()
+    public async Task OutboxDispatch_CancelledDuringPublication_LeavesAnUnchargedClaimReclaimableAfterExpiry()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -45,7 +45,7 @@ public abstract partial class StorageBehaviour<TStore>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancellationAfterThePublisherReturnsStillRecordsItsOutcome(bool fails)
+    public async Task PublicationOutcome_AfterCancellation_IsStillRecorded(bool fails)
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message());
@@ -79,7 +79,7 @@ public abstract partial class StorageBehaviour<TStore>
     // while the claim still holds, so no successor can claim the row before the charge. The fake
     // clock reaches the deadline at once, so lease_until is still ahead on the database clock.
     [Fact]
-    public async Task PublisherSlowerThanTheLeaseIsCancelledChargedAndNoLongerBlocksItsRoute()
+    public async Task Publisher_SlowerThanTheLease_IsCancelledAndChargedWithoutBlockingItsRoute()
     {
         await using var harness = await HarnessAsync();
         var slow = Message();
@@ -156,7 +156,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task OutboxCompletion_RefusedAfterPublication_RepeatsTheRetainedEnvelope()
+    public async Task OutboxCompletion_RefusedByTheDatabaseAfterPublication_RepeatsTheRetainedEnvelope()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -186,7 +186,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task PublicationAndDeferFailuresAreBothRetained()
+    public async Task OutboxFailure_RefusedByTheDatabase_KeepsBothErrorsAndTheCommittedClaim()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -218,7 +218,7 @@ public abstract partial class StorageBehaviour<TStore>
     [InlineData("null")]
     [InlineData("delay")]
     [InlineData("code")]
-    public async Task OutboxFailure_InvalidPolicyDecision_KeepsBothErrorsAndCommittedClaim(
+    public async Task OutboxFailure_PolicyGivesNoRecordableDecision_KeepsBothErrorsAndCommittedClaim(
         string fault
     )
     {
@@ -250,7 +250,7 @@ public abstract partial class StorageBehaviour<TStore>
     // The selected keys are values, compared exactly: a key that reads like SQL selects its own
     // route and not the same text in another case.
     [Fact]
-    public async Task ASelectedRouteClaimsOnlyItsOwnMessages()
+    public async Task RouteSelection_KeyResemblingSql_ClaimsOnlyMessagesOfTheExactRoute()
     {
         const string selected = "Route'); DROP TABLE billing; --";
         await using var harness = await HarnessAsync();
@@ -282,7 +282,7 @@ public abstract partial class StorageBehaviour<TStore>
     }
 
     [Fact]
-    public async Task DisjointRouteSelectorsProgressWhileAnotherSelectedPublisherIsBlocked()
+    public async Task Dispatcher_SelectingAnotherRoute_PublishesWhileTheFirstRoutesPublisherIsBlocked()
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message("first"), Message("second"));

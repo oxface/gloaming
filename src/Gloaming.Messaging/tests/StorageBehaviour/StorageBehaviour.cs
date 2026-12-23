@@ -13,7 +13,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     protected abstract Task<StorageHarness<TStore>> HarnessAsync();
 
     [Fact]
-    public async Task EnqueueJoinsTheCallersTransactionAndDispatchPublishesTheCommittedMessageOnce()
+    public async Task OutboxMessage_EnqueuedOnCallerTransaction_IsPublishedOnceOnlyIfCommitted()
     {
         await using var harness = await HarnessAsync();
 
@@ -63,7 +63,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CompetingDispatchersRespectTheActiveClaimAndFenceLatePublishers(
+    public async Task Claim_ContestedByOtherDispatchers_HoldsUntilExpiryAndFencesTheLateOutcome(
         bool lateFailure
     )
     {
@@ -147,7 +147,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task AFailedPublicationIsDeadLetteredRetriedObservedAndDeletedWhenCompleted()
+    public async Task OutboxMessage_WithAFailedPublication_IsDeadLetteredRedrivenPublishedAndDeleted()
     {
         await using var harness = await HarnessAsync();
         var message = Message();
@@ -238,7 +238,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task IntakeDeduplicatesAndProcessingCommitsTheHandlersWriteWithTheCompletion()
+    public async Task Delivery_ReceivedTwice_IsQueuedOnceAndProcessedOnceWithTheHandlersWrite()
     {
         await using var harness = await HarnessAsync();
         var incoming = Incoming();
@@ -324,7 +324,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     // outcome: the step completes the delivery with the write. Only EfInboxHandler refuses to
     // save after cancellation, so only its step rolls back.
     [Fact]
-    public async Task APlainHandlerThatReturnsAfterCancellationIsProcessedWithItsWrite()
+    public async Task InboxStep_WhenAPlainHandlerReturnsAfterCancellation_CompletesWithItsWrite()
     {
         await using var harness = await HarnessAsync();
         var incoming = Incoming();
@@ -371,7 +371,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task ConflictingIntakeLeavesTheOriginalEnvelopePending()
+    public async Task Redelivery_WithAChangedPayload_ConflictsAndLeavesTheOriginalPending()
     {
         await using var harness = await HarnessAsync();
         var original = Incoming();
@@ -430,7 +430,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
     }
 
     [Fact]
-    public async Task AFailedHandlerLeavesNoWriteAndIsDeadLetteredRetriedProcessedAndDeleted()
+    public async Task Delivery_WithAFailedHandler_KeepsNoWriteAndIsDeadLetteredRedrivenProcessedAndDeleted()
     {
         await using var harness = await HarnessAsync();
         var incoming = Incoming();
@@ -542,7 +542,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
 
     // A store has one inbox failure policy; it tells subscriptions apart by the key it receives.
     [Fact]
-    public async Task OneInboxFailurePolicyClassifiesEachSubscriptionByItsKey()
+    public async Task InboxFailurePolicy_SharedByTwoSubscriptions_ClassifiesEachByItsSubscriptionKey()
     {
         await using var harness = await HarnessAsync();
         string[] subscriptions = [Subscription, "billing.audit"];
