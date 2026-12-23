@@ -352,6 +352,39 @@ public abstract partial class StorageBehaviour<TStore>
 
     // Pending is Eligible, Delayed and Leased together; a live lease counts as leased even when the
     // message is also delayed, and an expired one does not count. Reading changes no row.
+    // A policy can park a message with a delay past the last time a column holds.
+    [Fact]
+    public async Task OutboxRetryDelay_OfTheLongestTimeSpan_IsRecordedAndDefersTheMessage()
+    {
+        await using var harness = await HarnessAsync();
+        await EnqueueCommittedAsync(harness, Message());
+        var dispatcher = harness.Dispatcher(
+            new RecordingPublisher { Failing = true },
+            new OutboxPolicy<TStore>(_ => new OutboxFailureDecision.RetryAfter(
+                TimeSpan.MaxValue,
+                "billing.parked"
+            ))
+        );
+        var connection = await harness.DispatchConnectionAsync();
+
+        Assert.Equal(
+            OutboxDispatchResult.FailureRecorded,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        Assert.Equal(
+            OutboxDispatchResult.NoWork,
+            await dispatcher.DispatchNextAsync(connection, Token)
+        );
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "failure_count = 1 AND last_failure_code = 'billing.parked' AND dead_lettered_at IS NULL AND lease_token IS NULL"
+            )
+        );
+    }
+
     [Fact]
     public async Task Backlog_MessagesInEveryState_PartitionsOneRouteAndAgesItsOldestEligible()
     {

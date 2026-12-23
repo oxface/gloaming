@@ -17,6 +17,11 @@ internal static class SqlServerSql
     // Code points compare exactly; = still ignores trailing spaces, as under every collation.
     internal const string KeyCollation = "Latin1_General_100_BIN2";
 
+    // The longest retry delay stored: a thousand years. A policy that returns more, such as
+    // TimeSpan.MaxValue to park a message, means "never", and no message waits this long either. The
+    // sum with the database clock stays within year 9999, the last one datetimeoffset holds.
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromDays(365_250);
+
     // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
     private const int MaximumIdentifierLength = 128;
 
@@ -130,13 +135,15 @@ internal static class SqlServerSql
     }
 
     // Binds @code and @deadLetter and returns the available-time expression for a role's
-    // accounting UPDATE: unchanged when dead-lettered, otherwise now plus the retry delay.
+    // accounting UPDATE: unchanged when dead-lettered, otherwise now plus the retry delay, which
+    // MaxRetryDelay caps. Without the cap a longer delay would fail the statement, so the failure
+    // would never be recorded.
     internal static string FailureParameters(DbCommand command, AccountedFailure failure)
     {
         Parameter(command, "code", failure.Code);
         Parameter(command, "deadLetter", failure.RetryDelay is null);
         return failure.RetryDelay is { } delay
-            ? Later(command, "delay", Now, delay)
+            ? Later(command, "delay", Now, delay < MaxRetryDelay ? delay : MaxRetryDelay)
             : "available_at";
     }
 
