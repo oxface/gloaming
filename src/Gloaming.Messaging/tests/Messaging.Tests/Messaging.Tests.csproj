@@ -5,7 +5,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

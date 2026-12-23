@@ -94,8 +94,9 @@ any other exception from the attempt, including a rejected or unanswered commit,
 way it disposes the transaction, which rolls back whatever did not commit (an unanswered commit
 may have), waits its failure delay and polls again in a fresh scope. A lost connection during an
 attempt therefore heals once the server has rolled back, and the host's other workers keep
-running. Only a failure to resolve the worker's services or to dispose an attempt's scope faults
-it, for native host supervision. The library sets no host-wide option.
+running. A failure to resolve an attempt's services or to dispose its scope is logged and retried
+in the same way; startup resolves them once, so a missing registration fails there. The library
+sets no host-wide option.
 
 ### Dead letters and receipt generations
 

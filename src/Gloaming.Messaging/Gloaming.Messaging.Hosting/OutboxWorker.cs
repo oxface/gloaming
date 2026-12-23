@@ -8,23 +8,20 @@ internal sealed partial class OutboxWorker<TStore>(
     ILogger<OutboxWorker<TStore>> logger,
     PollingDelays delays,
     TimeProvider timeProvider
-) : SequentialWorker<OutboxWorker<TStore>.Attempt>(scopes, delays, timeProvider)
+) : SequentialWorker(scopes, delays, timeProvider)
 {
-    protected override Attempt Resolve(IServiceProvider services) =>
-        new(
-            services.GetRequiredService<IOutboxDispatcher<TStore>>(),
-            services.GetRequiredService<IOutboxConnectionSource<TStore>>()
-        );
+    protected override void RequireServices(IServiceProvider services) => _ = Resolve(services);
 
     protected override async Task<bool> AttemptAsync(
-        Attempt attempt,
+        IServiceProvider services,
         CancellationToken cancellationToken
     )
     {
+        var (dispatcher, connections) = Resolve(services);
         // Neither the worker nor the dispatcher closes the connection; the attempt's scope does,
         // for example by disposing the context that owns it.
-        var connection = await attempt.Connections.OpenAsync(cancellationToken);
-        return await attempt.Dispatcher.DispatchNextAsync(connection, cancellationToken)
+        var connection = await connections.OpenAsync(cancellationToken);
+        return await dispatcher.DispatchNextAsync(connection, cancellationToken)
             != OutboxDispatchResult.NoWork;
     }
 
@@ -70,9 +67,11 @@ internal sealed partial class OutboxWorker<TStore>(
     )]
     private static partial void DispatchFailed(ILogger logger, Exception exception);
 
-    // What one attempt calls, resolved in its scope.
-    internal readonly record struct Attempt(
-        IOutboxDispatcher<TStore> Dispatcher,
-        IOutboxConnectionSource<TStore> Connections
-    );
+    private static (IOutboxDispatcher<TStore>, IOutboxConnectionSource<TStore>) Resolve(
+        IServiceProvider services
+    ) =>
+        (
+            services.GetRequiredService<IOutboxDispatcher<TStore>>(),
+            services.GetRequiredService<IOutboxConnectionSource<TStore>>()
+        );
 }

@@ -1,0 +1,246 @@
+using System.Data.Common;
+using Gloaming.Messaging.Hosting;
+using Gloaming.Messaging.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Gloaming.Messaging.Tests;
+
+// A worker resolves what an attempt calls in the attempt's own scope. Startup has already proven
+// the registrations, so a later failure there comes from a consumer's scoped factory or disposal,
+// such as a lost connection, and is retried like any other failed attempt.
+public sealed class WorkerResolutionTests
+{
+    private static readonly TimeSpan Idle = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Failure = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData("outbox", "resolution")]
+    [InlineData("outbox", "disposal")]
+    [InlineData("inbox", "resolution")]
+    [InlineData("inbox", "disposal")]
+    public async Task WorkerAttempt_WhoseScopeFailsAfterStartup_IsLoggedAndRetriedAfterTheFailureDelay(
+        string role,
+        string failing
+    )
+    {
+        // Startup resolves the first; the first attempt finds work, so the second follows at once.
+        var scopes = new FailingScopes(failing, failingScope: 3);
+        var clock = new TimerSignallingTimeProvider();
+        using var logs = new RecordingLogs();
+        await using var provider = Services(role, scopes, clock, logs).BuildServiceProvider();
+        var worker = Assert.IsAssignableFrom<BackgroundService>(
+            provider.GetRequiredService<IHostedService>()
+        );
+        await worker.StartAsync(Token);
+        try
+        {
+            var delay = clock.TimerStarted.WaitAsync(Patience, Token);
+            // A worker that faults ends here with the scope's exception.
+            await await Task.WhenAny(delay, worker.ExecuteTask!);
+            Assert.Equal(Failure, await delay);
+            Assert.Equal(3, scopes.Count);
+            var entry = Assert.Single(logs.Alerts());
+            Assert.Equal(LogLevel.Error, entry.Level);
+            Assert.Same(scopes.Unavailable, entry.Exception);
+
+            clock.Advance(Failure);
+            await scopes.Recovered.WaitAsync(Patience, Token);
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(Patience, Token);
+        }
+
+        Assert.False(worker.ExecuteTask!.IsFaulted);
+        Assert.Single(logs.Alerts());
+    }
+
+    // The disposal's exception must not replace the report that a completion was not confirmed.
+    [Fact]
+    public async Task WorkerAttempt_WhoseScopeFailsAfterTheAttemptFailed_IsLoggedForBoth()
+    {
+        var unconfirmed = new OutboxCompletionException(Guid.NewGuid(), new TimeoutException());
+        var scopes = new FailingScopes("disposal", failingScope: 3, unconfirmed);
+        var clock = new TimerSignallingTimeProvider();
+        using var logs = new RecordingLogs();
+        await using var provider = Services("outbox", scopes, clock, logs).BuildServiceProvider();
+        var worker = provider.GetRequiredService<IHostedService>();
+        await worker.StartAsync(Token);
+        try
+        {
+            Assert.Equal(Failure, await clock.TimerStarted.WaitAsync(Patience, Token));
+        }
+        finally
+        {
+            await worker.StopAsync(Token).WaitAsync(Patience, Token);
+        }
+
+        Assert.Equal(
+            [(LogLevel.Critical, unconfirmed), (LogLevel.Error, scopes.Unavailable)],
+            logs.Alerts().Select(entry => (entry.Level, entry.Exception!))
+        );
+    }
+
+    private static ServiceCollection Services(
+        string role,
+        FailingScopes scopes,
+        TimeProvider clock,
+        RecordingLogs logs
+    )
+    {
+        var services = new ServiceCollection();
+        logs.Install(services);
+        services.AddSingleton(clock);
+        services.AddScoped(_ => scopes.Resolve());
+        if (role == "outbox")
+        {
+            services.AddScoped<IOutboxDispatcher<Store>>(scope => scope.GetRequiredService<Work>());
+            services.AddScoped<IOutboxConnectionSource<Store>, Source>();
+            services.AddOutboxWorker<Store>(new(Idle, Failure));
+        }
+        else
+        {
+            services.AddScoped<IInboxProcessor<Store>>(scope => scope.GetRequiredService<Work>());
+            services.AddKeyedScoped<IInboxHandler<Store>, Handler>("orders");
+            services.AddScoped<IInboxTransactionSource<Store>, Source>();
+            services.AddInboxWorker<Store>("orders", new(Idle, Failure));
+        }
+
+        return services;
+    }
+
+    private sealed class Store;
+
+    // One consumer scoped service whose factory or disposal fails in one chosen scope.
+    private sealed class FailingScopes(
+        string failing,
+        int failingScope,
+        Exception? attemptFailure = null
+    )
+    {
+        private readonly TaskCompletionSource recovered = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        private int count;
+
+        internal InvalidOperationException Unavailable { get; } = new("connection lost");
+
+        internal int Count => Volatile.Read(ref count);
+
+        // Completes when an attempt runs in a scope after the failing one.
+        internal Task Recovered => recovered.Task;
+
+        internal Work Resolve()
+        {
+            int scope = Interlocked.Increment(ref count);
+            if (scope == failingScope && failing == "resolution")
+                throw Unavailable;
+
+            return new(this, scope);
+        }
+
+        internal bool Attempt(int scope)
+        {
+            if (scope == failingScope && attemptFailure is not null)
+                throw attemptFailure;
+
+            if (scope <= failingScope)
+                return true;
+
+            recovered.TrySetResult();
+            return false;
+        }
+
+        internal void Dispose(int scope)
+        {
+            if (scope == failingScope && failing == "disposal")
+                throw Unavailable;
+        }
+    }
+
+    // Finds work through the failing scope and none after it.
+    private sealed class Work(FailingScopes scopes, int scope)
+        : IOutboxDispatcher<Store>,
+            IInboxProcessor<Store>,
+            IAsyncDisposable
+    {
+        public Task<OutboxDispatchResult> DispatchNextAsync(
+            DbConnection connection,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(
+                scopes.Attempt(scope) ? OutboxDispatchResult.Published : OutboxDispatchResult.NoWork
+            );
+
+        public Task<InboxProcessingResult> ProcessNextAsync(
+            DbTransaction transaction,
+            string subscriptionKey,
+            IInboxHandler<Store> handler,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(
+                scopes.Attempt(scope)
+                    ? InboxProcessingResult.Processed
+                    : InboxProcessingResult.NoWork
+            );
+
+        public ValueTask DisposeAsync()
+        {
+            scopes.Dispose(scope);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class Source : IOutboxConnectionSource<Store>, IInboxTransactionSource<Store>
+    {
+        public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<DbConnection>(null!);
+
+        public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IInboxTransaction>(new NoTransaction());
+    }
+
+    private sealed class NoTransaction : IInboxTransaction
+    {
+        public DbTransaction Transaction => null!;
+
+        public Task CommitAsync() => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class Handler : IInboxHandler<Store>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
+
+    // Advancing before the delay's timer exists would leave it waiting.
+    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
+    {
+        private readonly TaskCompletionSource<TimeSpan> started = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        // The due time of the first timer.
+        internal Task<TimeSpan> TimerStarted => started.Task;
+
+        public override ITimer CreateTimer(
+            TimerCallback callback,
+            object? state,
+            TimeSpan dueTime,
+            TimeSpan period
+        )
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            started.TrySetResult(dueTime);
+            return timer;
+        }
+    }
+}

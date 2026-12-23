@@ -56,12 +56,12 @@ one instance for its whole life. A test clock registered there also stops the wo
 until the test advances it.
 
 Either worker can be selected independently. The host owns its `IHostedService` lifecycle
-and `BackgroundServiceExceptionBehavior`; use native host supervision for fatal faults. A worker
-faults only when it cannot resolve its services or dispose an attempt's scope; storage and
-connection faults are retried (see the [failure contract](#execution-and-failure-contract)).
-On .NET 11, `StopHost` stops the host after a worker fault and then rethrows the fault from
-`RunAsync`, `StopAsync` and `WaitForShutdownAsync`, so an unhandled fault ends the process
-with a failure status. To choose the status instead, catch it in the host:
+and `BackgroundServiceExceptionBehavior`. After startup these workers log and retry every failed
+attempt, so a failure never stops the host: alert on their log entries (see the
+[failure contract](#execution-and-failure-contract)). A hosted service of your own, such as a
+transport intake loop, can still fault. On .NET 11, `StopHost` then stops the host and rethrows the
+fault from `RunAsync`, `StopAsync` and `WaitForShutdownAsync`, so an unhandled fault ends the
+process with a failure status. To choose the status instead, catch it in the host:
 
 ```csharp
 using var host = builder.Build();
@@ -93,28 +93,30 @@ concurrency limit, ordering guarantee or workflow scheduler; multiple selected w
 processes remain independent.
 
 `IdleDelay` applies after `NoWork`; `FailureDelay` applies after an operation throws, which means
-no durable outcome is known. Both must be positive and fit native `Task.Delay` bounds. Every
+no durable outcome is known, and after the attempt's services cannot be resolved or its scope
+cannot be disposed. Both must be positive and fit native `Task.Delay` bounds. Every
 other result, including `FailureRecorded` and `ClaimLost`, immediately permits the next attempt:
 a recorded failure already carries its own durable retry delay, so the worker neither logs it
 again nor pauses the lane. A zero retry delay, from a failure policy or from the options'
 `RetryDelay` when no policy is registered, therefore makes a failing message or delivery run again
 without pause, with one error log entry per attempt, until a policy dead-letters it; without a
 policy it never stops. Where a worker runs, use a positive delay or a policy that dead-letters
-after a bounded number of attempts. Dependency/model/provider failures during resolution escape the loop.
+after a bounded number of attempts.
 Storage, durable retry eligibility, leases and failure classification remain with the selected
 callable operation, and the connection or transaction with the consumer's source; the polling
 delay is not the durable retry schedule.
 
 Every attempt exception is logged and retried in a fresh scope after `FailureDelay`, including a
-lost connection during an attempt, so a store's outage does not stop the host or its other
-workers. `OutboxFailureAccountingException`, `OutboxCompletionException` and
-`InboxFailureAccountingException` are logged as critical with the message's identity, because
-the operation could not confirm the failure it was recording or the completion. The outbox
-message keeps its lease until it expires and can then publish again, unless the unconfirmed
-write committed after all; the inbox delivery's accounting ran in the worker's transaction, which
-rolls back, so the delivery stays uncharged and the next attempt can run its handler again. Every
-other exception, including a connection or transaction failure before selection and a failed
-commit after the step returned, is logged as an error. A failed commit may already have
+lost connection during an attempt, in a scoped factory or in the scope's disposal, so a store's
+outage does not stop the host or its other workers. A disposal that fails after the attempt is
+logged on its own, as an error; the attempt's outcome stands. `OutboxFailureAccountingException`,
+`OutboxCompletionException` and `InboxFailureAccountingException` are logged as critical with the
+message's identity, because the operation could not confirm the failure it was recording or the
+completion. The outbox message keeps its lease until it expires and can then publish again, unless
+the unconfirmed write committed after all; the inbox delivery's accounting ran in the worker's
+transaction, which rolls back, so the delivery stays uncharged and the next attempt can run its
+handler again. Every other exception, including a connection or transaction failure before selection
+and a failed commit after the step returned, is logged as an error. A failed commit may already have
 persisted the step's outcome: inspect fresh storage and do not write compensating failure
 metadata. None of these establishes that an external publisher rejected the message. There is
 no consecutive-fault limit: while accounting or completion stays broken, the worker logs one
@@ -137,5 +139,5 @@ logger categories follow.
 
 Executable hosts include [the worker example](../samples/Delivery/README.md) and
 [Wholesale](../../../samples/Wholesale/Worker/README.md). Provider/process tests exercise startup
-validation, fresh scopes, cancellation, retry after a lost connection and fatal resolution
-faults. Persistence-only adoption does not require Hosting abstractions.
+validation, fresh scopes, cancellation and retry after a lost connection or a failed
+resolution. Persistence-only adoption does not require Hosting abstractions.
