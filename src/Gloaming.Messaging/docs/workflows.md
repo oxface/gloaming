@@ -45,7 +45,6 @@ and must not capture scoped services:
 
 ```csharp
 using Gloaming.Messaging.Workflows;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.Workflows.EntityFrameworkCore;
 
@@ -59,13 +58,10 @@ services.AddWorkflow<OrdersDbContext, StartOrder, OrderState>(
 // OnModelCreating: schema/table belong to this module. JSONB is an explicit provider choice.
 modelBuilder.ConfigureWorkflows("orders", "workflow_instances", "jsonb");
 
-// The save coordinator runs each guard the model declares; ConfigureWorkflows declares the
-// workflow guard. The runner enqueues through the module's registered outbox, whose table the
-// module's migration creates from the PostgreSQL storage package's DDL.
-services.AddWorkflowValidation<OrdersDbContext>();
+// The runner enqueues through the module's registered outbox, whose table the module's migration
+// creates from the PostgreSQL storage package's DDL.
 services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
-services.AddDbContext<OrdersDbContext>((provider, options) =>
-    options.UseNpgsql(connection).ConfigureGloamingCapabilities<OrdersDbContext>(provider));
+services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
 ```
 
 `Start` or a continuation returns one of three typed instructions:
@@ -153,50 +149,25 @@ portable CLR LINQ queries over the typed JSON state are not supplied.
   instructions and serializes state/ledger before proposing tracked changes or enqueueing.
   A consumer method failure does not mutate the loaded process row. Methods must not save,
   commit, publish or perform external effects; logging observes attempts and may repeat after rollback.
-- Writes require an explicit native EF transaction. Ambient/enlisted transactions are rejected.
-  The first `StartAsync`, `HandleReplyAsync` or `SignalAsync` in a context lease pins that
-  transaction, even when it stages nothing; later operations and every save of a proposal in the
-  lease require the same one, with its native transaction still active (not committed, rolled back
-  or disposed underneath EF, and its connection still open) and with no ambient or enlisted
-  transaction.
-  Commit ends the lease's workflow use: run the next turn in a fresh scope.
-  Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
+- Writes require a transaction begun through the context, and it must still be open. Begin no
+  ambient transaction beside it.
+- One accepted turn per instance and context. The runner refuses a process that its context
+  already tracks, because after a rollback that row can hold a turn that was never committed.
+  Run the next turn, and every retry, in a fresh scope; an EF execution strategy that repeats the
+  operation needs a new context for each attempt.
+- Each accepted turn increments scalar Version; native optimistic concurrency resolves competing
   writers. The loser discards its context/transaction and retries from fresh committed state.
-- **Register AddWorkflowValidation and install the save coordinator**; it runs every declared
-  guard on every save. It rejects direct tracked row edits, altered/detached process
-  proposals and changed transaction ownership. It cannot constrain raw SQL, deliberately bypassed
-  guards or arbitrary external side effects. One accepted turn per instance/scope.
-- A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync`, including a consumer method,
-  serializer, argument or cancellation failure, and a failed save validation, including a
-  cancelled or faulted stored read, fail every later operation and save in the context
-  lease, even after the tracked values are restored. Roll back, dispose the scope and retry the
-  whole operation from fresh committed state. `ReadAsync` is unaffected. The inbox processor
-  records a failed reply attempt with native SQL after rolling back to its savepoint, not
-  through a save, so the latch doesn't prevent that record.
-- Proposals, the pinned transaction and the failure latch belong to one context lease through
-  the shared [staged-participation API](../../Gloaming.EntityFrameworkCore/README.md#staged-participation-for-capability-authors).
-  A pooled context receives a new lease each time it is rented, which starts without them.
+- A failed `StartAsync`, `HandleReplyAsync` or `SignalAsync` leaves no tracked change. Its request
+  insert may have reached the transaction, so roll back, dispose the scope and retry the whole
+  operation from fresh committed state.
 - EF tracks the process changes; the runner inserts a returned request at once on the
   transaction, before the save. The caller's save and commit, or the inbox handler's save and
   the processing caller's commit, provide atomic persistence; commit only after the save
   succeeded, or the request commits without its process change. There is no distributed
   transaction or exactly-once external effect claim.
-
-An `Unchanged` tracked process is not proof that its write participated in the
-transaction. Save validation reads its native stored values in the originating transaction
-and compares them with the tracked values, which must still match the proposal. JSON comparison
-is semantic, including JSONB round trips. Missing or different stored values reject premature
-acceptance and detect a turn undone by savepoint rollback. Ordinary first saves of an
-`Added`/`Modified` process need no verification reads.
-
-These complete-primary-key reads use native EF mappings and ignore EF query filters; database
-permissions/RLS still apply. Repeated saves require SELECT access to all mapped columns in
-the process record. The request insert needs INSERT on the outbox. This is integrity verification,
-not tenant/resource admission. Consumers retain credentials, policies and transaction setup.
-The registered guard uses async reads and the save cancellation token during native async
-saving. Valid repeated saves are supported;
-after `SaveChanges(false)` or its async form, call native `AcceptAllChanges` before another save.
-Dispose failed scopes rather than restoring tracked proposals for another attempt.
+- Save the context in the transaction of the turn, with no savepoint and no change to the tracked
+  process row in between, and discard the context after a rollback, also one to a savepoint.
+  Nothing reports a breach.
 
 Consumer JSON options are copied/frozen and bindings are copied at construction/build. Use
 explicit `[JsonRequired]` fields and consumer validation where missing fields would otherwise
@@ -211,9 +182,9 @@ equal version numbers alone do not certify compatible bindings, JSON or business
 
 ## Errors and limits
 
-Argument and definition errors use native argument exceptions. Missing configuration/transaction,
-reused proposals, changed start input, invalid returned instructions, unavailable operator
-resumption and a failed context lease use InvalidOperationException. Unknown/conflicting
+Argument and definition errors use native argument exceptions. A missing or ended transaction,
+a process the context already tracks, changed start input, invalid returned instructions and
+unavailable operator resumption use InvalidOperationException. Unknown/conflicting
 replies, mismatched metadata, business-validation failure and incompatible stored
 lifecycle/version use InvalidDataException.
 Required fields and serializers may throw JsonException. Cancellation and native EF/provider faults

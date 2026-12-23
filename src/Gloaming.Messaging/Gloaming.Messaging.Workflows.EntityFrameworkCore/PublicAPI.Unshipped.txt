@@ -5,7 +5,6 @@ Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TDbContext, TStart, 
 Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TDbContext, TStart, TState>.ReadAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>?>!
 Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TDbContext, TStart, TState>.SignalAsync<TSignal>(Gloaming.Messaging.Workflows.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
 Gloaming.Messaging.Workflows.EntityFrameworkCore.EfWorkflow<TDbContext, TStart, TState>.StartAsync(Gloaming.Messaging.Workflows.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.Workflows.WorkflowSnapshot<TState!>!>!
-Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowCapabilityRegistration
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.ContinuationName.get -> string?
 Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowInstanceRecord.DefinitionVersion.get -> int
@@ -44,7 +43,6 @@ Gloaming.Messaging.Workflows.WorkflowTurn<TState>
 override Gloaming.Messaging.Workflows.WorkflowContext.Equals(object? obj) -> bool
 override Gloaming.Messaging.Workflows.WorkflowContext.GetHashCode() -> int
 override Gloaming.Messaging.Workflows.WorkflowContext.ToString() -> string!
-static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowCapabilityRegistration.AddWorkflowValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowModelBuilderExtensions.ConfigureWorkflows(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! tableName, string! jsonColumnType) -> Microsoft.EntityFrameworkCore.ModelBuilder!
 static Gloaming.Messaging.Workflows.EntityFrameworkCore.WorkflowServiceCollectionExtensions.AddWorkflow<TDbContext, TStart, TState>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.Workflows.WorkflowDefinition<TStart!, TState!>! definition) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Workflows.WorkflowContext.operator !=(Gloaming.Messaging.Workflows.WorkflowContext? left, Gloaming.Messaging.Workflows.WorkflowContext? right) -> bool

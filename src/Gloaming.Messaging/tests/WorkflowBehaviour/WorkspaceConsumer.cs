@@ -1,7 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Gloaming.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Messaging.Workflows;
@@ -33,7 +32,6 @@ public sealed class WorkspaceMethods
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal List<string> Invocations { get; } = [];
-    internal bool InvalidRequest { get; set; }
     internal bool ThrowAfterCandidateMutation { get; set; }
 
     public WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
@@ -138,7 +136,7 @@ public sealed class WorkspaceMethods
         return Request(context, state, "release", "released");
     }
 
-    private WorkflowTurn<WorkspaceState> Request(
+    private static WorkflowTurn<WorkspaceState> Request(
         WorkflowContext context,
         WorkspaceState state,
         string action,
@@ -150,7 +148,7 @@ public sealed class WorkspaceMethods
                 Phase = action,
             },
             OutgoingMessage.FromPayload(
-                InvalidRequest ? Guid.NewGuid() : context.CommandId,
+                context.CommandId,
                 "resource." + action,
                 "resource." + action,
                 1,
@@ -222,27 +220,9 @@ public abstract partial class WorkflowBehaviour(
     // Registers the outbox, intake and a processing step with a one-millisecond retry delay.
     protected abstract IServiceCollection AddMessaging<TStore>(IServiceCollection services);
 
-    internal const string FailedState = "Dispose failed workflow operation state before recovery.";
-
-    internal const string Requirement =
-        "Use the original active native transaction, with no ambient or enlisted transaction, for workflow operations.";
-
-    // The guards resolve no scoped service, so one provider serves every context. The workflow
-    // guard is registered first, so it judges a save before any other guard.
-    private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddWorkflowValidation<WorkflowDatabase>()
-        .BuildServiceProvider();
-
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 
     protected TestDatabase Provider => provider;
-
-    protected static async Task<string> RejectedSave(DbContext db, bool asynchronous) =>
-        (
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                asynchronous ? db.SaveChangesAsync(Token) : Task.FromResult(db.SaveChanges())
-            )
-        ).Message;
 
     // A failed operation leaves every loaded row as it was read.
     protected static void AssertNothingTrackedChanged(DbContext db)
@@ -253,14 +233,8 @@ public abstract partial class WorkflowBehaviour(
         );
     }
 
-    // Each context gets its own options, and so its own save coordinator.
     protected WorkflowDatabase Context(string connection) =>
-        new(
-            Provider
-                .Use(new DbContextOptionsBuilder<WorkflowDatabase>(), connection)
-                .ConfigureGloamingCapabilities<WorkflowDatabase>(Capabilities)
-                .Options
-        );
+        new(Provider.Use(new DbContextOptionsBuilder<WorkflowDatabase>(), connection).Options);
 
     protected IWorkflow<SetupWorkspace, WorkspaceState> Runner(
         WorkflowDatabase db,
@@ -329,13 +303,8 @@ public abstract partial class WorkflowBehaviour(
 
     protected ServiceProvider Services(string connection, WorkspaceMethods methods)
     {
-        var services = new ServiceCollection().AddWorkflowValidation<WorkflowDatabase>();
-        services.AddDbContext<WorkflowDatabase>(
-            (resolved, options) =>
-                Provider
-                    .Use(options, connection)
-                    .ConfigureGloamingCapabilities<WorkflowDatabase>(resolved)
-        );
+        var services = new ServiceCollection();
+        services.AddDbContext<WorkflowDatabase>(options => Provider.Use(options, connection));
         AddMessaging<WorkflowDatabase>(services);
         services.AddWorkflow<WorkflowDatabase, SetupWorkspace, WorkspaceState>(methods.Define());
         services.AddInboxHandler<WorkflowDatabase, WorkspaceReplies>("workspace-replies");

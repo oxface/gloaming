@@ -4,9 +4,8 @@ using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// Diagnostic of what a real composition scans, not a budget. With automatic detection on, the
-// save coordinator scans once for the validators and EF once more; the workflow guard adds none.
-// With it off nothing scans the tracker: the runner detects only the process row its turn
+// Diagnostic of what a workflow save scans, not a budget. With automatic detection on, EF scans
+// once. With it off nothing scans the tracker: the runner detects only the process row its turn
 // changed, so the turn is still saved. The outbox stages nothing: it inserts at once.
 public abstract partial class WorkflowBehaviour
 {
@@ -48,7 +47,7 @@ public abstract partial class WorkflowBehaviour
             await tx.CommitAsync(Token);
         }
 
-        Assert.Equal(autoDetect ? 2 : 0, scans);
+        Assert.Equal(autoDetect ? 1 : 0, scans);
         Assert.Equal(first.Version + 1, next.Version);
         await using var fresh = Context(connection);
         Assert.Equal(next, await Runner(fresh, methods).ReadAsync(first.Key, Token));
