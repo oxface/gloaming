@@ -262,8 +262,41 @@ public abstract partial class AppendTests(TestDatabase provider)
         await AssertCounterAsync(connection, 2, 17);
     }
 
+    [Fact]
+    public void Store_OverAModelWithoutTheVersionToken_IsRejectedOnConstruction()
+    {
+        using var database = new TokenlessContext(
+            provider
+                .Use(
+                    new DbContextOptionsBuilder<TokenlessContext>(),
+                    provider.UnreachableConnection
+                )
+                .Options,
+            provider
+        );
+        Assert.Throws<InvalidOperationException>(() =>
+            new AmountStore(database, new CounterClock())
+        );
+    }
+
+    private sealed class TokenlessContext(
+        DbContextOptions<TokenlessContext> options,
+        TestDatabase provider
+    ) : DbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            model.ConfigureEventSourcingStorage<EventStreamRecord, StoredEventRecord>();
+            model
+                .Entity<EventStreamRecord>()
+                .Property(row => row.Version)
+                .IsConcurrencyToken(false);
+            provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));
+        }
+    }
+
     protected sealed class AmountStore(
-        StorageDbContext database,
+        DbContext database,
         TimeProvider timeProvider,
         bool wrongVersion = false,
         TestRecordAdapter? records = null
