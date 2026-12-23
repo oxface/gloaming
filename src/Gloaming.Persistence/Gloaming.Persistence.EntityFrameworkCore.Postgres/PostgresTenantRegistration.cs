@@ -15,8 +15,9 @@ public static class PostgresTenantRegistration
     /// hand. Register that context with scoped <c>AddDbContext</c>.</summary>
     /// <param name="services">The application's services.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
-    /// for a <typeparamref name="TContext"/>. It applies to every context of that type; a
-    /// repeated registration for the same type keeps the first value.</param>
+    /// for a <typeparamref name="TContext"/>. It applies to every context of that type.</param>
+    /// <exception cref="InvalidOperationException">Row security is already registered for
+    /// <typeparamref name="TContext"/>.</exception>
     public static IServiceCollection AddPostgresTenantRowSecurity<TContext>(
         this IServiceCollection services,
         RlsScope scope = RlsScope.Transaction
@@ -26,8 +27,13 @@ public static class PostgresTenantRegistration
         ArgumentNullException.ThrowIfNull(services);
         if (!Enum.IsDefined(scope))
             throw new ArgumentOutOfRangeException(nameof(scope), scope, "Unknown RLS scope.");
+        // A dropped second call would hide another scope.
+        if (services.Any(item => item.ServiceType == typeof(PostgresTenantInterceptor<TContext>)))
+            throw new InvalidOperationException(
+                $"{nameof(AddPostgresTenantRowSecurity)}<{typeof(TContext)}> was already called; register row security once per context."
+            );
 
-        services.TryAddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
+        services.AddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
         return services
             .TryAddGloamingCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
