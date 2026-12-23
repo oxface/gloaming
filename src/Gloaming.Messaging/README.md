@@ -19,9 +19,8 @@ does not supply a global bus, shared DbContext or cross-module transaction. Core
 not need EF; the PostgreSQL, SQL Server and SQLite outboxes and inboxes need no EF either and serve
 EF and plain ADO.NET callers alike; EF adapter code does not reference a database driver. Dispatch,
 intake and processing are supported on PostgreSQL, SQL Server and SQLite, each in its own package
-with its own SQL. Due intents and contribution sets run on PostgreSQL only, recurrence on PostgreSQL
-and SQLite, and workflows on all three databases, each with and without EF. There is no generic
-provider dialect.
+with its own SQL. Due intents, contribution sets and recurrence run on PostgreSQL and SQLite, and
+workflows on all three databases, each with and without EF. There is no generic provider dialect.
 
 Start with the [durable delivery example](samples/Delivery/README.md). It keeps module
 persistence separate, with an API-only producer and explicitly selected worker roles. Additional

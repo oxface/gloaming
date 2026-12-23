@@ -1,4 +1,10 @@
 #nullable enable
+Gloaming.Messaging.Sqlite.SqliteContributionSets<TStore>
+Gloaming.Messaging.Sqlite.SqliteContributionSets<TStore>.SqliteContributionSets(Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions, Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.IDueIntents<TStore>! dueIntents, int maximumPayloadBytes = 1048576, int maximumExpected = 100) -> void
+Gloaming.Messaging.Sqlite.SqliteDueIntentRetention
+Gloaming.Messaging.Sqlite.SqliteDueIntents<TStore>
+Gloaming.Messaging.Sqlite.SqliteDueIntents<TStore>.SqliteDueIntents(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.StorageTable! outbox, int maximumPayloadBytes = 1048576) -> void
+Gloaming.Messaging.Sqlite.SqliteDueIntentServiceCollectionExtensions
 Gloaming.Messaging.Sqlite.SqliteInbox<TStore>
 Gloaming.Messaging.Sqlite.SqliteInbox<TStore>.ReceiveAsync(System.Data.Common.DbTransaction! transaction, string! subscriptionKey, Gloaming.Messaging.IncomingMessage! message, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.InboxReceiveResult>!
 Gloaming.Messaging.Sqlite.SqliteInbox<TStore>.SqliteInbox(Gloaming.Messaging.StorageTable! table, int maximumPayloadBytes = 1048576) -> void
@@ -31,10 +37,15 @@ Gloaming.Messaging.Sqlite.SqliteRecurringIntents<TStore>.SqliteRecurringIntents(
 Gloaming.Messaging.Sqlite.SqliteWorkflow<TStore, TStart, TState>
 Gloaming.Messaging.Sqlite.SqliteWorkflow<TStore, TStart, TState>.SqliteWorkflow(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.WorkflowDefinition<TStart!, TState!>! definition) -> void
 Gloaming.Messaging.Sqlite.SqliteWorkflowServiceCollectionExtensions
+static Gloaming.Messaging.Sqlite.SqliteDueIntentRetention.DeleteClosedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! scopeKey, System.DateTimeOffset closedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+static Gloaming.Messaging.Sqlite.SqliteDueIntentServiceCollectionExtensions.AddSqliteContributionSets<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions, int maximumPayloadBytes = 1048576, int maximumExpected = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Sqlite.SqliteDueIntentServiceCollectionExtensions.AddSqliteDueIntents<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.StorageTable! outbox, int maximumPayloadBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteInboxRetention.DeleteProcessedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! subscriptionKey, string! producerKey, System.DateTimeOffset processedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 static Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions.AddSqliteInbox<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, int maximumPayloadBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions.AddSqliteInboxDeadLetters<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Sqlite.SqliteInboxServiceCollectionExtensions.AddSqliteInboxProcessor<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.InboxProcessingOptions! options) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateContributionTablesSql(Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions) -> string!
+static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateDueIntentTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateInboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateOutboxTableSql(Gloaming.Messaging.StorageTable! table) -> string!
 static Gloaming.Messaging.Sqlite.SqliteMessagingSchema.CreateRecurringIntentTableSql(Gloaming.Messaging.StorageTable! table) -> string!

@@ -69,7 +69,7 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
     public void Registration_RepeatedForOneStore_IsRejected()
     {
         var services = new ServiceCollection()
-            .AddScoped<IDueIntents<Billing>, TestDueIntents<Billing>>()
+            .AddSqliteDueIntents<Billing>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
             .AddSqliteRecurrence<Billing>(new("main", "recurring_intents"));
         using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -82,12 +82,6 @@ public sealed class SqliteRecurrenceTests : RecurrenceBehaviour<SqliteRecurrence
         );
     }
 
-    protected override async Task<RecurrenceHarness<Billing>> HarnessAsync()
-    {
-        var harness = new SqliteRecurrenceHarness<Billing>(
-            await SqliteCaller.CreateAsync<Billing>(deferred: true)
-        );
-        await harness.ExecuteAsync(SqliteRecurrenceHarness<Billing>.Ddl);
-        return harness;
-    }
+    protected override async Task<RecurrenceHarness<Billing>> HarnessAsync() =>
+        await SqliteSchedulingTests.CreateAsync<Billing>();
 }

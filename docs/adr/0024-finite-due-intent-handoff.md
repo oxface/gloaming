@@ -14,9 +14,9 @@ the delivery ID.
 
 The contract, `IDueIntents<TStore>`, and the `DueIntents<TStore>` base with the shared admission and
 decisions live in `Gloaming.Messaging`. A database package derives the sealed store that issues the
-SQL ([0050](0050-messaging-storage-seam.md)). PostgreSQL has one today,
-`PostgresDueIntents<TStore>` in `Gloaming.Messaging.Postgres`; it needs no EF. SQLite follows before
-0.4.0 and SQL Server after it ([0050](0050-messaging-storage-seam.md#scope)).
+SQL ([0050](0050-messaging-storage-seam.md)): `PostgresDueIntents<TStore>` in
+`Gloaming.Messaging.Postgres` and `SqliteDueIntents<TStore>` in `Gloaming.Messaging.Sqlite`. Neither
+needs EF. SQL Server follows after 0.4.0 ([0050](0050-messaging-storage-seam.md#scope)).
 
 **Every operation writes at once on the caller's transaction and never commits.** The caller's own
 change, once it is written, and the due intent therefore commit or roll back together. A change
@@ -28,7 +28,8 @@ only the closing time of a released or cancelled row.
 
 **Release is one database step.** PostgreSQL selects up to the caller's maximum of pending
 occurrences with `FOR UPDATE SKIP LOCKED`, marks them released and copies their envelopes into the
-outbox in one statement. The envelope never leaves the database, so release neither
+outbox in one statement. SQLite does it in two statements under its one write lock, so releasers
+wait for each other and skip nothing. The envelope never leaves the database, so release neither
 [re-admits](0034-durable-json-admission.md) it nor applies the outbox's size budget. A stored
 envelope that current admission rejects, which only another writer can leave, reaches the outbox,
 where the dispatcher dead-letters it ([0009](0009-transactional-outbox.md)). It cannot block the

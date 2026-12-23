@@ -66,6 +66,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
     {
         // One writer at a time, so the oldest eligible row is free: no row lock or skip is needed.
+        // SQLite gives a new row the highest rowid, so rows of one millisecond are claimed in the
+        // order they were written. The pending index ends in the rowid, as every index does.
         await using var command = SqliteSql.Command(
             connection,
             transaction,
@@ -82,7 +84,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
                     ? ""
                     : "AND route_key IN (SELECT value FROM json_each(@routeKeys))"
             )}
-                ORDER BY available_at, queued_at, message_id
+                ORDER BY available_at, queued_at, rowid
                 LIMIT 1
             )
             RETURNING message_id, route_key, message_name, schema_version, payload, tenant_key,

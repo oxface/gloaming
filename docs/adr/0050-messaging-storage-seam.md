@@ -281,7 +281,7 @@ abstractions are part of the .NET 11 shared framework.
 | [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets, recurrence, workflows and DDL text. |
 | [`Gloaming.Messaging.Recurrence`](../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/README.md) | `Gloaming.Messaging`, Cronos | The cron calendar for recurrence. |
 | [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, without due intents, contribution sets and recurrence, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
-| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | The same for SQLite, without due intents and contribution sets, on the base ADO.NET types. |
+| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | Everything the PostgreSQL package has, for SQLite, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
 
@@ -473,23 +473,25 @@ states them):
   it issues a statement.
 - **The first-statement lock can still fail.** If a deferred caller has already read, the
   operation's first statement must upgrade that read transaction, and SQLite refuses with
-  `SQLITE_BUSY` (`SQLITE_BUSY_SNAPSHOT`, extended code 517, once another connection has
-  committed since the read began; waiting doesn't help, because only a new transaction gets a
-  new snapshot). `SingleWriterTests` proves the operation fails closed: nothing is written and
-  no message runs twice, and the caller retries in a new transaction.
+  `SQLITE_BUSY` (`SQLITE_BUSY_SNAPSHOT`, extended code 517, once another connection has committed
+  since the read began; waiting doesn't help, because only a new transaction gets a new snapshot,
+  but the driver still retries until the default timeout). Without WAL the two transactions block
+  each other until one times out. `SingleWriterTests` proves the operation fails closed: nothing is
+  written and no message runs twice, and the caller retries in a new transaction.
 - **Keys and codes with an unpaired UTF-16 surrogate are refused**, because
   Microsoft.Data.Sqlite would store them as U+FFFD and make two different keys equal.
 
-The package takes the write lock with the first statement of every operation that reads before
-it writes, which in `Gloaming.Messaging.Sqlite` is the inbox processing step and a workflow turn;
-enqueue, intake, retry and retention write first, and the dispatcher begins its own transactions
-`IMMEDIATE`.
-Without that lock a competing writer could commit while a handler runs in a deferred
-transaction, which `SingleWriterTests` refuses. The consumer sets WAL journal mode; the DDL
-doesn't.
+The package takes the write lock with the first statement of every operation that reads before it
+writes. In `Gloaming.Messaging.Sqlite` these are the inbox processing step, a workflow turn,
+planning and stopping a recurrence, suppressing one due intent, adding a contribution and timing out
+a set. Enqueue, intake, staging, registration, release, batch suppression, retry and retention write
+first, and the dispatcher begins its own transactions `IMMEDIATE`. Without that lock a competing
+writer could commit while a handler runs in a deferred transaction, which `SingleWriterTests`
+refuses. The consumer sets WAL journal mode; the DDL doesn't.
 
-Storage stores times as integer milliseconds and reads them with SQL. EF LINQ cannot order or
-compare `DateTimeOffset` on SQLite, which is one more reason the dead-letter readers are SQL.
+Storage stores clock times as integer milliseconds and a caller's due instant as integer
+microseconds, and reads them with SQL. EF LINQ cannot order or compare `DateTimeOffset` on SQLite,
+which is one more reason the dead-letter readers are SQL.
 
 ### Command receipts per database
 
@@ -544,11 +546,11 @@ the same path with plain SqlClient and names Dapper for the business write. Only
 and tested Dapper sample ([`samples/Dapper`](../../src/Gloaming.Messaging/samples/Dapper/Billing.cs))
 is PostgreSQL-only.
 
-Due intents, contribution sets and recurrence are in scope on PostgreSQL, with and without EF.
-SQLite is the second database that proves their contracts: it stores recurrence, and due intents and
-contribution sets follow before 0.4.0. SQL Server follows after it. Row security stays
-PostgreSQL-only. The event feed follows [0028](0028-committed-feed-and-projection-generations.md):
-an EF-free package on PostgreSQL and on SQLite, and none on SQL Server.
+Due intents, contribution sets and recurrence are in scope on PostgreSQL and SQLite, with and
+without EF. SQLite is the second database that proves their contracts. SQL Server follows after
+0.4.0. Row security stays PostgreSQL-only. The event feed follows
+[0028](0028-committed-feed-and-projection-generations.md): an EF-free package on PostgreSQL and on
+SQLite, and none on SQL Server.
 
 ### Evidence
 
