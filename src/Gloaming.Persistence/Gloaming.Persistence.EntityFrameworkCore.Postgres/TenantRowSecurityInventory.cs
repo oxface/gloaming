@@ -160,73 +160,14 @@ public static class TenantRowSecurityInventory
                 $"{context.GetType().Name} selects no tables for tenant row security."
             );
 
-        var violations = new List<string>();
-        var verified = new List<TenantRowSecurityTable>();
-        var probes = new List<Probe>();
         await using var connection = new NpgsqlConnection(runtimeConnection);
         await connection.OpenAsync(cancellationToken);
-        await using (
-            var transaction = await connection.BeginTransactionAsync(
-                IsolationLevel.RepeatableRead,
-                cancellationToken
-            )
-        )
-        {
-            string[] searchPath;
-            await using (
-                var command = RlsCommands.Command(
-                    """
-                    SET TRANSACTION READ ONLY;
-                    SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
-                    SET LOCAL search_path = pg_catalog;
-                    """,
-                    connection,
-                    transaction
-                )
-            )
-                searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
-
-            // Resolve unqualified model tables in the original runtime search path. Deparse under
-            // pg_catalog only so non-built-in policy functions/operators/collations stay qualified.
-            string role = await VerifyRoleAsync(
-                transaction,
-                targets[0].Setting,
-                [
-                    .. targets
-                        .SelectMany(target => target.ExemptRoles)
-                        .Distinct()
-                        .Order(StringComparer.Ordinal),
-                ],
-                violations,
-                cancellationToken
-            );
-            foreach (var target in targets)
-            {
-                var (table, probe) = await VerifyTableAsync(
-                    transaction,
-                    searchPath,
-                    role,
-                    target,
-                    violations,
-                    cancellationToken
-                );
-                if (table is not null)
-                    verified.Add(table);
-
-                if (probe is not null)
-                    probes.Add(probe);
-            }
-
-            await transaction.RollbackAsync(cancellationToken);
-        }
-
-        if (probes.Count > 0)
-            await CompareWithProbesAsync(connection, probes, violations, cancellationToken);
-
+        var facts = await ReadFactsAsync(connection, targets, cancellationToken);
+        var (violations, verified) = RlsRules.Apply(facts);
         if (violations.Count > 0)
             throw new InvalidOperationException(
                 "PostgreSQL tenant row security verification failed:"
-                    + string.Concat(violations.Distinct().Select(violation => "\n- " + violation))
+                    + string.Concat(violations.Select(violation => "\n- " + violation))
             );
 
         return verified;
@@ -300,23 +241,61 @@ public static class TenantRowSecurityInventory
             );
     }
 
-    // A deployed policy whose column passed its checks, awaiting PostgreSQL's rendering of the
-    // expected predicate on the same column type and collation. When the table also carries
-    // the lane's exempt policy, its deployed clauses await the rendering of that policy.
-    private sealed record Probe(
-        string Table,
-        string Column,
-        string Type,
-        string? Collation,
-        string Predicate,
-        string Shape,
-        string? Using,
-        string? WithCheck
+    private static async Task<RlsFacts> ReadFactsAsync(
+        NpgsqlConnection connection,
+        IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> targets,
+        CancellationToken cancellationToken
     )
     {
-        internal bool Exempt { get; init; }
-        internal string? ExemptUsing { get; init; }
-        internal string? ExemptWithCheck { get; init; }
+        RlsFacts.Login login;
+        var tables = new List<RlsFacts.Table>();
+        await using (
+            var transaction = await connection.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                cancellationToken
+            )
+        )
+        {
+            string[] searchPath;
+            await using (
+                var command = RlsCommands.Command(
+                    """
+                    SET TRANSACTION READ ONLY;
+                    SELECT pg_catalog.current_schemas(true)::pg_catalog.text[];
+                    SET LOCAL search_path = pg_catalog;
+                    """,
+                    connection,
+                    transaction
+                )
+            )
+                searchPath = (string[])(await command.ExecuteScalarAsync(cancellationToken))!;
+
+            // Resolve unqualified model tables in the original runtime search path. Deparse under
+            // pg_catalog only so non-built-in policy functions/operators/collations stay qualified.
+            login = await ReadLoginAsync(
+                transaction,
+                targets[0].Setting,
+                [
+                    .. targets
+                        .SelectMany(target => target.ExemptRoles)
+                        .Distinct()
+                        .Order(StringComparer.Ordinal),
+                ],
+                cancellationToken
+            );
+            foreach (var target in targets)
+                tables.Add(
+                    new(
+                        target,
+                        await ReadRelationAsync(transaction, searchPath, target, cancellationToken)
+                    )
+                );
+
+            await transaction.RollbackAsync(cancellationToken);
+        }
+
+        await ReadExpectedAsync(connection, tables, cancellationToken);
+        return new(login, tables);
     }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a
@@ -324,13 +303,21 @@ public static class TenantRowSecurityInventory
     // temporary copy of each policy column and let PostgreSQL deparse it, under the same
     // pg_catalog-only search path as the deployed policies. Deparse output then compares exactly,
     // whatever grouping, casts and quoting a server version adds.
-    private static async Task CompareWithProbesAsync(
+    private static async Task ReadExpectedAsync(
         NpgsqlConnection connection,
-        List<Probe> probes,
-        List<string> violations,
+        List<RlsFacts.Table> tables,
         CancellationToken cancellationToken
     )
     {
+        int[] probes =
+        [
+            .. Enumerable
+                .Range(0, tables.Count)
+                .Where(index => RlsRules.ComparablePolicy(tables[index]) is not null),
+        ];
+        if (probes.Length == 0)
+            return;
+
         var sql = new StringBuilder(
             """
             SET TRANSACTION READ WRITE;
@@ -346,18 +333,29 @@ public static class TenantRowSecurityInventory
         ];
         // The only dynamic fragments are generated table names, separately quoted column and
         // collation names, the allow-listed type, and the predicate ApplyAsync deploys.
-        for (int index = 0; index < probes.Count; index++)
+        for (int index = 0; index < probes.Length; index++)
         {
-            var probe = probes[index];
+            var facts = tables[probes[index]];
+            var target = facts.Target;
+            var column = facts.Relation!.Column!;
             string table = "pg_temp." + names[index];
-            string collation = probe.Collation is null ? "" : " COLLATE " + probe.Collation;
+            string collation = column.Collation is null ? "" : " COLLATE " + column.Collation;
             sql.Append(
                     CultureInfo.InvariantCulture,
-                    $"CREATE TEMPORARY TABLE {table} ({RlsCommands.Quote(probe.Column)} {probe.Type}{collation});"
+                    $"CREATE TEMPORARY TABLE {table} ({RlsCommands.Quote(target.Column)} {column.DeclaredType}{collation});"
                 )
                 .AppendLine()
-                .AppendLine(TenantRowSecurityExtensions.CreatePolicy(table, probe.Predicate));
-            if (probe.Exempt)
+                .AppendLine(
+                    TenantRowSecurityExtensions.CreatePolicy(
+                        table,
+                        TenantRowSecurityExtensions.Predicate(
+                            target.Column,
+                            target.Setting,
+                            target.ColumnType
+                        )
+                    )
+                );
+            if (RlsRules.ExemptPolicy(facts) is not null)
                 sql.AppendLine(TenantRowSecurityExtensions.CreateExemptPolicy(table, "PUBLIC"));
         }
 
@@ -370,8 +368,8 @@ public static class TenantRowSecurityInventory
             """
         );
 
-        var expected = new string?[probes.Count];
-        var expectedExempt = new string?[probes.Count];
+        var expected = new string?[probes.Length];
+        var expectedExempt = new string?[probes.Length];
         await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
         {
             await using (var command = RlsCommands.Command(sql.ToString(), connection, transaction))
@@ -393,51 +391,17 @@ public static class TenantRowSecurityInventory
             await transaction.RollbackAsync(cancellationToken);
         }
 
-        for (int index = 0; index < probes.Count; index++)
-        {
-            var probe = probes[index];
-            string rendered = expected[index]
-                ?? throw new InvalidOperationException(
-                    $"PostgreSQL tenant row security verification failed: the probe for {probe.Table} returned no policy."
-                );
-            foreach (
-                var (clause, deployed) in new[]
-                {
-                    ("USING", probe.Using),
-                    ("WITH CHECK", probe.WithCheck),
-                }
-            )
-                if (!string.Equals(deployed, rendered, StringComparison.Ordinal))
-                    violations.Add(
-                        $"{probe.Table}: policy {TenantRowSecurityExtensions.Policy} {clause} {deployed ?? "(none)"} is not {probe.Shape}."
-                    );
-
-            if (!probe.Exempt)
-                continue;
-
-            string exempt = expectedExempt[index]
-                ?? throw new InvalidOperationException(
-                    $"PostgreSQL tenant row security verification failed: the probe for {probe.Table} returned no exempt policy."
-                );
-            foreach (
-                var (clause, deployed) in new[]
-                {
-                    ("USING", probe.ExemptUsing),
-                    ("WITH CHECK", probe.ExemptWithCheck),
-                }
-            )
-                if (!string.Equals(deployed, exempt, StringComparison.Ordinal))
-                    violations.Add(
-                        $"{probe.Table}: policy {TenantRowSecurityExtensions.ExemptPolicy} {clause} {deployed ?? "(none)"} is not the unconditional exempt clause."
-                    );
-        }
+        for (int index = 0; index < probes.Length; index++)
+            tables[probes[index]] = tables[probes[index]] with
+            {
+                Expected = new(expected[index], expectedExempt[index]),
+            };
     }
 
-    private static async Task<string> VerifyRoleAsync(
+    private static async Task<RlsFacts.Login> ReadLoginAsync(
         NpgsqlTransaction transaction,
         string setting,
         string[] exemptRoles,
-        List<string> violations,
         CancellationToken cancellationToken
     )
     {
@@ -493,56 +457,37 @@ public static class TenantRowSecurityInventory
                 "PostgreSQL tenant row security verification failed: runtime role or database owner not found."
             );
 
-        string role = RlsCommands.Name(reader.GetString(0));
-        string database = RlsCommands.Name(reader.GetString(3));
         // A prerequisite of verification rather than a violation: without temporary probe tables
         // PostgreSQL can't render the expected policies to compare with the deployed ones.
         if (!reader.GetBoolean(8))
             throw new InvalidOperationException(
-                $"PostgreSQL tenant row security verification requires the TEMPORARY privilege on database {database} for role {role}. The verifier creates temporary probe tables in a rolled-back transaction to render the expected policies; grant TEMPORARY to the runtime login."
+                $"PostgreSQL tenant row security verification requires the TEMPORARY privilege on database {RlsCommands.Name(reader.GetString(3))} for role {RlsCommands.Name(reader.GetString(0))}. The verifier creates temporary probe tables in a rolled-back transaction to render the expected policies; grant TEMPORARY to the runtime login."
             );
 
-        if (reader.GetString(1) != reader.GetString(0))
-            violations.Add(
-                $"role {role}: the session user {RlsCommands.Name(reader.GetString(1))} switched to it; connect as the runtime login."
-            );
-
-        foreach (string reason in reader.GetFieldValue<string[]>(7))
-            violations.Add($"role {role}: {reason}.");
-
-        foreach (string reason in reader.GetFieldValue<string[]>(9))
-            violations.Add($"role {role}: {reason}.");
-
-        // Check ownership independently of the selected schemas. PostgreSQL makes the database
-        // owner the implicit member of pg_database_owner, not a row in pg_auth_members.
-        if (reader.GetBoolean(5))
-            violations.Add($"role {role}: owns database {database}.");
-        else if (reader.GetBoolean(6))
-            violations.Add(
-                $"role {role}: is a member of the owner role {RlsCommands.Name(reader.GetString(4))} of database {database}."
-            );
-
-        if (reader.GetBoolean(2))
-            violations.Add($"role {role}: setting '{setting}' has a non-empty baseline.");
-
-        return role;
+        return new(
+            CurrentUser: reader.GetString(0),
+            SessionUser: reader.GetString(1),
+            Setting: setting,
+            HasSettingBaseline: reader.GetBoolean(2),
+            Database: reader.GetString(3),
+            DatabaseOwner: reader.GetString(4),
+            OwnsDatabase: reader.GetBoolean(5),
+            IsMemberOfDatabaseOwner: reader.GetBoolean(6),
+            PrivilegedReasons: reader.GetFieldValue<string[]>(7),
+            ExemptReasons: reader.GetFieldValue<string[]>(9)
+        );
     }
 
-    private static async Task<(TenantRowSecurityTable? Table, Probe? Probe)> VerifyTableAsync(
+    private static async Task<RlsFacts.Relation?> ReadRelationAsync(
         NpgsqlTransaction transaction,
         string[] searchPath,
-        string role,
         TenantRowSecurityExtensions.PolicyTarget target,
-        List<string> violations,
         CancellationToken cancellationToken
     )
     {
-        string table =
-            (target.Schema is null ? "" : RlsCommands.Name(target.Schema) + ".")
-            + RlsCommands.Name(target.Table);
         string[] schemas = target.Schema is { } schema ? [schema] : searchPath;
-        uint relation;
-        (string Type, string? Collation)? column = null;
+        uint oid;
+        RlsFacts.Relation relation;
         await using (
             var command = RlsCommands.Command(
                 """
@@ -592,213 +537,90 @@ public static class TenantRowSecurityInventory
             command.Parameters.AddWithValue("uuid", target.ColumnType == TenantColumnType.Uuid);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken))
-            {
-                violations.Add($"{table}: table not found.");
-                return (null, null);
-            }
+                return null;
 
-            string deployedSchema = RlsCommands.Name(reader.GetString(5));
-            table = deployedSchema + "." + RlsCommands.Name(target.Table);
-            if (!reader.GetBoolean(6))
-            {
-                violations.Add($"{table}: the resolved relation is not a table.");
-                return (null, null);
-            }
-
-            // A query that names a partition or an inheritance parent or child applies only
-            // that relation's own policies, so rows of the selected table could be read without
-            // its policy. Only ordinary tables outside any such tree are supported.
-            if (reader.GetBoolean(16))
-            {
-                violations.Add(
-                    $"{table}: partitioned tables, partitions and inheritance parents or children are unsupported for tenant row security."
-                );
-                return (null, null);
-            }
-
-            relation = reader.GetFieldValue<uint>(0);
-            if (!reader.GetBoolean(1))
-                violations.Add($"{table}: ROW LEVEL SECURITY is not enabled.");
-
-            if (!reader.GetBoolean(2))
-                violations.Add($"{table}: FORCE ROW LEVEL SECURITY is not set.");
-
-            if (reader.GetBoolean(3))
-                violations.Add(
-                    $"{table}: runtime role {role} owns it or is a member of its owner."
-                );
-
-            // Row security doesn't limit TRUNCATE, creating triggers or foreign-key checks. Like
-            // the role attributes, a privilege held through any membership or PUBLIC counts.
-            string[] ungoverned = reader.GetFieldValue<string[]>(15);
-            if (ungoverned.Length > 0)
-                violations.Add(
-                    $"{table}: runtime role {role} holds {string.Join(", ", ungoverned)}, which row security does not govern."
-                );
-
-            // A schema owner can grant itself CREATE again and drop or rename objects in the
-            // schema, so ownership fails whatever CREATE it currently holds. Superusers appear
-            // to be members of every role; their own attribute is reported instead.
-            if (reader.GetBoolean(10))
-                violations.Add($"role {role}: owns schema {deployedSchema}.");
-            else if (reader.GetBoolean(11))
-                violations.Add(
-                    $"role {role}: is a member of the owner role {RlsCommands.Name(reader.GetString(9))} of schema {deployedSchema}."
-                );
-
-            if (reader.GetBoolean(4))
-                violations.Add($"role {role}: has CREATE on schema {deployedSchema}.");
-
-            if (reader.IsDBNull(8))
-                violations.Add(
-                    $"{table}: policy column {RlsCommands.Name(target.Column)} is missing."
-                );
-            else if (!reader.GetBoolean(8) || !IsProbeType(reader.GetString(12)))
-                violations.Add(
-                    $"{table}: policy column {RlsCommands.Name(target.Column)} has unexpected type {reader.GetString(7)}; expected {ColumnTypes(target.ColumnType)}."
-                );
-            else
-            {
-                // Only the allow-listed type and quoted catalog names reach the probe's DDL.
-                column = (
-                    reader.GetString(12),
-                    reader.IsDBNull(14)
-                        ? null
-                        : RlsCommands.Quote(reader.GetString(13))
-                            + "."
-                            + RlsCommands.Quote(reader.GetString(14))
-                );
-            }
+            oid = reader.GetFieldValue<uint>(0);
+            relation = new(
+                Schema: reader.GetString(5),
+                IsTable: reader.GetBoolean(6),
+                IsInHierarchy: reader.GetBoolean(16),
+                IsRlsEnabled: reader.GetBoolean(1),
+                IsRlsForced: reader.GetBoolean(2),
+                IsOwnedByLogin: reader.GetBoolean(3),
+                UngovernedPrivileges: reader.GetFieldValue<string[]>(15),
+                SchemaOwner: reader.GetString(9),
+                OwnsSchema: reader.GetBoolean(10),
+                IsMemberOfSchemaOwner: reader.GetBoolean(11),
+                HasCreateOnSchema: reader.GetBoolean(4),
+                Column: reader.IsDBNull(8)
+                    ? null
+                    : new(
+                        HasExpectedType: reader.GetBoolean(8),
+                        Type: reader.GetString(7),
+                        DeclaredType: reader.GetString(12),
+                        Collation: reader.IsDBNull(14)
+                            ? null
+                            : RlsCommands.Quote(reader.GetString(13))
+                                + "."
+                                + RlsCommands.Quote(reader.GetString(14))
+                    ),
+                Policies: []
+            );
         }
 
-        var restrictive = new List<string>();
-        string[] exemptRoles = [];
-        Probe? probe = null;
-        (string? Using, string? WithCheck)? exempt = null;
-        bool found = false;
-        await using (
-            var command = RlsCommands.Command(
-                """
-                SELECT p.polname::text, p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid],
-                    p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
-                    pg_get_expr(p.polwithcheck, p.polrelid),
-                    EXISTS (SELECT 1 FROM pg_depend d
-                        WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
-                            AND d.refclassid = 'pg_operator'::regclass
-                            AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator)),
-                    p.polcmd = '*' AND p.polpermissive,
-                    ARRAY(SELECT CASE WHEN role.oid = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(role.oid)::text END
-                        FROM unnest(p.polroles) AS role(oid))
-                FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
-                """,
-                transaction.Connection,
-                transaction
-            )
-        )
+        // A refused relation's policies are not read: pg_get_expr waits for a lock on the
+        // relation, which would replace the reason with a timeout.
+        if (!relation.IsTable || relation.IsInHierarchy)
+            return relation;
+
+        return relation with
         {
-            command.Parameters.Add(
-                new NpgsqlParameter("relation", NpgsqlDbType.Oid) { Value = relation }
-            );
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
-            {
-                string name = reader.GetString(0);
-                // Only a table whose model declares exempt roles may carry the lane's policy;
-                // anywhere else it is just another permissive policy that widens access.
-                if (
-                    name == TenantRowSecurityExtensions.ExemptPolicy
-                    && target.ExemptRoles.Count > 0
-                )
-                {
-                    exemptRoles =
-                    [
-                        .. reader.GetFieldValue<string[]>(7).Order(StringComparer.Ordinal),
-                    ];
-                    if (!reader.GetBoolean(6) || !exemptRoles.SequenceEqual(target.ExemptRoles))
-                        violations.Add(
-                            $"{table}: policy {name} must be permissive FOR ALL TO {string.Join(", ", target.ExemptRoles.Select(RlsCommands.Name))}; it is for {string.Join(", ", exemptRoles.Select(role => role == "PUBLIC" ? role : RlsCommands.Name(role)))}."
-                        );
-
-                    if (reader.GetBoolean(5))
-                        violations.Add(
-                            $"{table}: policy {name} depends on an unexpected operator."
-                        );
-
-                    exempt = (
-                        reader.IsDBNull(3) ? null : reader.GetString(3),
-                        reader.IsDBNull(4) ? null : reader.GetString(4)
-                    );
-                    continue;
-                }
-
-                if (name != TenantRowSecurityExtensions.Policy)
-                {
-                    if (reader.GetBoolean(2))
-                        violations.Add(
-                            $"{table}: extra permissive policy {RlsCommands.Name(name)} widens access."
-                        );
-                    else
-                        restrictive.Add(name);
-
-                    continue;
-                }
-
-                found = true;
-                if (!reader.GetBoolean(1))
-                    violations.Add($"{table}: policy {name} must be permissive FOR ALL TO PUBLIC.");
-
-                // The deparser prints NULLIF(args), not the identity of its bound equality
-                // operator. Supplement the visible expression check with catalog dependencies.
-                if (reader.GetBoolean(5))
-                    violations.Add($"{table}: policy {name} depends on an unexpected operator.");
-
-                if (column is { } probeColumn)
-                    probe = new(
-                        table,
-                        target.Column,
-                        probeColumn.Type,
-                        probeColumn.Collation,
-                        TenantRowSecurityExtensions.Predicate(
-                            target.Column,
-                            target.Setting,
-                            target.ColumnType
-                        ),
-                        $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {RlsCommands.Name(target.Column)} for setting '{target.Setting}'",
-                        reader.IsDBNull(3) ? null : reader.GetString(3),
-                        reader.IsDBNull(4) ? null : reader.GetString(4)
-                    );
-            }
-        }
-
-        if (!found)
-            violations.Add($"{table}: policy {TenantRowSecurityExtensions.Policy} is missing.");
-
-        if (target.ExemptRoles.Count > 0 && exempt is null)
-            violations.Add(
-                $"{table}: policy {TenantRowSecurityExtensions.ExemptPolicy} is missing."
-            );
-
-        if (probe is not null && exempt is { } exemptClauses)
-            probe = probe with
-            {
-                ExemptUsing = exemptClauses.Using,
-                ExemptWithCheck = exemptClauses.WithCheck,
-                Exempt = true,
-            };
-
-        return (new(table, target.Column, target.Setting, restrictive, exemptRoles), probe);
+            Policies = await ReadPoliciesAsync(transaction, oid, cancellationToken),
+        };
     }
 
-    // The types the column check admits, as format_type renders them with their modifier.
-    private static bool IsProbeType(string type) =>
-        type is "text" or "uuid" or "character varying"
-        || (
-            type.StartsWith("character varying(", StringComparison.Ordinal)
-            && type.EndsWith(')')
-            && type.Length > "character varying()".Length
-            && type["character varying(".Length..^1].All(char.IsAsciiDigit)
+    private static async Task<IReadOnlyList<RlsFacts.Policy>> ReadPoliciesAsync(
+        NpgsqlTransaction transaction,
+        uint relation,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var command = RlsCommands.Command(
+            """
+            SELECT p.polname::text, p.polcmd = '*' AND p.polpermissive AND p.polroles = ARRAY[0::oid],
+                p.polpermissive, pg_get_expr(p.polqual, p.polrelid),
+                pg_get_expr(p.polwithcheck, p.polrelid),
+                EXISTS (SELECT 1 FROM pg_depend d
+                    WHERE d.classid = 'pg_policy'::regclass AND d.objid = p.oid
+                        AND d.refclassid = 'pg_operator'::regclass
+                        AND d.refobjid NOT IN ('=(text,text)'::regoperator, '=(uuid,uuid)'::regoperator)),
+                p.polcmd = '*' AND p.polpermissive,
+                ARRAY(SELECT CASE WHEN role.oid = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(role.oid)::text END
+                    FROM unnest(p.polroles) AS role(oid))
+            FROM pg_policy p WHERE p.polrelid = @relation ORDER BY p.polname
+            """,
+            transaction.Connection,
+            transaction
         );
+        command.Parameters.Add(
+            new NpgsqlParameter("relation", NpgsqlDbType.Oid) { Value = relation }
+        );
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var policies = new List<RlsFacts.Policy>();
+        while (await reader.ReadAsync(cancellationToken))
+            policies.Add(
+                new(
+                    Name: reader.GetString(0),
+                    IsPermissive: reader.GetBoolean(2),
+                    IsPermissiveForAll: reader.GetBoolean(6),
+                    IsPermissiveForAllToPublic: reader.GetBoolean(1),
+                    Roles: reader.GetFieldValue<string[]>(7),
+                    Using: reader.IsDBNull(3) ? null : reader.GetString(3),
+                    WithCheck: reader.IsDBNull(4) ? null : reader.GetString(4),
+                    HasUnexpectedOperator: reader.GetBoolean(5)
+                )
+            );
 
-    private static string ColumnTypes(TenantColumnType type) =>
-        type == TenantColumnType.Uuid ? "uuid" : "text or character varying";
+        return policies;
+    }
 }
