@@ -35,6 +35,7 @@ public sealed class PublicExceptionTests
         ["Gloaming.ActorIdentity.AspNetCore.HttpActorResolutionException"] = typeof(Exception),
         ["Gloaming.Events.History.EventHistoryException"] = typeof(Exception),
         ["Gloaming.Events.Serialization.EventDecodingException"] = typeof(Exception),
+        ["Gloaming.Messaging.RabbitMQ.RabbitMqEnvelopeException"] = typeof(Exception),
         ["Gloaming.Tenancy.AspNetCore.HttpTenantResolutionException"] = typeof(Exception),
         // A wrapped failure of delegated work, or an outcome that was not confirmed.
         ["Gloaming.Agents.Workflows.WorkflowTurnFailedException"] = typeof(Exception),

@@ -13,7 +13,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task V2RollbackPreservesPreviouslyQueuedV1AndTheUnsubmittedDraft()
+    public async Task Submission_RolledBack_LeavesTheQueuedMessageAndTheDraftUnchanged()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         Guid draft = Guid.NewGuid(),
@@ -51,8 +51,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
                 ExportSubmissionResult.Accepted,
                 await new ExportRequestCommands(
                     writer,
-                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
-                    renderSchemaVersion: 2
+                    new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
                 ).SubmitAsync(draft, 1, Token)
             );
             await writer.SaveChangesAsync(Token);
@@ -72,33 +71,8 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         Assert.False(request.Submitted);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(3)]
-    public void InvalidWriterSelectionRejectsBeforeOpeningStorage(int schema)
-    {
-        using var database = ExportDbContext.Create(
-            "Host=127.0.0.1;Port=1;Database=unavailable;Username=unused;Timeout=1"
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ExportRequestCommands(
-                database,
-                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
-                schema
-            )
-        );
-        Assert.False(database.ChangeTracker.HasChanges());
-    }
-
-    [Theory]
-    [InlineData(1, "Pages", "PageCount")]
-    [InlineData(2, "PageCount", "Pages")]
-    public async Task SelectedWriterSchemaCommitsItsOriginalWireShape(
-        int schema,
-        string field,
-        string absentField
-    )
+    [Fact]
+    public async Task Submission_Committed_QueuesSchemaOneWithItsFields()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         Guid id = Guid.NewGuid();
@@ -110,8 +84,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             await using var transaction = await writer.Database.BeginTransactionAsync(Token);
             var commands = new ExportRequestCommands(
                 writer,
-                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox),
-                schema
+                new PostgresOutbox<ExportDbContext>(ExportDbContext.Outbox)
             );
             Assert.Equal(ExportSubmissionResult.Accepted, await commands.SubmitAsync(id, 1, Token));
             await writer.SaveChangesAsync(Token);
@@ -123,10 +96,9 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         var row = await rows.Set<OutboxRow>().SingleAsync(Token);
         Assert.Equal("exports.render", row.MessageName);
         Assert.Equal("exports.render", row.RouteKey);
-        Assert.Equal(schema, row.SchemaVersion);
+        Assert.Equal(1, row.SchemaVersion);
         Assert.Equal(id, row.Payload.GetProperty("ExportRequestId").GetGuid());
-        Assert.Equal(3, row.Payload.GetProperty(field).GetInt32());
-        Assert.False(row.Payload.TryGetProperty(absentField, out _));
+        Assert.Equal(3, row.Payload.GetProperty("Pages").GetInt32());
         Assert.Equal(2, (await read.Set<ExportRequest>().SingleAsync(Token)).Version);
         Assert.False(read.Database.HasPendingModelChanges());
     }

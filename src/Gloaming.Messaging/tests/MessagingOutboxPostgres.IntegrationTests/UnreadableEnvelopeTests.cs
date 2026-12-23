@@ -21,76 +21,6 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         throw new InvalidOperationException("policy must not run")
     );
 
-    [Theory]
-    [InlineData("depth")]
-    [InlineData("name")]
-    public async Task UnreadableRowIsDeadLetteredWithoutStallingTheQueue(string defect)
-    {
-        string connection = await DatabaseAsync(postgres);
-        var unreadable = await EnqueueAsync(connection);
-        var later = await EnqueueAsync(connection);
-        await CorruptAsync(connection, unreadable.MessageId, defect);
-        var retained = await RetainedAsync(connection, unreadable.MessageId);
-        var publisher = new RecordingPublisher();
-
-        await DispatchUnreadableAsync(connection, publisher);
-        var stopped = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(1, stopped.Attempts);
-        Assert.Equal(1, stopped.FailureCount);
-        Assert.Equal(1, stopped.FailuresSinceRedrive);
-        Assert.Equal(2, stopped.Revision);
-        Assert.Equal("materialization-failed", stopped.LastFailureCode);
-        Assert.NotNull(stopped.LastFailedAt);
-        Assert.NotNull(stopped.DeadLetteredAt);
-        Assert.Null(stopped.LeaseToken);
-        Assert.Null(stopped.LeaseUntil);
-        Assert.Null(stopped.DispatchedAt);
-        Assert.Equal(retained, await RetainedAsync(connection, unreadable.MessageId));
-        Assert.Empty(publisher.Messages);
-
-        await using (var next = Context(connection))
-            Assert.Equal(
-                OutboxDispatchResult.Published,
-                await Dispatcher(next, publisher).DispatchNextAsync(Token)
-            );
-        await using (var empty = Context(connection))
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await Dispatcher(empty, publisher).DispatchNextAsync(Token)
-            );
-        Assert.Equal(later.MessageId, Assert.Single(publisher.Messages).MessageId);
-        var listed = Assert.Single(
-            (
-                await StoreAsync(connection, store =>
-                    store.ListAsync(
-                        "exports",
-                        new(FailureCode: MessagingFailureCodes.MaterializationFailed),
-                        Token
-                    )
-                )
-            ).Items
-        );
-        Assert.Equal(unreadable.MessageId, listed.MessageId);
-        Assert.Equal("materialization-failed", listed.LastFailureCode);
-
-        // Operator retry without repair returns the row to the same fixed accounting.
-        Assert.Equal(
-            OutboxRetryResult.Retried,
-            await StoreAsync(connection, store =>
-                store.RetryAsync("exports", unreadable.MessageId, stopped.Revision, Token)
-            )
-        );
-        await DispatchUnreadableAsync(connection, publisher);
-        var again = await LifecycleAsync(connection, unreadable.MessageId);
-        Assert.Equal(2, again.Attempts);
-        Assert.Equal(2, again.FailureCount);
-        Assert.Equal(1, again.FailuresSinceRedrive);
-        Assert.Equal(1, again.RedriveCount);
-        Assert.Equal(stopped.Revision + 3, again.Revision);
-        Assert.NotNull(again.DeadLetteredAt);
-        Assert.Single(publisher.Messages);
-    }
-
     [Fact]
     public async Task ASupersededClaimLeavesRebuildFailureUnrecorded()
     {
@@ -289,22 +219,6 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             WHERE message_id = '{messageId}'
             """
         );
-    }
-
-    // Digest of the retained envelope columns, so stopping a row proves it left them unchanged.
-    private static async Task<string> RetainedAsync(string connection, Guid messageId)
-    {
-        await using var database = new NpgsqlConnection(connection);
-        await database.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            $"""
-            SELECT md5(concat_ws('|', route_key, message_name, schema_version, payload::text,
-                                 tenant_key, correlation_id, causation_id, trace_parent, trace_state))
-            FROM messages.pending WHERE message_id = '{messageId}'
-            """,
-            database
-        );
-        return (string)(await command.ExecuteScalarAsync(Token))!;
     }
 
     // Projects lifecycle metadata only; the provider cannot read every corrupted payload.

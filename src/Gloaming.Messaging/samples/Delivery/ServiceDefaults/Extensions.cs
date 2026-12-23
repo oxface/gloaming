@@ -1,5 +1,4 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -9,11 +8,10 @@ using OpenTelemetry.Trace;
 
 namespace Gloaming.Samples.Messaging.ServiceDefaults;
 
-// Editable native host wiring; no technical library requires this project or an Aspire AppHost.
+// Editable native host wiring; no technical library requires this project or an Aspire AppHost. It
+// holds what every host shares: the web host adds its own ASP.NET Core instrumentation.
 public static class Extensions
 {
-    private static readonly string[] LiveTags = ["live"];
-
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder)
         where TBuilder : IHostApplicationBuilder
     {
@@ -27,16 +25,11 @@ public static class Extensions
             .WithTracing(tracing =>
                 tracing
                     .AddSource(builder.Environment.ApplicationName)
-                    .AddAspNetCoreInstrumentation(options =>
-                        options.Filter = context =>
-                            !context.Request.Path.StartsWithSegments("/health")
-                    )
                     .AddHttpClientInstrumentation()
                     .AddNpgsql()
             )
             .WithMetrics(metrics =>
                 metrics
-                    .AddAspNetCoreInstrumentation()
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation()
                     .AddNpgsqlInstrumentation()
@@ -44,9 +37,6 @@ public static class Extensions
         if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
             builder.Services.AddOpenTelemetry().UseOtlpExporter();
 
-        builder
-            .Services.AddHealthChecks()
-            .AddCheck("self", () => HealthCheckResult.Healthy(), LiveTags);
         return builder;
     }
 }

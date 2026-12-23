@@ -68,8 +68,8 @@ classes in the family's `tests/TestSupport` project and derived by one suite per
 family's PostgreSQL suite, `<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. Each
 derived suite supplies a provider harness from
 [`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabase.cs). The
-table states what those suites prove; where a database behaves differently, the shared proof
-asserts that database's behaviour and the difference is listed below the table.
+table states what those suites prove. Where a database behaves differently, a proof of its own or a
+branch in the shared proof asserts that, and the difference is listed below the table.
 
 | Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
 | --- | --- | --- |
@@ -97,9 +97,9 @@ and inbox storage is one ADO.NET package per database:
 [`Gloaming.Messaging.Sqlite`](../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md). The same
 [storage behaviour suite](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) proves each
 one with the plain driver and through an EF context, which also proves the
-`Gloaming.Messaging.EntityFrameworkCore` adapter on all three databases; on SQL Server it runs with
-`READ_COMMITTED_SNAPSHOT` both on and off, and on SQLite with deferred and `IMMEDIATE` caller
-transactions. Where SQL Server behaves
+`Gloaming.Messaging.EntityFrameworkCore` adapter on all three databases; on SQL Server the proofs
+with competing writers run again with `READ_COMMITTED_SNAPSHOT` off, through the plain driver only,
+and on SQLite the suite runs with deferred and `IMMEDIATE` caller transactions. Where SQL Server behaves
 differently, its README lists the [differences](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#differences-from-postgresql):
 intakes of distinct identities that can deadlock and handler errors that end the whole
 transaction going uncharged. Keys, failure codes and payload comparison follow one rule on all
@@ -114,8 +114,9 @@ lists what differs.
 
 The SQL Server suites start one SQL Server 2022 container each, from the image digest that
 [`SqlServerFixture`](../tests/Support/SqlServer/SqlServerFixture.cs) pins, and create every
-database with `READ_COMMITTED_SNAPSHOT` on, except the Messaging storage suite and the
-EventSourcing suite, which run with it both on and off; with it off, SQL Server's default for a
+database with `READ_COMMITTED_SNAPSHOT` on, except the EventSourcing suite, which runs with it
+both on and off, and the Messaging storage suite, which repeats its competing-writer proofs with
+it off; with it off, SQL Server's default for a
 new database,
 a read outside a writer's open transaction waits for that writer. The SQLite suites use one
 database file per proof and need no server.

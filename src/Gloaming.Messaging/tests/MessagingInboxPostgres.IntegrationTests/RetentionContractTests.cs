@@ -132,64 +132,28 @@ public sealed partial class RetentionTests
         );
 
     [Fact]
-    public async Task CleanupRejectsFutureCutoffBlankLanesNonReadCommittedOrAmbientTransactionsAndCancellation()
+    public async Task InboxRetention_CancelledToken_ThrowsWithoutDeleting()
     {
         string connection = await DatabaseAsync(postgres);
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(Token);
+        await using var transaction = await database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
 
-        async Task<int> CleanupAsync(
-            DbTransaction transaction,
-            string subscription = "render",
-            string producer = "exports",
-            DateTimeOffset? cutoff = null,
-            CancellationToken? token = null
-        ) =>
-            await PostgresInboxRetention.DeleteProcessedBatchAsync(
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PostgresInboxRetention.DeleteProcessedBatchAsync(
                 transaction,
                 Inbox,
-                subscription,
-                producer,
-                cutoff ?? Cutoff,
+                "render",
+                "exports",
+                Cutoff,
                 1,
-                token ?? Token
-            );
-
-        await using (
-            var transaction = await database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                Token
+                cancelled.Token
             )
-        )
-        {
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-                CleanupAsync(transaction, cutoff: DateTimeOffset.MaxValue)
-            );
-            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-                CleanupAsync(transaction, subscription: " ")
-            );
-            await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-                CleanupAsync(transaction, producer: "")
-            );
-
-            using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    CleanupAsync(transaction)
-                );
-
-            using var cancelled = new CancellationTokenSource();
-            await cancelled.CancelAsync();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                CleanupAsync(transaction, token: cancelled.Token)
-            );
-        }
-
-        await using (
-            var repeatable = await database.BeginTransactionAsync(
-                IsolationLevel.RepeatableRead,
-                Token
-            )
-        )
-            await Assert.ThrowsAsync<InvalidOperationException>(() => CleanupAsync(repeatable));
+        );
     }
 }

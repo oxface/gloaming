@@ -1,8 +1,15 @@
-# Optional RabbitMQ session lifecycle
+# RabbitMQ session and envelope mapping
 
-Own a native RabbitMQ connection and its channels, with safe acquired-resource cleanup and
-optional terminal-shutdown observation. Depend only on RabbitMQ.Client and native logging
-abstractions. No Messaging core, EF, Generic Host, DI, OTel SDK or business-contract dependency.
+Two parts for an application that publishes and receives through the native client, usable apart:
+
+- `RabbitMqSession` owns a native connection and its channels, with safe acquired-resource cleanup
+  and optional terminal-shutdown observation.
+- `RabbitMqEnvelope` maps an outgoing message to AMQP properties, and a delivery to an incoming
+  message.
+
+The package depends on RabbitMQ.Client, native logging abstractions and
+[Gloaming.Messaging](../Gloaming.Messaging/README.md), whose envelopes it maps. It has no EF,
+Generic Host, DI, OTel SDK or business-contract dependency.
 
 Reference Gloaming.Messaging.RabbitMQ and continue publishing/receiving through native IChannel:
 
@@ -47,6 +54,65 @@ Use `Gloaming.Messaging.RabbitMQ`, `RabbitMQ.Client` and the host's usual namesp
 The complete executable examples are [standalone workers](../samples/Delivery/README.md) and the
 [multi-channel workflow](../../../samples/Wholesale/Worker/Broker/README.md).
 
+## Envelope mapping
+
+Publish an envelope with the properties that `ToProperties` creates:
+
+```csharp
+var properties = RabbitMqEnvelope.ToProperties(message, "exports", Activity.Current);
+await channel.BasicPublishAsync(
+    exchange: "",
+    queue,
+    mandatory: true,
+    properties,
+    Encoding.UTF8.GetBytes(message.Payload.GetRawText()),
+    token);
+```
+
+Read a delivery back with `Read`, naming the only producer that the queue is trusted to carry:
+
+```csharp
+IncomingMessage message;
+try
+{
+    message = RabbitMqEnvelope.Read(delivery.BasicProperties, delivery.Body, "exports");
+}
+catch (RabbitMqEnvelopeException invalid)
+{
+    logger.LogWarning("Delivery refused: {Reason}.", invalid.Reason);
+    await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, token);
+    return;
+}
+```
+
+The names on the wire are fixed:
+
+| Envelope | AMQP |
+| --- | --- |
+| `MessageId` | Property `MessageId`, as GUID text |
+| `MessageName` | Property `Type` |
+| `CorrelationId` | Property `CorrelationId` |
+| Producer key, an argument of both functions | Header `producer-module` |
+| `SchemaVersion` | Header `schema-version`, a 32-bit integer |
+| `TenantKey` | Header `tenant-key` |
+| `CausationId` | Header `causation-id` |
+| `TraceParent` and `TraceState` | Headers `traceparent` and `tracestate` |
+
+The properties are persistent with content type `application/json`; the body is the payload's JSON
+text in UTF-8. An absent optional value writes no header, and the route key is never written. The
+activity passed to `ToProperties` replaces the message's retained trace context as a whole.
+RabbitMQ.Client's own instrumentation, when a listener is attached, then replaces it with the send
+span. AMQP limits the `Type` and `CorrelationId` properties to 255 bytes of UTF-8, slightly less
+than an envelope admits, and the client refuses a longer value on publish.
+
+`Read` throws `RabbitMqEnvelopeException` for a delivery that is not a valid envelope. Receiving
+it again cannot succeed. Its `Reason` names the invalid part: the message ID, the producer, the
+schema version, a text value or the payload. Trace context that is not valid is dropped instead.
+Whether the message's name, version and tenant are acceptable here is your admission, after `Read`.
+The producer header is a claim, not authentication: broker permissions decide who can publish.
+
+Exchange, routing, topology, confirms, acknowledgement and dead-lettering stay with you.
+
 ## Ownership and native configuration
 
 OpenAsync opens a connection from the caller's configured native factory and never changes it.
@@ -63,6 +129,29 @@ nonrecovering session, closing any of them is session loss. Do not change native
 while relying on the selected cleanup policy. No queue creation/check/deletion, routing or acknowledgement
 is hidden here. Native automatic topology recovery, if enabled by native configuration,
 still performs its own recovery of previously declared topology.
+
+`Connection` is the session's native connection, for what the session does not wrap, such as
+`UpdateSecretAsync`, `IsOpen`, server properties and your own event handlers. The session owns it:
+on a nonrecovering session, closing or disposing it is session loss. Do not dispose the session from
+a native event handler: the close then waits for a timeout. Dispose it outside the handler, on a
+nonrecovering session after `WaitForTerminalShutdownAsync`. A channel you create on the connection
+is yours. Dispose it yourself; the session does not observe it, so it can close without being
+session loss. Use one for a short-lived task, such as a passive declare, after which the broker
+closes the channel with 404 when the queue is missing:
+
+```csharp
+await using IChannel probe = await session.Connection.CreateChannelAsync(cancellationToken: token);
+try
+{
+    await probe.QueueDeclarePassiveAsync(queue, token);
+}
+catch (OperationInterruptedException missing) when (missing.ShutdownReason?.ReplyCode == 404)
+{
+    // The queue does not exist. The session and its own channels stay open.
+}
+```
+
+Disposing the session closes the connection and with it every channel, yours included.
 
 Acquisition and disposal share a lifecycle guard. New acquisition after disposal starts fails
 with ObjectDisposedException; an already admitted native creation is included in cleanup.

@@ -19,9 +19,10 @@ Setup alone declares the durable queue; long-lived roles passively require it. I
 connection/declaration failure fails startup without claiming work. Unexpected connection or
 channel destruction logs `Broker session lost`, sets exit code 1 and requests host stop,
 including idle dispatch and intake awaiting PostgreSQL. The session observes from the moment it
-opens, so destruction during host construction counts. Duplicate losses make one stop decision.
-The package retains the first native reason; the sample's `BrokerSupervisor` background service
-awaits it, logs it, sets exit status and calls StopApplication.
+opens, so destruction before the host starts counts. Duplicate losses make one stop decision.
+The package retains the first native reason and logs it through the host's logger, which the sample
+passes to the session; the sample's `BrokerSupervisor` background service awaits the loss, sets exit
+status and calls StopApplication.
 
 Wholesale's WorkflowBroker uses separate publisher channels and per-route intake channels
 through the same ownership helper while retaining native automatic recovery.

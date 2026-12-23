@@ -1,4 +1,4 @@
-# 0021: Optional native RabbitMQ session lifecycle
+# 0021: Optional native RabbitMQ session and envelope mapping
 
 Date: 2026-10-22. Status: Implemented.
 
@@ -10,6 +10,10 @@ The worker fixed these with native shutdown observation and separate continuatio
 settings. Finite journeys and WorkflowBroker repeat connection/channel ownership and cleanup
 with different channel counts and recovery policies. Consumer ownership of policy does not
 require duplicating those mechanics.
+
+The mapping between a message envelope and AMQP properties was first left to consumers. This
+repository then held four copies of it, one in the Delivery sample and three in Wholesale. They
+named one header differently and read a malformed header differently.
 
 ## Decision
 
@@ -30,19 +34,33 @@ StopApplication/status.
 Native automatic recovery remains native configuration. Terminal observation rejects recovery-
 enabled sessions; those can adopt ownership/cleanup alone. WorkflowBroker retains automatic
 recovery and its separate command/reply/intake channels. Native publisher confirmations,
-queue topology, wire mappings, admission and business behavior remain consumer/native APIs.
+exchanges, routing, queue topology, acknowledgement, admission and business behavior remain
+consumer/native APIs.
 
-The package references only RabbitMQ.Client and logging abstractions, with no Messaging
-core/EF/workflow dependency. Existing core/EF packages remain transport-independent. No
-parallel publisher, operator retry, dead-letter or transport-manager interface is introduced.
+The package owns the mapping between an envelope and AMQP properties, because the copies showed
+that it is the part each consumer repeats. RabbitMqEnvelope is two functions without state: one
+from an outgoing message to native properties, one from received properties and body to an
+incoming message. A delivery that is not a valid envelope is refused with a reason; what then
+happens to it is the consumer's choice, as is which producer, message and tenant a queue accepts.
+The mapping needs no session, and a session needs no envelope.
+
+The header names are fixed. A name passed as an argument was rejected: two services that use the
+package could then disagree about the wire. So was reading a second spelling of the tenant header,
+which would keep one sample's word in the package.
+
+The package references RabbitMQ.Client, logging abstractions and Gloaming.Messaging, whose
+envelopes it maps, with no EF/workflow dependency. Existing core/EF packages remain
+transport-independent. No parallel publisher, operator retry, dead-letter or transport-manager
+interface is introduced.
 
 ## Consequences and limits
 
 Consumers reuse shutdown race handling, resource ownership and cleanup rather than copying
-the worker's policy-specific BrokerSession. The caller's native factory and the close window
-retain deployment choice; a factory left at its defaults gets RabbitMQ.Client's continuation
-timeout. Awaiting the loss runs no consumer code on the native callback thread; external
-supervision owns restart/backoff and eventual forced termination.
+the worker's policy-specific BrokerSession. The session exposes its connection for native features
+it does not wrap; a channel created directly on that connection is the caller's. The caller's
+native factory and the close window retain deployment choice; a factory left at its defaults gets
+RabbitMQ.Client's continuation timeout. Awaiting the loss runs no consumer code on the native
+callback thread; external supervision owns restart/backoff and eventual forced termination.
 
 Timeout/close does not establish rejection or roll back external acceptance. Claim transactions,
 lease fencing/expiry, identity-preserving retries and receipt lifetime remain unchanged. Native

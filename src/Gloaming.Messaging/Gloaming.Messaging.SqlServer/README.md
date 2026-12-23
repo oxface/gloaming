@@ -94,11 +94,11 @@ ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reje
 isolation level with `InvalidOperationException` before any SQL. SqlClient clears the connection
 of an ended transaction, which the operations reject with `InvalidOperationException`.
 
-The operations hold for `READ_COMMITTED_SNAPSHOT` on and off; the suite runs both. With it on,
-plain reads see the last committed rows. With it off, SQL Server's default for a new database,
-plain reads (dead-letter reads, backlog diagnostics) can wait for other
-transactions' uncommitted writes to the table. Claims, processing steps and intake take their
-own locks either way.
+The operations hold for `READ_COMMITTED_SNAPSHOT` on and off; the suite runs its
+competing-writer proofs with both and the rest with it on. With it on, plain reads see the last
+committed rows. With it off, SQL Server's default for a new database, plain reads (dead-letter
+reads, backlog diagnostics) can wait for other transactions' uncommitted writes to the table.
+Claims, processing steps and intake take their own locks either way.
 
 Commands set no `CommandTimeout`, so each inherits the connection string's `Command Timeout`
 (SqlClient's default is 30 seconds). EF's command timeout setting doesn't apply to them. Lock

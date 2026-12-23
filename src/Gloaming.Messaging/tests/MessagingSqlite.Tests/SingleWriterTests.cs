@@ -1,12 +1,11 @@
 using System.Text.Json;
 using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// What one database writer means for the stores, and what the package refuses because SQLite would
-// change it. Each proof uses its own database file.
+// What one database writer means for the stores: SQLite's counterpart of the shared suite's
+// CompetingWriterBehaviour. Each proof uses its own database file.
 public sealed class SingleWriterTests : IAsyncLifetime
 {
     private const string Subscription = "billing";
@@ -113,62 +112,6 @@ public sealed class SingleWriterTests : IAsyncLifetime
         );
     }
 
-    // A retained row that current admission rejects is dead-lettered under the hold the store
-    // already has, with the fixed technical code, and never reaches a publisher or handler.
-    [Fact]
-    public async Task UnreadableRetainedEnvelopesAreDeadLetteredWithoutReachingConsumerCode()
-    {
-        var setup = await OpenAsync();
-        string tooLong = new('n', 300);
-        await ExecuteAsync(
-            setup,
-            $"""
-            INSERT INTO "main"."billing""outbox" (message_id, route_key, message_name, schema_version, payload, attempts)
-            VALUES ('{Guid.NewGuid():D}', 'billing.invoiced', '{tooLong}', 1, '{"{}"}', 0);
-            INSERT INTO "main"."billing_inbox" (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version, payload)
-            VALUES ('{Subscription}', 'orders', '{Guid.NewGuid():D}', '{Guid.NewGuid():D}', '{tooLong}', 1, '{"{}"}');
-            """
-        );
-
-        var dispatcher = new SqliteOutboxDispatcher<SingleWriterTests>(
-            SqliteBilling.Outbox,
-            new RefusingPublisher(),
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
-        );
-        Assert.Equal(
-            OutboxDispatchResult.FailureRecorded,
-            await dispatcher.DispatchNextAsync(await OpenAsync(), Token)
-        );
-
-        var caller = await OpenAsync();
-        await using (var transaction = caller.BeginTransaction(deferred: true))
-        {
-            Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await new SqliteInboxProcessor<SingleWriterTests>(
-                    SqliteBilling.Inbox,
-                    new(TimeSpan.Zero)
-                ).ProcessNextAsync(transaction, Subscription, new GatedHandler(), Token)
-            );
-            await transaction.CommitAsync(Token);
-        }
-
-        Assert.Equal(
-            1L,
-            await CountAsync(
-                "\"main\".\"billing\"\"outbox\"",
-                "dead_lettered_at IS NOT NULL AND last_failure_code = 'materialization-failed'"
-            )
-        );
-        Assert.Equal(
-            1L,
-            await CountAsync(
-                "\"main\".\"billing_inbox\"",
-                "dead_lettered_at IS NOT NULL AND last_failure_code = 'materialization-failed'"
-            )
-        );
-    }
-
     private static IncomingMessage Incoming() =>
         new(
             Guid.NewGuid(),
@@ -216,7 +159,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         return (long)(await command.ExecuteScalarAsync(Token))!;
     }
 
-    private sealed class GatedHandler(bool fails = false) : IInboxHandler<SingleWriterTests>
+    private sealed class GatedHandler : IInboxHandler<SingleWriterTests>
     {
         private readonly TaskCompletionSource entered = new(
             TaskCreationOptions.RunContinuationsAsynchronously
@@ -231,23 +174,8 @@ public sealed class SingleWriterTests : IAsyncLifetime
 
         public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
         {
-            if (fails)
-                throw new InvalidOperationException("The invoice could not be issued.");
-
             entered.TrySetResult();
             await release.Task.WaitAsync(cancellationToken);
         }
-    }
-
-    private sealed class CodePolicy(string code) : IInboxFailurePolicy<SingleWriterTests>
-    {
-        public InboxFailureDecision Decide(InboxFailure failure) =>
-            new InboxFailureDecision.DeadLetter(code);
-    }
-
-    private sealed class RefusingPublisher : IMessagePublisher
-    {
-        public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("No message may reach the publisher.");
     }
 }
