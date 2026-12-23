@@ -560,9 +560,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("ambient begin")]
     [InlineData("ambient save")]
-    public async Task UnsupportedTransactionOrPoolMode_WithTransactionRlsScope_IsRejected(
-        string mode
-    )
+    public async Task AmbientTransaction_WithTransactionRlsScope_IsRejected(string mode)
     {
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
