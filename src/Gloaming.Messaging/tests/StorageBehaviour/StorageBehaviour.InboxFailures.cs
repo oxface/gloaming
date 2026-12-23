@@ -127,8 +127,6 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.Equal(next, await StepAsync(harness, processor, handler));
     }
 
-    // A policy that throws, or decides nothing the store can record, and a database that refuses
-    // the record all fail the step with both errors; the caller's rollback leaves no trace.
     // A policy can park a delivery with a delay past the last time a column holds.
     [Fact]
     public async Task InboxRetryDelay_OfTheLongestTimeSpan_IsRecordedAndDefersTheDelivery()
@@ -158,6 +156,8 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
+    // A policy that throws, or decides nothing the store can record, and a database that refuses
+    // the record all fail the step with both errors; the caller's rollback leaves no trace.
     [Theory]
     [InlineData("throw")]
     [InlineData("null")]
