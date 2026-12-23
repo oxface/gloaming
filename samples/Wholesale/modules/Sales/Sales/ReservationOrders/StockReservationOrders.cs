@@ -44,7 +44,6 @@ internal sealed class StockReservationOrders(
     public async Task<OrderView?> ReadAsync(Guid orderId, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfEqual(orderId, Guid.Empty);
-        _ = database.RequiredOrganizationKey;
 
         var snapshot = await workflow.ReadAsync(
             new(orderId, database.RequiredOrganizationKey),

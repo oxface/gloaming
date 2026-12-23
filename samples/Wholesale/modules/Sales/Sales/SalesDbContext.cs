@@ -28,6 +28,9 @@ public sealed class SalesDbContext(
     internal DbSet<OrderAllowanceRow> OrderAllowances => Set<OrderAllowanceRow>();
     internal string RequiredOrganizationKey => tenancy.Current.RequireTenant().Value;
 
+    // Fails an operation without an Organization before it opens a connection or does other work.
+    internal void RequireOrganization() => tenancy.Current.RequireTenant();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ConfigureEventReactions();

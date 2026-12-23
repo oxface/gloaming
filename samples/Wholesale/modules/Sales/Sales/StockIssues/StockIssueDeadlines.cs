@@ -11,7 +11,7 @@ public sealed class StockIssueDeadlines(SalesDbContext database, TimeProvider cl
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(batchSize, 64);
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
 
         var now = clock.GetUtcNow();
         await using var transaction = await database.Database.BeginTransactionAsync(

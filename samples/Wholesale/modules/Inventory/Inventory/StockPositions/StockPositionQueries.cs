@@ -14,7 +14,7 @@ internal sealed class StockPositionQueries(
         CancellationToken cancellationToken
     )
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var rows = await database
             .StockPositions.AsNoTracking()
             .WithAvailableAtLeast(requiredQuantity)
@@ -44,7 +44,7 @@ internal sealed class StockPositionQueries(
         CancellationToken cancellationToken
     )
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var stream = await database
             .EventStreams.AsNoTracking()
             .SingleOrDefaultAsync(

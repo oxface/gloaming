@@ -53,7 +53,7 @@ internal sealed class CustomerOrderAllowances(SalesDbContext database, IActorCon
         CancellationToken cancellationToken
     )
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         return await database
             .OrderAllowances.AsNoTracking()
             .Where(row => row.CustomerId == customerId && row.Currency == currency)

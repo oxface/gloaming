@@ -8,7 +8,7 @@ internal sealed class StockCatalog(InventoryDbContext database) : IStockCatalog
     public Task<StockAvailability?> ReadAsync(string sku, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sku);
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         return database
             .Stock.AsNoTracking()
             .Where(row => row.Sku == sku)

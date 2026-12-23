@@ -16,7 +16,7 @@ internal sealed class CustomerProfiles(
     )
     {
         ArgumentOutOfRangeException.ThrowIfEqual(customerId, Guid.Empty);
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         return await (
             from customer in database.Customers.AsNoTracking()
             join address in database.Addresses.AsNoTracking()
@@ -46,7 +46,7 @@ internal sealed class CustomerProfiles(
 
         var details = CustomerProfileDetails.Create(change.DisplayName, change.AddressLine);
 
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         var attribution = actor.Current;
         if (attribution.Actor.Kind != ActorKind.Human)
             throw new InvalidOperationException(

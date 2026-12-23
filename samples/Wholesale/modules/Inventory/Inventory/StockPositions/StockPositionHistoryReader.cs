@@ -41,7 +41,7 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
         CancellationToken cancellationToken
     )
     {
-        _ = database.RequiredOrganizationKey;
+        database.RequireOrganization();
         EventStream? stream = await database
             .EventStreams.AsNoTracking()
             .SingleOrDefaultAsync(
