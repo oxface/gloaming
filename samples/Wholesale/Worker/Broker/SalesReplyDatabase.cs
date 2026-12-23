@@ -27,10 +27,9 @@ internal static class SalesReplyDatabase
         "dead_lettered_at",
     ];
 
-    // These column reads served EF's readback of generated insertion defaults and the outbox save
-    // guard's key read. ADR 0050 removed both: enqueue inserts with SQL and reads nothing back.
-    // The grant is kept until PostgreSQL storage reviews it. It grants no envelope SELECT or
-    // lifecycle UPDATE.
+    // The processor uses none of these column reads: enqueue inserts with SQL and reads nothing
+    // back. They only show that the outbox read policy confines a role with column SELECT to its
+    // tenant's rows. They grant no envelope SELECT or lifecycle UPDATE.
     private static readonly string[] OutboxReads =
     [
         "message_id",

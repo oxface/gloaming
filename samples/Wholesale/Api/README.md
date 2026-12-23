@@ -183,7 +183,8 @@ failed grant leaves the policies applied and no login. An existing role is never
 passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
 Every HTTP start refuses any connection string other than `Access` and `Sales`, and the database
-administrator's password. It then runs the library's
+administrator's password in `Parameters:postgres-password`; other secret names are not detected.
+It then runs the library's
 [deployment verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 with the Sales login and checks that each login holds exactly its declared privileges; a failed
 check stops startup. Row security enforces tenant equality only; Sales grants still decide which

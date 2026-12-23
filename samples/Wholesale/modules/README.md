@@ -9,7 +9,7 @@ does not prescribe them.
 | --- | --- | --- |
 | [Access](Access/README.md) | Users, external identity links, Organizations, memberships and membership administration. | Global `access`, read before a tenant is selected. |
 | [Sales](Sales/README.md) | Customer profiles, private draft orders, order allowances and compensating reservations. | Tenant-owned `sales`. |
-| Inventory | The stock availability catalog and event-sourced stock positions with receipts, issues and reservations. | Tenant-owned `inventory`. |
+| [Inventory](#inventory) | The stock availability catalog and event-sourced stock positions with receipts, issues and reservations. | Tenant-owned `inventory`. |
 
 ## Boundaries
 
