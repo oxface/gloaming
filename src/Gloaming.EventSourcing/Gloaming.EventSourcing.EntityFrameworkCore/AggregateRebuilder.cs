@@ -36,7 +36,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         this.stateMapping = stateMapping;
         this.historyReader = historyReader;
         reader = new(database);
-        writer = new(database);
+        writer = new(database, reader.StreamForeignKey);
     }
 
     /// <summary>Reconstructs consumer aggregate state from the captured ordered events using deterministic, effect-free historical evolution.</summary>

@@ -1,18 +1,15 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(DbContext database)
+internal sealed class InlineStateWriter<TStreamRecord, TInlineStateRecord>(
+    DbContext database,
+    IForeignKey streamForeignKey
+)
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    private readonly Microsoft.EntityFrameworkCore.Metadata.IForeignKey streamForeignKey =
-        InlineStateMetadata.StreamForeignKey(
-            database.Model,
-            typeof(TStreamRecord),
-            typeof(TInlineStateRecord)
-        );
-
     // Fill persistence metadata on a detached encoding before any unit-of-work mutation.
     internal void PopulateMetadata(
         TStreamRecord streamRecord,
@@ -98,16 +95,25 @@ internal abstract class InlineAggregatePersistence<TAggregate, TStreamRecord>
     internal abstract void AddOrUpdate(object? observedRow, object candidate);
 }
 
-internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInlineStateRecord>(
-    DbContext database,
-    AggregateStateMapping<TAggregate, TInlineStateRecord> mapping
-) : InlineAggregatePersistence<TAggregate, TStreamRecord>
+internal sealed class InlineAggregatePersistence<TAggregate, TStreamRecord, TInlineStateRecord>
+    : InlineAggregatePersistence<TAggregate, TStreamRecord>
     where TAggregate : class
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
-    private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> reader = new(database);
-    private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> writer = new(database);
+    private readonly AggregateStateMapping<TAggregate, TInlineStateRecord> mapping;
+    private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> reader;
+    private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> writer;
+
+    internal InlineAggregatePersistence(
+        DbContext database,
+        AggregateStateMapping<TAggregate, TInlineStateRecord> mapping
+    )
+    {
+        this.mapping = mapping;
+        reader = new(database);
+        writer = new(database, reader.StreamForeignKey);
+    }
 
     internal override async Task<(TStreamRecord? Stream, object? State)> FindAsync(
         Guid id,

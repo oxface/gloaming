@@ -26,18 +26,13 @@ public abstract partial class AppendTests(TestDatabase provider)
     [InlineData("aggregate-version")]
     [InlineData("null-fact")]
     [InlineData("cancelled")]
-    [InlineData("non-utc")]
     public async Task FailedAppend_ForBadInputOrCancellation_TracksNothing(string fault)
     {
         string connection = await SeedAsync();
         await using var database = Database(connection);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var clock = new CounterClock
-        {
-            Now = fault == "non-utc" ? RecordedAt.ToOffset(TimeSpan.FromHours(1)) : RecordedAt,
-        };
         var mapping = new TestRecordAdapter(fault);
-        var store = new AmountStore(database, clock, records: mapping);
+        var store = new AmountStore(database, new CounterClock(), records: mapping);
         var aggregate = (
             await store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
         )!;
@@ -55,12 +50,44 @@ public abstract partial class AppendTests(TestDatabase provider)
             await Assert.ThrowsAsync<OperationCanceledException>(append);
         else if (fault == "later-encoder")
             Assert.Same(mapping.Failure, await Assert.ThrowsAsync<InvalidDataException>(append));
-        else if (fault is "empty" or "reused-row" or "aggregate-version" or "non-utc")
+        else if (fault is "empty" or "reused-row" or "aggregate-version")
             await Assert.ThrowsAsync<InvalidOperationException>(append);
         else
             await Assert.ThrowsAnyAsync<ArgumentException>(append);
         Assert.Empty(database.ChangeTracker.Entries());
         await AssertCounterAsync(connection, 2, 17);
+    }
+
+    // A row at another offset would be refused by the next load, or by the driver at the save.
+    [Fact]
+    public async Task AppendTime_FromAClockWithAnotherOffset_IsRecordedInUtc()
+    {
+        string connection = await SeedAsync();
+        await using (var write = Database(connection))
+        {
+            await using var transaction = await write.Database.BeginTransactionAsync(Token);
+            var clock = new CounterClock { Now = RecordedAt.ToOffset(TimeSpan.FromHours(1)) };
+            var store = new AmountStore(write, clock);
+            var aggregate = (
+                await store.GetForWritingAsync(DemoData.CounterId, cancellationToken: Token)
+            )!;
+            aggregate.Facts = [new(3)];
+            aggregate.Version++;
+            var append = await store.AppendAsync(aggregate, Token);
+            Assert.True(append.RecordedAt.EqualsExact(RecordedAt));
+            await write.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertCounterAsync(connection, 3, 20);
+        await using var fresh = Database(connection);
+        var stored = await fresh
+            .Events.AsNoTracking()
+            .SingleAsync(
+                row => row.StreamId == DemoData.CounterId && row.StreamVersion == 3,
+                Token
+            );
+        Assert.True(stored.RecordedAt.EqualsExact(RecordedAt));
     }
 
     [Fact]

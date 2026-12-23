@@ -8,6 +8,10 @@ namespace Gloaming.EventSourcing.EntityFrameworkCore;
 /// <summary>Registers explicit native stream/event mappings without choosing consumer ownership, decoding or transactions.</summary>
 public static class EventSourcingStorageExtensions
 {
+    // Column widths the append checks before anything is tracked.
+    internal const int MaxStreamTypeLength = 100;
+    internal const int MaxEventNameLength = 200;
+
     private const string PayloadBudgetAnnotation = "Gloaming:EventPayloadBudget";
 
     /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
@@ -62,13 +66,20 @@ public static class EventSourcingStorageExtensions
 
         var stream = model.Entity<TStream>();
         var stored = model.Entity<TEvent>();
-        RequireOrdinaryEntity(stream.Metadata);
-        RequireOrdinaryEntity(stored.Metadata);
+        if (
+            !StreamModel.IsOrdinaryEntity(stream.Metadata)
+            || !StreamModel.IsOrdinaryEntity(stored.Metadata)
+        )
+            throw new InvalidOperationException("Use ordinary independent single-table row types.");
+
         stream.ToTable(options.StreamsTable, options.Schema, table =>
             table.HasCheckConstraint($"ck_{options.StreamsTable}_version", "version >= 1")
         );
         stream.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
-        stream.Property(row => row.StreamType).HasColumnName("stream_type").HasMaxLength(100);
+        stream
+            .Property(row => row.StreamType)
+            .HasColumnName("stream_type")
+            .HasMaxLength(MaxStreamTypeLength);
         stream
             .Property(row => row.Version)
             .HasColumnName("version")
@@ -96,7 +107,10 @@ public static class EventSourcingStorageExtensions
         stored.Property(row => row.EventId).HasColumnName("event_id").ValueGeneratedNever();
         stored.Property(row => row.StreamId).HasColumnName("stream_id");
         stored.Property(row => row.StreamVersion).HasColumnName("stream_version");
-        stored.Property(row => row.EventName).HasColumnName("event_name").HasMaxLength(200);
+        stored
+            .Property(row => row.EventName)
+            .HasColumnName("event_name")
+            .HasMaxLength(MaxEventNameLength);
         stored.Property(row => row.SchemaVersion).HasColumnName("schema_version");
         stored.Property(row => row.RecordedAt).HasColumnName("recorded_at");
         stored.Property(row => row.Payload).HasColumnName("payload");
@@ -142,29 +156,9 @@ public static class EventSourcingStorageExtensions
 
     private static void RequireIdentity(IReadOnlyList<IMutableProperty> properties, string last)
     {
-        if (
-            properties[^1].Name != last
-            || properties.Any(property =>
-                property.IsShadowProperty()
-                || property.PropertyInfo is null
-                || property.GetValueConverter() is not null
-                || property.GetProviderClrType() is not null
-            )
-        )
+        if (properties[^1].Name != last || !properties.All(StreamModel.IsUnconvertedMember))
             throw new InvalidOperationException(
                 $"Use mapped, unconverted identity properties ending in {last}."
             );
-    }
-
-    private static void RequireOrdinaryEntity(IMutableEntityType entity)
-    {
-        if (
-            entity.BaseType is not null
-            || entity.GetDerivedTypes().Any()
-            || entity.IsOwned()
-            || entity.GetMappingFragments().Any()
-            || entity.GetViewName() is not null
-        )
-            throw new InvalidOperationException("Use ordinary independent single-table row types.");
     }
 }

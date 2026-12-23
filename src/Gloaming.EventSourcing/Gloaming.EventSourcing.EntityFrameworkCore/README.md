@@ -86,7 +86,7 @@ any required inline state. When that time is earlier than the observed header's 
 with a writer whose clock trails another writer's, the append records UpdatedAt instead, so
 recorded times never decrease within a stream and skewed writers need no clock agreement. A
 recorded time is the later of the writer's clock and the stream's previous append, not always
-the writer's clock reading. A clock returning a non-UTC offset throws InvalidOperationException.
+the writer's clock reading. A clock reading with another offset is converted to UTC.
 
 Event ids are version 7 GUIDs (`Guid.CreateVersion7`) that carry the recorded time's Unix
 millisecond, so on PostgreSQL and SQLite new ids land near each other in the primary key index
@@ -382,9 +382,9 @@ explicit typed contexts, so a common scope never resolves an ambiguous bare DbCo
 requires no history registration; maintenance requires no writer registration.
 
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
-missing/replaced transactions, invalid observations, empty or repeated append and a non-UTC
-append clock use InvalidOperationException. Invalid persisted state and history metadata use
-InvalidDataException, including inline state ahead of its header in a repeated observation of the
+missing/replaced transactions, invalid observations and empty or repeated append use
+InvalidOperationException; a store refuses an unsupported model when it is constructed. Invalid
+persisted state and history metadata use InvalidDataException, including inline state ahead of its header in a repeated observation of the
 store or rebuilder; history range gaps/order, missing or extra trailing positions and
 time regression use EventHistoryException. A stream that is not at the caller's expected version
 uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `Expected` and `Actual`
