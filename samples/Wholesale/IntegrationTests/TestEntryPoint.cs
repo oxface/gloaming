@@ -1,3 +1,4 @@
+using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests;
@@ -9,16 +10,14 @@ internal static class TestEntryPoint
     {
         if (args is ["--scenario", var scenario])
         {
-            var connection = Environment.GetEnvironmentVariable("WHOLESALE_SCENARIO_CONNECTION")
-                ?? throw new InvalidOperationException(
-                    "A scenario child needs its disposable database."
-                );
+            // The child holds only the Api's two restricted logins.
+            var logins = new ApiHostLogins("", Connection("Access"), Connection("Sales"));
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             if (scenario is not ("receipt-before-commit" or "receipt-after-commit"))
                 throw new ArgumentException("Unknown test-owned scenario.");
 
             await CommandReceiptProcess.RunAsync(
-                connection,
+                logins,
                 scenario == "receipt-after-commit",
                 deadline.Token
             );
@@ -36,4 +35,8 @@ internal static class TestEntryPoint
             )
             : await Xunit.Runner.InProc.SystemConsole.ConsoleRunner.Run(args);
     }
+
+    private static string Connection(string name) =>
+        Environment.GetEnvironmentVariable("ConnectionStrings__" + name)
+        ?? throw new InvalidOperationException($"A scenario child needs its {name} login.");
 }

@@ -22,7 +22,7 @@ from a [dependency-free model](tests/Fixtures/ReactionFacts/README.md) and retai
 inheritance and scoped non-entity source variants. The packages run no SQL, so
 EventReactionsSqlite.Tests runs them on SQLite only; EventReactions.Tests checks on PostgreSQL that
 a save with reactions leaves the caller's transaction uncommitted. The
-[Sales consumer](../../samples/Wholesale/IntegrationTests/Scenarios/DomainEvents/README.md) supplies private domain facts
+[Sales consumer](../../samples/Wholesale/modules/Sales/Sales/DraftOrders/DraftOrderAggregate.cs) supplies private domain facts
 without making them framework types.
 
 ```sh

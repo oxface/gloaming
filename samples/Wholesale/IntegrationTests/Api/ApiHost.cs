@@ -3,7 +3,6 @@ using System.Security.Claims;
 using System.Text.Json;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Sales;
-using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -79,13 +78,9 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
 
     private static async Task SeedAsync(string owner)
     {
-        var options = new DbContextOptionsBuilder<SalesDbContext>();
-        SalesDatabase.Configure(options, owner);
         foreach (string organization in new[] { "wholesale-alpha", "wholesale-beta" })
         {
-            using var tenant = new TenantContextAccessor();
-            tenant.Initialize(TenantContext.ForTenant(new TenantId(organization)));
-            await using var sales = new SalesDbContext(options.Options, tenant);
+            await using var sales = SalesComposition.OwnerContext(owner, organization);
             SalesDemoSeed.Stage(sales);
             DraftOrderAccessDemoSeed.Stage(sales);
             await sales.SaveChangesAsync(Token);
@@ -193,14 +188,8 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
 
     // Inspects Sales as the table owner, through the ordinary tenant filters. The host's own Sales
     // login sees only policy-selected rows inside a transaction and cannot read transport tables.
-    internal SalesDbContext OwnerSales(string organization = "wholesale-alpha")
-    {
-        var options = new DbContextOptionsBuilder<SalesDbContext>();
-        SalesDatabase.Configure(options, Owner);
-        var tenant = new TenantContextAccessor();
-        tenant.Initialize(TenantContext.ForTenant(new TenantId(organization)));
-        return new SalesDbContext(options.Options, tenant);
-    }
+    internal SalesDbContext OwnerSales(string organization = "wholesale-alpha") =>
+        SalesComposition.OwnerContext(Owner, organization);
 
     // An order allowance is owner-provisioned business data; the HTTP login only reserves it.
     internal async Task StageAllowanceAsync(

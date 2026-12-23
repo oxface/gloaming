@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;

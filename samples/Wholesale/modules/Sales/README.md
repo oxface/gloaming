@@ -51,9 +51,8 @@ restricted Sales login. The Worker's one-Organization operator roles call
 `AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
 carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
-on EF filters and save validation: the workers' finite setup on the table owner's connection,
-their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs), and
-the scenario proofs.
+on EF filters and save validation: the workers' finite setup on the table owner's connection and
+their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs).
 
 `SalesRowSecurityPolicies` deploys and checks the policies, using the `TenantSetting` setting.
 `ApplyHttpAsync` runs the library's

@@ -1,7 +1,4 @@
 using System.Text.Json;
-using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
-using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tests.Infrastructure;
@@ -9,7 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: CommandReceipts and EventReactions in one Sales transaction, with Tenancy ownership.
+// Composes: CommandReceipts and EventReactions in one Sales transaction, with Tenancy ownership
+// and Persistence RLS.
 // Protects: draft submission permissions and stored results.
 public sealed partial class ReactionTests
 {
@@ -20,10 +18,10 @@ public sealed partial class ReactionTests
         bool differentInput
     )
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         Guid operationId = Guid.NewGuid();
-        await using var first = DomainEventComposition.CreateScope(provider);
+        await using var first = SalesComposition.CreateScope(provider);
         await using var transaction = await Db(first).Database.BeginTransactionAsync(Token);
         var accepted = Assert.IsType<DraftOrderChangeResult.Changed>(
             await Commands(first).SubmitAsync(new(First, 1, operationId), Token)
@@ -32,7 +30,7 @@ public sealed partial class ReactionTests
             provider,
             new(First, differentInput ? 2 : 1, operationId)
         );
-        await Wait.UntilBlockedAsync(connection, 1, Token, "advisory");
+        await Wait.UntilBlockedAsync(logins.Owner, 1, Token, "advisory");
         Assert.False(competing.IsCompleted);
         await Db(first).SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
@@ -44,8 +42,8 @@ public sealed partial class ReactionTests
                 JsonSerializer.Serialize((await competing).Proposed)
             );
 
-        await AssertStateAsync(provider, First, true, 40, 2);
-        Assert.Equal(1, await ReceiptCountAsync(connection));
+        await AssertStateAsync(logins, First, true, 40, 2);
+        Assert.Equal(1, await ReceiptCountAsync(logins.Owner));
     }
 
     [Theory(Timeout = 60_000)]
@@ -56,7 +54,7 @@ public sealed partial class ReactionTests
     )
     {
         var token = TestContext.Current.CancellationToken;
-        string connection = await SetupAsync();
+        var logins = await SetupAsync();
         Guid operationId = Guid.NewGuid();
         var request = new SubmitDraftOrder(First, 1, operationId);
         await using (
@@ -64,7 +62,8 @@ public sealed partial class ReactionTests
                 typeof(ReactionTests).Assembly,
                 new()
                 {
-                    ["WHOLESALE_SCENARIO_CONNECTION"] = connection,
+                    ["ConnectionStrings__Access"] = logins.Access,
+                    ["ConnectionStrings__Sales"] = logins.Sales,
                     ["WHOLESALE_RECEIPT_OPERATION_ID"] = operationId.ToString("D"),
                 },
                 "--scenario",
@@ -73,13 +72,13 @@ public sealed partial class ReactionTests
         )
         {
             await child.WaitForOutputAsync("receipt-cut-ready", token);
-            Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(connection));
+            Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(logins.Owner));
             await child.KillAsync(token);
         }
 
-        await using var provider = Provider(connection);
-        Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(connection));
-        await AssertStateAsync(provider, First, committed, committed ? 40 : 0, committed ? 2 : 1);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        Assert.Equal(committed ? 1 : 0, await ReceiptCountAsync(logins.Owner));
+        await AssertStateAsync(logins, First, committed, committed ? 40 : 0, committed ? 2 : 1);
 
         var recovered = await SubmitReceiptedAsync(provider, request);
         Assert.True(recovered.Proposed.IsSubmitted);
@@ -89,73 +88,66 @@ public sealed partial class ReactionTests
             JsonSerializer.Serialize(recovered.Proposed),
             JsonSerializer.Serialize(replay.Proposed)
         );
-        Assert.Equal(1, await ReceiptCountAsync(connection));
-        await AssertStateAsync(provider, First, true, 40, 2);
+        Assert.Equal(1, await ReceiptCountAsync(logins.Owner));
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task FailedRequiredReactionDoesNotRetainAnAcceptedCommandResult()
     {
-        string connection = await SetupAsync(ceiling: 20);
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync(ceiling: 20);
+        await using var provider = SalesComposition.CreateProvider(logins);
         var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
         await Assert.ThrowsAsync<OrderAllowanceExceededException>(() =>
             SubmitReceiptedAsync(provider, request)
         );
-        Assert.Equal(0, await ReceiptCountAsync(connection));
-        await AssertStateAsync(provider, First, false, 0, 1);
+        Assert.Equal(0, await ReceiptCountAsync(logins.Owner));
+        await AssertStateAsync(logins, First, false, 0, 1);
         await Sql.ExecuteAsync(
-            connection,
+            logins.Owner,
             "UPDATE sales.customer_order_allowances SET ceiling = 100",
             Token
         );
         await SubmitReceiptedAsync(provider, request);
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task ReplayingAReceiptStillRequiresCurrentResourcePermission()
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
         await SubmitReceiptedAsync(provider, request);
-        await Sql.ExecuteAsync(connection, "DELETE FROM sales.draft_order_grants", Token);
-        await using var denied = DomainEventComposition.CreateScope(provider);
+        await Sql.ExecuteAsync(logins.Owner, "DELETE FROM sales.draft_order_grants", Token);
+        await using var denied = SalesComposition.CreateScope(provider);
         await using var transaction = await Db(denied).Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.NotFound>(
             await Commands(denied).SubmitAsync(request, Token)
         );
-        Assert.Equal(1, await ReceiptCountAsync(connection));
+        Assert.Equal(1, await ReceiptCountAsync(logins.Owner));
     }
 
     [Fact]
     public async Task TheSameOperationIdentityCanBelongToIndependentOrganizations()
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         Guid operationId = Guid.NewGuid();
         await SubmitReceiptedAsync(provider, new(First, 1, operationId));
-        await using (var beta = DomainEventComposition.CreateScope(provider, "wholesale-beta"))
+        await using (var owner = SalesComposition.OwnerContext(logins.Owner, "wholesale-beta"))
         {
-            SalesDemoSeed.Stage(Db(beta));
-            await Db(beta).SaveChangesAsync(Token);
-            var inventory = beta.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            InventoryDemoSeed.Stage(inventory, 42);
-            await inventory.SaveChangesAsync(Token);
-            await using var transaction = await Db(beta).Database.BeginTransactionAsync(Token);
-            beta.ServiceProvider.StageAllowance(SalesDemoSeed.BetaCustomerId, 100);
-            beta.ServiceProvider.StageDraft(
-                DomainEventComposition.Request(First, 30) with
+            SalesDemoSeed.StageOrderAllowance(owner, 100);
+            owner.StageDraft(
+                SalesStaging.Draft(First, 30) with
                 {
                     CustomerId = SalesDemoSeed.BetaCustomerId,
                 }
             );
-            await Db(beta).SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
+            await owner.SaveChangesAsync(Token);
         }
 
-        await using (var beta = DomainEventComposition.CreateScope(provider, "wholesale-beta"))
+        await using (var beta = SalesComposition.CreateScope(provider, "wholesale-beta"))
         {
             await using var transaction = await Db(beta).Database.BeginTransactionAsync(Token);
             var result = Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -167,8 +159,8 @@ public sealed partial class ReactionTests
             await transaction.CommitAsync(Token);
         }
 
-        Assert.Equal(2, await ReceiptCountAsync(connection));
-        await AssertStateAsync(provider, First, true, 40, 2);
+        Assert.Equal(2, await ReceiptCountAsync(logins.Owner));
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Theory]
@@ -179,12 +171,12 @@ public sealed partial class ReactionTests
         bool jsonFailure
     )
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         var request = new SubmitDraftOrder(First, 1, Guid.NewGuid());
         await SubmitReceiptedAsync(provider, request);
         await Sql.ExecuteAsync(
-            connection,
+            logins.Owner,
             "UPDATE sales.command_receipts SET " + corruption,
             Token
         );
@@ -195,7 +187,7 @@ public sealed partial class ReactionTests
                 SubmitReceiptedAsync(provider, request)
             );
 
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     private static async Task<DraftOrderChangeResult.Changed> SubmitReceiptedAsync(
@@ -203,7 +195,7 @@ public sealed partial class ReactionTests
         SubmitDraftOrder request
     )
     {
-        await using var attempt = DomainEventComposition.CreateScope(provider);
+        await using var attempt = SalesComposition.CreateScope(provider);
         await using var transaction = await Db(attempt).Database.BeginTransactionAsync(Token);
         var result = Assert.IsType<DraftOrderChangeResult.Changed>(
             await Commands(attempt).SubmitAsync(request, Token)
@@ -213,6 +205,6 @@ public sealed partial class ReactionTests
         return result;
     }
 
-    private static Task<long> ReceiptCountAsync(string connection) =>
-        Sql.CountAsync(connection, "SELECT count(*) FROM sales.command_receipts", Token);
+    private static Task<long> ReceiptCountAsync(string owner) =>
+        Sql.CountAsync(owner, "SELECT count(*) FROM sales.command_receipts", Token);
 }

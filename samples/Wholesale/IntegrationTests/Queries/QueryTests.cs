@@ -1,21 +1,25 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
-using Gloaming.Samples.Wholesale.Inventory;
+using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
-// Composes: ActorIdentity and Tenancy.
+// Composes: ActorIdentity, Tenancy and Persistence RLS.
 // Protects: draft-order queries.
 public sealed partial class QueryTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    // No live database is necessary: guards must reject input before executing SQL.
+    private static readonly ApiHostLogins Unused = new(
+        "Host=localhost;Database=unused",
+        "Host=localhost;Database=unused",
+        "Host=localhost;Database=unused"
+    );
     private static Guid OtherCustomer => Guid.Parse("c1000000-0000-0000-0000-000000000200");
 
     private static Guid Id(int suffix) =>
@@ -26,10 +30,10 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task JoinedFiltersPrecedeCountAndDeterministicPaginationWithoutTracking()
     {
-        string connection = await SeedAsync();
+        var logins = await SeedAsync();
         var sql = new QueryProbe();
-        await using var provider = Provider(connection, sql);
-        await using var read = CqrsComposition.CreateScope(provider);
+        await using var provider = SalesComposition.CreateProvider(logins, sql);
+        await using var read = SalesComposition.CreateScope(provider);
         var queries = read.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
         var first = await queries.SearchAsync(Filter, Token);
         Assert.Equal(3, first.TotalCount);
@@ -73,9 +77,9 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task NameFilterUsesCurrentJoinedCustomerAndLiteralCaseSensitiveSubstring()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var change = CqrsComposition.CreateScope(provider))
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using (var change = SalesComposition.CreateScope(provider))
         {
             Assert.IsType<ProfileChangeResult.Updated>(
                 await change
@@ -93,7 +97,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
             );
         }
 
-        await using var read = CqrsComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         var queries = read.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
         Assert.Empty((await queries.SearchAsync(Filter, Token)).Items);
         var page = await queries.SearchAsync(
@@ -115,12 +119,20 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Assert.Empty((await queries.SearchAsync(new(Currency: "eur"), Token)).Items);
     }
 
+    // On the owner's connection, which no policy holds, so only the query's own scope keeps the
+    // Organizations apart. Under row security, a query that lost its scope would pass every other
+    // case here.
     [Fact]
     public async Task SameDraftIdentityAndCodeInAnotherTenantRemainIsolated()
     {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var beta = CqrsComposition.CreateScope(provider, "wholesale-beta");
+        var logins = await SeedAsync();
+        await using var provider = SalesComposition.CreateProvider(
+            logins with
+            {
+                Sales = logins.Owner,
+            }
+        );
+        await using var beta = SalesComposition.CreateScope(provider, "wholesale-beta");
         var queries = beta.ServiceProvider.GetRequiredService<IDraftOrderQueries>();
         var page = await queries.SearchAsync(new(MinimumTotal: 30), Token);
         var row = Assert.Single(page.Items);
@@ -132,15 +144,12 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Assert.Empty((await queries.SearchAsync(Filter, Token)).Items);
     }
 
-    private async Task<string> SeedAsync()
+    private async Task<ApiHostLogins> SeedAsync()
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await CqrsComposition.SetupAsync(provider, Token);
-        await using (var setup = CqrsComposition.CreateScope(provider))
+        var logins = await SalesComposition.SetupAsync(postgres, Token);
+        await using (var alpha = SalesComposition.OwnerContext(logins.Owner))
         {
-            var database = setup.ServiceProvider.GetRequiredService<SalesDbContext>();
-            database.Add(
+            alpha.Add(
                 new CustomerRow
                 {
                     Id = OtherCustomer,
@@ -150,84 +159,46 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
                     Version = 1,
                 }
             );
-            await database.SaveChangesAsync(Token);
-        }
-
-        foreach (
-            var (suffix, total, currency) in new[]
-            {
-                (10, 5m, "EUR"),
-                (20, 40m, "EUR"),
-                (30, 40m, "EUR"),
-                (40, 60m, "EUR"),
-                (50, 80m, "USD"),
-                (60, 50m, "EUR"),
-            }
-        )
-        {
-            var request = CqrsDemoData.Draft(Id(suffix), total, currency);
-            if (suffix == 20)
-                request = request with
+            foreach (
+                var (suffix, total, currency) in new[]
                 {
-                    Lines =
-                    [
-                        new(Id(1), "DEMO-NOTEBOOK", 2, 10),
-                        new(Id(2), "DEMO-NOTEBOOK", 1, 20),
-                    ],
-                };
+                    (10, 5m, "EUR"),
+                    (20, 40m, "EUR"),
+                    (30, 40m, "EUR"),
+                    (40, 60m, "EUR"),
+                    (50, 80m, "USD"),
+                    (60, 50m, "EUR"),
+                }
+            )
+            {
+                var request = SalesStaging.Draft(Id(suffix), total, currency);
+                if (suffix == 20)
+                    request = request with
+                    {
+                        Lines =
+                        [
+                            new(Id(1), "DEMO-NOTEBOOK", 2, 10),
+                            new(Id(2), "DEMO-NOTEBOOK", 1, 20),
+                        ],
+                    };
 
-            if (suffix == 60)
-                request = request with { CustomerId = OtherCustomer };
+                if (suffix == 60)
+                    request = request with { CustomerId = OtherCustomer };
 
-            await CreateAsync(provider, request);
+                alpha.StageDraft(request);
+            }
+
+            await alpha.SaveChangesAsync(Token);
         }
 
-        await using (var beta = CqrsComposition.CreateScope(provider, "wholesale-beta"))
-        {
-            var sales = beta.ServiceProvider.GetRequiredService<SalesDbContext>();
-            SalesDemoSeed.Stage(sales);
-            await sales.SaveChangesAsync(Token);
-            var inventory = beta.ServiceProvider.GetRequiredService<InventoryDbContext>();
-            InventoryDemoSeed.Stage(inventory, 90);
-            await inventory.SaveChangesAsync(Token);
-        }
-
-        await CreateAsync(
-            provider,
-            CqrsDemoData.Draft(Id(20), 90) with
+        await using var beta = SalesComposition.OwnerContext(logins.Owner, "wholesale-beta");
+        beta.StageDraft(
+            SalesStaging.Draft(Id(20), 90) with
             {
                 CustomerId = SalesDemoSeed.BetaCustomerId,
-            },
-            "wholesale-beta"
+            }
         );
-        return connection;
-    }
-
-    private static async Task CreateAsync(
-        ServiceProvider provider,
-        CreateDraftOrder request,
-        string owner = "wholesale-alpha"
-    )
-    {
-        await using var write = CqrsComposition.CreateScope(provider, owner);
-        var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        write.ServiceProvider.StageDraft(request);
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-    }
-
-    private static ServiceProvider Provider(string connection, IInterceptor? probe = null)
-    {
-        var services = CqrsComposition.CreateServices(connection);
-        if (probe is not null)
-        {
-            services.AddDbContext<SalesDbContext>(options => options.AddInterceptors(probe));
-            services.AddDbContext<InventoryDbContext>(options => options.AddInterceptors(probe));
-        }
-
-        return services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
+        await beta.SaveChangesAsync(Token);
+        return logins;
     }
 }

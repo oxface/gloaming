@@ -1,4 +1,3 @@
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
@@ -11,9 +10,7 @@ public sealed class DomainTests
     [Fact]
     public void OnlyAcceptedSubmissionProducesThePrivateFactAndHydrationDoesNot()
     {
-        var draft = DraftOrderAggregate.Create(
-            DomainEventComposition.Request(DomainEventComposition.FirstOrderId, 40)
-        );
+        var draft = DraftOrderAggregate.Create(SalesStaging.Draft(Guid.NewGuid(), 40));
         var (submitted, fact) = draft.Submit();
         Assert.Equal(
             new DraftSubmitted(draft.Id, draft.CustomerId, 2, Money.Create(40, "EUR")),
@@ -25,11 +22,7 @@ public sealed class DomainTests
         Assert.Throws<InvalidOperationException>(() => submitted.Submit());
         Assert.Throws<InvalidOperationException>(() =>
             submitted.ChangeLines([
-                new Sales.Contracts.DraftOrderLineChange.Change(
-                    DomainEventComposition.LineId,
-                    1,
-                    20
-                ),
+                new Sales.Contracts.DraftOrderLineChange.Change(SalesStaging.LineId, 1, 20),
             ])
         );
         var restored = DraftOrderAggregate.FromState(

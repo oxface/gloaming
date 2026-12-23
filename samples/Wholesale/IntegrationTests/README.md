@@ -29,7 +29,7 @@ them.
 | --- | --- |
 | `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
 | `Domain` | None: Sales profile and reservation-state rules, in memory. |
-| `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around draft-order policy. |
+| `DraftOrders`, `Queries` | ActorIdentity, Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
 | `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
 | `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
@@ -38,14 +38,14 @@ them.
 
 The project starts one PostgreSQL and one RabbitMQ container. Every test creates its own databases,
 logins and queues in them, so classes run in parallel. `Api/ApiHost` runs the host that the Api's
-`Program` runs, on a test server. A class that inspects process-wide telemetry joins the
-`Native telemetry` collection, which runs alone. `Scenarios` holds the module compositions and
-fixture data that the tests share.
+`Program` runs, on a test server. A test of the Sales module without HTTP uses `SalesComposition`:
+the Api's registration on its two restricted logins, under row security. The table owner seeds,
+injects faults and inspects. A class that inspects process-wide telemetry joins the
+`Native telemetry` collection, which runs alone.
 `TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
-`receipt-before-commit` and `receipt-after-commit`. They use the database in
-`WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the
-real Api and Worker. Startup refusal tests that must show no connection was attempted point the
-host at a `ConnectionListener` that never answers; a paired control row with valid input reaches
-it. Other refusal tests assert the exit status and unchanged state. The
-[Inventory event literals](Fixtures/Inventory/README.md) are
-Wholesale-owned payload fixtures.
+`receipt-before-commit` and `receipt-after-commit`. They hold the logins in
+`ConnectionStrings__Access` and `ConnectionStrings__Sales` and have a 60-second deadline. Other
+process tests launch the real Api and Worker. Startup refusal tests that must show no connection was
+attempted point the host at a `ConnectionListener` that never answers; a paired control row with
+valid input reaches it. Other refusal tests assert the exit status and unchanged state. The
+[Inventory event literals](Fixtures/Inventory/README.md) are Wholesale-owned payload fixtures.

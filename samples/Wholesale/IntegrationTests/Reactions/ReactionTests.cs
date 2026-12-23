@@ -1,24 +1,23 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
-using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
-using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
+using Gloaming.Samples.Wholesale.IntegrationTests.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: EventReactions with the EntityFrameworkCore save coordinator and Tenancy.
+// Composes: EventReactions with the EntityFrameworkCore save coordinator, Tenancy and
+// Persistence RLS.
 // Protects: required allowance reservation.
 public sealed partial class ReactionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static Guid First => DomainEventComposition.FirstOrderId;
-    private static Guid Second => DomainEventComposition.SecondOrderId;
+    internal static Guid First { get; } = Guid.Parse("d2100000-0000-0000-0000-000000000001");
+    private static Guid Second { get; } = Guid.Parse("d2100000-0000-0000-0000-000000000002");
 
     private static SalesDbContext Db(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -37,9 +36,9 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         string save
     )
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
-        await using var scope = DomainEventComposition.CreateScope(provider);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -52,18 +51,18 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
             await database.SaveChangesAsync(Token);
 
         Assert.Equal(0, Events(scope).PendingCount);
-        await AssertStateAsync(provider, First, false, 0, 1);
+        await AssertStateAsync(logins, First, false, 0, 1);
         Assert.Equal(0, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task LaterRequiredRejectionDiscardsTheWholeBatchAndRequiresFreshRecovery()
     {
-        string connection = await SetupAsync(secondAmount: 70);
-        await using var provider = Provider(connection);
-        await using (var scope = DomainEventComposition.CreateScope(provider))
+        var logins = await SetupAsync(secondAmount: 70);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using (var scope = SalesComposition.CreateScope(provider))
         {
             var database = Db(scope);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -84,19 +83,19 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
             await transaction.RollbackAsync(CancellationToken.None);
         }
 
-        await AssertStateAsync(provider, First, false, 0, 1);
-        await AssertStateAsync(provider, Second, false, 0, 1);
+        await AssertStateAsync(logins, First, false, 0, 1);
+        await AssertStateAsync(logins, Second, false, 0, 1);
         await SubmitAndCommitAsync(provider, First);
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task ReadsHydrationStaleRequestsAndAlreadySubmittedDecisionsProduceNoFacts()
     {
-        string connection = await SetupAsync();
-        await using var provider = Provider(connection);
+        var logins = await SetupAsync();
+        await using var provider = SalesComposition.CreateProvider(logins);
         await SubmitAndCommitAsync(provider, First);
-        await using var scope = DomainEventComposition.CreateScope(provider);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Conflict>(
@@ -111,11 +110,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.IsType<DraftOrderChangeResult.AlreadySubmitted>(
             await Commands(scope)
                 .ChangeLinesAsync(
-                    new(
-                        First,
-                        2,
-                        [new DraftOrderLineChange.Change(DomainEventComposition.LineId, 1, 20)]
-                    ),
+                    new(First, 2, [new DraftOrderLineChange.Change(SalesStaging.LineId, 1, 20)]),
                     Token
                 )
         );
@@ -125,15 +120,15 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.Equal(0, Events(scope).PendingCount);
         Assert.Equal(0, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
-        await AssertStateAsync(provider, First, true, 40, 2);
+        await AssertStateAsync(logins, First, true, 40, 2);
     }
 
     [Fact]
     public async Task MissingAllowanceFailsRequiredHandlingInsteadOfSilentlySkippingIt()
     {
-        string connection = await SetupAsync(openAllowance: false);
-        await using var provider = Provider(connection);
-        await using var scope = DomainEventComposition.CreateScope(provider);
+        var logins = await SetupAsync(openAllowance: false);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -145,7 +140,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.Equal("EUR", failure.Currency);
         Assert.Equal(0, Events(scope).PendingCount);
         await transaction.RollbackAsync(CancellationToken.None);
-        await using var read = DomainEventComposition.CreateScope(provider);
+        await using var read = SalesComposition.CreateScope(provider);
         Assert.False(
             (
                 await read
@@ -155,47 +150,29 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static ServiceProvider Provider(string connection, params IInterceptor[] interceptors)
-    {
-        var services = DomainEventComposition.CreateServices(connection);
-        if (interceptors.Length > 0)
-            services.AddDbContext<SalesDbContext>(options => options.AddInterceptors(interceptors));
-
-        return services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
-        );
-    }
-
-    private async Task<string> SetupAsync(
+    private async Task<ApiHostLogins> SetupAsync(
         decimal firstAmount = 40,
         decimal? secondAmount = null,
         bool openAllowance = true,
         decimal ceiling = 100
     )
     {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        await using var provider = Provider(connection);
-        await DomainEventComposition.SetupAsync(provider, Token);
-        await using var scope = DomainEventComposition.CreateScope(provider);
-        var database = Db(scope);
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var logins = await SalesComposition.SetupAsync(postgres, Token);
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
         if (openAllowance)
-            scope.ServiceProvider.StageAllowance(SalesDemoSeed.AlphaCustomerId, ceiling);
+            SalesDemoSeed.StageOrderAllowance(owner, ceiling);
 
-        scope.ServiceProvider.StageDraft(DomainEventComposition.Request(First, firstAmount));
+        owner.StageDraft(SalesStaging.Draft(First, firstAmount));
         if (secondAmount is not null)
-            scope.ServiceProvider.StageDraft(
-                DomainEventComposition.Request(Second, secondAmount.Value)
-            );
+            owner.StageDraft(SalesStaging.Draft(Second, secondAmount.Value));
 
-        await database.SaveChangesAsync(Token);
-        await transaction.CommitAsync(Token);
-        return connection;
+        await owner.SaveChangesAsync(Token);
+        return logins;
     }
 
     private static async Task SubmitAndCommitAsync(ServiceProvider provider, Guid id)
     {
-        await using var scope = DomainEventComposition.CreateScope(provider);
+        await using var scope = SalesComposition.CreateScope(provider);
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         Assert.IsType<DraftOrderChangeResult.Changed>(
@@ -206,24 +183,23 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     }
 
     private static async Task AssertStateAsync(
-        ServiceProvider provider,
+        ApiHostLogins logins,
         Guid id,
         bool submitted,
         decimal reserved,
         long version
     )
     {
-        await using var read = DomainEventComposition.CreateScope(provider);
+        await using var provider = SalesComposition.CreateProvider(logins);
+        await using var read = SalesComposition.CreateScope(provider);
         var order = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .ReadAsync(id, Token);
         Assert.NotNull(order);
         Assert.Equal(submitted, order.IsSubmitted);
         Assert.Equal(submitted ? 2 : 1, order.Version);
-        var allowance = await read
-            .ServiceProvider.GetRequiredService<SalesDbContext>()
-            .OrderAllowances.AsNoTracking()
-            .SingleAsync(Token);
+        await using var owner = SalesComposition.OwnerContext(logins.Owner);
+        var allowance = await owner.OrderAllowances.AsNoTracking().SingleAsync(Token);
         Assert.Equal(reserved, allowance.Reserved);
         Assert.Equal(version, allowance.Version);
     }
