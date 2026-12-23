@@ -65,7 +65,8 @@ provider, which suits only singleton capabilities. Event reactions and the Postg
 row-security capability are scoped, so their contexts use scoped `AddDbContext`. Under a pool or a
 singleton factory, such a context fails with `Cannot resolve scoped service … from root provider.`
 only when DI scope validation is on. .NET hosts turn it on by default only in Development; without
-it the capability works on the root scope's services, not the operation's.
+it the capability works on the root scope's services, not the operation's, and event reactions
+[refuse the save](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
 
 Options that EF's dependency injection doesn't build need the explicit call. A context built without
 DI installs the save coordinator from `OnConfiguring`, with a provider that holds its registrations:
