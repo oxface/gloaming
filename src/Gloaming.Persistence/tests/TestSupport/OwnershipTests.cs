@@ -226,6 +226,19 @@ public abstract class OwnershipTests(TestDatabase provider)
         AssertInvalidWrite(context);
     }
 
+    // The guard validates every owned entity type of the model at the context's first save.
+    [Fact]
+    public void MisconfiguredOwnership_OnAnEntityTheSaveDoesNotWrite_IsRejectedByTheSaveGuard()
+    {
+        using var context = new DisabledTokenContext(Options(), Alpha);
+        context.Lookups.Add(new GlobalLookup { Id = Guid.NewGuid(), Label = "global" });
+        var failure = Assert.Throws<TenantOwnershipException>(() =>
+            context.ValidateDetectedTenantChanges()
+        );
+        Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
+        Assert.Equal(typeof(AccountReference).FullName, failure.EntityTypeName);
+    }
+
     [Fact]
     public void NamedOwnershipFilter_WhenReplaced_IsRejectedByTheSaveGuard()
     {

@@ -113,16 +113,17 @@ table; JSON members inherit their container. Ownership remains a directly mapped
 property on the entity, outside all complex values. Complex-only edits retain ordinary change
 detection, ownership validation and native concurrency predicates.
 Ownership conversion, inheritance, owned entity mappings, multiple entity types sharing a table,
-entity splitting and view mappings are excluded. Registration and protected-write validation
-reject the exercised unsupported configurations. Named-filter replacement, disabled tokens,
-generated ownership and ignored insert ownership are rejected before accepting protected writes.
+entity splitting and view mappings are excluded. Registration and save validation reject the
+exercised unsupported configurations. Named-filter replacement, disabled tokens, generated
+ownership and ignored insert ownership are rejected at the context's first save.
 
 Each ownership property is validated with its own CLR type against its own filter's member, so
 one context may mix `string` and `Guid` ownership. A second registration for the same context is
 ignored.
 
-Both adapters use the same table/graph classification. Completed models are checked once
-before save-time entry-state filtering, without resolving the operation tenant. Unsupported
+Both adapters use the same table/graph classification. A completed model is checked once, for
+all its owned entity types, before save-time entry-state filtering and without resolving the
+operation tenant, so a misconfigured entity fails a save that writes only others. Unsupported
 owned dependents in separate tables and inheritance configured after ownership registration
 therefore fail even when only an unannotated child or derived entry changes. Owned mappings
 are excluded on the protected owner as well as on an explicitly selected owned entity.

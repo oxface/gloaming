@@ -8,7 +8,10 @@ namespace Gloaming.Persistence.EntityFrameworkCore;
 
 internal static class TenantOwnershipMetadata
 {
-    private static readonly ConditionalWeakTable<IModel, object> ValidatedModels = new();
+    private static readonly ConditionalWeakTable<
+        IModel,
+        Dictionary<IEntityType, Ownership>
+    > ValidatedModels = new();
     private static readonly ConditionalWeakTable<
         MemberInfo,
         Func<DbContext, object?>
@@ -62,20 +65,24 @@ internal static class TenantOwnershipMetadata
         }
     }
 
-    internal static void ValidateModelShape(IModel model) =>
+    // Every tenant-owned entity type of the model with its validated ownership. All inputs are
+    // facts of the finalized model, so they are validated once per model; a failure isn't cached.
+    internal static Dictionary<IEntityType, Ownership> ValidateModel(IModel model) =>
         ValidatedModels.GetValue(model, static value =>
         {
+            Dictionary<IEntityType, Ownership> ownerships = [];
             foreach (var entity in value.GetEntityTypes())
             {
                 if (entity.FindAnnotation(PropertyAnnotation)?.Value is string property)
-                    ValidateTable(entity, property);
+                    ownerships.Add(entity, Validate(entity, property));
             }
 
-            return new object();
+            return ownerships;
         });
 
-    internal static Ownership Validate(IEntityType entity, string propertyName)
+    private static Ownership Validate(IEntityType entity, string propertyName)
     {
+        ValidateTable(entity, propertyName);
         IProperty property = entity.FindProperty(propertyName)
             ?? throw Invalid(entity, propertyName, "The ownership property is not mapped.");
         if (

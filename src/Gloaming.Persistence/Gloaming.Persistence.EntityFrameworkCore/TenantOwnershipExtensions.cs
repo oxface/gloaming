@@ -200,13 +200,13 @@ public static class TenantOwnershipExtensions
         );
     }
 
-    // The registered capability's guard. It checks registered model shapes and validates the
+    // The registered capability's guard. It checks the model's ownership once and validates the
     // detected tenant-owned writes against the operation tenant, which it reads from the context
     // member each entity's ownership filter compares; it does not fill values, query stored
     // ownership, save, commit or retry.
     internal static void ValidateTenantChanges(this DbContext context)
     {
-        TenantOwnershipMetadata.ValidateModelShape(context.Model);
+        var ownerships = TenantOwnershipMetadata.ValidateModel(context.Model);
         Dictionary<MemberInfo, object>? tenants = null;
         foreach (EntityEntry entry in context.ChangeTracker.Entries())
         {
@@ -217,15 +217,9 @@ public static class TenantOwnershipExtensions
             {
                 continue;
             }
-            if (
-                entry.Metadata.FindAnnotation(TenantOwnershipMetadata.PropertyAnnotation)?.Value
-                is not string propertyName
-            )
-            {
+            if (!ownerships.TryGetValue(entry.Metadata, out var ownership))
                 continue;
-            }
 
-            var ownership = TenantOwnershipMetadata.Validate(entry.Metadata, propertyName);
             IProperty property = ownership.Property;
             // Each member is read once per save, and only for a tenant-owned write.
             tenants ??= [];
@@ -234,13 +228,13 @@ public static class TenantOwnershipExtensions
                 tenant = TenantOwnershipMetadata.ReadTenant(ownership, context, entry.Metadata)
                     ?? throw TenantOwnershipMetadata.Invalid(
                         entry.Metadata,
-                        propertyName,
+                        property.Name,
                         "The required operation tenant is null."
                     );
                 tenants.Add(ownership.TenantMember, tenant);
             }
 
-            PropertyEntry owner = entry.Property(propertyName);
+            PropertyEntry owner = entry.Property(property);
             object? current = owner.CurrentValue;
             object? original = owner.OriginalValue;
             if (current is null || (entry.State != EntityState.Added && original is null))
@@ -272,7 +266,7 @@ public static class TenantOwnershipExtensions
             }
 
             TenantOwnershipException Failure(TenantOwnershipFailure reason, string detail) =>
-                new(reason, entry.Metadata.Name, propertyName, detail);
+                new(reason, entry.Metadata.Name, property.Name, detail);
         }
     }
 }
