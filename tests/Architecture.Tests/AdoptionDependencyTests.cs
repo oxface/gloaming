@@ -7,7 +7,7 @@ namespace Gloaming.ArchitectureTests;
 public sealed class AdoptionDependencyTests
 {
     [Fact]
-    public void DeliveryAndWholesaleModules_InTheirProjectFiles_DeclareExactDependenciesAndNoWorkerHosting()
+    public void MessagingModules_InTheirProjectFiles_DoNotReferenceTheWorkerPackage()
     {
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
@@ -105,7 +105,7 @@ public sealed class AdoptionDependencyTests
 
     // The reactions behaviour suite is shared by one suite per database; each derives it only.
     [Fact]
-    public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheModelAndTestSupport()
+    public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheEventModelTestSupportAndXunit()
     {
         Check(
             "src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj",

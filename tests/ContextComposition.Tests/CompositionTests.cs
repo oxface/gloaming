@@ -40,7 +40,7 @@ public sealed class CompositionTests
     [InlineData("missing-tenant")]
     [InlineData("anonymous")]
     [InlineData("tenantless")]
-    public void ConsumerRead_LackingAnIdentifiedActorOrASelectedTenant_IsRejected(string mode)
+    public void ConsumerRead_WithoutAnIdentifiedActorOrASelectedTenant_IsRejected(string mode)
     {
         using var provider = Build();
         using var scope = provider.CreateScope();

@@ -67,7 +67,7 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Access.Contracts")]
     [InlineData("Inventory.Contracts")]
     [InlineData("Sales.Contracts")]
-    public void ModuleContracts_OfEveryModule_DependOnNoEfHttpBrokerGloamingOrImplementation(
+    public void ModuleContracts_InWholesale_DependOnNoDbContextHttpContextRabbitMqGloamingOrImplementation(
         string contract
     )
     {
@@ -87,7 +87,7 @@ public sealed class SampleModuleBoundaryTests
 
     // Module project files are not pinned, so check that the broker stays in the hosts.
     [Fact]
-    public void ModuleImplementations_InTheSample_DoNotDependOnRabbitMq()
+    public void ModuleImplementations_InWholesale_DoNotDependOnRabbitMq()
     {
         foreach (ReflectionAssembly module in Modules)
         foreach (
@@ -106,7 +106,9 @@ public sealed class SampleModuleBoundaryTests
     [InlineData("Access.Contracts")]
     [InlineData("Sales")]
     [InlineData("Sales.Contracts")]
-    public void StateStoredModules_WithTheirContracts_DependOnNoEventSourcingPackage(string module)
+    public void StateStoredModulesAndContracts_InWholesale_DependOnNoEventSourcingPackage(
+        string module
+    )
     {
         var eventSourcing = Libraries
             .Where(library =>
@@ -122,7 +124,7 @@ public sealed class SampleModuleBoundaryTests
 
     // Library packages cannot reference a sample at all (PackageDependencyTests).
     [Fact]
-    public void ModulesAndContracts_InTheSample_DoNotDependOnTheHosts()
+    public void ModulesAndContracts_InWholesale_DoNotDependOnTheApiOrWorkerHost()
     {
         ReflectionAssembly[] hosts =
         [
@@ -149,7 +151,7 @@ public sealed class SampleModuleBoundaryTests
     }
 
     [Fact]
-    public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationEfOrRabbitMq()
+    public void LocalDeliveryRelays_InTheWorkerHost_DependOnNoModuleImplementationDbContextOrRabbitMq()
     {
         var relays = Types()
             .That()
@@ -177,7 +179,7 @@ public sealed class SampleModuleBoundaryTests
     [Theory]
     [InlineData("Gloaming.Samples.Wholesale.Worker.Local")]
     [InlineData("Gloaming.Samples.Wholesale.Worker.Local.Delivery")]
-    public void LocalTransportComponents_InEachLocalNamespace_DependOnNoRabbitMqAssembly(
+    public void LocalTransportComponents_InEachLocalNamespace_DoNotDependOnRabbitMq(
         string namespaceName
     )
     {
