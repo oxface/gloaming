@@ -1,5 +1,7 @@
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,25 +28,26 @@ public static class DraftOrderJourney
                 new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
             );
         await DraftOrderComposition.SetupAsync(provider, cancellationToken);
-        await CommitAsync(
-            provider,
-            commands =>
-                commands.CreateAsync(
-                    new CreateDraftOrder(
-                        OrderId,
-                        SalesDemoSeed.AlphaCustomerId,
-                        "DRAFT-1",
-                        "EUR",
-                        100,
-                        [
-                            new(FirstLineId, "DEMO-NOTEBOOK", 2, 10),
-                            new(SecondLineId, "DEMO-NOTEBOOK", 1, 20),
-                        ]
-                    ),
-                    cancellationToken
-                ),
-            cancellationToken
-        );
+        await using (var create = DraftOrderComposition.CreateScope(provider))
+        {
+            create.ServiceProvider.StageDraft(
+                new CreateDraftOrder(
+                    OrderId,
+                    SalesDemoSeed.AlphaCustomerId,
+                    "DRAFT-1",
+                    "EUR",
+                    100,
+                    [
+                        new(FirstLineId, "DEMO-NOTEBOOK", 2, 10),
+                        new(SecondLineId, "DEMO-NOTEBOOK", 1, 20),
+                    ]
+                )
+            );
+            await create
+                .ServiceProvider.GetRequiredService<SalesDbContext>()
+                .SaveChangesAsync(cancellationToken);
+        }
+
         await CommitAsync(
             provider,
             commands =>
@@ -109,12 +112,12 @@ public static class DraftOrderJourney
         }
 
         await using var read = DraftOrderComposition.CreateScope(provider);
-        var summary = await read
+        var page = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadSummaryAsync(OrderId, cancellationToken);
+            .SearchAsync(new(), cancellationToken);
         if (
-            summary
-            is not { Version: 2, LineCount: 2, Total: 45, CustomerName: "Current customer name" }
+            page.Items
+            is not [{ Version: 2, LineCount: 2, Total: 45, CustomerName: "Current customer name" }]
         )
             throw new InvalidOperationException(
                 "The joined query differs from the committed draft/customer state."

@@ -17,12 +17,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: public and protected catalog reads.
 public sealed partial class CompositionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AdmittedStockReadsUsePersistedTenantRowsAndObserveFreshChanges(bool subdomain)
+    [Fact]
+    public async Task AdmittedStockReadsUsePersistedTenantRowsAndObserveFreshChanges()
     {
-        await using var app = await StartAsync(subdomain: subdomain);
+        await using var app = await StartAsync();
         using var client = app.GetTestClient();
         foreach (
             var (slug, tenant, quantity) in new[]
@@ -33,12 +31,8 @@ public sealed partial class CompositionTests
             }
         )
         {
-            string path = subdomain
-                ? "/stock/DEMO-NOTEBOOK"
-                : $"/organizations/{slug}/stock/DEMO-NOTEBOOK";
+            string path = $"/organizations/{slug}/stock/DEMO-NOTEBOOK";
             using var request = Request(app, path, "https://identity.test");
-            if (subdomain)
-                request.Headers.Host = slug + ".wholesale.example.test";
             using var response = await client.SendAsync(request, Token);
             response.EnsureSuccessStatusCode();
             var result = await response.Content.ReadFromJsonAsync<CatalogResponse>(Token);
@@ -52,11 +46,9 @@ public sealed partial class CompositionTests
         );
         using var fresh = Request(
             app,
-            subdomain ? "/stock/DEMO-NOTEBOOK" : "/organizations/north-supply/stock/DEMO-NOTEBOOK",
+            "/organizations/north-supply/stock/DEMO-NOTEBOOK",
             "https://identity.test"
         );
-        if (subdomain)
-            fresh.Headers.Host = "north-supply.wholesale.example.test";
         using var updated = await client.SendAsync(fresh, Token);
         updated.EnsureSuccessStatusCode();
         Assert.Equal(
@@ -134,7 +126,6 @@ public sealed partial class CompositionTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(3)]
     public async Task RevokedStockAdmissionDeniesBeforeUnavailableInventoryIsQueried(int status)
     {
         await using var app = await StartAsync();

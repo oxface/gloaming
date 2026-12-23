@@ -72,7 +72,7 @@ return 401 instead of redirecting to the provider.
 | --- | --- |
 | `/health`, `/health/live`, `/health/ready` | Anonymous, tenantless. `live` runs the `self` check; `ready` adds connectivity and required tables. |
 | `/login` | Anonymous, tenantless; OIDC challenge returning to `/identity`. |
-| `/identity`, `/public-identity` | Tenantless; the mapped application actor. `/identity` requires authentication. |
+| `/identity` | Authenticated, tenantless; the mapped application actor. |
 | `GET /antiforgery` | Authenticated, tenantless; issues a token bound to the application actor. |
 | `/organizations/{organization}/catalog` | Public Organization access for anonymous callers and non-members. |
 | `/organizations/{organization}/identity` | Authenticated active member. |
@@ -85,8 +85,8 @@ Every selected Organization requires active membership unless the endpoint adds
 The [exception handler](ContextExceptionHandler.cs) maps actor mapping failure to 403, a missing
 Organization selection to 400 and an unknown or inaccessible Organization to 404.
 [DemoComposition](DemoComposition.cs) shows the middleware order. [Program](Program.cs) selects
-the Organization from the route; `AddOrganizationTenancyFromSubdomain` selects it from the host
-name instead (see [selection utilities](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md#optional-selection-utilities)).
+the Organization from the route (see
+[selection utilities](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md#optional-selection-utilities)).
 
 All writes require an authenticated active member and an `X-CSRF-TOKEN` header from
 `GET /antiforgery`. The [filter](HttpIntegration/ValidateAntiforgeryFilter.cs) validates it after
@@ -123,7 +123,7 @@ Here and in the sections below, a database serialization failure or deadlock ret
 | `POST .../memberships/{membershipId}/suspend` | Suspends an active membership. Body: `{ "expectedRevision": 1 }`. |
 | `POST .../memberships/{membershipId}/reactivate` | Reactivates a suspended membership at its current revision. |
 
-Both POSTs return the current membership on 200. Stale revisions, invalid transitions,
+Both POSTs return the current membership on 200. Stale revisions,
 self-suspension and removing the last active administrator return 409; malformed input returns
 400; a missing or foreign target, or a caller without authority, returns 404. Setup grants Alpha
 administration in North and Beta administration in South. Suspension

@@ -36,7 +36,6 @@ public sealed partial class ReactionTests
             Db(second).SaveChangesAsync(Token)
         );
         Assert.IsType<OrderAllowanceRow>(Assert.Single(failure.Entries).Entity);
-        Assert.True(DraftOrderFailures.IsVersionConflict(failure));
         Assert.Equal(0, Events(second).PendingCount);
         await secondTx.RollbackAsync(CancellationToken.None);
         await AssertStateAsync(provider, First, true, 60, 2);
@@ -85,10 +84,7 @@ public sealed partial class ReactionTests
             }
             else
             {
-                var failure = await Assert.ThrowsAsync<DbUpdateException>(() =>
-                    database.SaveChangesAsync(Token)
-                );
-                Assert.False(DraftOrderFailures.IsVersionConflict(failure));
+                await Assert.ThrowsAsync<DbUpdateException>(() => database.SaveChangesAsync(Token));
                 Assert.Equal(0, Events(scope).PendingCount);
                 await transaction.RollbackAsync(CancellationToken.None);
             }

@@ -35,10 +35,10 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             new(DraftOrderJourney.NewLineId, "DEMO-NOTEBOOK", 1, 15)
         );
         await using var read = DraftOrderComposition.CreateScope(provider);
-        var summary = await read
+        var page = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadSummaryAsync(Id, Token);
-        Assert.NotNull(summary);
+            .SearchAsync(new(), Token);
+        var summary = Assert.Single(page.Items);
         Assert.Equal("Current customer name", summary.CustomerName);
         Assert.Equal(45, summary.Total);
         Assert.Equal(2, summary.Version);
@@ -60,14 +60,15 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         await using var write = DraftOrderComposition.CreateScope(provider);
         var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var result = Assert.IsType<DraftOrderChangeResult.Changed>(await CreateAsync(write));
+        var result = Assert.IsType<DraftOrderChangeResult.Changed>(await CreateNewAsync(write));
+        Guid id = result.Proposed.Id;
         Assert.Equal(1, result.Proposed.Version);
         Assert.Equal(40, result.Proposed.Total);
         await using (var observer = DraftOrderComposition.CreateScope(provider))
             Assert.Null(
                 await observer
                     .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                    .ReadAsync(Id, Token)
+                    .ReadAsync(id, Token)
             );
 
         await database.SaveChangesAsync(Token);
@@ -75,11 +76,17 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             Assert.Null(
                 await observer
                     .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-                    .ReadAsync(Id, Token)
+                    .ReadAsync(id, Token)
             );
 
         await transaction.CommitAsync(Token);
-        await AssertOriginalAsync(provider);
+        await using var committed = DraftOrderComposition.CreateScope(provider);
+        Assert.Equivalent(
+            result.Proposed,
+            await committed
+                .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
+                .ReadAsync(id, Token)
+        );
     }
 
     [Theory]
@@ -149,17 +156,17 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         await using var scope = DraftOrderComposition.CreateScope(provider);
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        var request = Request() with
+        var request = NewRequest() with
         {
             CustomerId =
                 missing == "customer"
                     ? SalesDemoSeed.BetaCustomerId
                     : SalesDemoSeed.AlphaCustomerId,
-            Lines = missing == "sku" ? [new(First, "UNKNOWN", 1, 10)] : Request().Lines,
+            Lines = missing == "sku" ? [new(First, "UNKNOWN", 1, 10)] : NewRequest().Lines,
         };
         var result = await scope
             .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
-            .CreateAsync(request, Token);
+            .CreateNewAsync(request, Token);
         if (missing == "customer")
             Assert.IsType<DraftOrderChangeResult.CustomerNotFound>(result);
         else
@@ -207,7 +214,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         {
             var database = create.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<DraftOrderChangeResult.Changed>(await CreateAsync(create, other));
+            create.ServiceProvider.StageDraft(Request(other));
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }
@@ -266,7 +273,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
                 .Initialize(new(Gloaming.ActorIdentity.Actor.System(new("system"))));
         }
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateAsync(scope));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateNewAsync(scope));
         Assert.Empty(
             scope.ServiceProvider.GetRequiredService<SalesDbContext>().ChangeTracker.Entries()
         );
@@ -282,13 +289,13 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
             [new(First, "DEMO-NOTEBOOK", 2, 10), new(Second, "DEMO-NOTEBOOK", 1, 20)]
         );
 
-    private static Task<DraftOrderChangeResult> CreateAsync(
-        AsyncServiceScope scope,
-        Guid? id = null
-    ) =>
+    private static CreateNewDraftOrder NewRequest() =>
+        new(Guid.NewGuid(), SalesDemoSeed.AlphaCustomerId, "EUR", 100, Request().Lines);
+
+    private static Task<DraftOrderChangeResult> CreateNewAsync(AsyncServiceScope scope) =>
         scope
             .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
-            .CreateAsync(Request(id), Token);
+            .CreateNewAsync(NewRequest(), Token);
 
     private static Task<DraftOrderChangeResult> ChangeAsync(
         AsyncServiceScope scope,
@@ -318,7 +325,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
         await using var scope = DraftOrderComposition.CreateScope(provider);
         var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(await CreateAsync(scope));
+        scope.ServiceProvider.StageDraft(Request());
         await database.SaveChangesAsync(Token);
         await transaction.CommitAsync(Token);
         return connection;

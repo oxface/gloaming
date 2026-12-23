@@ -27,9 +27,8 @@ Access, EF or each other.
   already admitted operation keeps its immutable context, and an admission concurrent with
   revocation may see the earlier state. Admission does not keep authorization current through
   a later business transaction.
-- At most one current Active or Suspended membership exists per user and Organization; removed
-  memberships may remain beside it. Statuses are stored as 1, 2 and 3, and undefined values are
-  rejected.
+- At most one membership exists per user and Organization. Its status, Active or Suspended, is
+  stored as 1 or 2, and undefined values are rejected.
 - The public catalog is an explicit endpoint exception, available to anonymous callers and to
   authenticated non-members. Native `AllowAnonymous` only selects the authentication policy.
   An unknown and an inaccessible Organization get the same response, and an unmapped
@@ -87,7 +86,6 @@ are kept during suspension.
 | AlreadyInRequestedState | The revision matches and the status already matches. Nothing is written. |
 | Conflict | The expected revision is stale, or a concurrent write won. Read again in a fresh scope. |
 | NotFound | The target is missing or in another Organization, or the caller lacks authority. These cases are not distinguished. |
-| InvalidTransition | The membership is Removed. |
 | SelfSuspensionNotAllowed / LastAdministrator | A safeguard refused the change. LastAdministrator is checked first. |
 
 Each change runs in its own ReadCommitted transaction, which the command begins, saves and

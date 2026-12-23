@@ -1,5 +1,6 @@
 using Gloaming.EventReactions;
 using Gloaming.EventReactions.EntityFrameworkCore;
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -243,17 +244,12 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         var database = Db(scope);
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         if (openAllowance)
-            await scope
-                .ServiceProvider.GetRequiredService<ICustomerOrderAllowances>()
-                .OpenAsync(SalesDemoSeed.AlphaCustomerId, "EUR", ceiling, Token);
+            scope.ServiceProvider.StageAllowance(SalesDemoSeed.AlphaCustomerId, ceiling);
 
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await Commands(scope).CreateAsync(DomainEventJourney.Request(First, firstAmount), Token)
-        );
+        scope.ServiceProvider.StageDraft(DomainEventJourney.Request(First, firstAmount));
         if (secondAmount is not null)
-            Assert.IsType<DraftOrderChangeResult.Changed>(
-                await Commands(scope)
-                    .CreateAsync(DomainEventJourney.Request(Second, secondAmount.Value), Token)
+            scope.ServiceProvider.StageDraft(
+                DomainEventJourney.Request(Second, secondAmount.Value)
             );
 
         await database.SaveChangesAsync(Token);
@@ -290,9 +286,9 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         Assert.Equal(submitted, order.IsSubmitted);
         Assert.Equal(orderVersion ?? (submitted ? 2 : 1), order.Version);
         var allowance = await read
-            .ServiceProvider.GetRequiredService<ICustomerOrderAllowances>()
-            .ReadAsync(SalesDemoSeed.AlphaCustomerId, "EUR", Token);
-        Assert.NotNull(allowance);
+            .ServiceProvider.GetRequiredService<SalesDbContext>()
+            .OrderAllowances.AsNoTracking()
+            .SingleAsync(Token);
         Assert.Equal(reserved, allowance.Reserved);
         Assert.Equal(version, allowance.Version);
     }

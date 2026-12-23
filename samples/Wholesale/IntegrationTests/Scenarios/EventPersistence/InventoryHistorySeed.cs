@@ -1,13 +1,14 @@
 using Gloaming.Events.Serialization;
+using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
-namespace Gloaming.Samples.Wholesale.Inventory;
+namespace Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 
 // Finite demonstration setup only. The caller establishes tenancy and saves/commits.
 // This is not an expected-version append implementation.
-public static class InventoryHistorySeed
+internal static class InventoryHistorySeed
 {
-    public static void Add(
+    internal static void Add(
         InventoryDbContext database,
         Guid id,
         IReadOnlyList<(SerializedEvent Event, DateTimeOffset RecordedAt)> history

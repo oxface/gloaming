@@ -2,7 +2,7 @@ using Gloaming.Tenancy.AspNetCore;
 
 namespace Gloaming.Samples.Wholesale.Api.HttpIntegration;
 
-// Host-owned selection presets explicitly bind the Organization admission resolver.
+// The host-owned selection preset explicitly binds the Organization admission resolver.
 public static class OrganizationTenancyExtensions
 {
     public static IServiceCollection AddOrganizationTenancyFromRoute(
@@ -11,13 +11,5 @@ public static class OrganizationTenancyExtensions
     )
     {
         return services.AddRouteTenancy<OrganizationTenantResolver>(routeValueName);
-    }
-
-    public static IServiceCollection AddOrganizationTenancyFromSubdomain(
-        this IServiceCollection services,
-        string baseDomain
-    )
-    {
-        return services.AddSubdomainTenancy<OrganizationTenantResolver>(baseDomain);
     }
 }

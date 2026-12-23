@@ -28,7 +28,6 @@ public static class WorkflowComposition
         services.AddStockReservationOrders();
         services.AddStockPositionCommands();
         services.AddStockPositionQueries();
-        services.AddStockPositionHistory();
         services.AddStockReservationInbox();
         return services;
     }

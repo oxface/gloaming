@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Inventory;
@@ -159,18 +160,12 @@ public sealed partial class ReactionTests
             InventoryDemoSeed.Stage(inventory, 42);
             await inventory.SaveChangesAsync(Token);
             await using var transaction = await Db(beta).Database.BeginTransactionAsync(Token);
-            await beta
-                .ServiceProvider.GetRequiredService<ICustomerOrderAllowances>()
-                .OpenAsync(SalesDemoSeed.BetaCustomerId, "EUR", 100, Token);
-            Assert.IsType<DraftOrderChangeResult.Changed>(
-                await Commands(beta)
-                    .CreateAsync(
-                        DomainEventJourney.Request(First, 30) with
-                        {
-                            CustomerId = SalesDemoSeed.BetaCustomerId,
-                        },
-                        Token
-                    )
+            beta.ServiceProvider.StageAllowance(SalesDemoSeed.BetaCustomerId, 100);
+            beta.ServiceProvider.StageDraft(
+                DomainEventJourney.Request(First, 30) with
+                {
+                    CustomerId = SalesDemoSeed.BetaCustomerId,
+                }
             );
             await Db(beta).SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);

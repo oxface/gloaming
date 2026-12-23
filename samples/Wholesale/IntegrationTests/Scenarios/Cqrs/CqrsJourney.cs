@@ -1,3 +1,4 @@
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
@@ -24,10 +25,10 @@ public static class CqrsJourney
         await CqrsComposition.SetupAsync(provider, cancellationToken);
         await using (var read = CqrsComposition.CreateScope(provider))
         {
-            var available = await read
+            var position = await read
                 .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                .ReadAvailableAsync(3, cancellationToken);
-            if (available is not [{ Available: 3 }])
+                .ReadCurrentAsync(CqrsDemoData.PositionId, cancellationToken);
+            if (position is not { Available: 3 })
                 throw new InvalidOperationException("Expected on-hand 10 minus reserved 7.");
         }
 
@@ -45,12 +46,7 @@ public static class CqrsJourney
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            var result = await write
-                .ServiceProvider.GetRequiredService<IDraftOrderCommands>()
-                .CreateAsync(request, cancellationToken);
-            if (result is not DraftOrderChangeResult.Changed)
-                throw new InvalidOperationException("Expected an accepted draft proposal.");
-
+            write.ServiceProvider.StageDraft(request);
             await database.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

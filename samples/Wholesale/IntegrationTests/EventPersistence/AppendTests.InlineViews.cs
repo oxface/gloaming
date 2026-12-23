@@ -1,6 +1,7 @@
 using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,7 +40,7 @@ public sealed partial class AppendTests
             var failure = await Assert.ThrowsAsync<PostgresException>(async () =>
             {
                 await read
-                    .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                     .ReadCurrentAsync(Id, Token);
             });
             Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);

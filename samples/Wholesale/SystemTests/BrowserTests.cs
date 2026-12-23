@@ -42,7 +42,7 @@ public sealed partial class BrowserTests : PageTest
         Context.SetDefaultTimeout(15_000);
         var page = Page;
         Uri endpoint = app.GetEndpoint("api", "https");
-        await page.GotoAsync(new Uri(endpoint, "/public-identity").ToString()).WaitAsync(Token);
+        await page.GotoAsync(new Uri(endpoint, "/health").ToString()).WaitAsync(Token);
         Assert.Equal(
             42,
             (await GetAsync<CatalogResponse>(page, "/organizations/north-supply/catalog"))
@@ -139,14 +139,7 @@ public sealed partial class BrowserTests : PageTest
         Context.SetDefaultTimeout(15_000);
         var page = Page;
         await LoginAsync(page, app.GetEndpoint("api", "https"), "unmapped");
-        foreach (
-            string path in new[]
-            {
-                "/identity",
-                "/public-identity",
-                "/organizations/north-supply/catalog",
-            }
-        )
+        foreach (string path in new[] { "/identity", "/organizations/north-supply/catalog" })
             Assert.Equal(403, (await FetchAsync(page, path)).Status);
         await using var connection = new NpgsqlConnection(
             await app.GetConnectionStringAsync("wholesale", Token)

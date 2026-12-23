@@ -321,12 +321,6 @@ public sealed partial class WorkflowBroker : IAsyncDisposable
 
     private string Queue(string route) => prefix + "." + route;
 
-    public async Task DeleteQueuesAsync(CancellationToken token)
-    {
-        foreach (string route in Routes)
-            await intake[route].QueueDeleteAsync(Queue(route), cancellationToken: token);
-    }
-
     public ValueTask DisposeAsync() => session.DisposeAsync();
 }
 

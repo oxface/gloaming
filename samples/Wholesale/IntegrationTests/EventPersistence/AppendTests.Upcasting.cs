@@ -3,6 +3,7 @@ using Gloaming.Events.Serialization;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,7 +46,7 @@ public sealed partial class AppendTests
         await AssertReadAsync(provider, (4, 15m));
         await using (var read = Scope(provider, Alpha))
         {
-            var history = read.ServiceProvider.GetRequiredService<IStockPositionHistory>();
+            var history = read.ServiceProvider.GetRequiredService<StockPositionHistoryReader>();
             Assert.Equal(10.125m, (await history.ReadAtVersionAsync(Id, 2, Token))!.OnHand);
             Assert.Equal(
                 "DELIVERY-2",
@@ -146,7 +147,7 @@ public sealed partial class AppendTests
         await using (var read = Scope(provider, Alpha))
             await Assert.ThrowsAsync<EventDecodingException>(() =>
                 read
-                    .ServiceProvider.GetRequiredService<IStockPositionHistory>()
+                    .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
                     .ReadCurrentAsync(Id, Token)
             );
         await ReplaceOldPayloadAsync(connection, """{"quantity":10.125}""");

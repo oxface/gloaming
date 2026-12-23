@@ -1,8 +1,6 @@
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
-using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
@@ -81,11 +79,7 @@ public sealed partial class ReactionTests
         Assert.IsType<DraftOrderChangeResult.NotFound>(
             await Commands(scope).SubmitAsync(new(First, 1), Token)
         );
-        Assert.Null(
-            await scope
-                .ServiceProvider.GetRequiredService<ICustomerOrderAllowances>()
-                .ReadAsync(SalesDemoSeed.AlphaCustomerId, "EUR", Token)
-        );
+        Assert.False(await database.OrderAllowances.AnyAsync(Token));
         Assert.Equal(0, await database.SaveChangesAsync(Token));
         await transaction.CommitAsync(Token);
         await AssertStateAsync(provider, First, false, 0, 1);

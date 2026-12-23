@@ -43,22 +43,16 @@ public sealed partial class CompositionTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task AuthenticatedNonMemberCanReadPublicCatalogButCannotEnterProtectedOrganization(
-        bool subdomain
-    )
+    [Fact]
+    public async Task AuthenticatedNonMemberCanReadPublicCatalogButCannotEnterProtectedOrganization()
     {
-        await using var app = await StartAsync(subdomain: subdomain);
+        await using var app = await StartAsync();
         using var client = app.GetTestClient();
         using var publicRequest = Request(
             app,
-            subdomain ? "/catalog" : "/organizations/north-supply/catalog",
+            "/organizations/north-supply/catalog",
             "https://other-identity.test"
         );
-        if (subdomain)
-            publicRequest.Headers.Host = "NORTH-SUPPLY.wholesale.example.test";
         using var response = await client.SendAsync(publicRequest, Token);
         response.EnsureSuccessStatusCode();
         Assert.Equal(
@@ -71,20 +65,16 @@ public sealed partial class CompositionTests
 
         using var denied = Request(
             app,
-            subdomain ? "/tenant-identity" : "/organizations/north-supply/identity",
+            "/organizations/north-supply/identity",
             "https://other-identity.test"
         );
-        if (subdomain)
-            denied.Headers.Host = "north-supply.wholesale.example.test";
         using var denial = await client.SendAsync(denied, Token);
         Assert.Equal(HttpStatusCode.NotFound, denial.StatusCode);
         using var allowed = Request(
             app,
-            subdomain ? "/tenant-identity" : "/organizations/south-supply/identity",
+            "/organizations/south-supply/identity",
             "https://other-identity.test"
         );
-        if (subdomain)
-            allowed.Headers.Host = "SOUTH-SUPPLY.wholesale.example.test.";
         using var admission = await client.SendAsync(allowed, Token);
         admission.EnsureSuccessStatusCode();
         Assert.Equal(
@@ -96,7 +86,6 @@ public sealed partial class CompositionTests
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    [InlineData(3)]
     public async Task MissingSuspendedAndRemovedMembershipDenyWithoutPublishingTenant(int status)
     {
         bool published = true;
@@ -133,7 +122,6 @@ public sealed partial class CompositionTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(3)]
     public async Task RevocationBlocksNextAdmissionWithSameCookieButKeepsGlobalIdentity(int status)
     {
         await using var app = await StartAsync();
@@ -169,7 +157,6 @@ public sealed partial class CompositionTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(3)]
     public async Task AlreadyAdmittedOperationRetainsContextWhenMembershipIsSuspendedOrRemoved(
         int status
     )

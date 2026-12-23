@@ -125,10 +125,10 @@ public sealed partial class QueryTests
         }
 
         await using var read = CqrsComposition.CreateScope(provider);
-        var row = await read
+        var page = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadSummaryAsync(Id(20), Token);
-        Assert.NotNull(row);
+            .SearchAsync(new(), Token);
+        var row = Assert.Single(page.Items, item => item.Id == Id(20));
         Assert.Equal(1, row.Version);
         Assert.Equal(40, row.Total);
         Assert.Equal(2, row.LineCount);

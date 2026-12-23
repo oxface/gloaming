@@ -1,7 +1,5 @@
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
@@ -35,37 +33,5 @@ public sealed partial class AppendTests
 
         await AssertReadAsync(provider, (3, 5m));
         Assert.Equal(3, await EventCountAsync(connection));
-    }
-
-    [Fact]
-    public async Task AvailabilityFiltersInlineStateInPostgreSqlWithoutReadingEvents()
-    {
-        string connection = await SeedAsync();
-        var observation = new QueryObservation("inventory");
-        await using var provider = Provider(connection, observation);
-        await using (var read = Scope(provider, Alpha))
-        {
-            var queries = read.ServiceProvider.GetRequiredService<IStockPositionQueries>();
-            var available = Assert.Single(await queries.ReadAvailableAsync(5, Token));
-            Assert.Equal((Id, 3L, 5m), (available.Id, available.Version, available.OnHand));
-            Assert.Empty(await queries.ReadAvailableAsync(6, Token));
-            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-                queries.ReadAvailableAsync(0, Token)
-            );
-        }
-
-        await using (var read = Scope(provider, Beta))
-            Assert.Empty(
-                await read
-                    .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                    .ReadAvailableAsync(1, Token)
-            );
-        Assert.DoesNotContain(observation.Commands, command =>
-            command.Sql.Contains("FROM inventory.events", StringComparison.Ordinal)
-        );
-        Assert.Contains(observation.Commands, command =>
-            command.Sql.Contains("onHand", StringComparison.Ordinal)
-            && command.Sql.Contains(">=", StringComparison.Ordinal)
-        );
     }
 }

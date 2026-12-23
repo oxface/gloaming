@@ -23,7 +23,7 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
             modelBuilder
                 .HasDefaultSchema("access")
                 .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
-                .HasAnnotation("ProductVersion", "10.0.16")
+                .HasAnnotation("ProductVersion", "11.0.1")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -154,13 +154,13 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 
                 b.HasIndex("UserId");
 
-                b.HasIndex("OrganizationId", "UserId").IsUnique().HasFilter("status IN (1, 2)");
+                b.HasIndex("OrganizationId", "UserId").IsUnique();
 
                 b.ToTable("memberships", "access", t =>
                 {
                     t.HasCheckConstraint("ck_memberships_revision", "revision >= 1");
 
-                    t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+                    t.HasCheckConstraint("ck_memberships_status", "status IN (1, 2)");
                 });
             });
 

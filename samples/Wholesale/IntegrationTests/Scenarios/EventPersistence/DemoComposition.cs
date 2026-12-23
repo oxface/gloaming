@@ -1,5 +1,6 @@
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Inventory;
+using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -16,7 +17,7 @@ public static class DemoComposition
         services.AddTenantContext();
         services.AddActorContext();
         services.AddInventoryDatabase(connectionString);
-        services.AddStockPositionHistory();
+        services.AddScoped<StockPositionHistoryReader>();
         services.AddStockPositionCommands();
         services.AddStockPositionQueries();
         return services;

@@ -150,7 +150,7 @@ public partial class InitialAccess : Migration
             {
                 table.PrimaryKey("PK_memberships", x => x.id);
                 table.CheckConstraint("ck_memberships_revision", "revision >= 1");
-                table.CheckConstraint("ck_memberships_status", "status IN (1, 2, 3)");
+                table.CheckConstraint("ck_memberships_status", "status IN (1, 2)");
                 table.ForeignKey(
                     name: "FK_memberships_organizations_organization_id",
                     column: x => x.organization_id,
@@ -189,8 +189,7 @@ public partial class InitialAccess : Migration
             schema: "access",
             table: "memberships",
             columns: ["organization_id", "user_id"],
-            unique: true,
-            filter: "status IN (1, 2)"
+            unique: true
         );
 
         migrationBuilder.CreateIndex(

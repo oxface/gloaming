@@ -22,15 +22,6 @@ internal sealed class DraftOrderQueries(
         return row?.ToAggregate().ToView();
     }
 
-    public Task<DraftOrderSummary?> ReadSummaryAsync(Guid id, CancellationToken cancellationToken)
-    {
-        ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
-
-        database.RequireOrganization();
-        return Summaries(ReadView().Where(row => row.Id == id))
-            .SingleOrDefaultAsync(cancellationToken);
-    }
-
     public async Task<DraftOrderPage> SearchAsync(
         SearchDraftOrders request,
         CancellationToken cancellationToken

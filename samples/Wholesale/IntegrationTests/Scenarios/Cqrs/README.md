@@ -21,8 +21,8 @@ builds a draft for the Alpha customer with a limit of 100 and one `DEMO-NOTEBOOK
 
 [`CqrsJourney`](CqrsJourney.cs) runs each step in its own scope:
 
-1. It reads stock with at least 3 available and expects one position with 3 available.
-2. It creates drafts with totals 40, 5 and 60, each in its own transaction.
+1. It reads the stock position and expects 3 available.
+2. It stages and commits drafts with totals 40, 5 and 60, each in its own transaction.
 3. It changes the first draft's line to 3 at 15, for a total of 45.
 4. It changes that line to 7 at 15. Sales returns `LimitExceeded` for 105, and the context
    tracks no changes.

@@ -4,13 +4,6 @@ namespace Gloaming.Samples.Wholesale.Sales.Contracts;
 // The caller owns the native Sales transaction, save and commit.
 public interface IDraftOrderCommands
 {
-    // Trusted native callers only: the caller selects the resource ID and code.
-    // Do not expose this method through an endpoint that accepts untrusted input.
-    Task<DraftOrderChangeResult> CreateAsync(
-        CreateDraftOrder request,
-        CancellationToken cancellationToken
-    );
-
     // Sales assigns the resource ID and code. OperationId is scoped to the admitted creator
     // and Organization; returning the original result requires a current Edit grant.
     Task<DraftOrderChangeResult> CreateNewAsync(
@@ -32,15 +25,6 @@ public interface IDraftOrderCommands
 
 // Reuse OperationId only for equal retries. Omission selects the original unreceipted command.
 public sealed record SubmitDraftOrder(Guid Id, long ExpectedVersion, Guid? OperationId = null);
-
-public sealed record CreateDraftOrder(
-    Guid Id,
-    Guid CustomerId,
-    string Code,
-    string Currency,
-    decimal TotalLimit,
-    IReadOnlyList<DraftOrderLine> Lines
-);
 
 public sealed record CreateNewDraftOrder(
     Guid OperationId,

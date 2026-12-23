@@ -1,5 +1,7 @@
+using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -27,28 +29,12 @@ public static class DomainEventJourney
         await DomainEventComposition.SetupAsync(provider, cancellationToken);
         await InTransactionAsync(
             provider,
-            async scope =>
+            scope =>
             {
-                await scope
-                    .GetRequiredService<ICustomerOrderAllowances>()
-                    .OpenAsync(SalesDemoSeed.AlphaCustomerId, "EUR", 100, cancellationToken);
-            },
-            cancellationToken
-        );
-        await InTransactionAsync(
-            provider,
-            async scope =>
-            {
-                await RequireChangedAsync(
-                    scope
-                        .GetRequiredService<IDraftOrderCommands>()
-                        .CreateAsync(Request(FirstOrderId, 40), cancellationToken)
-                );
-                await RequireChangedAsync(
-                    scope
-                        .GetRequiredService<IDraftOrderCommands>()
-                        .CreateAsync(Request(SecondOrderId, 70), cancellationToken)
-                );
+                scope.StageAllowance(SalesDemoSeed.AlphaCustomerId, 100);
+                scope.StageDraft(Request(FirstOrderId, 40));
+                scope.StageDraft(Request(SecondOrderId, 70));
+                return Task.CompletedTask;
             },
             cancellationToken
         );
@@ -112,8 +98,9 @@ public static class DomainEventJourney
 
         await using var read = DomainEventComposition.CreateScope(provider);
         var allowance = await read
-            .ServiceProvider.GetRequiredService<ICustomerOrderAllowances>()
-            .ReadAsync(SalesDemoSeed.AlphaCustomerId, "EUR", cancellationToken);
+            .ServiceProvider.GetRequiredService<SalesDbContext>()
+            .OrderAllowances.AsNoTracking()
+            .SingleAsync(cancellationToken);
         var second = await read
             .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
             .ReadAsync(SecondOrderId, cancellationToken);
@@ -137,7 +124,7 @@ public static class DomainEventJourney
         );
     }
 
-    public static CreateDraftOrder Request(Guid id, decimal amount) =>
+    internal static CreateDraftOrder Request(Guid id, decimal amount) =>
         new(
             id,
             SalesDemoSeed.AlphaCustomerId,
