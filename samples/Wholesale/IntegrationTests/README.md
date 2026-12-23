@@ -16,8 +16,9 @@ reservation rules. A `// Composes:` comment, a `// Protects:` comment, or both, 
 test class:
 
 ```csharp
-// Composes: the Messaging outbox and RabbitMQ transport, EventSourcing and Tenancy.
-public sealed class OutboxDispatchTests(...)
+// Composes: ActorIdentity and Tenancy.
+// Protects: draft-order queries.
+public sealed partial class QueryTests(...)
 ```
 
 A test that composes nothing and protects no sample policy restates a single family's
@@ -29,14 +30,14 @@ them.
 | `Api` | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
 | `Domain`, `DraftOrders`, `Queries` | ActorIdentity, Tenancy and the EntityFrameworkCore save coordinator around Sales profile and draft-order policy. |
 | `Reactions` | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts and Tenancy ownership validation. |
-| `EventPersistence` | EventSourcing with Events serialization, Tenancy, the Messaging outbox and RabbitMQ. |
+| `EventPersistence` | EventSourcing with Events serialization, Tenancy and the Messaging outbox. |
 | `Reservations/Broker` | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, and the Sales tables under Persistence RLS with restricted logins. |
 | `Reservations/Local` | The same reservation flow without a broker, with CommandReceipts for operator signals. |
 | Root | Tenancy and Messaging workflow admission for the configured Organizations; EventSourcing and Messaging in the product setup and Worker commands. |
 
 Classes that inspect process-wide telemetry join the `Native telemetry` collection, which runs
-alone. `Scenarios` holds test-owned journeys that call the module Contracts. `TestEntryPoint`
-runs the command-receipt crash cuts as child processes through `--scenario`:
+alone. `Scenarios` holds the module compositions and fixture data that the tests share.
+`TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They use the database in
 `WHOLESALE_SCENARIO_CONNECTION` and have a 60-second deadline. Other process tests launch the
 real Api and Worker. Startup refusal tests that must show no connection was attempted point the

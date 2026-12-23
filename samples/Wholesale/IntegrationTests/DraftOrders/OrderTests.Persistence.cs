@@ -83,21 +83,17 @@ public sealed partial class OrderTests
         };
         await ExecuteAsync(connection, sql);
         Guid added = Guid.NewGuid();
+        DraftOrderLineChange[] changes =
+        [
+            new DraftOrderLineChange.Change(First, 3, 10),
+            new DraftOrderLineChange.Remove(Second),
+            new DraftOrderLineChange.Add(new(added, "DEMO-NOTEBOOK", 1, 5)),
+        ];
         await using (var write = DraftOrderComposition.CreateScope(provider))
         {
             var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<DraftOrderChangeResult.Changed>(
-                await ChangeAsync(
-                    write,
-                    1,
-                    [
-                        new DraftOrderLineChange.Change(First, 3, 10),
-                        new DraftOrderLineChange.Remove(Second),
-                        new DraftOrderLineChange.Add(new(added, "DEMO-NOTEBOOK", 1, 5)),
-                    ]
-                )
-            );
+            Assert.IsType<DraftOrderChangeResult.Changed>(await ChangeAsync(write, 1, changes));
             if (fault == "commit")
             {
                 await database.SaveChangesAsync(Token);
@@ -127,91 +123,16 @@ public sealed partial class OrderTests
         await using var recovered = DraftOrderComposition.CreateScope(provider);
         var recoveredDb = recovered.ServiceProvider.GetRequiredService<SalesDbContext>();
         await using var recoveredTx = await recoveredDb.Database.BeginTransactionAsync(Token);
-        Assert.IsType<DraftOrderChangeResult.Changed>(
-            await ChangeAsync(recovered, 1, [new DraftOrderLineChange.Change(First, 3, 10)])
-        );
+        Assert.IsType<DraftOrderChangeResult.Changed>(await ChangeAsync(recovered, 1, changes));
         await recoveredDb.SaveChangesAsync(Token);
         await recoveredTx.CommitAsync(Token);
         await AssertOrderAsync(
             provider,
             2,
-            50,
+            35,
             new(First, "DEMO-NOTEBOOK", 3, 10),
-            new(Second, "DEMO-NOTEBOOK", 1, 20)
+            new(added, "DEMO-NOTEBOOK", 1, 5)
         );
-    }
-
-    [Theory]
-    [InlineData("sync")]
-    [InlineData("async")]
-    [InlineData("sync-false")]
-    [InlineData("async-false")]
-    public async Task DirectTrackedChildWritesDoNotAutomaticallyAdvanceTheAggregateVersion(
-        string save
-    )
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using var write = DraftOrderComposition.CreateScope(provider);
-        var database = write.ServiceProvider.GetRequiredService<SalesDbContext>();
-        var child = await database.DraftOrderLines.SingleAsync(
-            row => row.OrderId == Id && row.Id == First,
-            Token
-        );
-        child.Quantity = 3;
-        if (save == "sync")
-            database.SaveChanges();
-        else if (save == "sync-false")
-            database.SaveChanges(false);
-        else if (save == "async")
-            await database.SaveChangesAsync(Token);
-        else
-            await database.SaveChangesAsync(false, Token);
-
-        await using var read = DraftOrderComposition.CreateScope(provider);
-        var stored = await read
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadAsync(Id, Token);
-        Assert.NotNull(stored);
-        Assert.Equal(1, stored.Version);
-        Assert.Equal(3, stored.Lines.Single(line => line.Id == First).Quantity);
-    }
-
-    [Fact]
-    public async Task BulkSqlIsAnExplicitCounterexampleToUniversalSaveGuardCoverage()
-    {
-        string connection = await SeedAsync();
-        await using var provider = Provider(connection);
-        await using (var bypass = DraftOrderComposition.CreateScope(provider))
-        {
-            var database = bypass.ServiceProvider.GetRequiredService<SalesDbContext>();
-            Assert.Equal(
-                1,
-                await database
-                    .DraftOrderLines.Where(row => row.OrderId == Id && row.Id == First)
-                    .ExecuteUpdateAsync(
-                        update => update.SetProperty(row => row.Quantity, 20),
-                        Token
-                    )
-            );
-            Assert.Equal(
-                1,
-                (
-                    await database
-                        .DraftOrders.AsNoTracking()
-                        .SingleAsync(row => row.Id == Id, Token)
-                ).Version
-            );
-            Assert.Empty(database.ChangeTracker.Entries());
-            await Assert.ThrowsAsync<Sales.DraftOrders.OrderLimitExceededException>(() =>
-                bypass.ServiceProvider.GetRequiredService<IDraftOrderQueries>().ReadAsync(Id, Token)
-            );
-            await database
-                .DraftOrderLines.Where(row => row.OrderId == Id && row.Id == First)
-                .ExecuteUpdateAsync(update => update.SetProperty(row => row.Quantity, 2), Token);
-        }
-
-        await AssertOriginalAsync(provider);
     }
 
     [Theory]

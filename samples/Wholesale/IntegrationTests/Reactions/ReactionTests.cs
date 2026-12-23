@@ -17,8 +17,8 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static Guid First => DomainEventJourney.FirstOrderId;
-    private static Guid Second => DomainEventJourney.SecondOrderId;
+    private static Guid First => DomainEventComposition.FirstOrderId;
+    private static Guid Second => DomainEventComposition.SecondOrderId;
 
     private static SalesDbContext Db(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<SalesDbContext>();
@@ -28,18 +28,6 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
 
     private static IDraftOrderCommands Commands(AsyncServiceScope scope) =>
         scope.ServiceProvider.GetRequiredService<IDraftOrderCommands>();
-
-    [Fact]
-    public async Task ExecutableDemonstratesRegisteredRequiredHandling()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        using var output = new StringWriter();
-        await DomainEventJourney.RunAsync(connection, output, Token);
-        Assert.Contains("reserved=90.00", output.ToString(), StringComparison.Ordinal);
-        await using var provider = Provider(connection);
-        await AssertStateAsync(provider, First, true, 90, 3);
-        await AssertStateAsync(provider, Second, true, 90, 3, orderVersion: 3);
-    }
 
     [Theory]
     [InlineData("sync")]
@@ -178,7 +166,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
                     new(
                         First,
                         2,
-                        [new DraftOrderLineChange.Change(DomainEventJourney.LineId, 1, 20)]
+                        [new DraftOrderLineChange.Change(DomainEventComposition.LineId, 1, 20)]
                     ),
                     Token
                 )
@@ -246,10 +234,10 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
         if (openAllowance)
             scope.ServiceProvider.StageAllowance(SalesDemoSeed.AlphaCustomerId, ceiling);
 
-        scope.ServiceProvider.StageDraft(DomainEventJourney.Request(First, firstAmount));
+        scope.ServiceProvider.StageDraft(DomainEventComposition.Request(First, firstAmount));
         if (secondAmount is not null)
             scope.ServiceProvider.StageDraft(
-                DomainEventJourney.Request(Second, secondAmount.Value)
+                DomainEventComposition.Request(Second, secondAmount.Value)
             );
 
         await database.SaveChangesAsync(Token);

@@ -4,7 +4,6 @@ using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.EventPersistence;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.EventPersistence;
 
@@ -42,15 +41,6 @@ public sealed partial class AppendTests
         Rebuilt(await RebuildAsync(fresh));
         await freshTransaction.CommitAsync(Token);
         Assert.Equal(3, await EventCountAsync(connection));
-    }
-
-    [Fact]
-    public async Task MaintenanceJourneyUsesInventoryContracts()
-    {
-        string connection = await DatabaseAsync();
-        using var output = new StringWriter();
-        await RebuildJourney.RunAsync(connection, output, Token);
-        Assert.Contains("inventory rebuilt", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -131,23 +121,4 @@ public sealed partial class AppendTests
         result is null
             ? throw new InvalidOperationException("Expected a saved rebuild.")
             : (result.Version, result.RecordedAt);
-
-    // Waits until some backend of this test's database waits on a row lock.
-    private static async Task LockWaitAsync(string connection)
-    {
-        await using var observer = new NpgsqlConnection(connection);
-        await observer.OpenAsync(Token);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        while (true)
-        {
-            await using var command = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')",
-                observer
-            );
-            if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
-                return;
-            await Task.Delay(20, timeout.Token);
-        }
-    }
 }

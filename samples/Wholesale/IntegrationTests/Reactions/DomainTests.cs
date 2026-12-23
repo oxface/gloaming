@@ -12,7 +12,7 @@ public sealed class DomainTests
     public void OnlyAcceptedSubmissionProducesThePrivateFactAndHydrationDoesNot()
     {
         var draft = DraftOrderAggregate.Create(
-            DomainEventJourney.Request(DomainEventJourney.FirstOrderId, 40)
+            DomainEventComposition.Request(DomainEventComposition.FirstOrderId, 40)
         );
         var (submitted, fact) = draft.Submit();
         Assert.Equal(
@@ -25,7 +25,11 @@ public sealed class DomainTests
         Assert.Throws<InvalidOperationException>(() => submitted.Submit());
         Assert.Throws<InvalidOperationException>(() =>
             submitted.ChangeLines([
-                new Sales.Contracts.DraftOrderLineChange.Change(DomainEventJourney.LineId, 1, 20),
+                new Sales.Contracts.DraftOrderLineChange.Change(
+                    DomainEventComposition.LineId,
+                    1,
+                    20
+                ),
             ])
         );
         var restored = DraftOrderAggregate.FromState(

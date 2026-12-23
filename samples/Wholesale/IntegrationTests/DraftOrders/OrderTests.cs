@@ -15,42 +15,9 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
-    private static Guid Id => DraftOrderJourney.OrderId;
-    private static Guid First => DraftOrderJourney.FirstLineId;
-    private static Guid Second => DraftOrderJourney.SecondLineId;
-
-    [Fact]
-    public async Task ExecutableCreatesEditsAndJoinsRelationalStateWithoutMutatingReferences()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        await DraftOrderJourney.RunAsync(connection, output, Token);
-        Assert.Contains("rejected total=105.00", output.ToString(), StringComparison.Ordinal);
-        await using var provider = Provider(connection);
-        await AssertOrderAsync(
-            provider,
-            2,
-            45,
-            new(First, "DEMO-NOTEBOOK", 3, 10),
-            new(DraftOrderJourney.NewLineId, "DEMO-NOTEBOOK", 1, 15)
-        );
-        await using var read = DraftOrderComposition.CreateScope(provider);
-        var page = await read
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .SearchAsync(new(), Token);
-        var summary = Assert.Single(page.Items);
-        Assert.Equal("Current customer name", summary.CustomerName);
-        Assert.Equal(45, summary.Total);
-        Assert.Equal(2, summary.Version);
-        Assert.Equal(
-            42,
-            (
-                await read
-                    .ServiceProvider.GetRequiredService<Inventory.Contracts.IStockCatalog>()
-                    .ReadAsync("DEMO-NOTEBOOK", Token)
-            )!.AvailableQuantity
-        );
-    }
+    private static Guid Id { get; } = Guid.Parse("d1100000-0000-0000-0000-000000000001");
+    private static Guid First { get; } = Guid.Parse("d1100000-0000-0000-0000-000000000011");
+    private static Guid Second { get; } = Guid.Parse("d1100000-0000-0000-0000-000000000012");
 
     [Fact]
     public async Task ProposedGraphRemainsInvisibleThroughSaveUntilTheCallerCommits()

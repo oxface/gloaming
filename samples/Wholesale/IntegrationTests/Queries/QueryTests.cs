@@ -1,7 +1,6 @@
 using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.Cqrs;
 using Gloaming.Samples.Wholesale.Inventory;
-using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
@@ -13,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Queries;
 
 // Composes: ActorIdentity and Tenancy.
-// Protects: draft-order and stock queries.
+// Protects: draft-order queries.
 public sealed partial class QueryTests(PostgreSqlFixture postgres)
     : IClassFixture<PostgreSqlFixture>
 {
@@ -24,36 +23,6 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
         Guid.Parse($"c1000000-0000-0000-0000-{suffix:000000000000}");
 
     private static SearchDraftOrders Filter => new("Alpha", "EUR", 30, Limit: 1);
-
-    [Fact]
-    public async Task ExecutableUsesTypedContractsAndQueriesCommittedState()
-    {
-        string connection = await postgres.CreateDatabaseAsync(Token);
-        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
-        await CqrsJourney.RunAsync(connection, output, Token);
-        Assert.Contains(
-            "count=2, page=1, first total=45",
-            output.ToString(),
-            StringComparison.Ordinal
-        );
-        await using var provider = Provider(connection);
-        await using var read = CqrsComposition.CreateScope(provider);
-        var order = await read
-            .ServiceProvider.GetRequiredService<IDraftOrderQueries>()
-            .ReadAsync(CqrsDemoData.OrderId, Token);
-        Assert.NotNull(order);
-        Assert.Equal(2, order.Version);
-        Assert.Equal(45, order.Total);
-        Assert.Equal(3, Assert.Single(order.Lines).Quantity);
-        Assert.Equal(
-            3,
-            (
-                await read
-                    .ServiceProvider.GetRequiredService<IStockPositionQueries>()
-                    .ReadCurrentAsync(CqrsDemoData.PositionId, Token)
-            )!.Available
-        );
-    }
 
     [Fact]
     public async Task JoinedFiltersPrecedeCountAndDeterministicPaginationWithoutTracking()

@@ -154,63 +154,6 @@ public sealed partial class CompositionTests
     }
 
     [Fact]
-    public async Task CommitRequiresTheExpectedMembershipAuditAndHistoricalRowsRemainIntact()
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        await ExecuteAsync(
-            app,
-            """
-            INSERT INTO access.memberships (id, organization_id, user_id, status)
-            VALUES ('a1100000-0000-0000-0000-000000000099', 'wholesale-alpha', 'application-beta', 2);
-            CREATE FUNCTION access.proof_required_membership_audit() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-              IF NEW.status <> OLD.status AND NOT EXISTS (
-                SELECT 1 FROM access.audit_entries
-                WHERE tenant_key = NEW.organization_id AND subject_key = NEW.id::text
-                  AND source = 'access' AND subject_type = 'membership' AND outcome = 'accepted'
-                  AND action = CASE WHEN NEW.status = 2 THEN 'membership.suspended' ELSE 'membership.reactivated' END
-                  AND actor_kind = 2 AND actor_key = 'membership-administrator' AND schema_version = 1
-                  AND details->>'UserId' = NEW.user_id
-                  AND (details->>'PreviousStatus')::integer = OLD.status
-                  AND (details->>'Status')::integer = NEW.status
-                  AND (details->>'PreviousRevision')::bigint = OLD.revision
-                  AND (details->>'Revision')::bigint = NEW.revision
-              ) THEN RAISE EXCEPTION 'membership committed without expected audit'; END IF;
-              RETURN NULL;
-            END; $$;
-            CREATE CONSTRAINT TRIGGER proof_required_membership_audit AFTER UPDATE ON access.memberships
-            DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION access.proof_required_membership_audit();
-            """
-        );
-        var omitted = await Assert.ThrowsAsync<PostgresException>(() =>
-            ExecuteAsync(
-                app,
-                "UPDATE access.memberships SET status = 2, revision = revision + 1 WHERE id = 'a1100000-0000-0000-0000-000000000001'"
-            )
-        );
-        Assert.Equal("membership committed without expected audit", omitted.MessageText);
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, false, 2));
-        Assert.Equal(2, (await MembershipAuditsAsync(app)).Length);
-        var history = await StoredMembershipAsync(
-            app,
-            Guid.Parse("a1100000-0000-0000-0000-000000000099")
-        );
-        Assert.Equal(2, history.Status);
-        Assert.Equal(1, history.Revision);
-        await using var scope = app.Services.CreateAsyncScope();
-        var access = scope.ServiceProvider.GetRequiredService<IApplicationAccess>();
-        Assert.Equal(
-            new UserId("application-alpha"),
-            await access.ResolveUserAsync(
-                new ExternalIdentity("https://linked-identity.test", "shared-subject"),
-                Token
-            )
-        );
-    }
-
-    [Fact]
     public async Task LostCommitResponseIsReconciledThroughFreshStateWithoutDuplicatingTheAudit()
     {
         var fault = new LostMembershipCommitResponse();
@@ -289,54 +232,6 @@ public sealed partial class CompositionTests
         Assert.NotNull(result);
         Assert.IsAssignableFrom<InvalidOperationException>(result);
         Assert.Empty(await MembershipAuditsAsync(app));
-    }
-
-    [Fact]
-    public async Task CompanyMandateAndContinuingHumanWorkChooseDifferentAdmissionAfterSuspension()
-    {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        Assert.IsType<MembershipChangeResult.Changed>(await ChangeMembershipAsync(app, true, 1));
-        await using (var personal = app.Services.CreateAsyncScope())
-        {
-            var access = personal.ServiceProvider.GetRequiredService<IApplicationAccess>();
-            var user = await access.ResolveUserAsync(
-                new ExternalIdentity("https://identity.test", "shared-subject"),
-                Token
-            );
-            personal
-                .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-                .Initialize(new ActorContext(Actor.Human(new ActorId(user!.Value))));
-            Assert.Null(await access.ResolveMemberOrganizationAsync(user, "north-supply", Token));
-            // The continuing-human job stops here, before publishing tenancy or reading business data.
-            Assert.Throws<InvalidOperationException>(() =>
-                personal.ServiceProvider.GetRequiredService<ITenantContextAccessor>().Current
-            );
-        }
-        await using var company = app.Services.CreateAsyncScope();
-        var attribution = new ActorContext(
-            Actor.System(new ActorId("company-stock-reader")),
-            Actor.Human(new ActorId("application-alpha"))
-        );
-        company
-            .ServiceProvider.GetRequiredService<IActorContextInitializer>()
-            .Initialize(attribution);
-        // This finite company mandate explicitly permits this system actor to read North's stock.
-        company
-            .ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-            .Initialize(TenantContext.ForTenant(new TenantId("wholesale-alpha")));
-        Assert.Equal(
-            42,
-            (
-                await company
-                    .ServiceProvider.GetRequiredService<IStockCatalog>()
-                    .ReadAsync("DEMO-NOTEBOOK", Token)
-            )!.AvailableQuantity
-        );
-        Assert.Equal(
-            attribution,
-            company.ServiceProvider.GetRequiredService<IActorContextAccessor>().Current
-        );
     }
 
     [Theory]

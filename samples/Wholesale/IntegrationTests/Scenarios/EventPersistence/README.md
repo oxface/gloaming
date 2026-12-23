@@ -18,19 +18,8 @@ the stock position history reader, `AddStockPositionCommands` and `AddStockPosit
 An optional multiplier scales the receipt quantities.
 [`InventoryHistorySeed`](InventoryHistorySeed.cs) stages such a history with its inline state.
 
-## Journeys
-
-- [`RebuildJourney`](RebuildJourney.cs) rebuilds one position's inline state in a caller
-  transaction, then receives 1 more.
-- [`OutboxJourney`](OutboxJourney.cs) handles an admitted reservation command and dispatches its
-  reply to RabbitMQ through [`InventoryRabbitMqPublisher`](InventoryRabbitMqPublisher.cs).
-
-Each journey runs in the test process.
-
 ## Tests that use these helpers
 
 - [`AppendTests`](../../EventPersistence/AppendTests.cs) and its partial classes use
-  `DemoComposition` and the fixture timestamps. `AppendTests.Rebuilding` runs `RebuildJourney`.
+  `DemoComposition` and the fixture timestamps.
 - [`HistoryReadTests`](../../EventPersistence/HistoryReadTests.cs) uses `FixtureHistories`.
-- [`OutboxDispatchTests`](../../EventPersistence/OutboxDispatchTests.cs) runs `OutboxJourney`
-  and uses the RabbitMQ publisher.

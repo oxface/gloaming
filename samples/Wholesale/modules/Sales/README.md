@@ -74,7 +74,7 @@ restrictive policy. Because the assembly has two migration contexts, pass
 
 - [HTTP draft permissions](../../Api/README.md#private-draft-permissions) composes admission,
   late resource checks, queries and antiforgery-protected versioned edits.
-- The [CQRS scenario](../../IntegrationTests/Scenarios/Cqrs/README.md) exercises permitted
-  selection and snapshot timing.
+- The [query tests](../../IntegrationTests/Queries/QueryTests.cs) exercise permitted selection and
+  snapshot timing.
 - [HTTP RLS proofs](../../IntegrationTests/Api/RowSecurityTests.cs) exercise the restricted role
   through `UseRls`, including receipt replay.

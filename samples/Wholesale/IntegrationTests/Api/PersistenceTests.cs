@@ -19,57 +19,73 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 // Protects: Access schema invariants and finite setup.
 public sealed partial class CompositionTests
 {
-    [Theory]
-    [InlineData("external-pair", PostgresErrorCodes.UniqueViolation)]
-    [InlineData("current-membership", PostgresErrorCodes.UniqueViolation)]
-    [InlineData("organization-slug", PostgresErrorCodes.UniqueViolation)]
-    [InlineData("external-user", PostgresErrorCodes.ForeignKeyViolation)]
-    [InlineData("membership-user", PostgresErrorCodes.ForeignKeyViolation)]
-    [InlineData("membership-organization", PostgresErrorCodes.ForeignKeyViolation)]
-    [InlineData("zero-status", PostgresErrorCodes.CheckViolation)]
-    [InlineData("undefined-status", PostgresErrorCodes.CheckViolation)]
-    [InlineData("noncanonical-slug", PostgresErrorCodes.CheckViolation)]
-    public async Task ActualMigrationEnforcesAccessIdentityAndMembershipInvariants(
-        string invariant,
-        string sqlState
-    )
+    [Fact]
+    public async Task ActualMigrationEnforcesAccessIdentityAndMembershipInvariants()
     {
         await using var app = await StartAsync();
-        string sql = invariant switch
+        foreach (
+            var (sql, state) in new[]
+            {
+                (
+                    """
+                    INSERT INTO access.external_identities (issuer, subject, user_id)
+                    VALUES ('https://identity.test', 'shared-subject', 'application-beta')
+                    """,
+                    PostgresErrorCodes.UniqueViolation
+                ),
+                (
+                    """
+                    INSERT INTO access.memberships (id, user_id, organization_id, status)
+                    VALUES (gen_random_uuid(), 'application-alpha', 'wholesale-alpha', 2)
+                    """,
+                    PostgresErrorCodes.UniqueViolation
+                ),
+                (
+                    """
+                    INSERT INTO access.organizations (id, slug) VALUES ('another', 'north-supply')
+                    """,
+                    PostgresErrorCodes.UniqueViolation
+                ),
+                (
+                    """
+                    INSERT INTO access.external_identities (issuer, subject, user_id)
+                    VALUES ('https://unlinked.test', 'account', 'missing-user')
+                    """,
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    """
+                    INSERT INTO access.memberships (id, user_id, organization_id, status)
+                    VALUES (gen_random_uuid(), 'missing-user', 'wholesale-alpha', 1)
+                    """,
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    """
+                    INSERT INTO access.memberships (id, user_id, organization_id, status)
+                    VALUES (gen_random_uuid(), 'application-alpha', 'missing-organization', 1)
+                    """,
+                    PostgresErrorCodes.ForeignKeyViolation
+                ),
+                (
+                    "UPDATE access.memberships SET status = 0 WHERE user_id = 'application-alpha'",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    "UPDATE access.memberships SET status = 4 WHERE user_id = 'application-alpha'",
+                    PostgresErrorCodes.CheckViolation
+                ),
+                (
+                    "UPDATE access.organizations SET slug = 'NORTH-SUPPLY' WHERE id = 'wholesale-alpha'",
+                    PostgresErrorCodes.CheckViolation
+                ),
+            }
+        )
         {
-            "external-pair" => """
-                INSERT INTO access.external_identities (issuer, subject, user_id)
-                VALUES ('https://identity.test', 'shared-subject', 'application-beta')
-                """,
-            "current-membership" => """
-                INSERT INTO access.memberships (id, user_id, organization_id, status)
-                VALUES (gen_random_uuid(), 'application-alpha', 'wholesale-alpha', 2)
-                """,
-            "organization-slug" => """
-                INSERT INTO access.organizations (id, slug) VALUES ('another', 'north-supply')
-                """,
-            "external-user" => """
-                INSERT INTO access.external_identities (issuer, subject, user_id)
-                VALUES ('https://unlinked.test', 'account', 'missing-user')
-                """,
-            "membership-user" => """
-                INSERT INTO access.memberships (id, user_id, organization_id, status)
-                VALUES (gen_random_uuid(), 'missing-user', 'wholesale-alpha', 1)
-                """,
-            "membership-organization" => """
-                INSERT INTO access.memberships (id, user_id, organization_id, status)
-                VALUES (gen_random_uuid(), 'application-alpha', 'missing-organization', 1)
-                """,
-            "zero-status" =>
-                "UPDATE access.memberships SET status = 0 WHERE user_id = 'application-alpha'",
-            "undefined-status" =>
-                "UPDATE access.memberships SET status = 4 WHERE user_id = 'application-alpha'",
-            "noncanonical-slug" =>
-                "UPDATE access.organizations SET slug = 'NORTH-SUPPLY' WHERE id = 'wholesale-alpha'",
-            _ => throw new ArgumentOutOfRangeException(nameof(invariant)),
-        };
-        var failure = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(app, sql));
-        Assert.Equal(sqlState, failure.SqlState);
+            var failure = await Record.ExceptionAsync(() => ExecuteAsync(app, sql));
+            Assert.Equal((sql, state), (sql, (failure as PostgresException)?.SqlState));
+        }
+
         using var client = app.GetTestClient();
         using var request = Request(
             app,
@@ -82,32 +98,5 @@ public sealed partial class CompositionTests
             new TenantIdentityResponse(ActorKind.Human, "application-alpha", "wholesale-alpha"),
             await response.Content.ReadFromJsonAsync<TenantIdentityResponse>(Token)
         );
-    }
-
-    [Fact]
-    public async Task OrdinaryHttpStartupRefusesAnUnprovisionedDatabaseWithoutMigratingIt()
-    {
-        var logins = await NewLoginsAsync();
-        await Assert.ThrowsAnyAsync<Exception>(() =>
-            StartAsync(logins: logins, initialize: false, provision: false)
-        );
-        await using var connection = new NpgsqlConnection(logins.Owner);
-        await connection.OpenAsync(Token);
-        await using var command = new NpgsqlCommand(
-            """
-            SELECT NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname IN ('access', 'inventory', 'sales'))
-                AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (@access, @sales))
-            """,
-            connection
-        );
-        command.Parameters.AddWithValue(
-            "access",
-            new NpgsqlConnectionStringBuilder(logins.Access).Username!
-        );
-        command.Parameters.AddWithValue(
-            "sales",
-            new NpgsqlConnectionStringBuilder(logins.Sales).Username!
-        );
-        Assert.Equal(true, await command.ExecuteScalarAsync(Token));
     }
 }

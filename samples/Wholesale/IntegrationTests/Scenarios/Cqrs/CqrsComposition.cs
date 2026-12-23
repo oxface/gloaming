@@ -22,7 +22,6 @@ public static class CqrsComposition
         services.AddCustomerProfiles();
         services.AddDraftOrderCommands();
         services.AddDraftOrderQueries();
-        services.AddStockPositionQueries();
         return services;
     }
 
@@ -68,7 +67,6 @@ public static class CqrsComposition
         )
         {
             InventoryDemoSeed.Stage(inventory, 42);
-            CqrsDemoData.StageStock(inventory);
             await inventory.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }

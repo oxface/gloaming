@@ -207,16 +207,13 @@ Consumers still bound their own collection sizes and decoder limits. See
   reads that stored state through `InlineStateReader`. This is the single required aggregate,
   not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
-  delegates history loading and evolution; [RebuildJourney](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/RebuildJourney.cs)
-  registers maintenance independently and executes replay and its save, the commit and a
-  subsequent command.
+  delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/IntegrationTests/EventPersistence/AppendTests.Rebuilding.cs)
+  run it inside a caller transaction that commits or rolls back.
 - Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/TestSupport/RebuildConsumer.cs)
   and [executable rebuild tests](../tests/TestSupport/RebuildTests.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
-[Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations). The retained
-[test-owned scenarios](../../../samples/Wholesale/IntegrationTests/Scenarios/EventPersistence/README.md)
-exercise the same consumer-owned completion boundary as the snippets above.
+[Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations).
 
 ## Independent maintenance
 
