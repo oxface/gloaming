@@ -7,7 +7,7 @@ namespace Gloaming.ArchitectureTests;
 public sealed class AdoptionDependencyTests
 {
     [Fact]
-    public void MessagingModules_InTheirProjectFiles_DoNotReferenceTheWorkerPackage()
+    public void DeliveryModules_InTheirProjectFiles_DeclareExactlyTheListedDependencies()
     {
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
@@ -33,13 +33,25 @@ public sealed class AdoptionDependencyTests
             ]
         );
 
-        // Modules register their handlers and failure policies through Gloaming.Messaging; only
-        // the hosts that run a worker reference the worker package.
+        // Only the receiving sample opts into historical payload decoding; Messaging stays codec-free.
+        Assert.Contains(
+            typeof(Samples.Messaging.Rendering.RenderDbContext).Assembly.GetReferencedAssemblies(),
+            reference => reference.Name == "Gloaming.Events.Serialization"
+        );
+    }
+
+    // Modules register their handlers and failure policies through Gloaming.Messaging; only the
+    // hosts that run a worker reference the worker package.
+    [Fact]
+    public void WholesaleAndDeliveryModules_InTheirProjectFiles_DoNotReferenceTheWorkerPackage()
+    {
         string[] modules =
         [
             "samples/Wholesale/modules/Access/Access/Access.csproj",
             "samples/Wholesale/modules/Inventory/Inventory/Inventory.csproj",
             "samples/Wholesale/modules/Sales/Sales/Sales.csproj",
+            "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
+            "src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj",
         ];
         string[] workerHosting = modules
             .Where(module =>
@@ -48,12 +60,6 @@ public sealed class AdoptionDependencyTests
             .Select(module => Path.GetFileName(module))
             .ToArray();
         Assert.Empty(workerHosting);
-
-        // Only the receiving sample opts into historical payload decoding; Messaging stays codec-free.
-        Assert.Contains(
-            typeof(Samples.Messaging.Rendering.RenderDbContext).Assembly.GetReferencedAssemblies(),
-            reference => reference.Name == "Gloaming.Events.Serialization"
-        );
     }
 
     // The producer's project file is not pinned, so check its complete runtime graph: an indirect
