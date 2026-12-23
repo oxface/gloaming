@@ -6,7 +6,9 @@ using Gloaming.EventSourcing.Sqlite;
 using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 
 namespace Gloaming.EventSourcing.Sqlite.Tests;
@@ -281,6 +283,52 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         // step that stopped running changes the count.
         var feed = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
         Assert.Equal(Enumerable.Repeat(77, 12), feed.Select(x => x.CommandTimeout));
+    }
+
+    // EF's SQLite provider makes its configured timeout the default of a connection it uses, and a
+    // feed command takes its connection's default.
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(null, 77)]
+    public async Task FeedCommand_InAnEfRunnerTurn_HasEfsConfiguredTimeoutOrElseTheConnectionStrings(
+        int? configured,
+        int expected
+    )
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = new RecordingConnection(
+            new SqliteConnectionStringBuilder(connection) { DefaultTimeout = 77 }.ConnectionString
+        );
+        await using var services = new ServiceCollection()
+            .AddDbContext<Views>(options =>
+                options.UseSqlite(session, ef => ef.CommandTimeout(configured))
+            )
+            .BuildServiceProvider();
+
+        var turn = await harness
+            .Runner(services)
+            .ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token);
+
+        Assert.Equal(ProjectionTurnStatus.Applied, turn.Status);
+        // The turn's 5; the runner's save names its table without "main".
+        var feed = session.Commands.Where(x => x.CommandText.Contains("\"main\"."));
+        Assert.Equal(Enumerable.Repeat(expected, 5), feed.Select(x => x.CommandTimeout));
+    }
+
+    [Fact]
+    public async Task SetCommandTimeout_OnAnOpenContext_LeavesTheConnectionsDefaultTimeout()
+    {
+        await using var session = new SqliteConnection("Data Source=:memory:;Default Timeout=77");
+        await using var context = new Views(
+            new DbContextOptionsBuilder<Views>().UseSqlite(session).Options
+        );
+        await context.Database.OpenConnectionAsync(Token);
+
+        context.Database.SetCommandTimeout(5);
+
+        await using var command = session.CreateCommand();
+        Assert.Equal(77, command.CommandTimeout);
     }
 
     // Keeps every command the connection creates, the driver's own BEGIN and COMMIT included.
