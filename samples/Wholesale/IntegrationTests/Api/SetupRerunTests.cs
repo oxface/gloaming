@@ -5,13 +5,15 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Protects: finite setup can run again on the database it set up.
-public sealed partial class CompositionTests
+public sealed class SetupRerunTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     // The owner is no superuser, so the second run works under the policies the first one forced.
     [Fact]
     public async Task DemoSetup_RunAgain_SucceedsAndKeepsTheStoredRows()
     {
-        var logins = await NewLoginsAsync();
+        var logins = await ApiHostLogins.CreateAsync(postgres);
         string name = "setup_owner_" + Guid.NewGuid().ToString("N");
         var owner = new NpgsqlConnectionStringBuilder(logins.Owner)
         {
@@ -26,7 +28,7 @@ public sealed partial class CompositionTests
             """,
             Token
         );
-        var environment = DemoSetupEnvironment(
+        var environment = SetupInputTests.DemoSetupEnvironment(
             logins with
             {
                 Owner = owner.ConnectionString,

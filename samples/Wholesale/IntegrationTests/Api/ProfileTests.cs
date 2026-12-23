@@ -5,9 +5,8 @@ using Gloaming.Samples.Wholesale.Api.Endpoints;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -16,85 +15,43 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity, Tenancy and Auditing.
 // Protects: Sales profile edits and antiforgery.
-public sealed partial class CompositionTests
+public sealed class ProfileTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     private static readonly int[] CommitAndConflictStatuses = [200, 409];
 
-    private sealed record ProtectedSession(
-        string AuthenticationCookie,
-        string AntiforgeryCookie,
-        string RequestToken
-    );
-
-    private static string ProfilePath(
+    internal static string ProfilePath(
         Guid? customer = null,
         string organization = "north-supply"
     ) =>
         $"/organizations/{organization}/customers/{customer ?? SalesDemoSeed.AlphaCustomerId}/profile";
 
-    private static HttpClient SecureClient(WebApplication app)
-    {
-        HttpClient client = app.GetTestClient();
-        client.BaseAddress = new Uri("https://localhost");
-        return client;
-    }
-
-    private static async Task<ProtectedSession> IssueTokenAsync(
-        WebApplication app,
-        HttpClient client,
-        string issuer = "https://identity.test"
-    )
-    {
-        using var request = Request(app, "/antiforgery", issuer);
-        using var response = await client.SendAsync(request, Token);
-        response.EnsureSuccessStatusCode();
-        Assert.Contains("no-store", response.Headers.CacheControl!.ToString());
-        string cookie = Assert.Single(response.Headers.GetValues("Set-Cookie"));
-        Assert.Contains("secure", cookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("samesite=strict", cookie, StringComparison.OrdinalIgnoreCase);
-        return new ProtectedSession(
-            Assert.Single(request.Headers.GetValues("Cookie")),
-            cookie.Split(';')[0],
-            (await response.Content.ReadFromJsonAsync<AntiforgeryResponse>(Token))!.RequestToken
-        );
-    }
-
-    private static HttpRequestMessage EditRequest(
+    internal static HttpRequestMessage EditRequest(
         ProtectedSession session,
         ProfileEdit? edit = null,
         string? path = null
-    )
-    {
-        var request = new HttpRequestMessage(HttpMethod.Put, path ?? ProfilePath())
-        {
-            Content = JsonContent.Create(
-                edit
-                    ?? new ProfileEdit(
-                        SalesDemoSeed.AlphaAddressId,
-                        1,
-                        "Changed Alpha",
-                        "Changed Street"
-                    )
-            ),
-        };
-        request.Headers.Add(
-            "Cookie",
-            session.AuthenticationCookie + "; " + session.AntiforgeryCookie
+    ) =>
+        session.Request(
+            HttpMethod.Put,
+            path ?? ProfilePath(),
+            edit
+                ?? new ProfileEdit(
+                    SalesDemoSeed.AlphaAddressId,
+                    1,
+                    "Changed Alpha",
+                    "Changed Street"
+                )
         );
-        request.Headers.Add("X-CSRF-TOKEN", session.RequestToken);
-        return request;
-    }
 
-    private static async Task<CustomerProfile> ReadProfileAsync(
-        WebApplication app,
+    internal static async Task<CustomerProfile> ReadProfileAsync(
+        ApiHost app,
         HttpClient client,
         Guid? customer = null,
         string organization = "north-supply"
     )
     {
-        using var request = Request(
-            app,
+        using var request = app.Request(
             ProfilePath(customer, organization),
             "https://identity.test"
         );
@@ -106,8 +63,8 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task ProtectedEditCommitsBothRowsAndTokenCanBeUsedInAnotherAdmittedOrganization()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         CustomerProfile before = await ReadProfileAsync(app, client);
         Assert.Equal(
             new CustomerProfile(
@@ -120,7 +77,7 @@ public sealed partial class CompositionTests
             ),
             before
         );
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         using var request = EditRequest(session);
         using var response = await client.SendAsync(request, Token);
         response.EnsureSuccessStatusCode();
@@ -161,13 +118,12 @@ public sealed partial class CompositionTests
     [InlineData("cookie-invalid")]
     public async Task InvalidNativeAntiforgeryCannotReachSales(string fault)
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         // Unavailable Sales proves the rejection precedes the Contract/database operation.
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE sales.customer_profiles RENAME TO unavailable_profiles"
         );
         using var request = EditRequest(session);
@@ -188,8 +144,7 @@ public sealed partial class CompositionTests
         }
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE sales.unavailable_profiles RENAME TO customer_profiles"
         );
         Assert.Equal(before, await ReadProfileAsync(app, client));
@@ -202,18 +157,17 @@ public sealed partial class CompositionTests
         bool reassignProvider
     )
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(
             app,
             client,
             SalesDemoSeed.BetaCustomerId,
             "south-supply"
         );
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         if (reassignProvider)
-            await ExecuteAsync(
-                app,
+            await app.ExecuteAsync(
                 """
                 UPDATE access.external_identities SET user_id = 'application-beta'
                 WHERE issuer = 'https://identity.test' AND subject = 'shared-subject'
@@ -221,7 +175,7 @@ public sealed partial class CompositionTests
             );
         else
         {
-            using var beta = Request(app, "/identity", "https://other-identity.test");
+            using var beta = app.Request("/identity", "https://other-identity.test");
             session = session with
             {
                 AuthenticationCookie = Assert.Single(beta.Headers.GetValues("Cookie")),
@@ -246,8 +200,7 @@ public sealed partial class CompositionTests
             before,
             await ReadProfileAsync(app, client, SalesDemoSeed.BetaCustomerId, "south-supply")
         );
-        var fresh = await IssueTokenAsync(
-            app,
+        var fresh = await app.IssueTokenAsync(
             client,
             reassignProvider ? "https://identity.test" : "https://other-identity.test"
         );
@@ -266,8 +219,8 @@ public sealed partial class CompositionTests
     [InlineData("other-customer-address")]
     public async Task SelectedTenantAndCustomerAddressPairAreRequired(string fault)
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(app, client);
         var beta = await ReadProfileAsync(
             app,
@@ -278,8 +231,7 @@ public sealed partial class CompositionTests
         Guid address = SalesDemoSeed.BetaAddressId;
         if (fault == "other-customer-address")
         {
-            await ExecuteAsync(
-                app,
+            await app.ExecuteAsync(
                 """
                 INSERT INTO sales.customer_profiles (id, organization_key, code, display_name, version)
                 VALUES ('10000000-0000-0000-0000-000000000003', 'wholesale-alpha', 'SECOND', 'Second', 1);
@@ -290,7 +242,7 @@ public sealed partial class CompositionTests
             );
             address = Guid.Parse("20000000-0000-0000-0000-000000000003");
         }
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         using var request = EditRequest(
             session,
             new ProfileEdit(address, 1, "Forbidden", "Forbidden"),
@@ -319,17 +271,15 @@ public sealed partial class CompositionTests
         int status
     )
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         if (caller == "revoked")
-            await ExecuteAsync(
-                app,
+            await app.ExecuteAsync(
                 "UPDATE access.memberships SET status = 2 WHERE organization_id = 'wholesale-alpha'"
             );
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE sales.customer_profiles RENAME TO unavailable_profiles"
         );
         using var request = EditRequest(session);
@@ -337,8 +287,7 @@ public sealed partial class CompositionTests
         request.Headers.Remove("X-CSRF-TOKEN");
         if (caller != "anonymous")
         {
-            using var auth = Request(
-                app,
+            using var auth = app.Request(
                 "/identity",
                 caller switch
                 {
@@ -351,13 +300,11 @@ public sealed partial class CompositionTests
         }
         using var response = await client.SendAsync(request, Token);
         Assert.Equal(status, (int)response.StatusCode);
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE sales.unavailable_profiles RENAME TO customer_profiles"
         );
         if (caller == "revoked")
-            await ExecuteAsync(
-                app,
+            await app.ExecuteAsync(
                 "UPDATE access.memberships SET status = 1 WHERE organization_id = 'wholesale-alpha'"
             );
         Assert.Equal(before, await ReadProfileAsync(app, client));
@@ -368,9 +315,9 @@ public sealed partial class CompositionTests
     [InlineData(true)]
     public async Task StaleOrCompetingEditsCommitExactlyOneVersion(bool concurrent)
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
-        var session = await IssueTokenAsync(app, client);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
+        var session = await app.IssueTokenAsync(client);
         using var first = EditRequest(
             session,
             new ProfileEdit(SalesDemoSeed.AlphaAddressId, 1, "First", "First Street")
@@ -379,7 +326,7 @@ public sealed partial class CompositionTests
             session,
             new ProfileEdit(SalesDemoSeed.AlphaAddressId, 1, "Second", "Second Street")
         );
-        await using var blocker = new NpgsqlConnection(Owner(app));
+        await using var blocker = new NpgsqlConnection(app.Owner);
         await blocker.OpenAsync(Token);
         await using var barrier = await blocker.BeginTransactionAsync(Token);
         if (concurrent)
@@ -399,7 +346,7 @@ public sealed partial class CompositionTests
         {
             if (concurrent)
                 await Wait.UntilBlockedAsync(
-                    Owner(app),
+                    app.Owner,
                     2,
                     Token,
                     statement: "%UPDATE sales.customer_profiles%"
@@ -427,12 +374,11 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task AddressFailureAfterCustomerSaveRollsBackBothRowsAndFreshRequestRecovers()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
-        await ExecuteAsync(
-            app,
+        var session = await app.IssueTokenAsync(client);
+        await app.ExecuteAsync(
             "ALTER TABLE sales.customer_addresses ADD CONSTRAINT test_address_fault CHECK (address_line <> 'Rejected Street')"
         );
         using var failed = EditRequest(
@@ -442,8 +388,7 @@ public sealed partial class CompositionTests
         using var failedResponse = await client.SendAsync(failed, Token);
         Assert.Equal(HttpStatusCode.InternalServerError, failedResponse.StatusCode);
         Assert.Equal(before, await ReadProfileAsync(app, client));
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE sales.customer_addresses DROP CONSTRAINT test_address_fault"
         );
         using var retry = EditRequest(session);
@@ -455,7 +400,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task SalesContractRequiresEstablishedTenantOutsideHttp()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         await using var missing = app.Services.CreateAsyncScope();
         await using var tenantless = app.Services.CreateAsyncScope();
         tenantless
@@ -491,10 +436,10 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task InvalidProfileInputIsRejectedBeforeSave()
     {
-        await using var app = await StartAsync();
-        using var client = SecureClient(app);
+        await using var app = await ApiHost.StartAsync(postgres);
+        using var client = app.SecureClient();
         var before = await ReadProfileAsync(app, client);
-        var session = await IssueTokenAsync(app, client);
+        var session = await app.IssueTokenAsync(client);
         var valid = new ProfileEdit(before.AddressId, 1, "Change", "Street");
         await using var scope = app.Services.CreateAsyncScope();
         scope

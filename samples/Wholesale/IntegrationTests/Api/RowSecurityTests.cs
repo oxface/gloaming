@@ -1,15 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
-using Gloaming.ActorIdentity;
-using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Tenancy;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,8 +17,10 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: Persistence RLS, Tenancy, ActorIdentity, Auditing and CommandReceipts.
 // Protects: the restricted Sales HTTP login.
-public sealed partial class CompositionTests
+public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     // The library certifies the Sales policies; RuntimeLogin certifies each login's grants.
     private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
     private const string LoginVerifier = "login is not restricted to its declared privileges";
@@ -41,7 +41,7 @@ public sealed partial class CompositionTests
             """,
             Token
         );
-        using var client = SecureClient(proof.App);
+        using var client = proof.App.SecureClient();
         int? backend = null;
         foreach (
             var (slug, tenant, name) in new[]
@@ -52,8 +52,7 @@ public sealed partial class CompositionTests
             }
         )
         {
-            using var request = Request(
-                proof.App,
+            using var request = proof.App.Request(
                 $"/organizations/{slug}/rls-probe",
                 "https://identity.test"
             );
@@ -68,8 +67,11 @@ public sealed partial class CompositionTests
             Assert.Equal(backend, probe.Backend);
         }
 
-        Assert.Equal("Alpha Customer", (await ReadProfileAsync(proof.App, client)).DisplayName);
-        using (var own = Request(proof.App, DraftPath(), "https://identity.test"))
+        Assert.Equal(
+            "Alpha Customer",
+            (await ProfileTests.ReadProfileAsync(proof.App, client)).DisplayName
+        );
+        using (var own = proof.App.Request(DraftOrderTests.DraftPath(), "https://identity.test"))
         using (var response = await client.SendAsync(own, Token))
         {
             response.EnsureSuccessStatusCode();
@@ -77,8 +79,7 @@ public sealed partial class CompositionTests
         }
 
         using (
-            var ownList = Request(
-                proof.App,
+            var ownList = proof.App.Request(
                 "/organizations/north-supply/draft-orders?limit=1",
                 "https://identity.test"
             )
@@ -91,9 +92,8 @@ public sealed partial class CompositionTests
             Assert.Equal(40, Assert.Single(ownPage.Items).Total);
         }
         using (
-            var foreign = Request(
-                proof.App,
-                ProfilePath(SalesDemoSeed.BetaCustomerId),
+            var foreign = proof.App.Request(
+                ProfileTests.ProfilePath(SalesDemoSeed.BetaCustomerId),
                 "https://identity.test"
             )
         )
@@ -101,17 +101,15 @@ public sealed partial class CompositionTests
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
         using (
-            var privateDraft = Request(
-                proof.App,
-                DraftPath("south-supply"),
+            var privateDraft = proof.App.Request(
+                DraftOrderTests.DraftPath("south-supply"),
                 "https://identity.test"
             )
         )
         using (var response = await client.SendAsync(privateDraft, Token))
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 
-        using var list = Request(
-            proof.App,
+        using var list = proof.App.Request(
             "/organizations/south-supply/draft-orders?limit=1",
             "https://identity.test"
         );
@@ -205,8 +203,8 @@ public sealed partial class CompositionTests
             failure.Message,
             StringComparison.Ordinal
         );
-        using var client = SecureClient(proof.App);
-        using var challenge = await client.GetAsync(DraftPath(), Token);
+        using var client = proof.App.SecureClient();
+        using var challenge = await client.GetAsync(DraftOrderTests.DraftPath(), Token);
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
         using var catalog = await client.GetAsync("/organizations/north-supply/catalog", Token);
         catalog.EnsureSuccessStatusCode();
@@ -284,7 +282,9 @@ public sealed partial class CompositionTests
                 Token
             )
         );
-        await using (var alpha = AdministrationScope(proof.App, "application-alpha"))
+        await using (
+            var alpha = MembershipTests.AdministrationScope(proof.App, "application-alpha")
+        )
         {
             var database = alpha.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
@@ -333,7 +333,7 @@ public sealed partial class CompositionTests
         }
     }
 
-    private static async Task SubmitForEachTenantAsync(WebApplication app, Guid operationId)
+    private static async Task SubmitForEachTenantAsync(ApiHost app, Guid operationId)
     {
         foreach (
             var (tenant, user) in new[]
@@ -343,8 +343,8 @@ public sealed partial class CompositionTests
             }
         )
         {
-            await StageAllowanceAsync(app, 100, tenant);
-            await using var scope = AdministrationScope(app, user, tenant);
+            await app.StageAllowanceAsync(100, tenant);
+            await using var scope = MembershipTests.AdministrationScope(app, user, tenant);
             var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             Assert.IsType<DraftOrderChangeResult.Changed>(

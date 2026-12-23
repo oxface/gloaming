@@ -1,8 +1,7 @@
 using System.Diagnostics;
 using System.Net;
-using Gloaming.Samples.Wholesale.Api;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Logs;
@@ -12,8 +11,11 @@ using OpenTelemetry.Trace;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Protects: the sample host's native telemetry for a catalog request and its database calls.
-public sealed partial class CompositionTests
+[Collection("Native telemetry")]
+public sealed class TelemetryTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -24,7 +26,7 @@ public sealed partial class CompositionTests
         var activities = new List<Activity>();
         var logs = new List<LogRecord>();
         var metrics = new List<Metric>();
-        await using var app = await StartAsync(configureHost: builder =>
+        await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
         {
             builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
                 tracing.AddInMemoryExporter(activities)
@@ -35,8 +37,7 @@ public sealed partial class CompositionTests
             builder.Logging.AddOpenTelemetry(logging => logging.AddInMemoryExporter(logs));
         });
         if (databaseFault)
-            await ExecuteAsync(
-                app,
+            await app.ExecuteAsync(
                 "ALTER TABLE inventory.stock_availability RENAME TO unavailable_stock"
             );
         using var client = app.GetTestClient();
@@ -46,7 +47,7 @@ public sealed partial class CompositionTests
             response.StatusCode
         );
         // Stop request producers before inspecting native exporter collections.
-        await app.StopAsync(Token);
+        await app.StopAsync();
         Assert.True(app.Services.GetRequiredService<TracerProvider>().ForceFlush());
         Assert.True(app.Services.GetRequiredService<MeterProvider>().ForceFlush());
         Activity request = Assert.Single(activities, activity =>

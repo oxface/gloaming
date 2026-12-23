@@ -2,14 +2,15 @@ using System.Net.Http.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.AspNetCore.TestHost;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Protects: finite setup input and runtime credential checks.
-public sealed partial class CompositionTests
+public sealed class SetupInputTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     // Both runtime databases are a listener, so each refusal shows that startup stopped before a
     // connection; the "none" row is the paired control that reaches it.
     [Theory]
@@ -57,7 +58,7 @@ public sealed partial class CompositionTests
     [InlineData("sales-password")]
     public async Task InvalidDemoSetupInputsFailBeforeCreatingSchemaOrLogins(string fault)
     {
-        var logins = await NewLoginsAsync();
+        var logins = await ApiHostLogins.CreateAsync(postgres);
         await using var process = new ChildHost(
             typeof(DemoComposition).Assembly,
             DemoSetupEnvironment(logins, fault),
@@ -93,7 +94,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task FiniteSetupSeedsTheRowsTheHttpHostServesOnItsLogins()
     {
-        var logins = await NewLoginsAsync();
+        var logins = await ApiHostLogins.CreateAsync(postgres);
         await using (
             var process = new ChildHost(
                 typeof(DemoComposition).Assembly,
@@ -107,10 +108,14 @@ public sealed partial class CompositionTests
             Assert.True(await process.WaitForExitAsync(timeout.Token) == 0, process.Output);
         }
 
-        await using var app = await StartAsync(logins: logins, initialize: false, provision: false);
+        await using var app = await ApiHost.StartAsync(
+            postgres,
+            logins: logins,
+            initialize: false,
+            provision: false
+        );
         using var client = app.GetTestClient();
-        using var request = Request(
-            app,
+        using var request = app.Request(
             "/organizations/north-supply/identity",
             "https://identity.test"
         );
@@ -134,8 +139,8 @@ public sealed partial class CompositionTests
     }
 
     // One input set for the finite setup; each fault changes exactly one of its values.
-    private static Dictionary<string, string> DemoSetupEnvironment(
-        TestLogins logins,
+    internal static Dictionary<string, string> DemoSetupEnvironment(
+        ApiHostLogins logins,
         string? fault
     ) =>
         new()

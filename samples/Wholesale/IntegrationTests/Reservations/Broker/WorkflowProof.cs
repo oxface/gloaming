@@ -13,7 +13,6 @@ using Gloaming.Tenancy;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using RabbitMQ.Client;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;

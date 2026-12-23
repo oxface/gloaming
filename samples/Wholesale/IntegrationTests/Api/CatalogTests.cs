@@ -1,26 +1,23 @@
 using System.Net;
 using System.Net.Http.Json;
-using Gloaming.Samples.Wholesale.Access.Contracts;
-using Gloaming.Samples.Wholesale.Access.Persistence;
 using Gloaming.Samples.Wholesale.Api;
-using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
-using Microsoft.AspNetCore.TestHost;
-using Microsoft.EntityFrameworkCore;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Composes: ActorIdentity and Tenancy with the Inventory contract.
 // Protects: public and protected catalog reads.
-public sealed partial class CompositionTests
+public sealed class CatalogTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task AdmittedStockReadsUsePersistedTenantRowsAndObserveFreshChanges()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
         foreach (
             var (slug, tenant, quantity) in new[]
@@ -32,7 +29,7 @@ public sealed partial class CompositionTests
         )
         {
             string path = $"/organizations/{slug}/stock/DEMO-NOTEBOOK";
-            using var request = Request(app, path, "https://identity.test");
+            using var request = app.Request(path, "https://identity.test");
             using var response = await client.SendAsync(request, Token);
             response.EnsureSuccessStatusCode();
             var result = await response.Content.ReadFromJsonAsync<CatalogResponse>(Token);
@@ -40,12 +37,10 @@ public sealed partial class CompositionTests
             Assert.Equal(tenant, result.Context.TenantId);
             Assert.Equal(new StockAvailability("DEMO-NOTEBOOK", quantity), result.Stock);
         }
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "UPDATE inventory.stock_availability SET available_quantity = 31 WHERE organization_key = 'wholesale-alpha'"
         );
-        using var fresh = Request(
-            app,
+        using var fresh = app.Request(
             "/organizations/north-supply/stock/DEMO-NOTEBOOK",
             "https://identity.test"
         );
@@ -62,7 +57,7 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task PublicAndProtectedReadsCannotFindAnotherOrganizationsSku()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
         foreach (
             string path in new[]
@@ -72,7 +67,7 @@ public sealed partial class CompositionTests
             }
         )
         {
-            using var request = Request(app, path, "https://identity.test");
+            using var request = app.Request(path, "https://identity.test");
             using var absent = await client.SendAsync(request, Token);
             Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
             Assert.Contains("Stock item not found.", await absent.Content.ReadAsStringAsync(Token));
@@ -86,8 +81,7 @@ public sealed partial class CompositionTests
             new StockAvailability("BETA-ONLY", 13),
             (await publicRead.Content.ReadFromJsonAsync<CatalogResponse>(Token))!.Stock
         );
-        using var member = Request(
-            app,
+        using var member = app.Request(
             "/organizations/south-supply/stock/BETA-ONLY",
             "https://identity.test"
         );
@@ -98,10 +92,9 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task PublicNonMemberSeesIsolatedRowsButCannotReadProtectedStock()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
-        using var publicRequest = Request(
-            app,
+        using var publicRequest = app.Request(
             "/organizations/north-supply/catalog",
             "https://other-identity.test"
         );
@@ -111,8 +104,7 @@ public sealed partial class CompositionTests
         Assert.Equal("application-beta", result!.Context.ActorId);
         Assert.Equal("wholesale-alpha", result.Context.TenantId);
         Assert.Equal(42, result.Stock.AvailableQuantity);
-        using var denied = Request(
-            app,
+        using var denied = app.Request(
             "/organizations/north-supply/stock/DEMO-NOTEBOOK",
             "https://other-identity.test"
         );
@@ -123,16 +115,14 @@ public sealed partial class CompositionTests
     [Fact]
     public async Task InventoryFaultIsNotADataFallbackAndFreshReadRecovers()
     {
-        await using var app = await StartAsync();
+        await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE inventory.stock_availability RENAME TO unavailable_stock"
         );
         using var failure = await client.GetAsync("/organizations/north-supply/catalog", Token);
         Assert.Equal(HttpStatusCode.InternalServerError, failure.StatusCode);
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             "ALTER TABLE inventory.unavailable_stock RENAME TO stock_availability"
         );
         var recovered = await client.GetFromJsonAsync<CatalogResponse>(

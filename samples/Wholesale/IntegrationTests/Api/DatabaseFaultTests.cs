@@ -1,11 +1,14 @@
 using System.Net;
+using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Api;
 
 // Protects: the sample's Conflict results. A serialization failure or deadlock during a
 // membership, profile or draft edit is a fault (500), not a stale revision (409).
-public sealed partial class CompositionTests
+public sealed class DatabaseFaultTests(PostgreSqlFixture postgres)
 {
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
     [Theory]
     [InlineData("access.memberships", "40001")]
     [InlineData("access.memberships", "40P01")]
@@ -18,26 +21,25 @@ public sealed partial class CompositionTests
     [InlineData("sales.draft_orders", "23514")]
     public async Task DatabaseFaultsDuringAVersionedEditAreNotConflicts(string table, string state)
     {
-        await using var app = await StartAsync();
-        await PrepareMembershipsAsync(app);
-        using var client = SecureClient(app);
-        var administrator = await IssueTokenAsync(app, client, AdministratorIssuer);
-        var editor = await IssueTokenAsync(app, client);
+        await using var app = await ApiHost.StartAsync(postgres);
+        await MembershipTests.PrepareMembershipsAsync(app);
+        using var client = app.SecureClient();
+        var administrator = await app.IssueTokenAsync(client, MembershipTests.AdministratorIssuer);
+        var editor = await app.IssueTokenAsync(client);
         HttpRequestMessage Edit() =>
             table switch
             {
-                "access.memberships" => MembershipRequest(
+                "access.memberships" => MembershipTests.MembershipRequest(
                     administrator,
                     suspend: true,
                     revision: 1
                 ),
-                "sales.customer_addresses" => EditRequest(editor),
-                _ => DraftEditRequest(editor),
+                "sales.customer_addresses" => ProfileTests.EditRequest(editor),
+                _ => DraftOrderTests.DraftEditRequest(editor),
             };
 
         // The trigger raises the state on the edit's UPDATE without any competing writer.
-        await ExecuteAsync(
-            app,
+        await app.ExecuteAsync(
             $"""
             CREATE FUNCTION public.fail_update() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN RAISE EXCEPTION 'injected' USING ERRCODE = '{state}'; END; $$;
@@ -50,7 +52,7 @@ public sealed partial class CompositionTests
         Assert.Equal(HttpStatusCode.InternalServerError, faulted.StatusCode);
 
         // The fault rolled back, so the same revision still commits; replaying it is then stale.
-        await ExecuteAsync(app, $"DROP TRIGGER fail_update ON {table}");
+        await app.ExecuteAsync($"DROP TRIGGER fail_update ON {table}");
         using var next = Edit();
         using var recovered = await client.SendAsync(next, Token);
         recovered.EnsureSuccessStatusCode();

@@ -13,7 +13,6 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 

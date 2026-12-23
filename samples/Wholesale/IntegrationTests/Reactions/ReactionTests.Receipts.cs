@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Samples.Wholesale.IntegrationTests.DraftOrders;
-using Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Local;
 using Gloaming.Samples.Wholesale.IntegrationTests.Scenarios.DomainEvents;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Sales;
