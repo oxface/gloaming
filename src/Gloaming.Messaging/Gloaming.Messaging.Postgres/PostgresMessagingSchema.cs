@@ -107,7 +107,7 @@ public static class PostgresMessagingSchema
 
     /// <summary>The DDL of one due-intent table.</summary>
     /// <param name="table">The due-intent table.</param>
-    /// <returns>A CREATE TABLE statement followed by two CREATE INDEX statements.</returns>
+    /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
     public static string CreateDueIntentTableSql(StorageTable table)
     {
@@ -119,6 +119,7 @@ public static class PostgresMessagingSchema
                 occurrence_id uuid NOT NULL,
                 due_at timestamp with time zone NOT NULL,
                 state integer NOT NULL,
+                closed_at timestamp with time zone,
                 message_id uuid NOT NULL,
                 route_key text NOT NULL,
                 message_name text NOT NULL,
@@ -130,11 +131,13 @@ public static class PostgresMessagingSchema
                 trace_parent text,
                 trace_state text,
                 PRIMARY KEY (scope_key, schedule_id, occurrence_id),
+                CONSTRAINT ck_due_intent_closed CHECK ((state = 1) = (closed_at IS NULL)),
                 CONSTRAINT ck_due_intent_schema CHECK (schema_version > 0),
                 CONSTRAINT ck_due_intent_state CHECK (state IN (1, 2, 3))
             );
             CREATE UNIQUE INDEX ON {quoted} (message_id);
             CREATE INDEX ON {quoted} (scope_key, due_at, schedule_id, occurrence_id) WHERE state = 1;
+            CREATE INDEX ON {quoted} (scope_key, closed_at, schedule_id, occurrence_id) WHERE closed_at IS NOT NULL;
             """;
     }
 

@@ -68,6 +68,7 @@ public sealed class DueIntentRow
     public Guid OccurrenceId { get; private set; }
     public DateTimeOffset DueAt { get; private set; }
     public DueIntentState State { get; private set; }
+    public DateTimeOffset? ClosedAt { get; private set; }
     public Guid MessageId { get; private set; }
     public string RouteKey { get; private set; } = null!;
     public string MessageName { get; private set; } = null!;
@@ -97,6 +98,7 @@ public static class MessagingRows
         row.Property(item => item.OccurrenceId).HasColumnName("occurrence_id");
         row.Property(item => item.DueAt).HasColumnName("due_at");
         row.Property(item => item.State).HasColumnName("state");
+        row.Property(item => item.ClosedAt).HasColumnName("closed_at");
         row.Property(item => item.MessageId).HasColumnName("message_id");
         row.Property(item => item.RouteKey).HasColumnName("route_key");
         row.Property(item => item.MessageName).HasColumnName("message_name");

@@ -140,6 +140,103 @@ public abstract partial class SchedulingBehaviour<TStore>
             );
     }
 
+    // Retention deletes a scope's released and cancelled occurrences, earliest closed first. The due
+    // instants run the other way, so a batch chosen by them would take other rows.
+    [Fact]
+    public async Task DueIntentRetention_OccurrencesInEveryState_DeletesOnlyItsScopesClosedBeforeCutoffInBatches()
+    {
+        await using var harness = await HarnessAsync();
+        var cutoff = (await harness.Storage.DatabaseNowAsync()).AddHours(-1);
+        var firstKey = Occurrence();
+        var first = await StageAsync(harness, firstKey, Due.AddDays(-1));
+        var third = await StageAsync(harness, Occurrence(), Due.AddDays(-3));
+        var atCutoff = await StageAsync(harness, Occurrence(), Due.AddDays(-4));
+        var otherScope = await StageAsync(harness, Occurrence("other"), Due.AddDays(-5));
+        Assert.Equal(3, (await ReleaseAsync(harness, Due)).Count);
+        Assert.Single(await ReleaseAsync(harness, Due, scope: "other"));
+        var secondKey = Occurrence();
+        var second = await StageAsync(harness, secondKey, Due.AddDays(-2));
+        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(harness, secondKey));
+        var pending = await StageAsync(harness, Occurrence(), Due.AddYears(-10));
+        await ClosedAtAsync(first, cutoff.AddMinutes(-3));
+        await ClosedAtAsync(second, cutoff.AddMinutes(-2));
+        await ClosedAtAsync(third, cutoff.AddMinutes(-1));
+        await ClosedAtAsync(atCutoff, cutoff);
+        await ClosedAtAsync(otherScope, cutoff.AddMinutes(-4));
+
+        // The batch joins the caller's transaction, so its rollback keeps every row.
+        await harness.RolledBackAsync(async transaction =>
+            Assert.Equal(2, await harness.DeleteClosedAsync(transaction, Scope, cutoff, 2))
+        );
+        await AssertStoredAsync(first, second, third, atCutoff, pending, otherScope);
+
+        Assert.Equal(2, await DeleteAsync());
+        await AssertStoredAsync(third, atCutoff, pending, otherScope);
+        Assert.Equal(1, await DeleteAsync());
+        await AssertStoredAsync(atCutoff, pending, otherScope);
+        Assert.Equal(0, await DeleteAsync());
+
+        // The deleted row was what refused its key.
+        Assert.Equal(DueIntentSuppression.Missing, await SuppressAsync(harness, firstKey));
+        await StageAsync(harness, firstKey, Due);
+
+        Task<int> DeleteAsync() =>
+            harness.CommitAsync(transaction =>
+                harness.DeleteClosedAsync(transaction, Scope, cutoff, 2)
+            );
+
+        Task ClosedAtAsync(OutgoingMessage message, DateTimeOffset at) =>
+            harness.Storage.SetAsync(
+                harness.DueIntentTable,
+                message.MessageId,
+                "closed_at = @at",
+                at
+            );
+
+        async Task AssertStoredAsync(params OutgoingMessage[] expected)
+        {
+            await using var command = harness.Storage.Reads.CreateCommand();
+            command.CommandText = "SELECT message_id FROM " + harness.DueIntentTable;
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            List<Guid> stored = [];
+            while (await reader.ReadAsync(Token))
+                stored.Add(reader.GetGuid(0));
+
+            Assert.Equal(expected.Select(message => message.MessageId).Order(), stored.Order());
+        }
+    }
+
+    // One occurrence closed by each operation that closes one: two long after they were due, one long
+    // before. The database's clock at that moment decides, not the due instant.
+    [Fact]
+    public async Task DueIntentRetention_OccurrencesClosedFarFromTheirDueInstant_AreKeptUntilCutoffPassesTheirClosingTime()
+    {
+        await using var harness = await HarnessAsync();
+        var overdue = Due.AddYears(-10);
+        await StageAsync(harness, Occurrence(), overdue);
+        Assert.Single(await ReleaseAsync(harness, overdue));
+        var schedule = Guid.NewGuid();
+        await StageAsync(harness, Occurrence(schedule: schedule), overdue);
+        Assert.Equal(
+            new(1, false),
+            await harness.CommitAsync(transaction =>
+                harness.DueIntents().SuppressPendingAsync(transaction, Scope, schedule, 1, Token)
+            )
+        );
+        var early = Occurrence();
+        await StageAsync(harness, early, Due.AddYears(100));
+        Assert.Equal(DueIntentSuppression.Suppressed, await SuppressAsync(harness, early));
+
+        var hourAgo = (await harness.Storage.DatabaseNowAsync()).AddHours(-1);
+        Assert.Equal(0, await DeleteAsync(hourAgo));
+        Assert.Equal(3, await DeleteAsync(await harness.Storage.CutoffAfterCompletedWorkAsync()));
+
+        Task<int> DeleteAsync(DateTimeOffset cutoff) =>
+            harness.CommitAsync(transaction =>
+                harness.DeleteClosedAsync(transaction, Scope, cutoff, 100)
+            );
+    }
+
     // Each operation writes at once, so nothing but the caller's transaction decides whether it
     // lasts.
     [Fact]
@@ -320,6 +417,20 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
         await ArgumentAsync("scheduleId", transaction =>
             intents.SuppressPendingAsync(transaction, Scope, Guid.Empty, 1, Token)
+        );
+
+        var now = await harness.Storage.DatabaseNowAsync();
+        await ArgumentAsync("scopeKey", transaction =>
+            harness.DeleteClosedAsync(transaction, "billing ", now, 1)
+        );
+        foreach (int size in new[] { 0, MessagingStorageRules.MaximumRetentionBatchSize + 1 })
+            await ArgumentAsync("batchSize", transaction =>
+                harness.DeleteClosedAsync(transaction, Scope, now, size)
+            );
+
+        // A cutoff the database's clock hasn't reached is refused after reading only that clock.
+        await ArgumentAsync("closedBefore", transaction =>
+            harness.DeleteClosedAsync(transaction, Scope, now.AddMinutes(5), 1)
         );
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
         Assert.Equal(1L, await harness.CountAsync(harness.DueIntentTable));

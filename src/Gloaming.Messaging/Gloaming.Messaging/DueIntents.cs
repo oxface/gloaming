@@ -187,8 +187,8 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Marks the pending occurrence cancelled, under the lock <see cref="LockAsync"/>
-    /// took.</summary>
+    /// <summary>Marks the pending occurrence cancelled, with the database's current time as its closing
+    /// time, under the lock <see cref="LockAsync"/> took.</summary>
     /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The occurrence's identity.</param>
@@ -202,8 +202,8 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     );
 
     /// <summary>Marks up to <paramref name="maximum"/> pending occurrences of one schedule
-    /// cancelled, in order of due instant and occurrence, waiting for rows another transaction
-    /// holds.</summary>
+    /// cancelled, with the database's current time as their closing time, in order of due instant and
+    /// occurrence, waiting for rows another transaction holds.</summary>
     /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
@@ -238,7 +238,8 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
 
     /// <summary>Selects up to <paramref name="maximum"/> pending occurrences of the scope due at or
     /// before <paramref name="cutoff"/>, in order of due instant, schedule and occurrence; copies
-    /// their envelope columns into the outbox table and marks exactly those released. Where the
+    /// their envelope columns into the outbox table and marks exactly those released, with the
+    /// database's current time as their closing time. Where the
     /// database locks rows, it locks only the selected ones and skips those another transaction
     /// holds; a single-writer database takes its write lock first. The envelope never leaves the
     /// database, and a unique violation propagates.</summary>

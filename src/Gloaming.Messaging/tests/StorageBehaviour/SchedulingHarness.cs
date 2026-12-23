@@ -19,6 +19,13 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage) 
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
     );
 
+    public abstract Task<int> DeleteClosedAsync(
+        DbTransaction transaction,
+        string scopeKey,
+        DateTimeOffset closedBefore,
+        int batchSize
+    );
+
     public abstract IContributionSets<TStore> ContributionSets(
         IOutbox<TStore> outbox,
         int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes,

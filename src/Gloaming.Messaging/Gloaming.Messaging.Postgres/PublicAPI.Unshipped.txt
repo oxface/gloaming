@@ -3,6 +3,7 @@ Gloaming.Messaging.Postgres.PostgresContributionSets<TStore>
 Gloaming.Messaging.Postgres.PostgresContributionSets<TStore>.PostgresContributionSets(Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions, Gloaming.Messaging.IOutbox<TStore>! outbox, Gloaming.Messaging.IDueIntents<TStore>! dueIntents, int maximumPayloadBytes = 1048576, int maximumExpected = 100) -> void
 Gloaming.Messaging.Postgres.PostgresDueIntents<TStore>
 Gloaming.Messaging.Postgres.PostgresDueIntents<TStore>.PostgresDueIntents(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.StorageTable! outbox, int maximumPayloadBytes = 1048576) -> void
+Gloaming.Messaging.Postgres.PostgresDueIntentRetention
 Gloaming.Messaging.Postgres.PostgresDueIntentServiceCollectionExtensions
 Gloaming.Messaging.Postgres.PostgresInbox<TStore>
 Gloaming.Messaging.Postgres.PostgresInbox<TStore>.PostgresInbox(Gloaming.Messaging.StorageTable! table, int maximumPayloadBytes = 1048576) -> void
@@ -30,6 +31,7 @@ Gloaming.Messaging.Postgres.PostgresOutboxDispatcher<TStore>
 Gloaming.Messaging.Postgres.PostgresOutboxDispatcher<TStore>.PostgresOutboxDispatcher(Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.IMessagePublisher! publisher, Gloaming.Messaging.OutboxDispatchOptions! options, Gloaming.Messaging.IOutboxFailurePolicy<TStore>? failurePolicy = null, Microsoft.Extensions.Logging.ILogger? logger = null, System.TimeProvider? timeProvider = null) -> void
 Gloaming.Messaging.Postgres.PostgresOutboxRetention
 Gloaming.Messaging.Postgres.PostgresOutboxServiceCollectionExtensions
+static Gloaming.Messaging.Postgres.PostgresDueIntentRetention.DeleteClosedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! scopeKey, System.DateTimeOffset closedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 static Gloaming.Messaging.Postgres.PostgresDueIntentServiceCollectionExtensions.AddPostgresContributionSets<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions, int maximumPayloadBytes = 1048576, int maximumExpected = 100) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Postgres.PostgresDueIntentServiceCollectionExtensions.AddPostgresDueIntents<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Messaging.StorageTable! table, Gloaming.Messaging.StorageTable! outbox, int maximumPayloadBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.Postgres.PostgresInboxRetention.DeleteProcessedBatchAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.StorageTable! table, string! subscriptionKey, string! producerKey, System.DateTimeOffset processedBefore, int batchSize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!

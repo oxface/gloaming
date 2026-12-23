@@ -8,8 +8,9 @@ eligible ones into its [outbox](outbox.md). The contract is `IDueIntents<TStore>
 PostgreSQL as `PostgresDueIntents<TStore>`. SQL Server and SQLite have no implementation.
 
 Every operation writes at once on the transaction the caller passes, and never commits. There is no
-clock, worker or publisher: the caller supplies each instant, authorizes the scope and repeats the
-release.
+worker or publisher: the caller supplies the due instants and release cutoffs, authorizes the scope
+and repeats the release. The database's clock supplies only the time an occurrence was released or
+cancelled, which [retention](#retention) compares.
 
 ## Setup
 
@@ -43,7 +44,8 @@ An EF caller begins the transaction through its context and passes `transaction.
 Its `SaveChangesAsync` writes only its own rows; the due intent is already written when the call
 returns.
 
-`DueIntentKey(scopeKey, scheduleId, occurrenceId)` names one occurrence for the module's lifetime:
+`DueIntentKey(scopeKey, scheduleId, occurrenceId)` names one occurrence, and is never reused for
+another:
 
 - the **scope** is what one release call selects by. It follows the
   [key rule](../Gloaming.Messaging/README.md#shared-storage-rules), is ordinal, and is independent
@@ -121,14 +123,54 @@ receiver or the receiver sees the new generation. None of these types is a Gloam
 
 ## Transactions and failures
 
-- Staging accepts any isolation level. Suppression and release require ReadCommitted and throw
-  `InvalidOperationException` otherwise, before any SQL. Every operation refuses an ambient
+- Staging accepts any isolation level. Suppression, release and retention require ReadCommitted and
+  throw `InvalidOperationException` otherwise, before any SQL. Every operation refuses an ambient
   `System.Transactions` transaction.
 - When an operation throws, roll the transaction back and retry the whole decision on a new one.
   Argument and size refusals happen before any SQL, so after one the transaction is still usable.
 - Results are provisional until the commit. After a lost commit response, read the current state: a
   committed `Released` row is not selected again.
 - Publication after the release has the outbox's at-least-once contract.
+
+## Retention
+
+A released or cancelled occurrence stays in the table with its payload until you delete it. Nothing
+in the library runs this. Call the operation from your own scheduled job or finite command, on a
+transaction the job begins and commits, and repeat it while a batch comes back full:
+
+```csharp
+int deleted;
+do
+{
+    await using var transaction = await connection.BeginTransactionAsync(token);
+    deleted = await PostgresDueIntentRetention.DeleteClosedBatchAsync(
+        transaction, dueIntentTable, scope, closedBefore, batchSize: 500, token);
+    await transaction.CommitAsync(token);
+} while (deleted == 500);
+```
+
+It deletes the scope's occurrences that were released or cancelled before `closedBefore`, earliest
+closed first, and returns how many. A pending occurrence is never deleted, however overdue. The
+arguments follow the [outbox](outbox-retention.md) and [inbox](inbox-retention.md) retention: one
+exact scope, a cutoff that is not in the database's future (`ArgumentOutOfRangeException` otherwise),
+and a batch of 1 through 1000. There is no default age.
+
+The cutoff compares `closed_at`, which the release or cancellation sets from the database's clock, as
+the dispatcher sets the outbox's `dispatched_at`. The due instant plays no part: an occurrence
+released long after it was due is kept as long after its release as any other.
+
+Concurrent calls can select the same rows, wait and delete fewer, so a short batch doesn't prove that
+none is left. Calls with different batch sizes can also deadlock. PostgreSQL then fails one of them;
+roll it back and retry the batch.
+
+Deleting an occurrence ends the protection its row gave:
+
+- its key and message ID can be staged again. Choose a `closedBefore` older than any retry of the
+  transaction that staged it;
+- `SuppressAsync` returns `Missing` instead of `AlreadyReleased` or `AlreadyCancelled`.
+
+[Recurrence](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md) plans only
+forward from its own row, so it does not stage a deleted occurrence again.
 
 ## Operations
 
@@ -137,10 +179,14 @@ A releaser needs schema `USAGE`, `SELECT`, `INSERT` and `UPDATE` on the due-inte
 login can reach, deploy row-level security policies; PostgreSQL applies them before the batch limit,
 so hidden occurrences take no slot.
 
-Keep cancelled and released rows for the module's lifetime. Nothing prunes them; deleting one ends
-the protection against reusing its key, and deleting a pending one loses the message. Before 1.0 a
-release may change the table without reading rows stored by an earlier version; the changelog's
-breaking changes state what to do.
+The login that runs [retention](#retention) needs schema `USAGE`, `DELETE` on the due-intent table,
+and `SELECT` on its `scope_key`, `schedule_id`, `occurrence_id` and `closed_at` columns. A releaser
+needs no `DELETE`. The table's DDL has a partial index over released and cancelled occurrences in
+deletion order, so selecting a batch reads neither the pending backlog nor newer history. Deleting
+the selected rows can still scan the table when the batch is large for it.
+
+Before 1.0 a release may change the table without reading rows stored by an earlier version; the
+changelog's breaking changes state what to do.
 
 Calendars belong to the optional
 [recurrence package](../Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres/README.md), which

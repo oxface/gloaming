@@ -41,6 +41,21 @@ public static class PostgresScheduling
                 maximumPayloadBytes
             );
 
+        public override Task<int> DeleteClosedAsync(
+            DbTransaction transaction,
+            string scopeKey,
+            DateTimeOffset closedBefore,
+            int batchSize
+        ) =>
+            PostgresDueIntentRetention.DeleteClosedBatchAsync(
+                transaction,
+                PostgresScheduling.DueIntents,
+                scopeKey,
+                closedBefore,
+                batchSize,
+                TestContext.Current.CancellationToken
+            );
+
         public override IContributionSets<TStore> ContributionSets(
             IOutbox<TStore> outbox,
             int maximumPayloadBytes,

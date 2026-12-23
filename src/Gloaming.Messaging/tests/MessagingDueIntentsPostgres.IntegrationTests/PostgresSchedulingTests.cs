@@ -45,12 +45,12 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
             database,
             $$"""
             INSERT INTO billing.due_intents
-              (scope_key, schedule_id, occurrence_id, due_at, state, message_id, route_key,
-               message_name, schema_version, payload)
+              (scope_key, schedule_id, occurrence_id, due_at, state, closed_at, message_id,
+               route_key, message_name, schema_version, payload)
             SELECT CASE WHEN n % 2 = 0 THEN 'global' ELSE 'other' END, gen_random_uuid(),
                    gen_random_uuid(), timestamptz '2030-01-01 00:00Z' + n * interval '1 second',
-                   CASE WHEN n % 5 = 0 THEN 3 ELSE 1 END, gen_random_uuid(), 'route', 'name', 1,
-                   '{}'
+                   CASE WHEN n % 5 = 0 THEN 3 ELSE 1 END, CASE WHEN n % 5 = 0 THEN now() END,
+                   gen_random_uuid(), 'route', 'name', 1, '{}'
             FROM generate_series(1, 5000) AS n;
             ANALYZE billing.due_intents;
             """
@@ -89,6 +89,66 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         Assert.Contains("scope_key", pending.IndexCondition, StringComparison.Ordinal);
         Assert.Contains("due_at", pending.IndexCondition, StringComparison.Ordinal);
         Assert.Equal(0, pending.RowsRemovedByFilter);
+    }
+
+    // Retention selects from the scope's released and cancelled occurrences in closing order and stops
+    // at the batch, so selecting a batch reads neither the pending backlog nor newer history.
+    [Theory]
+    [InlineData(5000, 50)]
+    [InlineData(50, 5000)]
+    public async Task DueIntentRetention_BesidePendingOccurrences_ReadsOnlyItsBatchFromTheClosedIndex(
+        int pending,
+        int closed
+    )
+    {
+        await using var database = await CreateAsync();
+        await ExecuteAsync(
+            database,
+            $$"""
+            INSERT INTO billing.due_intents
+              (scope_key, schedule_id, occurrence_id, due_at, state, closed_at, message_id,
+               route_key, message_name, schema_version, payload)
+            SELECT CASE WHEN n % 2 = 0 THEN 'global' ELSE 'other' END, gen_random_uuid(),
+                   gen_random_uuid(), timestamptz '2019-01-01 00:00Z',
+                   CASE WHEN n <= {{pending}} THEN 1 WHEN n % 3 = 0 THEN 2 ELSE 3 END,
+                   CASE WHEN n > {{pending}}
+                        THEN timestamptz '2020-01-01 00:00Z' + n * interval '1 second' END,
+                   gen_random_uuid(), 'route', 'name', 1, '{}'
+            FROM generate_series(1, {{pending + closed}}) AS n;
+            ANALYZE billing.due_intents;
+            """
+        );
+        var cutoff = new DateTimeOffset(2021, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        using var statements = new PostgresStatements(database.ConnectionString);
+        await using (var session = await OpenAsync(database.ConnectionString))
+        await using (var transaction = await session.BeginTransactionAsync(Token))
+        {
+            Assert.Equal(10, await DeleteClosedAsync(transaction, cutoff, 10));
+            await transaction.RollbackAsync(Token);
+        }
+
+        var plan = await PostgresStatements.PlanAsync(
+            database.ConnectionString,
+            statements.Sent("DELETE FROM"),
+            new Dictionary<string, object>
+            {
+                ["scope"] = Scope,
+                ["cutoff"] = cutoff,
+                ["batch"] = 10,
+            },
+            Token
+        );
+
+        int limit = Array.FindIndex(plan, node => node.Type == "Limit");
+        var selected = plan[limit + 1];
+        Assert.EndsWith(
+            "(scope_key, closed_at, schedule_id, occurrence_id) WHERE (closed_at IS NOT NULL)",
+            selected.IndexDefinition,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("scope_key", selected.IndexCondition, StringComparison.Ordinal);
+        Assert.Contains("closed_at", selected.IndexCondition, StringComparison.Ordinal);
+        Assert.Equal(0, selected.RowsRemovedByFilter);
     }
 
     [Fact]
@@ -211,6 +271,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         await RefusedAsync(
             Intents.SuppressPendingAsync(transaction, Scope, key.ScheduleId, 1, Token)
         );
+        await RefusedAsync(DeleteClosedAsync(transaction, DateTimeOffset.UnixEpoch, 1));
         await RefusedAsync(Sets.AddAsync(transaction, set, "ana", Value(), Token));
         await RefusedAsync(Sets.TimeoutAsync(transaction, set, Due.AddMinutes(-1), Token));
         await transaction.CommitAsync(Token);
@@ -233,6 +294,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
                 tx => Intents.SuppressAsync(tx, Key(), Token),
                 tx => Intents.SuppressPendingAsync(tx, Scope, Guid.NewGuid(), 1, Token),
                 tx => Intents.ReleaseAsync(tx, Scope, Due, 1, Token),
+                tx => DeleteClosedAsync(tx, DateTimeOffset.UnixEpoch, 1),
                 tx =>
                     Sets.RegisterAsync(
                         tx,
@@ -318,6 +380,20 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         );
         Assert.Empty(services);
     }
+
+    private static Task<int> DeleteClosedAsync(
+        DbTransaction transaction,
+        DateTimeOffset closedBefore,
+        int batchSize
+    ) =>
+        PostgresDueIntentRetention.DeleteClosedBatchAsync(
+            transaction,
+            PostgresScheduling.DueIntents,
+            Scope,
+            closedBefore,
+            batchSize,
+            Token
+        );
 
     private async Task<NpgsqlConnection> CreateAsync()
     {
