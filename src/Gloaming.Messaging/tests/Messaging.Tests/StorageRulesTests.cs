@@ -5,7 +5,7 @@ namespace Gloaming.Messaging.Tests;
 public sealed class StorageRulesTests
 {
     [Fact]
-    public void DispatchOptions_OnAdmission_AreValidatedAndHaveTheirRouteKeysCopied()
+    public void DispatchOptions_OnAdmission_RejectInvalidValuesAndCopyTheRouteSelection()
     {
         List<string> routes = ["billing.invoiced"];
         var admitted = MessagingStorageRules.AdmitDispatchOptions(

@@ -14,7 +14,7 @@ public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<
     private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";
 
     [Fact]
-    public async Task StoredWorkflow_ContinuedByFreshProviders_CompletesWithoutReplayingStart()
+    public async Task StoredWorkflow_ContinuedByFreshProviders_KeepsItsInputAndRequestAndCompletes()
     {
         using var deadline = Deadline();
         var token = deadline.Token;

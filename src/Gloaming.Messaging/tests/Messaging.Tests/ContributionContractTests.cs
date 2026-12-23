@@ -12,7 +12,7 @@ public sealed class ContributionContractTests
 
     // Stored sets are read back by these names, so renaming a public member must not change them.
     [Fact]
-    public void StoredContributionSet_FromADefinition_IsWrittenUnderTheFixedNames()
+    public void StoredExpectedSetAndCompletion_FromADefinition_AreWrittenUnderTheFixedNames()
     {
         var completion = new OutgoingMessage(
             CompletionId,
@@ -42,7 +42,7 @@ public sealed class ContributionContractTests
     }
 
     [Fact]
-    public void ContributionSetDefinition_WithInvalidContributorsCountOrTimeout_IsRejected()
+    public void ContributionSetDefinition_WithInvalidContributorsRequiredCountOrTimeout_IsRejected()
     {
         Assert.Equal("expected", Refused([], 1));
         Assert.Equal("expected", Refused(["ana", "ana"], 1));
@@ -128,7 +128,7 @@ public sealed class ContributionContractTests
 
     // One admitted JSON rule per envelope; Gloaming.Json's suites prove every rule.
     [Fact]
-    public void ContributionPayload_WithADuplicateProperty_IsRejected() =>
+    public void ContributionPayload_WithARepeatedPropertyName_IsRejected() =>
         Assert.Throws<JsonException>(() =>
             new ContributionValue("answer", 1, JsonElement.Parse("""{"x":1,"x":2}"""))
         );

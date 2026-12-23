@@ -31,7 +31,7 @@ public sealed class EnvelopeTextTests
 
     [Theory]
     [MemberData(nameof(IdentityFields))]
-    public void EnvelopeTextField_OnConstruction_IsAdmittedOrRejectedByTheTextRuleUnderItsName(
+    public void EnvelopeTextField_OnConstruction_IsAdmittedOnlyWithinTheTextRuleAndNamedWhenRejected(
         string envelope,
         string field
     )

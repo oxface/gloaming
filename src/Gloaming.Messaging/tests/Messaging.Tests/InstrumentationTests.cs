@@ -104,7 +104,7 @@ public sealed class InstrumentationTests
 
     [Theory]
     [MemberData(nameof(Outcomes))]
-    public void Attempt_WithOrWithoutAnOutcome_RecordsTheMatchingResultAndStatusOnSpanAndMetrics(
+    public void Attempt_WithOrWithoutAnOutcome_RecordsItsResultOnSpanAndMetricsAndItsStatusOnTheSpan(
         string operation,
         string action,
         string result,
