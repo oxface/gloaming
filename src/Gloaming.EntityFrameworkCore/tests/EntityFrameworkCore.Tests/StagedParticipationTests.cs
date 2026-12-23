@@ -150,8 +150,12 @@ public sealed class StagedParticipationTests
         AssertLatched(participation, database);
     }
 
-    [Fact]
-    public void ReplacedTransaction_AfterTheFirstStaging_IsRejectedOnSaveAndLatchesTheContextLease()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplacedTransaction_OnLaterStagingOrSave_IsRejectedAndLatchesTheContextLease(
+        bool save
+    )
     {
         using var database = Context();
         var pinned = Transaction();
@@ -166,7 +170,15 @@ public sealed class StagedParticipationTests
         Transactions(database).CurrentTransaction = Transaction();
         Assert.Equal(
             "Save probe proposals in their original native transaction.",
-            Assert.Throws<InvalidOperationException>(() => scope.Verify()).Message
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                {
+                    if (save)
+                        scope.Verify();
+                    else
+                        scope.RequireTransaction();
+                })
+                .Message
         );
 
         Transactions(database).CurrentTransaction = pinned;
