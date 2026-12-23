@@ -6,7 +6,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 public abstract partial class WorkflowBehaviour
 {
     [Fact]
-    public async Task ProcessNextCommitsContinuationNextRequestAndInboxCompletionTogether()
+    public async Task ProcessingStep_WithAReply_CommitsTheTurnTheNextRequestAndTheCompletion()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -29,7 +29,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task OutboxConstraintFailureRollsBackContinuationAndCompletionThenFreshScopeRecovers()
+    public async Task ProcessingStep_WhenTheDatabaseRejectsTheNextRequest_RollsBackTheTurnAndRecoversLater()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -65,7 +65,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task DifferentDeliveryOfEqualOutcomeCompletesWithoutInvokingContinuationAgain()
+    public async Task Delivery_CarryingAnAlreadyRetainedOutcome_IsProcessedWithoutRunningTheContinuationAgain()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();

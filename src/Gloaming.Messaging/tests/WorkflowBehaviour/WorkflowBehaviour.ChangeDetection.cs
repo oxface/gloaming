@@ -14,7 +14,7 @@ public abstract partial class WorkflowBehaviour
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(false, false)]
-    public async Task WorkflowSave_ScansTheTrackerOnlyWithAutomaticDetection(
+    public async Task WorkflowSave_WithAutomaticDetectionOnOrOff_StoresTheTurnAndScansOnlyWhenOn(
         bool synchronous,
         bool autoDetect
     )

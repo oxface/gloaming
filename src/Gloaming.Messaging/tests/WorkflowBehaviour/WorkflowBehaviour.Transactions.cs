@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 public abstract partial class WorkflowBehaviour
 {
     [Fact]
-    public async Task SignalCannotSelectAnArbitraryMethodOrRunWhileWaiting()
+    public async Task Signal_WhileAReplyIsPendingOrOfAnotherType_IsRejected()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -45,7 +45,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task CandidateMutationBeforeHandlerFailureDoesNotChangeTrackedState()
+    public async Task State_ChangedByAMethodThatThenThrows_ChangesNothingTrackedOrStored()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -71,7 +71,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task RolledBackStartLeavesNoProcessOrRequestAndFreshStartCanRecover()
+    public async Task Start_RolledBack_LeavesNoWorkflowOrRequestAndCanBeRepeated()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -89,7 +89,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task RolledBackContinuationRetainsPendingOperationAndFreshContextCanRetry()
+    public async Task Reply_RolledBack_LeavesTheRequestPendingAndCanBeRetried()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
@@ -107,7 +107,7 @@ public abstract partial class WorkflowBehaviour
     }
 
     [Fact]
-    public async Task CancellationLeavesPersistedProgressUnchanged()
+    public async Task Reply_WithACancelledToken_IsCancelledAndLeavesTheWorkflowUnchanged()
     {
         var connection = await Database();
         var methods = new WorkspaceMethods();
