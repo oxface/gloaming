@@ -272,7 +272,8 @@ and the [projection runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourc
 Where a caller acts differently on a condition, the existing typed exception carries a reason
 enum in its `Reason` property, not a string. The message is for people: neither a caller nor a
 [test](../../tests/README.md#assert-the-type-and-the-state) reads it to tell conditions apart.
-**Check:** review.
+A name that the message gives its reader, such as the service registered twice, is part of the
+contract. The sentence around it is not. **Check:** review.
 
 ## Telemetry
 

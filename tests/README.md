@@ -121,8 +121,13 @@ Some guarantees still have a copy per database.
 Where a caller acts differently on a condition, the exception
 [carries a reason enum](../docs/conventions/dotnet.md#exception-reasons) and the test asserts it.
 Otherwise a test asserts the exception's type and the state left behind. It never asserts the
-message text, which may be reworded at any time. Existing assertions on message text are corrected
-in [#402](https://github.com/oxface/gloaming/issues/402).
+wording of a message, which may change at any time. A test may assert that a message contains the
+name its reader must act on, such as a service, setting, method or table, and that it contains no
+payload. Where another refusal of the same type could hide the one under test, arrange the case so
+that only the one under test refuses, or assert a state that only it leaves.
+
+The tests of the row security verification report still compare its text;
+[#402](https://github.com/oxface/gloaming/issues/402) corrects them.
 
 ### Test method names
 
