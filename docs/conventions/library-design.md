@@ -49,7 +49,9 @@ Code that two packages share is public API in the lowest package that owns the c
 documented for capability and provider authors. Alternatively it moves into the single package
 that uses it, or the two packages merge when they can't change independently. Packages share
 no source, keep no copies and grant `InternalsVisibleTo` only to their own test assemblies
-([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)).
+([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)). One kind of copy is
+allowed: each vendor package may repeat a helper of a few lines that needs no shared concept,
+because it deals only with the database, broker or driver, such as quoting an identifier.
 
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
 retention and removal. Required gaps remain open until resolved or explicitly deferred.

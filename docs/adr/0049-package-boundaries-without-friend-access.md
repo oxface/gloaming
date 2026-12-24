@@ -48,7 +48,9 @@ takes one of three forms:
 3. **Merged packages,** when two packages can't change independently.
 
 Packages share no source and keep no copies: no linked `Compile` items and no duplicated files,
-because two copies of one rule drift and a fix must find every copy.
+because two copies of one rule drift and a fix must find every copy. The exception is a helper of
+a few lines that needs no shared concept, because it deals only with the database, broker or driver,
+such as quoting an identifier. Each vendor package may repeat it.
 
 The architecture test `InternalsVisibleTo_InEveryShippingPackage_NamesOnlyItsFamilysTestAssemblies`
 ([PackageDependencyTests](../../tests/Architecture.Tests/PackageDependencyTests.cs)) reads every
