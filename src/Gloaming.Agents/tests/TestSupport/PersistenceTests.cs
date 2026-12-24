@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
@@ -397,6 +398,59 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     [Fact]
+    public async Task CheckpointCreate_WithAParent_AsksWhetherItExistsAndReadsNoPayload()
+    {
+        var connection = await DatabaseAsync();
+        var commands = new RecordedCommands();
+        await using var database = new DemoContext(Options(connection, commands));
+        var store = new EfCheckpointStore<DemoContext>(
+            database,
+            database.Contexts,
+            "demo",
+            "document",
+            cancellationToken: Token
+        );
+        var value = JsonSerializer.SerializeToElement("value");
+        var parent = await store.CreateCheckpointAsync("session", value);
+        commands.Texts.Clear();
+
+        await store.CreateCheckpointAsync("session", value, parent);
+
+        var queries = commands
+            .Texts.Where(x => x.StartsWith("SELECT", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Contains(queries, x => x.Contains("EXISTS", StringComparison.Ordinal));
+        Assert.DoesNotContain(queries, x => x.Contains("Payload", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CheckpointParent_NotStoredInThisSessionAndScope_IsRefusedAndStoresNothing()
+    {
+        await using var database = Open(await DatabaseAsync());
+        EfCheckpointStore<DemoContext> Store(string conversation) =>
+            new(database, database.Contexts, "demo", conversation, cancellationToken: Token);
+        var store = Store("document");
+        var value = JsonSerializer.SerializeToElement("value");
+        var elsewhere = await Store("other").CreateCheckpointAsync("session", value);
+        var other = await store.CreateCheckpointAsync("other-session", value);
+
+        foreach (
+            var parent in new[]
+            {
+                new CheckpointInfo("session", "unknown"),
+                elsewhere,
+                other,
+                new CheckpointInfo("session", other.CheckpointId),
+            }
+        )
+            await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+                await store.CreateCheckpointAsync("session", value, parent)
+            );
+
+        Assert.Empty(await store.RetrieveIndexAsync("session"));
+    }
+
+    [Fact]
     public async Task StoreWritesAndDocumentHead_WhenTheCallerRollsBack_LeaveNoRows()
     {
         var connection = await DatabaseAsync();
@@ -693,6 +747,22 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 ),
             }
         );
+
+    private sealed class RecordedCommands : DbCommandInterceptor
+    {
+        public List<string> Texts { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Texts.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
 
     private sealed class LastTurnReducer : IChatReducer
     {
