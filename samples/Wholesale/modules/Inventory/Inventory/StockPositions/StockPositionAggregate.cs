@@ -160,7 +160,7 @@ internal sealed class StockPositionAggregate
     {
         if (candidate.OnHand < 0 || candidate.Reserved < 0 || candidate.Available < 0)
             throw new InvalidOperationException(
-                "The complete stock candidate has negative on-hand quantity."
+                "The stock position would have a negative on-hand, reserved or available quantity."
             );
     }
 

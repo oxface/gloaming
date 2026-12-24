@@ -17,6 +17,7 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
     public DateTimeOffset RecordedAt { get; set; }
     public JsonElement State { get; set; }
 
+    // Refuses only what is not a stock position. Stored quantities are not judged by today's rules.
     internal StockPositionState ReadState()
     {
         var state = State.Deserialize<StockPositionState>(StateJson)
@@ -25,9 +26,6 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
             state.StockItemId == Guid.Empty
             || state.StockingLocationId == Guid.Empty
             || string.IsNullOrWhiteSpace(state.BaseUnitCode)
-            || state.OnHand < 0
-            || state.Reserved < 0
-            || state.Available < 0
         )
             throw new InvalidDataException("The stock-position write view has invalid state.");
         return state;
