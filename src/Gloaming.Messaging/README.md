@@ -100,6 +100,7 @@ The [application recipe](../../modular-monolith-patterns/references/kafka.md) de
 publication and sequential durable intake over the outbox and inbox interfaces. Its adapters are
 compiled code in the [Delivery sample](samples/Delivery/README.md), proven against a real
 broker. The adapters map envelopes with the optional
-[Kafka package](Gloaming.Messaging.Kafka/README.md), which adds no runtime or serializer. Consumer
-groups, trust, wire contracts, quarantine, retention and production topology stay with the
-application.
+[Kafka package](Gloaming.Messaging.Kafka/README.md), which adds no runtime or serializer. That
+package and the [RabbitMQ package](Gloaming.Messaging.RabbitMQ/README.md) fix the envelope's header
+names and encodings on their broker. Consumer groups, trust, payload contracts, routing, quarantine,
+retention and production topology stay with the application.

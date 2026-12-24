@@ -1,15 +1,15 @@
 # Native Kafka delivery with PostgreSQL inbox/outbox
 
 Compose Kafka through the existing `IMessagePublisher` and typed PostgreSQL inbox/outbox
-interfaces. The application owns the native Confluent client, routing, wire contract,
+interfaces. The application owns the native Confluent client, routing, topics, record key,
 trusted producer mapping, consumer group, bootstrap position and poison-record policy.
-This recipe adds no Gloaming package, runtime or reusable library mechanism. The existing
-transport seam already has native adapters: RabbitMQ and Kafka in the Delivery sample. Whether a `Gloaming.Messaging.Kafka` package is worth having is
-decided after a consumer's adoption shows what is reusable. Confluent's client owns most of its
-own lifecycle, so the reusable part would be the mapping between an envelope and a
-record, like the one between an envelope and AMQP properties in the
-[RabbitMQ package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md), and not that
-package's session.
+The [Kafka package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md)
+maps an envelope to a record and back and fixes the header names and encodings, as the
+[RabbitMQ package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
+does for AMQP properties. Confluent's client owns most of its own lifecycle, so the Kafka
+package has no counterpart to the RabbitMQ package's session. This recipe adds no runtime or
+reusable library mechanism beyond the packages it uses. The existing transport seam already has
+native adapters: RabbitMQ and Kafka in the Delivery sample.
 
 The adapter pair is compiled code in the
 [Delivery sample](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/README.md),
@@ -24,8 +24,9 @@ next to its RabbitMQ adapters:
 
 The [Kafka proofs](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs)
 run all three against a real broker and PostgreSQL in containers. Copy the three files into the
-application and replace the sample's route, header names, producer mapping and render command
-with its own. The record format, topic names and sample values are illustrative choices.
+application, reference the Kafka package, and replace the sample's route, producer mapping and
+render command with its own. The header names and encodings are the package's and stay as they
+are. The topic names, record key and sample values are illustrative choices.
 
 ## Publish retained intent
 
@@ -183,8 +184,9 @@ every `Consume` on the worker's own thread, publication that Kafka does not
 confirm as persisted, a rollback and a crash between committed intake and the position commit,
 a fail-stop at an inadmissible record that faults the worker and stops its host, a restart
 without a committed position under `Earliest`, the refusal of an unset reset policy, and the
-admission rules. A failing position commit is
-reasoned about above, not exercised. They use one broker, one partition per topic, the classic
+refusal of an unsupported schema version. The Kafka package's own tests cover which records are
+valid envelopes, without a broker. A failing position commit is
+reasoned about above, not exercised. The proofs use one broker, one partition per topic, the classic
 group protocol, local plaintext and sequential commits. A
 crash is simulated by disposing a consumer without closing it, so it neither commits nor leaves
 the group, as after process loss. The hosted worker runs in an in-process host; the sample's
