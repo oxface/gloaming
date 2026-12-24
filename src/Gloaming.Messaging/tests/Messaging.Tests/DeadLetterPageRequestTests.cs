@@ -56,9 +56,7 @@ public sealed class DeadLetterPageRequestTests
                     _ => Outbox,
                 },
                 [change == "lane" ? "billing.refunded" : "billing.invoiced"],
-                2,
-                change == "code" ? "other" : "review",
-                continuation
+                new(2, change == "code" ? "other" : "review", continuation)
             )
         );
         Assert.Equal("after", rejection.ParamName);
@@ -89,14 +87,7 @@ public sealed class DeadLetterPageRequestTests
     public void PageSize_BelowOneOrOverOneHundred_IsRejected(int pageSize)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            DeadLetterPageRequest.Admit(
-                "outbox",
-                Outbox,
-                ["billing.invoiced"],
-                pageSize,
-                null,
-                null
-            )
+            DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], new(pageSize))
         );
     }
 
@@ -108,7 +99,7 @@ public sealed class DeadLetterPageRequestTests
     public void PageFailureCode_BlankOrTooLong_IsRejected(string code)
     {
         var rejection = Assert.Throws<ArgumentException>(() =>
-            DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], 2, code, null)
+            DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], new(2, code))
         );
         Assert.Equal("failureCode", rejection.ParamName);
     }
@@ -128,7 +119,12 @@ public sealed class DeadLetterPageRequestTests
     }
 
     private static DeadLetterPageRequest Admit(string? after) =>
-        DeadLetterPageRequest.Admit("outbox", Outbox, ["billing.invoiced"], 2, "review", after);
+        DeadLetterPageRequest.Admit(
+            "outbox",
+            Outbox,
+            ["billing.invoiced"],
+            new(2, "review", after)
+        );
 
     private sealed record Row(DateTimeOffset DeadLetteredAt, Guid MessageId) : IDeadLetter;
 }

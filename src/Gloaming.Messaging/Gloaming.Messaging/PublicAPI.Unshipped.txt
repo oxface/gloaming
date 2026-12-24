@@ -776,7 +776,7 @@ static Gloaming.Messaging.ContributionSetKey.operator !=(Gloaming.Messaging.Cont
 static Gloaming.Messaging.ContributionSetKey.operator ==(Gloaming.Messaging.ContributionSetKey? left, Gloaming.Messaging.ContributionSetKey? right) -> bool
 static Gloaming.Messaging.DeadLetterPage<TItem>.operator !=(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
 static Gloaming.Messaging.DeadLetterPage<TItem>.operator ==(Gloaming.Messaging.DeadLetterPage<TItem>? left, Gloaming.Messaging.DeadLetterPage<TItem>? right) -> bool
-static Gloaming.Messaging.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, int pageSize, string? failureCode, string? after) -> Gloaming.Messaging.DeadLetterPageRequest!
+static Gloaming.Messaging.DeadLetterPageRequest.Admit(string! store, Gloaming.Messaging.StorageTable! table, System.Collections.Generic.IReadOnlyList<string!>! lane, Gloaming.Messaging.DeadLetterQuery! query) -> Gloaming.Messaging.DeadLetterPageRequest!
 static Gloaming.Messaging.DeadLetterPosition.operator !=(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
 static Gloaming.Messaging.DeadLetterPosition.operator ==(Gloaming.Messaging.DeadLetterPosition left, Gloaming.Messaging.DeadLetterPosition right) -> bool
 static Gloaming.Messaging.DeadLetterQuery.operator !=(Gloaming.Messaging.DeadLetterQuery? left, Gloaming.Messaging.DeadLetterQuery? right) -> bool

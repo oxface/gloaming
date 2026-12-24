@@ -41,16 +41,8 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
-        ArgumentNullException.ThrowIfNull(query);
 
-        var request = DeadLetterPageRequest.Admit(
-            "outbox",
-            identity,
-            [routeKey],
-            query.PageSize,
-            query.FailureCode,
-            query.After
-        );
+        var request = DeadLetterPageRequest.Admit("outbox", identity, [routeKey], query);
         SqlServerSql.RequireTransaction(transaction, Operation, readCommitted: false);
 
         await using var command = Lane(transaction, routeKey);

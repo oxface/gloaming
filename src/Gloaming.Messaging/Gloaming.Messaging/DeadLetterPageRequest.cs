@@ -57,10 +57,7 @@ public sealed class DeadLetterPageRequest
     /// <param name="store">The kind of store, such as <c>outbox</c> or <c>inbox</c>.</param>
     /// <param name="table">The dead letters' table.</param>
     /// <param name="lane">The exact lane keys, such as the route, or the subscription and producer.</param>
-    /// <param name="pageSize">From 1 through <see cref="MaximumPageSize"/>.</param>
-    /// <param name="failureCode">An exact code that <see cref="MessagingFailureRules.AdmitCode"/> admits,
-    /// or null.</param>
-    /// <param name="after">A continuation from a previous page of the same query, or null.</param>
+    /// <param name="query">Page size, code filter and continuation.</param>
     /// <returns>The admitted request.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The page size is out of range.</exception>
     /// <exception cref="ArgumentException">The failure code is one that
@@ -70,14 +67,14 @@ public sealed class DeadLetterPageRequest
         string store,
         StorageTable table,
         IReadOnlyList<string> lane,
-        int pageSize,
-        string? failureCode,
-        string? after
+        DeadLetterQuery query
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(store);
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(lane);
+        ArgumentNullException.ThrowIfNull(query);
+        var (pageSize, failureCode, after) = query;
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, MaximumPageSize);
         if (failureCode is not null)
