@@ -62,10 +62,13 @@ secret identities, volume names and public endpoints during host conversions.
 Before writing a resource by hand, look for an existing
 [Aspire integration](https://aspire.dev/integrations/), including those of the Community Toolkit.
 
-Wholesale's [AppHost](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/AppHost/Program.cs)
-is a compiled example of a local one. It refuses to publish, and it adds Logto with the Community
-Toolkit's integration. It departs from the rule in one point: a setting turns its data volume off
-for the system tests. An application that follows the rule adds the E2E sibling instead.
+Wholesale is a compiled example for the local and the E2E run. Its
+[local AppHost](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/AppHost/Program.cs)
+adds a data volume and its
+[E2E AppHost](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/E2E.AppHost/Program.cs)
+does not. Both take their resources from a
+[shared library](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Orchestration/WholesaleResourceExtensions.cs),
+which adds Logto with the Community Toolkit's integration, and both refuse to publish.
 
 Done: each selected executable builds and has one clear role. Startup failures are visible.
 Database-dependent hosts wait for required resources and successful migration completion in
