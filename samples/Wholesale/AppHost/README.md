@@ -46,8 +46,9 @@ the API receives only its three restricted logins.
 The API runs only on three [restricted logins](../Api/README.md#restricted-logins-and-sales-row-security):
 `wholesale_access` for Access, `wholesale_sales` for Sales under its row security policies, and
 `wholesale_inventory` for the Inventory stock catalog. Starting the graph runs `demo-setup` and,
-once it exits with 0, the API. The AppHost reads the parameters that `aspire secret set` stored only in the `Development` environment,
-and `aspire start` selects `Production`, where the API waits for them:
+once it exits with 0, the API. The AppHost reads the parameters that `aspire secret set` stored only
+in the `Development` environment, and `aspire start` selects `Production`, where the API waits for
+them:
 
 ```bash
 DOTNET_ENVIRONMENT=Development aspire start --no-build
@@ -57,16 +58,15 @@ aspire describe
 
 `describe` lists the `demo-setup` exit code and the API and dashboard addresses. `demo-setup` runs
 the API's `--initialize-demo` as the administrator: it migrates and seeds, applies the Sales
-policies and creates the three logins. On retained storage it adds only what is missing, so it changes
-no stored row and completes what a failed run left. It never alters an existing role: a changed
-password or a login whose grants differ from the declared ones fails the run and the API does not
-start, so keep the passwords unchanged or start again from a fresh volume. The API also refuses a
-database whose logins or policies differ from the declared ones. The public
-`/organizations/north-supply/catalog` then
-returns 42 available units. Readiness
-(`/health/ready`) checks connectivity and required tables, not seed completion. `aspire stop`
-stops the graph; the named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends
-API telemetry to the dashboard, and `aspire otel traces api` (or `spans`, `logs`) reads it.
+policies and creates the three logins. On retained storage it adds only what is missing, so it
+changes no stored row and completes what a failed run left. It never alters an existing role: a
+changed password or a login whose grants differ from the declared ones fails the run and the API
+does not start, so keep the passwords unchanged or start again from a fresh volume. The API also
+refuses a database whose logins or policies differ from the declared ones. The public
+`/organizations/north-supply/catalog` then returns 42 available units. Readiness (`/health/ready`)
+checks connectivity and required tables, not seed completion. `aspire stop` stops the graph; the
+named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends API telemetry to the
+dashboard, and `aspire otel traces api` (or `spans`, `logs`) reads it.
 
 ## Isolated run
 
