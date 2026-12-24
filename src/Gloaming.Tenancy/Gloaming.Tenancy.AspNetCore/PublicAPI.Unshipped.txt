@@ -30,4 +30,4 @@ static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AddSubdomainTenan
 static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.AllowTenantless<TBuilder>(this TBuilder builder) -> TBuilder
 static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.RequireTenant<TBuilder>(this TBuilder builder) -> TBuilder
 static Gloaming.Tenancy.AspNetCore.HttpTenantContextExtensions.UseHttpTenantContext(this Microsoft.AspNetCore.Builder.IApplicationBuilder! app) -> Microsoft.AspNetCore.Builder.IApplicationBuilder!
-static Gloaming.Tenancy.AspNetCore.HttpTenantHostFilteringExtensions.UseTenantSubdomainHosts(this Microsoft.AspNetCore.HostFiltering.HostFilteringOptions! options, string! baseDomain) -> void
+static Gloaming.Tenancy.AspNetCore.HttpTenantHostFilteringExtensions.UseTenantSubdomainHosts(this Microsoft.AspNetCore.HostFiltering.HostFilteringOptions! options, string! baseDomain) -> Microsoft.AspNetCore.HostFiltering.HostFilteringOptions!
