@@ -56,7 +56,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedOutgoing?> ClaimAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid leaseToken,
         CancellationToken cancellationToken
@@ -66,7 +65,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // volatile, so an idle claim would read every delayed entry. The statement clock is never
         // ahead of the current time, so it can defer a claim but never take a live lease.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             WITH candidate AS (
@@ -113,7 +111,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken
@@ -124,7 +121,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // on an undispatched, non-dead-lettered row (ck_outbox_recovery_state). Waiting on a
         // successor's uncommitted claim re-evaluates the predicate on the row it commits.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}
@@ -140,7 +136,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken,
@@ -149,7 +144,6 @@ public sealed class PostgresOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     {
         // Fenced by the token alone, as completion is.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}

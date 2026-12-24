@@ -54,7 +54,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         RetainedContributionSet retained,
@@ -64,7 +63,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
         SqliteSql.RequireTransaction(transaction, "Contribution-set registration");
 
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_sets}
@@ -90,7 +88,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedContributionSet?> LockSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
@@ -98,7 +95,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     {
         await SqliteSql.TakeWriteLockAsync(transaction, _sets, "state", cancellationToken);
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             SELECT expected, completion, due_at, timeout_signal, timeout_outcome, state
@@ -122,7 +118,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedContribution?> ReadContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -130,7 +125,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             SELECT name, schema_version, payload FROM {_contributions}
@@ -147,14 +141,12 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<int> CountContributionsAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"SELECT count(*) FROM {_contributions} WHERE {Identity}"
         );
@@ -164,7 +156,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -173,7 +164,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_contributions}
@@ -191,7 +181,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task UpdateSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         ContributionSetState state,
@@ -199,7 +188,6 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"UPDATE {_sets} SET state = @state WHERE {Identity}"
         );

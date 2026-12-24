@@ -106,12 +106,6 @@ public static class MessagingStorageRules
             throw new ArgumentException("Use a UTC instant at whole microseconds.", paramName);
     }
 
-    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
-    // keeps it and refuses the command itself.
-    internal static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The caller's transaction has ended.");
-
     /// <summary>Checks that a service is not registered yet, before a registration method adds
     /// it.</summary>
     /// <remarks>

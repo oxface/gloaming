@@ -49,10 +49,10 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         ArgumentNullException.ThrowIfNull(input);
-        var connection = AdmitTurn(transaction, key, cancellationToken);
+        AdmitTurn(transaction, key, cancellationToken);
 
         var initialInput = JsonSerializer.SerializeToElement(input, _definition.Json);
-        var row = await LockAsync(connection, transaction, key, cancellationToken);
+        var row = await LockAsync(transaction, key, cancellationToken);
         if (row is null)
         {
             // Initial methods may create random business identities: invoke only after checking retained input.
@@ -75,11 +75,11 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 _definition.Start(context, input),
                 []
             );
-            if (await TryInsertAsync(connection, transaction, proposal.Row, cancellationToken))
+            if (await TryInsertAsync(transaction, proposal.Row, cancellationToken))
                 return await EnqueueAsync(transaction, proposal, cancellationToken);
 
             // Another start committed since the read, so this one answers as any later start does.
-            row = await LockAsync(connection, transaction, key, cancellationToken)
+            row = await LockAsync(transaction, key, cancellationToken)
                 ?? throw new InvalidOperationException(
                     "The workflow ID is in use under another tenant, or this login cannot see its row."
                 );
@@ -102,7 +102,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         ArgumentNullException.ThrowIfNull(reply);
-        var connection = AdmitTurn(transaction, key, cancellationToken);
+        AdmitTurn(transaction, key, cancellationToken);
 
         if (
             reply.TenantKey != key.TenantKey
@@ -114,7 +114,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 "Reply tenant, correlation or causation does not match the workflow."
             );
 
-        var row = await LoadAsync(connection, transaction, key, cancellationToken);
+        var row = await LoadAsync(transaction, key, cancellationToken);
         var operations = WorkflowJson.ReadLedger(row.Operations);
         var operationIndex = operations.FindIndex(operation => operation.CommandId == requestedId);
         if (operationIndex < 0)
@@ -150,7 +150,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             Outcome = new(reply.ProducerKey, reply.MessageName, reply.SchemaVersion, reply.Payload),
         };
         return await UpdateAsync(
-            connection,
             transaction,
             Propose(row, context, turn, operations),
             cancellationToken
@@ -167,9 +166,9 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         where TSignal : class
     {
         ArgumentNullException.ThrowIfNull(signal);
-        var connection = AdmitTurn(transaction, key, cancellationToken);
+        AdmitTurn(transaction, key, cancellationToken);
 
-        var row = await LoadAsync(connection, transaction, key, cancellationToken);
+        var row = await LoadAsync(transaction, key, cancellationToken);
         if (
             row.Status != WorkflowStatus.AwaitingInput
             || row.ContinuationName is null
@@ -183,7 +182,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
         var turn = binding.Invoke(context, Restore(row), signal);
         return await UpdateAsync(
-            connection,
             transaction,
             Propose(row, context, turn, WorkflowJson.ReadLedger(row.Operations)),
             cancellationToken
@@ -197,9 +195,9 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         CancellationToken cancellationToken = default
     )
     {
-        var connection = Admit(transaction, key, cancellationToken);
+        Admit(transaction, key, cancellationToken);
 
-        var row = await FindAsync(connection, transaction, key, forTurn: false, cancellationToken);
+        var row = await FindAsync(transaction, key, forTurn: false, cancellationToken);
         return row is null ? null : Snapshot(row);
     }
 
@@ -213,7 +211,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// <summary>Reads one row by type, ID and tenant, where no tenant matches only no tenant.
     /// Refuses an ambient <c>System.Transactions</c> transaction first; a read outside a turn
     /// accepts any isolation.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflowType">The definition's workflow type.</param>
     /// <param name="key">The workflow's identity.</param>
@@ -222,7 +219,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The row, or null.</returns>
     protected abstract Task<RetainedWorkflow?> FindAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -236,14 +232,12 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// locking read already waits for an open start returns false without a statement. Any other
     /// store waits until no transaction has the start open, and leaves nothing behind that the end
     /// of the caller's transaction does not release.</remarks>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflowType">The definition's workflow type.</param>
     /// <param name="key">The workflow's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>Whether the row can have appeared, so that the turn reads it once more.</returns>
     protected abstract Task<bool> WaitForOpenStartAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -252,13 +246,11 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Inserts the row unless its type and ID exist under any tenant, waiting for a
     /// transaction that has inserted them.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflow">The new row.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>Whether the row was inserted; a used identity raises no database error.</returns>
     protected abstract Task<bool> TryInsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
@@ -266,30 +258,27 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
 
     /// <summary>Writes the values a turn changes, if the stored version is the one before the
     /// row's.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="workflow">The row after the turn.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>Whether the row was updated.</returns>
     protected abstract Task<bool> TryUpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     );
 
-    private DbConnection AdmitTurn(
+    private void AdmitTurn(
         DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken
     )
     {
-        var connection = Admit(transaction, key, cancellationToken);
+        Admit(transaction, key, cancellationToken);
         RequireLocking(transaction);
-        return connection;
     }
 
-    private static DbConnection Admit(
+    private static void Admit(
         DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken
@@ -302,13 +291,11 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             MessagingStorageRules.AdmitKey(key.TenantKey, nameof(key));
 
         cancellationToken.ThrowIfCancellationRequested();
-        return MessagingStorageRules.Connection(transaction);
     }
 
     // The column collations already compare by code point. The ordinal comparison holds also for a
     // table whose columns a consumer declared differently.
     private async Task<RetainedWorkflow?> FindAsync(
-        DbConnection connection,
         DbTransaction transaction,
         WorkflowKey key,
         bool forTurn,
@@ -316,7 +303,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     )
     {
         var row = await FindAsync(
-            connection,
             transaction,
             _definition.WorkflowType,
             key,
@@ -336,31 +322,28 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     }
 
     private Task<RetainedWorkflow?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken
-    ) => FindAsync(connection, transaction, key, forTurn: true, cancellationToken);
+    ) => FindAsync(transaction, key, forTurn: true, cancellationToken);
 
     private async Task<RetainedWorkflow> LoadAsync(
-        DbConnection connection,
         DbTransaction transaction,
         WorkflowKey key,
         CancellationToken cancellationToken
     )
     {
-        var row = await LockAsync(connection, transaction, key, cancellationToken);
+        var row = await LockAsync(transaction, key, cancellationToken);
         if (
             row is null
             && await WaitForOpenStartAsync(
-                connection,
                 transaction,
                 _definition.WorkflowType,
                 key,
                 cancellationToken
             )
         )
-            row = await LockAsync(connection, transaction, key, cancellationToken);
+            row = await LockAsync(transaction, key, cancellationToken);
 
         return row ?? throw new InvalidDataException("No workflow exists for this admitted key.");
     }
@@ -418,7 +401,6 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     }
 
     private async Task<WorkflowSnapshot<TState>> UpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Proposal proposal,
         CancellationToken cancellationToken
@@ -426,7 +408,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     {
         // The row has been locked since the turn read it, so only this transaction can have
         // changed it.
-        if (!await TryUpdateAsync(connection, transaction, proposal.Row, cancellationToken))
+        if (!await TryUpdateAsync(transaction, proposal.Row, cancellationToken))
             throw new DBConcurrencyException(
                 "The workflow row changed inside the turn's own transaction."
             );

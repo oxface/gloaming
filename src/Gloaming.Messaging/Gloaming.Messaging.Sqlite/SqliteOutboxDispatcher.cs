@@ -59,7 +59,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedOutgoing?> ClaimAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid leaseToken,
         CancellationToken cancellationToken
@@ -69,7 +68,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // SQLite gives a new row the highest rowid, so rows of one millisecond are claimed in the
         // order they were written. The pending index ends in the rowid, as every index does.
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}
@@ -119,7 +117,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken
@@ -129,7 +126,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // successor has claimed the row, whether or not the lease has expired. A token is set only
         // on an undispatched, non-dead-lettered row (the recovery-state check).
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}
@@ -145,7 +141,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken,
@@ -153,7 +148,6 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}

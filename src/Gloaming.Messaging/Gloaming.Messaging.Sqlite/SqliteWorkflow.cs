@@ -49,7 +49,6 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
 
     /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -63,7 +62,6 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
             await SqliteSql.TakeWriteLockAsync(transaction, _table, "version", cancellationToken);
 
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"SELECT {Columns} FROM {_table} WHERE {Identity}"
         );
@@ -90,7 +88,6 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
     // The locking read already waited: it takes the write lock, which an open start holds.
     /// <inheritdoc />
     protected override Task<bool> WaitForOpenStartAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -99,14 +96,12 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table} ({Columns})
@@ -124,14 +119,12 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
 
     /// <inheritdoc />
     protected override async Task<bool> TryUpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET version = @version, status = @status,

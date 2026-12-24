@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -118,6 +119,61 @@ public abstract partial class WorkflowBehaviour
 
         await AssertStored(connection, methods, first.Key, first, 1);
         Assert.Equal(2, (await Continue(connection, methods, first, true)).Version);
+    }
+
+    // The turn's row and request belong to the caller's transaction. Once consumer code ends it,
+    // SqlClient would run the remaining statements in autocommit.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_WhoseMethodEndsTheTransaction_FailsAndStoresNothing(bool commits)
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var key = new WorkflowKey(Guid.NewGuid());
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            methods.DuringStart = () => End(tx.GetDbTransaction(), commits);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods).StartAsync(tx.GetDbTransaction(), key, new("workspace"), Token)
+            );
+        }
+
+        Assert.Equal(["start"], methods.Invocations);
+        await AssertStored(connection, methods, key, null, 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reply_WhoseMethodEndsTheTransaction_FailsAndLeavesTheRequestPending(
+        bool commits
+    )
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            methods.DuringCreated = () => End(tx.GetDbTransaction(), commits);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token)
+            );
+        }
+
+        Assert.Equal(["start", "created"], methods.Invocations);
+        await AssertStored(connection, methods, first.Key, first, 1);
+    }
+
+    private static void End(DbTransaction transaction, bool commits)
+    {
+        if (commits)
+            transaction.Commit();
+        else
+            transaction.Rollback();
     }
 
     [Fact]

@@ -96,7 +96,8 @@ here too.
 
 Every storage operation rejects an ambient `System.Transactions` transaction before any SQL: an
 explicit transaction isn't part of the ambient one, so the work would stay committed after the
-ambient transaction rolled back.
+ambient transaction rolled back. Every statement runs on its transaction's `Connection`, so a
+connection that wraps a driver's must be what its transactions return there.
 Constructing or registering a PostgreSQL, SQL Server or SQLite store validates only its table
 identity and options: no model is inspected, no database is queried, no connection is opened,
 no worker starts and no table is created. Enqueue checks the caller's transaction at

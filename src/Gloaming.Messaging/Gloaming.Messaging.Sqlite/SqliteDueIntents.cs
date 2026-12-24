@@ -51,7 +51,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         DateTimeOffset dueAt,
@@ -62,7 +61,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         SqliteSql.RequireTransaction(transaction, "Due-intent staging");
 
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table}
@@ -82,7 +80,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<DueIntentState?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
@@ -90,7 +87,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
     {
         await SqliteSql.TakeWriteLockAsync(transaction, _table, "state", cancellationToken);
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"SELECT state FROM {_table} WHERE {Occurrence}"
         );
@@ -102,14 +98,12 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task CancelAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"UPDATE {_table} SET state = 2, closed_at = {SqliteSql.Now} WHERE {Occurrence}"
         );
@@ -119,7 +113,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<int> CancelPendingAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
@@ -130,7 +123,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         // An UPDATE takes the write lock before it selects, so it sees what the last writer
         // committed.
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET state = 2, closed_at = {SqliteSql.Now}
@@ -148,7 +140,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> HasPendingAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
@@ -156,7 +147,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"SELECT EXISTS (SELECT 1 FROM {_table} WHERE {PendingOfSchedule})"
         );
@@ -167,7 +157,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<Guid>> ReleaseBatchAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
@@ -188,7 +177,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         List<(Guid MessageId, long Row)> released = [];
         await using (
             var insert = SqliteSql.Command(
-                connection,
                 transaction,
                 $"""
                 INSERT INTO {_outbox}
@@ -211,7 +199,6 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         }
 
         await using var update = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET state = 3, closed_at = {SqliteSql.Now}

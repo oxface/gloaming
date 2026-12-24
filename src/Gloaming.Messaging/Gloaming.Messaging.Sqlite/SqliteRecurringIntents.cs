@@ -34,7 +34,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -44,7 +43,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
         SqliteSql.RequireTransaction(transaction, "Registering a recurring generation");
 
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table}
@@ -60,7 +58,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedRecurringIntent?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         CancellationToken cancellationToken
@@ -70,7 +67,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
 
         await SqliteSql.TakeWriteLockAsync(transaction, _table, "state", cancellationToken);
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"SELECT definition, progress, state FROM {_table} WHERE {Identity}"
         );
@@ -87,7 +83,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task UpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -95,7 +90,6 @@ public sealed class SqliteRecurringIntents<TStore> : RecurringIntents<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"UPDATE {_table} SET progress = @progress, state = @state WHERE {Identity}"
         );

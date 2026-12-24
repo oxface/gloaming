@@ -211,14 +211,12 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// lease until the database clock plus <see cref="OutboxDispatchOptions.LeaseDuration"/>, and
     /// adds one to the attempts and the revision. The dispatcher commits the claim before it
     /// rebuilds the envelope.</summary>
-    /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The claim's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="leaseToken">The claim's fresh lease token, the fence for its outcome.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The claimed row's stored values, or null when no message is eligible.</returns>
     protected abstract Task<RetainedOutgoing?> ClaimAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid leaseToken,
         CancellationToken cancellationToken
@@ -227,7 +225,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <summary>Marks the message dispatched on <paramref name="transaction"/> and clears its
     /// lease, if the row still carries <paramref name="leaseToken"/>, waiting for a successor's
     /// uncommitted claim. The dispatcher commits.</summary>
-    /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The completion's transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageId">The claimed message.</param>
@@ -235,7 +232,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <returns>True when the row changed; false when another claim had replaced the
     /// token.</returns>
     protected abstract Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken
@@ -246,7 +242,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// claim: adds one to both failure counts and the revision, retains the code and failure time, then
     /// dead-letters the row when the failure has no retry delay or makes it available after the
     /// delay, and clears the lease. The dispatcher commits.</summary>
-    /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The accounting transaction from
     /// <see cref="BeginTransactionAsync"/>.</param>
     /// <param name="messageId">The claimed message.</param>
@@ -255,7 +250,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     /// <returns>True when the row changed; false when another claim had replaced the
     /// token.</returns>
     protected abstract Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken,
@@ -293,7 +287,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
     )
     {
         await using var transaction = await BeginTransactionAsync(connection, cancellationToken);
-        var retained = await ClaimAsync(connection, transaction, leaseToken, cancellationToken);
+        var retained = await ClaimAsync(transaction, leaseToken, cancellationToken);
         // Commit the lease before rebuilding the envelope. A retained row that current admission
         // rejects is then charged under its fence instead of rolling back at the queue head.
         await transaction.CommitAsync(cancellationToken);
@@ -349,7 +343,7 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             connection,
             CancellationToken.None
         );
-        bool completed = await CompleteAsync(connection, transaction, messageId, leaseToken);
+        bool completed = await CompleteAsync(transaction, messageId, leaseToken);
         // A missing commit response is ambiguous; never classify it as a publication failure.
         await transaction.CommitAsync(CancellationToken.None);
         return completed;
@@ -373,7 +367,6 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             CancellationToken.None
         );
         bool recorded = await RecordFailureAsync(
-            connection,
             transaction,
             retained.MessageId,
             leaseToken,

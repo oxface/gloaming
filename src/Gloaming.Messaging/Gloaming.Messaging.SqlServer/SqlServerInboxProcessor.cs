@@ -44,12 +44,11 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction) =>
+    protected override void RequireLocking(DbTransaction transaction) =>
         SqlServerSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -76,7 +75,6 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         // delivery by its identity can hold that entry and wait for the row. Completion and failure
         // accounting therefore write through the clustered key read here.
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             SELECT TOP (1) claimed.*
@@ -106,14 +104,12 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery
     )
     {
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table} SET processed_at = {SqlServerSql.Now}, revision = revision + 1
@@ -126,14 +122,13 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery,
         AccountedFailure failure
     )
     {
-        await using var command = SqlServerSql.Command(connection, transaction, "");
+        await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
             UPDATE {table}
