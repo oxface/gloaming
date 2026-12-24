@@ -10,6 +10,13 @@ public sealed class SqlServerFixture : IAsyncLifetime
         "mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff"
     ).Build();
 
+    // Each CREATE DATABASE locks the server's model database, and one that waits too long for that
+    // lock fails with error 1807. A fixture owns its server, so its own gate covers that server.
+    // Two, not more: on four processors six suites create at most four at once and Messaging two,
+    // so a gate of four or more holds nothing back. With two, one creation can still wait for the
+    // other's lock.
+    private readonly SemaphoreSlim _createDatabaseGate = new(2, 2);
+
     public async ValueTask InitializeAsync() => await _sqlServer.StartAsync();
 
     public async ValueTask DisposeAsync() => await _sqlServer.DisposeAsync();
@@ -33,7 +40,16 @@ public sealed class SqlServerFixture : IAsyncLifetime
         // Test setup: about four times the slowest statement measured on a loaded machine (29 s).
         command.CommandTimeout = 120;
         command.CommandText = $"CREATE DATABASE [{database}]";
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        await _createDatabaseGate.WaitAsync(cancellationToken);
+        try
+        {
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            _createDatabaseGate.Release();
+        }
+
         // A new database has the setting off, so only "on" is sent.
         if (readCommittedSnapshot)
         {
