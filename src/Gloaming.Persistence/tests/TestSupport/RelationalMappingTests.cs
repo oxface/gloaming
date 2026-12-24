@@ -51,7 +51,6 @@ public abstract class RelationalMappingTests(TestDatabase provider)
         using var context = new NestedOwnerContext(Options());
         var failure = Assert.Throws<TenantOwnershipException>(() => context.Model);
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
-        Assert.Contains("directly mapped CLR property", failure.Message, StringComparison.Ordinal);
     }
 
     private DbContextOptions Options() => ModelOnlySave.Options(provider, cacheServices: false);

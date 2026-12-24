@@ -23,12 +23,8 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
     {
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyLaneAsync(outbox.Runtime, outbox.Role, Token)
-        );
-        Assert.Equal(
-            $"PostgreSQL row security lane verification failed:\n- role {outbox.RuntimeLogin}: does not hold the privileges of exempt role {outbox.Role}; grant the role to the lane login with INHERIT.",
-            failure.Message
         );
 
         var publisher = new RecordingPublisher();

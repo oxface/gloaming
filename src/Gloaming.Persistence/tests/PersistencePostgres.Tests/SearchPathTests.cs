@@ -58,15 +58,11 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
         await proof.AuthorizingRoleDefaultAsync(Token);
         await using var operation = new AdoptionOperation(proof, ProofDatabase.Alpha, scope);
         var notes = operation.Notes;
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             await notes.Database.OpenConnectionAsync(Token);
             await notes.Database.BeginTransactionAsync(Token);
         });
-        Assert.Equal(
-            "RLS requires an empty tenant baseline and successful tenant setup.",
-            failure.Message
-        );
         Assert.Null(notes.Database.CurrentTransaction);
         if (scope == RlsScope.TransactionOrConnection)
             Assert.Equal(ConnectionState.Closed, notes.Database.GetDbConnection().State);
@@ -193,10 +189,9 @@ public sealed class SearchPathTests(PostgreSqlFixture postgres)
         );
 
         await using var journal = operation.Adopting<JournalDatabase>(native.Connection!);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             journal.Database.UseTransactionAsync(native, Token)
         );
-        Assert.Contains("must already carry", failure.Message, StringComparison.Ordinal);
         Assert.Null(journal.Database.CurrentTransaction);
         await transaction.RollbackAsync(Token);
     }

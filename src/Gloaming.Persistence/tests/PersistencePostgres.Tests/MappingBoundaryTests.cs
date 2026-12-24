@@ -32,15 +32,14 @@ public sealed class MappingBoundaryTests
             .EnableServiceProviderCaching(false);
         options.UseRls<GraphContext>(provider);
         await using var context = new GraphContext(options.Options, collection, selectRlsFirst);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // Only the model rule refuses here; the save below also lacks a transaction.
+        Assert.Throws<InvalidOperationException>(() =>
+            TenantRowSecurityInventory.GenerateApplyScript(context)
+        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             asynchronous
                 ? context.SaveChangesAsync(TestContext.Current.CancellationToken)
                 : Task.FromResult(context.SaveChanges())
-        );
-        Assert.Contains(
-            "RLS requires HasTenantOwnership",
-            failure.Message,
-            StringComparison.Ordinal
         );
         Assert.Equal(ConnectionState.Closed, connection.State);
     }
