@@ -65,7 +65,9 @@ An options type is a `sealed record` without positional parameters. Its settings
 members with defaults, validated where the type is accepted. Adding a setting then changes no
 constructor and is not a breaking change. A type that the host binds through
 `IOptions<T>` is a class with `set` members instead. A single setting is a parameter, not an
-options type. **Check:** review.
+options type. **Check:**
+[`PublicRecordTests`](../../tests/Architecture.Tests/PublicRecordTests.cs) for the shape; review for
+the rest.
 
 ### Collections
 
@@ -78,7 +80,9 @@ route. **Check:** review.
 ### Payload in records
 
 A public record that carries a payload, envelope or consumer state overrides `ToString` to print
-identifying members only, because the generated one writes every member to a log. **Check:** review.
+identifying members only, because the generated one writes every member to a log. **Check:**
+`PublicRecordTests` for a record class with a member named `Payload`, `Envelope`, `State` or
+`Event`; review for a record struct and for cargo under another name.
 
 ### Limits
 
