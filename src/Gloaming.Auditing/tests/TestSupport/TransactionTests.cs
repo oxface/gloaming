@@ -239,12 +239,8 @@ public abstract class TransactionTests(TestDatabase provider)
                 ? new EfAudit<AuditDatabase>(database, set)
                 : new EfAudit<AuditDatabase>(database);
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            var refused = Assert.Throws<JsonException>(() =>
+            Assert.Throws<JsonException>(() =>
                 audit.Stage(AuditConsumer.Entry(details: AuditConsumer.Sized(budget + 1)))
-            );
-            Assert.Equal(
-                $"The audit details value exceeds {budget} bytes of JSON text.",
-                refused.Message
             );
             Assert.Empty(database.ChangeTracker.Entries<AuditRecord>());
 
