@@ -39,7 +39,7 @@ public static class EvaluationRunner
 
                 return item with
                 {
-                    Tags = Names(item.Tags ?? [], "case tags"),
+                    Tags = Names(item.Tags, "case tags"),
                 };
             })
             .ToArray();
@@ -96,7 +96,7 @@ public static class EvaluationRunner
                 (
                     settings.CaseIds.Count == 0
                     || settings.CaseIds.Contains(x.Id, StringComparer.Ordinal)
-                ) && settings.Tags.All(tag => x.Tags!.Contains(tag, StringComparer.Ordinal))
+                ) && settings.Tags.All(tag => x.Tags.Contains(tag, StringComparer.Ordinal))
             )
             .ToArray();
         variants = variants

@@ -22,7 +22,11 @@ public sealed record EvaluationCase<TInput, TOutput>(
     Func<TInput> CreateInput,
     TOutput Expected,
     IReadOnlyList<string>? Tags = null
-);
+)
+{
+    /// <summary>The case's tags; empty when none were given.</summary>
+    public IReadOnlyList<string> Tags { get; init; } = Tags ?? [];
+}
 
 /// <summary>The provenance of execution evidence, independent of whether its implementation uses agents.</summary>
 public enum EvaluationExecutionKind

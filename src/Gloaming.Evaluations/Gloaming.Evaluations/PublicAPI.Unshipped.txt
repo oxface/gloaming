@@ -39,7 +39,7 @@ Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Expected.get -> TOutput
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Expected.init -> void
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Id.get -> string!
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Id.init -> void
-Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Tags.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.Evaluations.EvaluationCase<TInput, TOutput>.Tags.init -> void
 Gloaming.Evaluations.EvaluationCheckInfo
 Gloaming.Evaluations.EvaluationCheckInfo.<Clone>$() -> Gloaming.Evaluations.EvaluationCheckInfo!
@@ -139,12 +139,14 @@ Gloaming.Evaluations.EvaluationReport<TOutput>.Targets.init -> void
 Gloaming.Evaluations.EvaluationReport<TOutput>.WriteJsonAsync(System.IO.Stream! destination, System.Text.Json.JsonSerializerOptions? serializerOptions = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Gloaming.Evaluations.EvaluationRunner
 Gloaming.Evaluations.EvaluationRunOptions
+Gloaming.Evaluations.EvaluationRunOptions.<Clone>$() -> Gloaming.Evaluations.EvaluationRunOptions!
 Gloaming.Evaluations.EvaluationRunOptions.AttemptTimeout.get -> System.TimeSpan
 Gloaming.Evaluations.EvaluationRunOptions.AttemptTimeout.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.BaselineTargetId.get -> string?
 Gloaming.Evaluations.EvaluationRunOptions.BaselineTargetId.init -> void
 Gloaming.Evaluations.EvaluationRunOptions.CaseIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.Evaluations.EvaluationRunOptions.CaseIds.init -> void
+Gloaming.Evaluations.EvaluationRunOptions.Equals(Gloaming.Evaluations.EvaluationRunOptions? other) -> bool
 Gloaming.Evaluations.EvaluationRunOptions.EvaluationRunOptions() -> void
 Gloaming.Evaluations.EvaluationRunOptions.IncludeJudges.get -> bool
 Gloaming.Evaluations.EvaluationRunOptions.IncludeJudges.init -> void
@@ -228,6 +230,9 @@ override Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.ToString() 
 override Gloaming.Evaluations.EvaluationReport<TOutput>.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationReport<TOutput>.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationReport<TOutput>.ToString() -> string!
+override Gloaming.Evaluations.EvaluationRunOptions.Equals(object? obj) -> bool
+override Gloaming.Evaluations.EvaluationRunOptions.GetHashCode() -> int
+override Gloaming.Evaluations.EvaluationRunOptions.ToString() -> string!
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.Equals(object? obj) -> bool
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.GetHashCode() -> int
 override Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.ToString() -> string!
@@ -250,6 +255,8 @@ static Gloaming.Evaluations.EvaluationObservation<TInput, TOutput>.operator ==(G
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator !=(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationReport<TOutput>.operator ==(Gloaming.Evaluations.EvaluationReport<TOutput>? left, Gloaming.Evaluations.EvaluationReport<TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationRunner.RunAsync<TInput, TOutput>(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>! suite, System.Collections.Generic.IReadOnlyList<Gloaming.Evaluations.IEvaluationTarget<TInput, TOutput>!>! targets, Gloaming.Evaluations.EvaluationRunOptions? options = null, Gloaming.Evaluations.IEvaluationFailureObserver? failureObserver = null, System.TimeProvider? timeProvider = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Evaluations.EvaluationReport<TOutput>!>!
+static Gloaming.Evaluations.EvaluationRunOptions.operator !=(Gloaming.Evaluations.EvaluationRunOptions? left, Gloaming.Evaluations.EvaluationRunOptions? right) -> bool
+static Gloaming.Evaluations.EvaluationRunOptions.operator ==(Gloaming.Evaluations.EvaluationRunOptions? left, Gloaming.Evaluations.EvaluationRunOptions? right) -> bool
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator !=(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>.operator ==(Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? left, Gloaming.Evaluations.EvaluationSuite<TInput, TOutput>? right) -> bool
 static Gloaming.Evaluations.EvaluationTargetInfo.operator !=(Gloaming.Evaluations.EvaluationTargetInfo? left, Gloaming.Evaluations.EvaluationTargetInfo? right) -> bool
