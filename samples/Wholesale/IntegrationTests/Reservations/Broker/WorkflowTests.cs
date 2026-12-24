@@ -30,7 +30,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     [InlineData("blank-correlation")]
     [InlineData("invalid-utf8")]
     [InlineData("unrepresentable-jsonb-string")]
-    public async Task NativeMalformedIntakeIsDeadLetteredWithoutRetainingIt(string defect)
+    public async Task MalformedReply_ReceivedFromTheBroker_IsDeadLetteredAndNotStored(string defect)
     {
         await using var proof = await ProofAsync();
         await using var connection = await ConnectAsync();
@@ -98,7 +98,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     }
 
     [Fact]
-    public async Task IncompatibleBrokerReplayLeavesTheOriginalReceiptAndEquivalentReplayAcknowledges()
+    public async Task RedeliveredReply_UnderAStoredMessageId_IsDeadLetteredOnlyIfItsContentChanged()
     {
         await using var proof = await ProofAsync();
         var started = await proof.StartAsync(Request(), Token);
@@ -194,7 +194,7 @@ public sealed class WorkflowTests(PostgreSqlFixture postgres, RabbitMqFixture ra
     }
 
     [Fact]
-    public async Task FailedIntakeCommitLeavesNoReceiptAndRequeuesUntilCommitSucceeds()
+    public async Task BrokerDelivery_WhenTheIntakeCommitFails_StoresNothingAndIsReceivedAgain()
     {
         await using var proof = await ProofAsync();
         var scopes = proof.Workflow.Services.GetRequiredService<IServiceScopeFactory>();

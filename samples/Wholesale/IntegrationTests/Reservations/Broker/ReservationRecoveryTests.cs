@@ -21,7 +21,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CompetingSemanticCommandsChangeStockOnceAndFreshRetryReturnsRetainedOutcome(
+    public async Task RepeatedCommand_ProcessedConcurrently_ChangesStockOnceAndCompletesBoth(
         bool release
     )
     {
@@ -102,7 +102,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
     }
 
     [Fact]
-    public async Task CompetingOrdersCannotReserveMoreThanAvailable()
+    public async Task CompetingOrders_ProcessedConcurrentlyAtOneStockVersion_ReserveOnlyOnce()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(30));
@@ -178,7 +178,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
     }
 
     [Fact]
-    public async Task ConcurrentSecondRefusalsQueueOneCompensationAndCompleteBothDeliveries()
+    public async Task SecondLineRefusal_DeliveredTwiceConcurrently_QueuesOneRelease()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(30));

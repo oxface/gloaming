@@ -28,7 +28,9 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
         "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}"
     )]
     [InlineData("GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION")]
-    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(string fault)
+    public async Task SalesWorkerLogin_WithAnInheritedRightOwnershipBypassRlsOrGrantOption_IsRefused(
+        string fault
+    )
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
@@ -62,7 +64,7 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
     [InlineData("CREATE SCHEMA undeclared; GRANT USAGE ON SCHEMA undeclared TO {role}")]
     [InlineData("GRANT CREATE ON SCHEMA sales TO {role}")]
     [InlineData("GRANT USAGE ON SCHEMA sales TO {role} WITH GRANT OPTION")]
-    public async Task WorkerLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
+    public async Task SalesWorkerLogin_WithARightBeyondItsDeclaration_IsRefused(string fault)
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
@@ -82,7 +84,7 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
 
     // The local host's own case is in ProcessRecoveryTests.
     [Fact(Timeout = 60_000)]
-    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
+    public async Task BrokerRunRole_OnTheSetupLogin_ExitsBeforeReachingTheBroker()
     {
         var token = TestContext.Current.CancellationToken;
         using var broker = new ConnectionListener();
@@ -130,7 +132,7 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task OutboxInspectionReadsBothTenantsWithoutBrokerAndLeavesClaimsUnchanged()
+    public async Task OutboxInspection_WithoutABroker_CountsBothOrganizationsAndClaimsNothing()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);

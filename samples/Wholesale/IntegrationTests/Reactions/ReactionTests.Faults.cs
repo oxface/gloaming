@@ -14,7 +14,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 public sealed partial class ReactionTests
 {
     [Fact]
-    public async Task DifferentOrdersCompeteOnTheRequiredAllowancesNativeVersion()
+    public async Task ConcurrentSubmissions_SharingOneAllowance_CommitOnlyTheFirst()
     {
         var logins = await SetupAsync(firstAmount: 60, secondAmount: 60);
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -46,7 +46,9 @@ public sealed partial class ReactionTests
     [InlineData("producer")]
     [InlineData("reaction")]
     [InlineData("commit")]
-    public async Task RequiredWriteAndCommitFailuresRollBackBothAggregates(string fault)
+    public async Task Submission_WhenAWriteOrTheCommitFails_ChangesNeitherDraftNorAllowance(
+        string fault
+    )
     {
         var logins = await SetupAsync();
         string sql = fault switch
@@ -103,7 +105,7 @@ public sealed partial class ReactionTests
     }
 
     [Fact]
-    public async Task WorkAddedDuringHandlingStillPassesTheExistingTenantGuard()
+    public async Task RowForAnotherOrganization_AddedDuringTheReaction_IsRejectedOnSave()
     {
         var logins = await SetupAsync();
         var probe = new DuringAllowanceRead(database =>

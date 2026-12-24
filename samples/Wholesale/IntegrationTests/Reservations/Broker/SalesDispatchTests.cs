@@ -22,7 +22,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     // The unselected row is older than the reservation command, so a dispatcher registered
     // without its route keys claims it first.
     [Fact(Timeout = 60_000)]
-    public async Task RunRoleLeavesAnUnselectedRouteUnclaimedWhileStockPublicationProgresses()
+    public async Task BrokerRunRole_WithAnUnselectedRouteQueuedFirst_ClaimsOnlyTheReservationCommand()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
@@ -58,7 +58,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task RealMandatoryPublicationFailureRetainsEnvelopeAndRetriesInAFreshScope()
+    public async Task Publication_ReturnedForAMissingQueue_KeepsTheMessageForALaterAttempt()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
@@ -109,7 +109,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task RunRoleRefusesMissingQueuesWithoutCreatingThemOrClaimingWork()
+    public async Task BrokerRunRole_WithItsQueuesMissing_ExitsWithoutCreatingTheReserveQueueOrClaimingAMessage()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);

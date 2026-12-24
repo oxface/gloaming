@@ -26,7 +26,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     private static readonly AdmittedOrganizations Admitted = new([Configured]);
 
     [Fact]
-    public void EveryWorkflowMessageAdmissionAdmitsOnlyConfiguredOrganizations()
+    public void ReservationCommandAndOutcome_ByOrganization_AreAdmittedOnlyForAConfiguredOne()
     {
         var admissions = new (
             string Name,
@@ -67,7 +67,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SalesStartsWorkflowsOnlyForConfiguredOrganizations()
+    public async Task WorkflowStart_ByOrganization_IsAcceptedOnlyForAConfiguredOne()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         string sales = await postgres.CreateDatabaseAsync(token);
@@ -111,7 +111,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void HostConfigurationBindsTheAdmittedSetAndRefusesAnEmptyOne()
+    public void ConfiguredOrganizations_FromHostSettings_AreBoundAndAnEmptyListIsRejected()
     {
         var configured = Options(
                 new()
@@ -135,7 +135,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void OperatorRolesSelectOnlyAnAdmittedOrganization()
+    public void OrganizationSetting_OfAnOperatorCommand_SelectsOnlyAnAdmittedOrganization()
     {
         var admitted = new AdmittedOrganizations([Configured, "acme-south"]);
         Assert.Equal(Configured, Options([]).SelectOrganization(admitted).Value);
@@ -159,7 +159,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     [InlineData("local", "read", DemoOrganizations.Alpha)]
     [InlineData("broker", "read-order", Configured)]
     [InlineData("local", "read", Configured)]
-    public async Task OperatorRolesRefuseAnUnadmittedOrganizationBeforeConnecting(
+    public async Task OperatorReadRole_OnStartup_ConnectsOnlyForAnAdmittedOrganization(
         string transport,
         string role,
         string organization
@@ -195,7 +195,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public void AmbiguousOrDuplicateOrganizationIdsAreRefused()
+    public void OrganizationIds_MissingBlankPaddedOrRepeated_AreRejected()
     {
         string[][] refused =
         [

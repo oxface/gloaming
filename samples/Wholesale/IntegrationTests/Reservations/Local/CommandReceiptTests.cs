@@ -22,7 +22,9 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("0")]
     [InlineData("999")]
-    public async Task InvalidWorkflowStatusCannotBeReadOrAdvanceCompensation(string status)
+    public async Task ReservationOrder_WithAnInvalidStoredStatus_CanBeNeitherReadNorRetried(
+        string status
+    )
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var order = await PauseAsync(proof);
@@ -42,7 +44,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task EqualConcurrentRetriesAndAnOldRetryAfterAnotherPauseReturnTheOriginalResult()
+    public async Task CompensationRetry_RepeatedUnderOneOperationId_ReturnsTheFirstResult()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var order = await PauseAsync(proof);
@@ -73,7 +75,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task FailedCommitRollsBackTheSignalReceiptAndOutgoingRequestTogether()
+    public async Task CompensationRetry_WhenTheCommitFails_KeepsNoReceiptOrCommandAndCanBeRepeated()
     {
         var failure = new RejectCommit();
         await using var proof = await LocalWorkflowProof.CreateAsync(
@@ -95,7 +97,9 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("0")]
     [InlineData("\"UnknownStatus\"")]
-    public async Task InvalidPersistedResultStatusCannotBeReturnedAsAnAcceptedRetry(string status)
+    public async Task CompensationRetry_WithAnInvalidStatusInItsReceipt_IsRejectedAsCorrupt(
+        string status
+    )
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var order = await PauseAsync(proof);
@@ -123,7 +127,7 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
     [InlineData("local", "none")]
     [InlineData("local", "http")]
     [InlineData("broker", "http")]
-    public async Task OperatorCommandsRunOnTheWorkerLoginWithOrWithoutTheSalesPolicies(
+    public async Task ReservationOrderCommands_OnTheWorkerLogin_StartRetryAndReadWithOrWithoutSalesPolicies(
         string transport,
         string policies
     )

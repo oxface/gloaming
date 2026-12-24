@@ -18,7 +18,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
     [InlineData("ConnectionStrings__Setup")]
     [InlineData("ConnectionStrings__RabbitMq")]
     [InlineData("Parameters__postgres-password")]
-    public async Task HttpHostRejectsOtherCredentialsBeforeOpeningRuntimeConnections(string key)
+    public async Task HttpHost_OnStartup_ConnectsOnlyWhenGivenNoCredentialBeyondItsOwn(string key)
     {
         using var database = new ConnectionListener();
         var environment = new Dictionary<string, string>
@@ -57,7 +57,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
     [InlineData("insecure-issuer")]
     [InlineData("duplicate-subjects")]
     [InlineData("sales-password")]
-    public async Task InvalidDemoSetupInputsFailBeforeCreatingSchemaOrLogins(string fault)
+    public async Task DemoSetup_WithAnInvalidInput_FailsBeforeCreatingTablesOrLogins(string fault)
     {
         var logins = await ApiHostLogins.CreateAsync(postgres);
         await using var process = new ChildHost(
@@ -97,7 +97,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
     // The paired control for the invalid inputs above, and the documented handoff: the finite
     // setup needs no OIDC, and the HTTP host serves the rows it seeded on the logins it created.
     [Fact]
-    public async Task FiniteSetupSeedsTheRowsTheHttpHostServesOnItsLogins()
+    public async Task DemoSetup_WithoutOidcSettings_SeedsTheRowsTheHttpHostThenServes()
     {
         var logins = await ApiHostLogins.CreateAsync(postgres);
         await using (
