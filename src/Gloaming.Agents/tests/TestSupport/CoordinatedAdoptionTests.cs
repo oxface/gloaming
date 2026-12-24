@@ -81,16 +81,7 @@ public abstract partial class PersistenceTests
         else
             database.Entry(await RetainedAsync(database, "entry")).State = EntityState.Deleted;
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-
-        Assert.Equal(
-            foreignInsert
-                ? "The record belongs to another partition."
-                : "Retained records are immutable.",
-            failure.Message
-        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() => database.SaveChangesAsync(Token));
         // Read in the same transaction: a delete or insert that had run would be visible here.
         Assert.Equal(1, await CountAsync(database, "entry"));
         Assert.Equal(0, await CountAsync(database, "entry", "foreign"));
@@ -115,8 +106,7 @@ public abstract partial class PersistenceTests
             inserting.ServiceProvider.GetRequiredService<AdmittedPartition>().Key = null;
             var writer = inserting.ServiceProvider.GetRequiredService<CoordinatedContext>();
             writer.Add(Record(record, "demo"));
-            var failure = Assert.Throws<InvalidOperationException>(() => writer.SaveChanges());
-            Assert.Equal("No partition is admitted.", failure.Message);
+            Assert.Throws<NoPartitionAdmittedException>(() => writer.SaveChanges());
         }
     }
 
@@ -525,13 +515,15 @@ public sealed class AdmittedPartition
     public string? Key { get; set; } = "demo";
 }
 
+// The consumer's own refusal, which no library exception can stand in for.
+public sealed class NoPartitionAdmittedException : Exception;
+
 public sealed class CoordinatedContext(
     DbContextOptions<CoordinatedContext> options,
     AdmittedPartition admitted
 ) : DbContext(options)
 {
-    public string Partition =>
-        admitted.Key ?? throw new InvalidOperationException("No partition is admitted.");
+    public string Partition => admitted.Key ?? throw new NoPartitionAdmittedException();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

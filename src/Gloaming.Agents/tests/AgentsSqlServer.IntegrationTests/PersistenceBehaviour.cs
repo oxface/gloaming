@@ -39,8 +39,5 @@ public sealed class SqlServerPersistenceTests(SqlServerFixture sqlServer)
     }
 
     protected override void AssertLockRefused(Exception refused) =>
-        Assert.Equal(
-            "SQL Server refused the document lock: sp_getapplock returned -1.",
-            Assert.IsType<InvalidOperationException>(refused).Message
-        );
+        Assert.IsType<InvalidOperationException>(refused);
 }

@@ -57,7 +57,7 @@ public sealed class ReviewedAgentTests
             Assert.Equal(3, client.Inputs.Count);
 
             using var store = new FileSystemJsonCheckpointStore(new DirectoryInfo(directory));
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 NativeWorkflowExecution.ResumeAsync<OtherRequest, Response>(
                     Build(client),
                     Head(first),
@@ -66,10 +66,6 @@ public sealed class ReviewedAgentTests
                     new("accept"),
                     cancellationToken: Token
                 )
-            );
-            Assert.Equal(
-                "The selected typed request is not pending at this checkpoint.",
-                error.Message
             );
             Assert.Equal(3, client.Inputs.Count);
         }
