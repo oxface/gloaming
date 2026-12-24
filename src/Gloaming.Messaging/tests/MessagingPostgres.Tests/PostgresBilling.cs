@@ -1,9 +1,9 @@
 using System.Data.Common;
-using Gloaming.Messaging.Postgres;
+using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.StorageBehaviour;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // The PostgreSQL part of a storage harness: the schema and the stores bound to it. Each path
 // (plain Npgsql, EF context) adds how the caller opens connections and transactions.

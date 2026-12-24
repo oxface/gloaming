@@ -6,6 +6,7 @@
     <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
+    <ProjectReference Include="../../PostgresTestSupport/Messaging.PostgresTestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <!-- Literal v1 command inputs. Referencing test projects copy them to their own output. -->
