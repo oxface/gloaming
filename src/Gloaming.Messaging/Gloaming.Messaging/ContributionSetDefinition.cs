@@ -1,5 +1,3 @@
-using System.Collections.ObjectModel;
-
 namespace Gloaming.Messaging;
 
 /// <summary>Who may contribute to a set, how many contributions complete it, and the notices to
@@ -62,7 +60,7 @@ public sealed class ContributionSetDefinition
     }
 
     /// <summary>The contributors, in ordinal order.</summary>
-    public ReadOnlyCollection<string> Expected { get; }
+    public IReadOnlyList<string> Expected { get; }
 
     /// <summary>How many distinct contributions complete the set.</summary>
     public int Required { get; }

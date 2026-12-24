@@ -14,13 +14,20 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// returns, and then saves the context in that transaction.
 /// </remarks>
 /// <typeparam name="TContext">The processing context, also the store key.</typeparam>
-/// <param name="database">The scoped processing context.</param>
-public abstract class EfInboxHandler<TContext>(TContext database) : IInboxHandler<TContext>
+public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     where TContext : DbContext
 {
+    /// <summary>Binds the handler to its processing context.</summary>
+    /// <param name="database">The scoped processing context.</param>
+    protected EfInboxHandler(TContext database)
+    {
+        ArgumentNullException.ThrowIfNull(database);
+
+        Database = database;
+    }
+
     /// <summary>The processing context.</summary>
-    protected TContext Database { get; } =
-        database ?? throw new ArgumentNullException(nameof(database));
+    protected TContext Database { get; }
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The delivery's transaction is not this context's

@@ -58,7 +58,7 @@ Gloaming.Messaging.ContributionResult.Duplicate = 2 -> Gloaming.Messaging.Contri
 Gloaming.Messaging.ContributionSetDefinition
 Gloaming.Messaging.ContributionSetDefinition.Completion.get -> Gloaming.Messaging.OutgoingMessage!
 Gloaming.Messaging.ContributionSetDefinition.ContributionSetDefinition(System.Collections.Generic.IEnumerable<string!>! expected, int required, Gloaming.Messaging.OutgoingMessage! completion, Gloaming.Messaging.ContributionTimeout? timeout) -> void
-Gloaming.Messaging.ContributionSetDefinition.Expected.get -> System.Collections.ObjectModel.ReadOnlyCollection<string!>!
+Gloaming.Messaging.ContributionSetDefinition.Expected.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.Messaging.ContributionSetDefinition.Required.get -> int
 Gloaming.Messaging.ContributionSetDefinition.Timeout.get -> Gloaming.Messaging.ContributionTimeout?
 Gloaming.Messaging.ContributionSetKey
