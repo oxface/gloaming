@@ -9,6 +9,8 @@ defaults; Gloaming supplies no frontend package, generated template or required 
 ## Pinned workspace and tooling
 
 Use `apps/<portal>` for application source and private pnpm workspace packages under `packages/`.
+[Portals](portals.md) says which portals share a backend host, and owns login, cookies and the
+development proxy.
 Pin Node, pnpm, the .NET SDK, central NuGet versions and local .NET tools. Commit workspace,
 orchestration npm and NuGet dependency locks. Include the AppHosts in locked solution restore.
 
@@ -68,12 +70,9 @@ them; keep them in the solution so its build still covers them. Include the AppH
 The [Aspire SDK](https://aspire.dev/get-started/aspire-sdk/) page describes the AppHost packages
 and the CLI bundle, which C# AppHosts require.
 
-When an isolated browser suite exists, add a sibling E2E AppHost and a shared orchestration
-class library. Reference the latter with an ordinary `ProjectReference`; each AppHost adds the
-runnable backend by path. Keep entrypoints thin. Share explicit infrastructure,
-backend/portal and identity wiring; use named local/E2E profiles for ports, database names and
-persistence. Additional portals get application-specific resource names and wiring. Keep a
-future publishing AppHost absent until its deployment behavior is implemented.
+When an isolated browser suite exists, add a sibling E2E AppHost and the shared class library that
+[bootstrap](bootstrap.md#one-apphost-per-purpose) describes. Additional portals get
+application-specific resource names and wiring.
 
 Use an independent npm-locked Aspire CLI under `orchestration/local`, even though application
 packages use pnpm. Document `npm ci --prefix orchestration/local` separately. Install workspace
@@ -89,83 +88,14 @@ general change to NuGet pinning.
 
 Persist local PostgreSQL, identity-provider data, key storage and generated secret parameters.
 Keep issuer/callback endpoints stable and explicitly migrate persisted identity configuration;
-realm import does not itself reconcile an existing realm. Preserve volume names and UserSecrets
-IDs during host/project moves. Allocate application-specific names for a new scaffold rather
-than copying a consumer's migration-specific volume names. Include pgAdmin locally, discovered
-through the dashboard; disposable E2E stacks omit it.
+do not rely on an import at startup to change what already exists.
+Preserve volume names and UserSecrets IDs during host/project moves.
+Allocate application-specific names for a new scaffold rather than copying a consumer's
+migration-specific volume names. Include pgAdmin locally, discovered through the dashboard;
+disposable E2E stacks omit it.
 
 Done: solution restore/build covers orchestration, the pinned CLI starts the selected host,
 the finite Migrator gates backend readiness, and a restart preserves data and identity.
-
-## Browser authentication and serving
-
-Let Vite serve the SPA in development. Proxy `/api`, `/auth`, `/signin-oidc`,
-`/signout-callback-oidc` and `/signout-oidc` to the backend HTTPS endpoint. Preserve the public
-frontend Host (`changeOrigin: false`) so native OIDC constructs the intended callbacks. A local
-development-certificate exception belongs only to that development proxy. The backend serves
-API/auth endpoints; remove SPA static-file middleware and `MapFallbackToFile("index.html")`
-for this topology. Production serving, ingress and forwarded-header trust require their own
-configuration and checks.
-
-Keep browser API calls same-origin with native secure, HttpOnly cookies. Return API 401/403
-responses without browser-login redirects; navigate to login deliberately. Protect mutations
-and the logout POST with native antiforgery. Put generic HTTP filters in host HTTP infrastructure
-and use native local-return URL validation. Application modules keep business authorization.
-
-Use authorization-code OIDC with PKCE. When the selected provider needs an ID token for
-RP-initiated logout, retain only that token in the encrypted authentication ticket. Inside
-the native `AddOpenIdConnect` options, compose this with any existing validated-token event:
-
-```csharp
-options.ResponseType = "code";
-options.UsePkce = true;
-options.SaveTokens = false;
-options.Events.OnTokenValidated = context =>
-{
-    var idToken = context.TokenEndpointResponse?.IdToken ?? context.ProtocolMessage.IdToken;
-    if (!string.IsNullOrEmpty(idToken))
-    {
-        context.Properties!.StoreTokens([
-            new AuthenticationToken { Name = "id_token", Value = idToken },
-        ]);
-    }
-
-    return Task.CompletedTask;
-};
-```
-
-Map logout to both schemes, using the same `"oidc"` name supplied to `AddOpenIdConnect`:
-
-```csharp
-app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
-    {
-        await antiforgery.ValidateRequestAsync(context);
-
-        return Results.SignOut(
-            new AuthenticationProperties { RedirectUri = "/" },
-            [CookieAuthenticationDefaults.AuthenticationScheme, "oidc"]);
-    })
-    .RequireAuthorization()
-    .AllowTenantless()
-    .ExcludeFromDescription();
-```
-
-These excerpts use `Microsoft.AspNetCore.Authentication`, its `.Cookies` namespace,
-`Microsoft.AspNetCore.Antiforgery` and `Gloaming.Tenancy.AspNetCore`, with native authentication
-and antiforgery already registered. The browser submits the native antiforgery form token or
-configured header. Configure the provider's callback/logout registrations and map validation
-failures to the application's 400 problem response. Access and refresh tokens remain unstored;
-keeping identity claims alone does not supply the provider's logout token hint. Follow the
-[native OIDC composition guide](https://learn.microsoft.com/en-us/aspnet/core/security/authentication/configure-oidc-web-authentication).
-
-Persist native Data Protection keys in Azurite locally and provision its container before the
-backend starts. Replicas of one application/environment share the intended keyring/application
-discriminator; independently trusted hosts and environments have separate rings. Configure
-production storage access and key wrapping separately. Ephemeral keys are an explicit isolated
-test or schema-generation choice. Schema generation must not relax normal runtime configuration.
-
-Done: an actual browser completes login/callback, a protected operation and provider logout
-through the frontend origin; local restart preserves the signed-in cookie.
 
 ## Generated HTTP contracts
 
@@ -239,8 +169,9 @@ the exact toolchain, Gloaming revision/version/archive source and outcomes:
    stale writes, audit rollback and forbidden schema/audit SQL from [verification](verification.md).
 5. Install Playwright Test's browser and Linux system dependencies where required. Run
    `pnpm test:e2e` against a sibling E2E AppHost with its own disposable PostgreSQL, identity
-   realm, key storage, secret parameters and ports. Cover actual OIDC/logout, CSRF, generated
-   client operations, account changes, equal-version resource navigation and membership revocation.
+   configuration, key storage, secret parameters and ports.
+   Cover actual OIDC/logout, CSRF, generated client operations, account changes, equal-version
+   resource navigation and membership revocation.
 6. Hold an exclusive E2E run lock from startup through teardown, refuse occupied ports and
    target the exact E2E AppHost. Retain ownership/recovery information after failed stop;
    verify the developer stack/data survive. Separately prove developer restart persistence.

@@ -34,21 +34,38 @@ Create or adapt:
 - Worker: native host for explicitly selected background roles. Add work only for an actual
   requirement; name its roles and establish a fresh operation scope for each turn.
 - AppHost: local resource graph and references for the application, database, optional identity
-  provider, migrator and selected workers.
+  provider, migrator and selected workers; [one per purpose](#one-apphost-per-purpose).
 - ServiceDefaults: consumer-owned shared native telemetry/health setup when useful to these hosts.
-
-Prefer C# SDK-style AppHost projects under `orchestration/local`, included in the main solution
-for project-aware editing and solution restore/build. Keep existing working orchestration when
-adapting another stack. Add runnable projects by path (`AddDotnetProject`); reference shared
-orchestration libraries with ordinary project references. Create sibling E2E or publishing hosts
-when their behavior is needed, sharing application wiring while keeping lifecycle/data ownership
-separate. Preserve secret identities, volume names and public endpoints during host conversions.
 
 Runtime startup registers services; it does not silently migrate, seed or grant database privileges.
 Development example data is a separately selected finite operation. Give each host only the
 [connections and roles](data-ownership.md#a-schema-and-a-role-per-module) of the modules it runs.
 Hosts own infrastructure provisioning. Readiness probes use actual runtime connections/credentials;
 migration completion and tests separately prove schema setup.
+
+### One AppHost per purpose
+
+Prefer C# SDK-style AppHost projects under `orchestration/local`, included in the main solution
+for project-aware editing and solution restore/build. Keep existing working orchestration when
+adapting another stack.
+
+Give each purpose an AppHost of its own: the local run, an isolated E2E run, publishing. Each one
+describes a single graph. It has no switch that turns it into another, such as a branch on publish
+mode or a named profile. Create the E2E or publishing sibling when its behavior is needed.
+
+What the AppHosts have in common goes in a class library, `orchestration/shared`, whose methods
+each add one resource. The AppHost calls the methods it needs and passes its own ports, database
+names and persistence. Add runnable projects by path (`AddDotnetProject`), and reference the shared
+library with an ordinary project reference. Every AppHost owns its data and lifecycle. Preserve
+secret identities, volume names and public endpoints during host conversions.
+
+Before writing a resource by hand, look for an existing
+[Aspire integration](https://aspire.dev/integrations/), including those of the Community Toolkit.
+
+Wholesale's [AppHost](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/AppHost/Program.cs)
+is a compiled example of a local one. It refuses to publish, and it adds Logto with the Community
+Toolkit's integration. It departs from the rule in one point: a setting turns its data volume off
+for the system tests. An application that follows the rule adds the E2E sibling instead.
 
 Done: each selected executable builds and has one clear role. Startup failures are visible.
 Database-dependent hosts wait for required resources and successful migration completion in
@@ -81,11 +98,8 @@ Module operations check current authority for direct Contracts callers as well a
 Membership suspension can revoke one organization's access while preserving the signed-in
 global account and other memberships; use the application's actual revocation policy.
 
-For browser cookies, configure persistent native Data Protection and prove a restart preserves
-the session. Replicas of one application/environment share the intended keyring and discriminator;
-independently trusted hosts/environments have separate rings. The
-[browser security recipe](dotnet-react-vite.md#browser-authentication-and-serving) covers local
-storage, OIDC logout and proxy composition; production storage/access/key protection stay explicit.
+For a browser login, follow [portals](portals.md): which portals share a host, the session cookie,
+cross-site requests, sign-out and protection keys.
 
 If the actual issuer or account/membership model is undecided, expose the configuration seam
 and record the missing decision. Protected business operations require a real admitted context;

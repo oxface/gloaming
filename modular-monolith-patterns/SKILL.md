@@ -1,6 +1,6 @@
 ---
 name: modular-monolith-patterns
-description: Application patterns for a .NET modular monolith that owns its Contracts, persistence and native hosts. Use when initializing or adapting such an application, adding business modules or aggregates, wiring durable work between modules, or adopting Gloaming packages.
+description: Application patterns for a .NET modular monolith that owns its Contracts, persistence and native hosts. Use when initializing or adapting such an application, adding business modules, aggregates or browser portals, wiring durable work between modules, or adopting Gloaming packages.
 license: Apache-2.0
 ---
 
@@ -40,7 +40,7 @@ tool may not have shown you. If it is there, put its value in the place of `main
 | [Structure](references/structure.md) | Always, before choosing projects, folders or dependencies |
 | [Data ownership](references/data-ownership.md) | Choosing schemas, database roles or reporting access; using another module's data |
 | [Modules](references/modules.md) | Adding or changing a module or an aggregate |
-| [Bootstrap](references/bootstrap.md) | Initializing an application, or adding a missing host |
+| [Bootstrap](references/bootstrap.md) | Initializing an application, or adding a missing host or AppHost |
 | [Verification](references/verification.md) | Always, before reporting the work as done |
 
 Two rules hold whatever else is chosen. A declared, tested map says which modules each module may
@@ -52,6 +52,7 @@ foreign key, view or transaction across modules; the one exception is the read-o
 
 | Read | When |
 | --- | --- |
+| [Portals](references/portals.md) | The application has a browser login, or gets another portal |
 | [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; command receipts |
 | [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
 | [Event sourcing](references/event-sourcing.md) | An aggregate is event-sourced |
@@ -59,6 +60,9 @@ foreign key, view or transaction across modules; the one exception is the read-o
 Between modules, call the other module's Contracts by default. Send a durable message when the
 effect must survive the caller, or when the receiver may be slow or absent. Internal events stay in
 their module; what others receive is a separate, versioned type in Contracts.
+
+Portals for different people or identity providers never share a backend host or a cookie, and every
+host checks changing requests itself.
 
 **Recipes**, for a selected technique:
 
