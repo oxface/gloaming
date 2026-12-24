@@ -30,9 +30,17 @@ public sealed class SqlServerFixture : IAsyncLifetime
         await using var connection = new SqlConnection(_sqlServer.GetConnectionString());
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText =
-            $"CREATE DATABASE [{database}]; ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT {(readCommittedSnapshot ? "ON" : "OFF")}";
+        // Test setup: about four times the slowest statement measured on a loaded machine (29 s).
+        command.CommandTimeout = 120;
+        command.CommandText = $"CREATE DATABASE [{database}]";
         await command.ExecuteNonQueryAsync(cancellationToken);
+        // A new database has the setting off, so only "on" is sent.
+        if (readCommittedSnapshot)
+        {
+            command.CommandText = $"ALTER DATABASE [{database}] SET READ_COMMITTED_SNAPSHOT ON";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         return new SqlConnectionStringBuilder(_sqlServer.GetConnectionString())
         {
             InitialCatalog = database,
