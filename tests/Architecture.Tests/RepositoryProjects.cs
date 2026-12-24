@@ -109,6 +109,9 @@ internal sealed record ProjectDeclaration(string Name, string FilePath, XDocumen
     public string[] InternalsVisibleTo =>
         Items("InternalsVisibleTo").Order(StringComparer.Ordinal).ToArray();
 
+    // `dotnet add reference` writes backslashes, which Path does not split on Linux.
     private IEnumerable<string> Items(string type) =>
-        Document.Descendants(type).Select(item => (string)item.Attribute("Include")!);
+        Document
+            .Descendants(type)
+            .Select(item => ((string)item.Attribute("Include")!).Replace('\\', '/'));
 }
