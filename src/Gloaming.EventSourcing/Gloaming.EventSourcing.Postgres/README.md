@@ -123,15 +123,16 @@ one of the caller's own on that connection that has not captured feed rows; othe
 string's `Command Timeout`. An EF context's command timeout does not apply to it, so a consumer
 that bounds both sets both.
 
-A reducer must not end the turn's transaction, and on PostgreSQL the turn cannot always tell:
-Npgsql keeps an ended transaction's connection and reuses the transaction object for the next
-transaction begun on it. A reducer that commits or rolls back fails the checkpoint statement with
-Npgsql's `Transaction is already completed`. When a reducer commits and begins another transaction
-on the connection, the turn returns `Applied`, and the caller's commit then commits the checkpoint
-apart from the output already committed. The
+Just before the reducer runs, a turn sets the savepoint `gloaming_feed_reducer`; the statement that
+advances the checkpoint releases it. A reducer must not end the turn's transaction. If it did, with
+or without beginning another, or released this savepoint or an earlier one, or rolled back to an
+earlier one, the turn throws `InvalidOperationException` and the checkpoint does not advance; what
+the reducer committed stays committed. A reducer that rolls back to `gloaming_feed_reducer` itself
+only discards its own output, and the turn doesn't notice that. A turn that throws before the
+checkpoint advances, as when its reducer throws, leaves the savepoint open: roll back, as after
+every exception. The
 [EF projection runner](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
-refuses a reducer that commits or rolls back with its own message, but it cannot detect one that
-ends the transaction and natively begins another on the connection either.
+refuses a reducer that commits or rolls back with its own message, before its save.
 
 A transaction advisory lock per feed, projection and generation excludes competing turns and the
 same generation's activation; a competitor returns `Busy` at once, and a hash collision can cause

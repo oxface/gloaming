@@ -68,6 +68,12 @@ source, stream-key, version and event-key order. An empty baseline leaves positi
   isolation level is requested, except read-uncommitted on a shared-cache connection. A read inside
   a transaction that wrote source rows returns its own uncommitted captures; read outside such a
   transaction.
+- **A `COMMIT` sent as SQL text is not noticed.** A reducer that ends the turn's transaction through
+  Microsoft.Data.Sqlite, or with `ROLLBACK` as SQL text, fails the turn before the checkpoint
+  advances. The driver does not learn of a `COMMIT` sent as SQL text: the turn then returns
+  `Applied`, and the checkpoint is stored apart from the output the reducer committed. A reducer
+  must not send one. The turn also doesn't notice a rollback to a savepoint that the caller set
+  before it: the checkpoint can then advance without the reducer's output.
 - **Single node.** Use a local file, not a network file system, and one process or cooperating
   processes on one host. Row-level security, roles and grants do not exist: any connection that can
   write the file can write or drop the feed's tables and triggers.

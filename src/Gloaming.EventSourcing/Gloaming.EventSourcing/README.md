@@ -158,13 +158,12 @@ positions; `NoWork` when the checkpoint already sat at the head; or, on PostgreS
 another turn or an activation holds the generation. The caller commits only an `Applied` result
 and rolls back every other status or exception; `NoWork` and `Busy` wrote nothing. A reducer writes output qualified
 by the generation in the turn's transaction; it must not end the transaction, append source facts
-or perform external effects, and it may run again after a rollback. The turn's own check for a
-reducer that ended the transaction throws `InvalidOperationException` only where the driver clears
-an ended transaction's connection, as Microsoft.Data.Sqlite does. Npgsql keeps the connection: a
-reducer that commits or rolls back fails the checkpoint statement with Npgsql's
-`Transaction is already completed`, but one that commits and begins another transaction on the
-connection gets the same transaction object back and is not detected. The turn then returns
-`Applied`, and the caller's commit commits the checkpoint apart from output already committed.
+or perform external effects, and it may run again after a rollback. A reducer that ends the
+transaction, whether or not it then begins another, fails the turn with
+`InvalidOperationException` before the checkpoint advances; what it committed stays committed, so
+the next turn applies the same events again. One case on SQLite is
+[not noticed](../Gloaming.EventSourcing.Sqlite/README.md#the-sqlite-contract): a `COMMIT` sent as
+SQL text.
 `ProjectionGeneration`
 names, generations and definition identities are nonblank, at most 256 characters and contain no
 NUL.

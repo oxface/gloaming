@@ -274,3 +274,4 @@ static Gloaming.EventSourcing.ActivationResult.operator ==(Gloaming.EventSourcin
 static Gloaming.EventSourcing.ActivationResult.operator !=(Gloaming.EventSourcing.ActivationResult? left, Gloaming.EventSourcing.ActivationResult? right) -> bool
 static Gloaming.EventSourcing.ProjectionTurnResult.operator ==(Gloaming.EventSourcing.ProjectionTurnResult? left, Gloaming.EventSourcing.ProjectionTurnResult? right) -> bool
 static Gloaming.EventSourcing.ProjectionTurnResult.operator !=(Gloaming.EventSourcing.ProjectionTurnResult? left, Gloaming.EventSourcing.ProjectionTurnResult? right) -> bool
+virtual Gloaming.EventSourcing.EventFeed.GuardTransactionAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
