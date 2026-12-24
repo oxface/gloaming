@@ -157,12 +157,13 @@ protected. The receipt sequence (lock, read, compare; retain) lives in
 ledger of requests, and each database's sealed workflow store supplies the protected steps that
 refuse a transaction a turn can't run on, read and lock the row, wait for an open start that the
 read could not see, insert the row if absent and update it if the version matches
-([0014](0014-bounded-durable-continuations.md)). Enqueue, intake,
-retention, diagnostics and DDL each issue one statement or use a mechanism that differs per
-database, so each database package keeps its own. The dead-letter readers and the registration
-helpers are mostly identical too, but what they share is statement text, row mapping and the type
-they construct, not a sequence of steps; they stay per database for now. The rules all of these
-share are public API in `Gloaming.Messaging`, listed below.
+([0014](0014-bounded-durable-continuations.md)). One more step does nothing by default;
+PostgreSQL's store uses it to set a [guard](#the-save-guard-without-ef) just before the workflow's
+method. Enqueue, intake, retention, diagnostics and DDL each issue one statement or use a mechanism
+that differs per database, so each database package keeps its own. The dead-letter readers and the
+registration helpers are mostly identical too, but what they share is statement text, row mapping
+and the type they construct, not a sequence of steps; they stay per database for now. The rules all
+of these share are public API in `Gloaming.Messaging`, listed below.
 
 A provider interface here is a supported public interface, delegate or step through which a
 caller drives a database package's storage steps or a consumer supplies its own. None exists.
@@ -342,7 +343,8 @@ outside the consumer's control:
   Npgsql refuses only until another transaction begins on the connection, and Microsoft.Data.Sqlite
   does not learn of a `COMMIT` sent as SQL text. The inbox processing step therefore also releases
   its savepoint after the completion, which fails when the handler's end of the transaction took
-  the savepoint with it.
+  the savepoint with it. A workflow turn on PostgreSQL has the same guard: it sets a savepoint just
+  before the workflow's method and releases it with its first write.
 
 For EF consumers the save coordinator has no capability for Messaging, workflows included, and no
 command receipt participation; it serves the capabilities that work on a context's

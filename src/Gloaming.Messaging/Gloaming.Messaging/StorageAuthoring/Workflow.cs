@@ -250,10 +250,12 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
     /// <summary>Lets the turn's write find out whether the method that runs next left the caller's
     /// transaction in place.</summary>
     /// <remarks>Called after the locking read and just before a method, never by a call that runs
-    /// none. Does nothing by default, which is enough where the driver refuses an ended transaction
-    /// from then on. Where the transaction can look open again, the store marks it here, and
-    /// <see cref="TryInsertAsync"/> and <see cref="TryUpdateAsync"/> throw
-    /// <see cref="InvalidOperationException"/> when the mark is gone.</remarks>
+    /// none, except one that cannot read the stored state or the reply's payload: that call throws
+    /// after this step, and the caller rolls back. Does nothing by default, which is enough where
+    /// the driver refuses an ended transaction from then on. Where the transaction can look open
+    /// again, the store marks it here, and <see cref="TryInsertAsync"/> and
+    /// <see cref="TryUpdateAsync"/> throw <see cref="InvalidOperationException"/> when the mark is
+    /// gone.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the method may run.</returns>
