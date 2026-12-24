@@ -57,6 +57,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         {
             // Initial methods may create random business identities: invoke only after checking retained input.
             var context = new WorkflowContext(key, Guid.NewGuid(), null);
+            await GuardTransactionAsync(transaction, cancellationToken);
             var proposal = Propose(
                 new(
                     _definition.WorkflowType,
@@ -144,6 +145,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             throw new InvalidDataException("Reply does not match the bound wire contract.");
 
         var context = new WorkflowContext(key, Guid.NewGuid(), reply.MessageId);
+        await GuardTransactionAsync(transaction, cancellationToken);
         var turn = binding.Invoke(context, Restore(row), reply.Payload);
         operations[operationIndex] = operation with
         {
@@ -180,6 +182,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             );
 
         var context = new WorkflowContext(key, Guid.NewGuid(), null);
+        await GuardTransactionAsync(transaction, cancellationToken);
         var turn = binding.Invoke(context, Restore(row), signal);
         return await UpdateAsync(
             transaction,
@@ -243,6 +246,21 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         WorkflowKey key,
         CancellationToken cancellationToken
     );
+
+    /// <summary>Lets the turn's write find out whether the method that runs next left the caller's
+    /// transaction in place.</summary>
+    /// <remarks>Called after the locking read and just before a method, never by a call that runs
+    /// none. Does nothing by default, which is enough where the driver refuses an ended transaction
+    /// from then on. Where the transaction can look open again, the store marks it here, and
+    /// <see cref="TryInsertAsync"/> and <see cref="TryUpdateAsync"/> throw
+    /// <see cref="InvalidOperationException"/> when the mark is gone.</remarks>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
+    /// <returns>A task that completes when the method may run.</returns>
+    protected virtual Task GuardTransactionAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) => Task.CompletedTask;
 
     /// <summary>Inserts the row unless its type and ID exist under any tenant, waiting for a
     /// transaction that has inserted them.</summary>

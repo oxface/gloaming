@@ -148,12 +148,70 @@ public abstract partial class WorkflowBehaviour
         await AssertStored(connection, methods, first.Key, first, 1);
     }
 
+    // The method's own transaction is open when the turn goes on. Npgsql hands out the ended
+    // transaction's object again for it, so the caller's looks live.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Start_WhoseMethodBeginsAnotherTransaction_FailsAndStoresNothing(bool commits)
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var key = new WorkflowKey(Guid.NewGuid());
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            DbTransaction? another = null;
+            methods.DuringStart = () => another = Replace(tx.GetDbTransaction(), commits);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods).StartAsync(tx.GetDbTransaction(), key, new("workspace"), Token)
+            );
+            await another!.CommitAsync(Token);
+        }
+
+        Assert.Equal(["start"], methods.Invocations);
+        await AssertStored(connection, methods, key, null, 0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reply_WhoseMethodBeginsAnotherTransaction_FailsAndLeavesTheRequestPending(
+        bool commits
+    )
+    {
+        var connection = await Database();
+        var methods = new WorkspaceMethods();
+        var first = await Start(connection, methods, new(Guid.NewGuid()));
+        await using (var db = Context(connection))
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(Token);
+            DbTransaction? another = null;
+            methods.DuringCreated = () => another = Replace(tx.GetDbTransaction(), commits);
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token)
+            );
+            await another!.CommitAsync(Token);
+        }
+
+        Assert.Equal(["start", "created"], methods.Invocations);
+        await AssertStored(connection, methods, first.Key, first, 1);
+    }
+
     private static void End(DbTransaction transaction, bool commits)
     {
         if (commits)
             transaction.Commit();
         else
             transaction.Rollback();
+    }
+
+    private static DbTransaction Replace(DbTransaction transaction, bool commits)
+    {
+        var connection = transaction.Connection!;
+        End(transaction, commits);
+        return connection.BeginTransaction();
     }
 
     [Fact]

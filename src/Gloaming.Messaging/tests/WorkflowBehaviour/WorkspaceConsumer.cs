@@ -34,8 +34,8 @@ public sealed class WorkspaceMethods
     public List<string> Invocations { get; } = [];
     internal bool ThrowAfterCandidateMutation { get; set; }
     public bool PauseAtStart { get; set; }
-    internal Action? DuringStart { get; set; }
-    internal Action? DuringCreated { get; set; }
+    public Action? DuringStart { get; set; }
+    public Action? DuringCreated { get; set; }
 
     public WorkflowDefinition<SetupWorkspace, WorkspaceState> Define(
         int version = 1,
