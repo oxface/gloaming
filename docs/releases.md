@@ -46,6 +46,9 @@ is published.
      fails if the registry already has that version;
    - publishes the draft GitHub Release, in a last job, only after the registry upload succeeded.
 
+   Approve only if the release should still go out: a version on NuGet.org can be unlisted, but
+   not replaced or deleted.
+
    While an approval is open, the run holds the workflow's concurrency group, so later pushes to
    `main` do not refresh the release PR until it is approved or cancelled.
 

@@ -34,7 +34,10 @@ maintainer's decision to release, after confirming that the successful run valid
 current `main` and the current PR head
 ([release operations](../releases.md#from-pr-to-publish)). Publication does not wait for
 the merge commit's `main`-push validation. The `nuget` environment requires the maintainer's
-approval for each release, after packing and the smoke and before anything is published.
+approval for each release, after packing and the smoke and before anything is published. A
+version on NuGet.org cannot be replaced or deleted, only unlisted, so the last step before
+publication is a person's. Without that approval, merging the PR would publish new archives,
+packed after the merge.
 
 ### Tag, pack, smoke, publish, announce
 
