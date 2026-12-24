@@ -212,6 +212,5 @@ none; a caller begins one only to read several things from one snapshot.
 
 [In-process tests](../Tests/Api) run this host with TestServer on PostgreSQL
 Testcontainers, on the two restricted logins and without an OIDC provider. The
-[runtime](../SystemTests/RuntimeTests.cs) tests run it under the AppHost with inert OIDC
-settings; the [browser](../SystemTests/BrowserTests.cs) tests add the local Logto. See
-[development commands](../../../docs/development.md).
+[runtime](../SystemTests/RuntimeTests.cs) and [browser](../SystemTests/BrowserTests.cs) tests run it
+under the AppHost with the local Logto. See [development commands](../../../docs/development.md).
