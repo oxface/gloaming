@@ -109,6 +109,11 @@ placement, keys and the lock protocol must stay stable across a rolling deployme
 operation IDs compete through ordinary business concurrency. The library does not infer equal
 intent from entity IDs or equal-looking payloads.
 
+A store refuses an ambient `System.Transactions` transaction with `InvalidOperationException` before
+any SQL, in `AcquireAsync` and in `RetainAsync`: the transaction you pass isn't part of the ambient
+one, so the receipt would stay committed after the ambient transaction rolled back, and a retry
+would replay a result whose other writes are gone. Call the store outside a `TransactionScope`.
+
 A store refuses a transaction that has ended: Npgsql throws when the store uses it, and SqlClient
 and Microsoft.Data.Sqlite clear the transaction's connection, which the store rejects. The
 stores classify no database error. A driver exception, such as a primary-key violation, a
@@ -174,7 +179,8 @@ executes and such results before anything is stored, input and result at the bud
 configured, are kept exactly, a result longer than the reading store's budget is replayed,
 rollback leaves the key unclaimed, owner removal reopens a key, key text is ordinal, a key of the
 longest scope and operation in three-byte characters is kept, a waiting
-attempt replays what its holder commits, and an ended transaction is refused. It runs on
+attempt replays what its holder commits, and an ended transaction and one beside an ambient
+transaction are refused. It runs on
 [PostgreSQL](tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj), on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
 immediate caller transactions, and on
