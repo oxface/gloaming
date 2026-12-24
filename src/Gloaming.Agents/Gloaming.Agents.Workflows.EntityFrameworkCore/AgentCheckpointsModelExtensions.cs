@@ -8,7 +8,7 @@ namespace Gloaming.Agents.Workflows.EntityFrameworkCore;
 public static class AgentCheckpointsModelExtensions
 {
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Maps key, session and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
+    /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps key, session and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<AgentCheckpoint> ConfigureAgentCheckpoints(
         this ModelBuilder model,
         string schema,
@@ -28,11 +28,22 @@ public static class AgentCheckpointsModelExtensions
             x.ConversationKey,
             x.CheckpointId,
         });
-        row.Property(x => x.PartitionKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.ConversationKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.SessionId).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.CheckpointId).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.ParentId).HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.PartitionKey)
+            .HasColumnName("partition_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ConversationKey)
+            .HasColumnName("conversation_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.SessionId)
+            .HasColumnName("session_id")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.CheckpointId)
+            .HasColumnName("checkpoint_id")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ParentId)
+            .HasColumnName("parent_id")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.Sequence).HasColumnName("sequence");
         row.HasIndex(x => new
             {
                 x.PartitionKey,
@@ -41,7 +52,7 @@ public static class AgentCheckpointsModelExtensions
                 x.Sequence,
             })
             .IsUnique();
-        row.Property(x => x.Payload).IsRequired();
+        row.Property(x => x.Payload).HasColumnName("payload").IsRequired();
         return row;
     }
 }

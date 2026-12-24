@@ -102,7 +102,7 @@ public sealed class PostgresRuntimeRoleTests(PostgreSqlFixture postgres)
                     string sql in new[]
                     {
                         $"DELETE FROM documents.{table}",
-                        $"UPDATE documents.{table} SET \"PartitionKey\" = 'rewritten'",
+                        $"UPDATE documents.{table} SET partition_key = 'rewritten'",
                         $"ALTER TABLE documents.{table} ADD COLUMN forbidden int",
                     }
                 )
