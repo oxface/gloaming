@@ -25,14 +25,25 @@ public sealed record CommandReceiptKey
     public Guid OperationId { get; }
 
     // Every store must keep distinct keys distinct. SQL Server compares nvarchar ignoring
-    // trailing spaces; the shared text rule covers NUL and unpaired surrogates.
+    // trailing spaces; the shared text rule refuses NUL and unpaired surrogates.
     private static void ValidateText(string text, int maximum, string paramName)
     {
         ArgumentException.ThrowIfNullOrEmpty(text, paramName);
 
-        if (text.Length > maximum || text[^1] == ' ' || !CommandReceiptRules.IsStorable(text))
+        if (text.Length > maximum)
             throw new ArgumentException(
-                "Receipt key text exceeds its limit, is not well-formed UTF-16, or contains NUL or a trailing space.",
+                $"Receipt key text must be at most {maximum} UTF-16 code units.",
+                paramName
+            );
+
+        if (text[^1] == ' ')
+            throw new ArgumentException("Receipt key text must not end with a space.", paramName);
+
+        if (!CommandReceiptRules.IsStorable(text))
+            throw new ArgumentException(
+                text.Contains('\0', StringComparison.Ordinal)
+                    ? "Receipt key text must not contain NUL."
+                    : "Receipt key text must be well-formed UTF-16.",
                 paramName
             );
     }

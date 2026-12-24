@@ -91,8 +91,11 @@ public sealed class EfConversationTranscript<TContext>
 
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(schemaVersion);
-        if (type.Length > 100 || payload.ValueKind == JsonValueKind.Undefined)
-            throw new ArgumentException("A supported type and defined JSON payload are required.");
+        if (type.Length > 100)
+            throw new ArgumentException("An entry type has at most 100 characters.", nameof(type));
+
+        if (payload.ValueKind == JsonValueKind.Undefined)
+            throw new ArgumentException("A defined JSON payload is required.", nameof(payload));
 
         if (JsonMarshal.GetRawUtf8Value(payload).Length > _maxPayloadBytes)
             throw new ArgumentException(
