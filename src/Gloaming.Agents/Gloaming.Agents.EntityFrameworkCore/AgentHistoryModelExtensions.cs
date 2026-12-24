@@ -8,7 +8,7 @@ namespace Gloaming.Agents.EntityFrameworkCore;
 public static class AgentHistoryModelExtensions
 {
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Maps key and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
+    /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps key and parent-reference columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<AgentHistorySnapshot> ConfigureAgentHistory(
         this ModelBuilder model,
         string schema,
@@ -28,13 +28,23 @@ public static class AgentHistoryModelExtensions
             x.ConversationKey,
             x.Id,
         });
-        row.Property(x => x.PartitionKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.ConversationKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.AgentKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.SessionKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.Id).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.ParentId).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.Messages).IsRequired();
+        row.Property(x => x.PartitionKey)
+            .HasColumnName("partition_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ConversationKey)
+            .HasColumnName("conversation_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.AgentKey)
+            .HasColumnName("agent_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.SessionKey)
+            .HasColumnName("session_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.Id).HasColumnName("id").HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ParentId)
+            .HasColumnName("parent_id")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.Messages).HasColumnName("messages").IsRequired();
         return row;
     }
 }

@@ -8,7 +8,7 @@ namespace Gloaming.Conversations.EntityFrameworkCore;
 public static class ConversationTranscriptModelExtensions
 {
     /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
-    /// <remarks>Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
+    /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
         this ModelBuilder model,
         string schema,
@@ -28,8 +28,12 @@ public static class ConversationTranscriptModelExtensions
             x.ConversationKey,
             x.Id,
         });
-        row.Property(x => x.PartitionKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
-        row.Property(x => x.ConversationKey).HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.PartitionKey)
+            .HasColumnName("partition_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
+        row.Property(x => x.ConversationKey)
+            .HasColumnName("conversation_key")
+            .HasMaxLength(PartitionedRecords.MaxKeyLength);
         row.HasIndex(x => new
             {
                 x.PartitionKey,
@@ -37,9 +41,12 @@ public static class ConversationTranscriptModelExtensions
                 x.Sequence,
             })
             .IsUnique();
-        row.Property(x => x.Type).HasMaxLength(100);
-        row.Property(x => x.Id).ValueGeneratedNever();
-        row.Property(x => x.Payload).IsRequired();
+        row.Property(x => x.Sequence).HasColumnName("sequence");
+        row.Property(x => x.Type).HasColumnName("type").HasMaxLength(100);
+        row.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        row.Property(x => x.SchemaVersion).HasColumnName("schema_version");
+        row.Property(x => x.Payload).HasColumnName("payload").IsRequired();
+        row.Property(x => x.OccurredAt).HasColumnName("occurred_at");
         return row;
     }
 }

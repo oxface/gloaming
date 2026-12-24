@@ -420,7 +420,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             .Texts.Where(x => x.StartsWith("SELECT", StringComparison.Ordinal))
             .ToArray();
         Assert.Contains(queries, x => x.Contains("EXISTS", StringComparison.Ordinal));
-        Assert.DoesNotContain(queries, x => x.Contains("Payload", StringComparison.Ordinal));
+        Assert.DoesNotContain(queries, x => x.Contains("payload", StringComparison.Ordinal));
     }
 
     [Fact]

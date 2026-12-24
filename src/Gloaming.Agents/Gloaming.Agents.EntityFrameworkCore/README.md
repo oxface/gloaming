@@ -42,8 +42,8 @@ tracked `IPartitionedRecord` and resolves the partition key only when a save ins
 Add the module's own migrations and SELECT/INSERT-only runtime grants. Partition,
 conversation, agent and session keys are trusted opaque strings: non-blank and at most 200
 characters, compared with the selected database's identity semantics; they grant no
-permission. Under a PostgreSQL row-level security policy on the partition column, write exactly
-the tenant setting's value
+permission. The mapping names every column in `snake_case`. Under a PostgreSQL row-level security
+policy on the partition column, `partition_key`, write exactly the tenant setting's value
 ([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 The provider rejects a blank or longer key with an `ArgumentException` naming the
 parameter. A session key restored from native session state is reported as `session`.
