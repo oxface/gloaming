@@ -129,13 +129,9 @@ internal static class TestApplication
                     {
                         await next(context);
                     }
-                    catch (InvalidOperationException exception)
-                        when (context.Request.Path == reExecutionPath)
+                    catch (InvalidOperationException) when (context.Request.Path == reExecutionPath)
                     {
-                        await context.Response.WriteAsync(
-                            "rejected: " + exception.Message,
-                            CancellationToken.None
-                        );
+                        await context.Response.WriteAsync("rejected", CancellationToken.None);
                     }
                 }
             );
