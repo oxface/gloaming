@@ -56,6 +56,28 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Each fault gives the login one right that nothing else in the check refuses.
+    [Theory(Timeout = 60_000)]
+    [InlineData("GRANT SELECT ON sales.customer_profiles TO {role}")]
+    [InlineData("CREATE SCHEMA undeclared; GRANT USAGE ON SCHEMA undeclared TO {role}")]
+    public async Task WorkerLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        using var identifiers = new NpgsqlCommandBuilder();
+        string role = new NpgsqlConnectionStringBuilder(proof.SalesLogin).Username!;
+        await Sql.ExecuteAsync(
+            proof.Sales,
+            fault.Replace("{role}", identifiers.QuoteIdentifier(role), StringComparison.Ordinal),
+            token
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            WorkerLogins.VerifySalesAsync(proof.SalesLogin, token)
+        );
+        Assert.Contains(role, failure.Message, StringComparison.Ordinal);
+    }
+
     // The local host's own case is in ProcessRecoveryTests.
     [Fact(Timeout = 60_000)]
     public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
