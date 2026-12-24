@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.Json;
+using Gloaming.Messaging.StorageAuthoring;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -355,6 +356,82 @@ public sealed class MessageTests
                 traceParent: parent,
                 traceState: state
             );
+    }
+
+    // A log line of a retained record must not hold what the message or the consumer's state holds.
+    [Fact]
+    public void RetainedRecords_AsText_NameTheirIdentityAndNoCargo()
+    {
+        const string cargo = "\"cargo\"";
+        var id = Guid.NewGuid();
+        (object Record, string Identity)[] records =
+        [
+            (
+                new RetainedIncoming(
+                    "producer",
+                    id,
+                    0,
+                    0,
+                    "name",
+                    1,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo
+                ),
+                id.ToString()
+            ),
+            (
+                new RetainedOutgoing(
+                    id,
+                    "route",
+                    "name",
+                    1,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo,
+                    cargo,
+                    0,
+                    0
+                ),
+                id.ToString()
+            ),
+            (new RetainedContribution("name", 1, cargo), "name"),
+            (
+                new RetainedContributionSet(
+                    cargo,
+                    cargo,
+                    null,
+                    cargo,
+                    cargo,
+                    ContributionSetState.Completed
+                ),
+                nameof(ContributionSetState.Completed)
+            ),
+            (new RetainedRecurringIntent("hourly", cargo, RecurringIntentState.Active), "hourly"),
+            (
+                new WorkflowSnapshot<string>(
+                    new(id, cargo),
+                    1,
+                    2,
+                    WorkflowStatus.Waiting,
+                    cargo,
+                    null,
+                    cargo
+                ),
+                id.ToString()
+            ),
+        ];
+
+        Assert.All(records, item =>
+        {
+            Assert.Contains(item.Identity, item.Record.ToString());
+            Assert.DoesNotContain("cargo", item.Record.ToString());
+        });
     }
 
     private sealed record WireItem(string DisplayName);

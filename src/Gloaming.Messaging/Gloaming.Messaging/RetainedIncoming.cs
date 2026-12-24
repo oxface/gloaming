@@ -34,6 +34,11 @@ public sealed record RetainedIncoming(
     string? TraceState
 )
 {
+    /// <summary>Names the delivery without its payload, tenant or trace context.</summary>
+    /// <returns>The producer key, message ID and name, schema version and failure count.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedIncoming)} {{ {nameof(ProducerKey)} = {ProducerKey}, {nameof(MessageId)} = {MessageId}, {nameof(MessageName)} = {MessageName}, {nameof(SchemaVersion)} = {SchemaVersion}, {nameof(FailureCount)} = {FailureCount} }}";
+
     /// <summary>The arrival time stored with the delivery, or null when the store doesn't read
     /// it.</summary>
     /// <remarks>With <see cref="ReceiptId"/>, the address of the locked row for a database whose

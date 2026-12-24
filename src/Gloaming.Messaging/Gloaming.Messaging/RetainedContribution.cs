@@ -9,6 +9,11 @@ namespace Gloaming.Messaging;
 /// <param name="Payload">The stored JSON as text.</param>
 public sealed record RetainedContribution(string Name, int SchemaVersion, string Payload)
 {
+    /// <summary>Names the contribution's contract without its payload.</summary>
+    /// <returns>The contract name and version.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedContribution)} {{ {nameof(Name)} = {Name}, {nameof(SchemaVersion)} = {SchemaVersion} }}";
+
     internal ContributionValue Rebuild()
     {
         try
