@@ -66,7 +66,8 @@ Give every module a native DbContext, owned schema, migration history and named 
 A shared physical PostgreSQL instance/database is a deliberate deployment choice; it does not
 create a shared context or cross-module unit of work. Separate databases/roles are appropriate
 when the application's isolation requirements call for them.
-Keep native `IEntityTypeConfiguration<T>` mappings with the module alongside migrations.
+Keep each native `IEntityTypeConfiguration<T>` mapping in the module, in its feature folder;
+migrations stay under `Persistence/Migrations/`.
 Hosts supply configuration and select setup operations; modules own schema-specific SQL.
 
 Use business IDs in another module's data rather than cross-module EF navigation or database

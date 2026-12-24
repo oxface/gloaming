@@ -34,9 +34,10 @@ export default {
 };
 ```
 
-Accept a capitalized Dependabot subject such as `chore(deps): Bump dependency`; reject malformed
-messages through the same configuration in hooks and CI. Pin tool versions in manifests rather
-than copying a dated dependency list from this guide. See [type-aware lint setup](https://oxc.rs/docs/guide/usage/linter/type-aware.html)
+Accept a Renovate subject such as `chore(deps): update dependency vite to v8` and a capitalized one
+such as `chore(deps): Bump dependency`; reject malformed messages through the same configuration in
+hooks and CI. Pin tool versions in manifests rather than copying a dated dependency list from this
+guide. See [type-aware lint setup](https://oxc.rs/docs/guide/usage/linter/type-aware.html)
 and [pnpm build settings](https://pnpm.io/settings#allowbuilds).
 
 A staged-content helper exports the complete index into scratch storage, uses staged tool
@@ -185,6 +186,10 @@ Generate reviewed frontend types with `openapi-typescript` and consume them thro
 root `generate:api` and non-writing `generate:api:check` commands; CI builds the backend schema,
 checks generated-client drift, then type-checks and builds the frontend. Handwritten API
 wrappers may compose generated types; DTO copies are not an additional contract source.
+`openapi-typescript` documents OpenAPI 3.0 and 3.1, so emit 3.1 instead of .NET 11's default
+3.2: set
+`<OpenApiGenerateDocumentsOptions>--openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>`
+in the API project (`AddOpenApi`'s `OpenApiVersion` does not change the build-time document).
 
 Done: generation succeeds without live PostgreSQL, cloud services or runtime secrets, and the
 generated client compiles with every selected route parameter and response shape.

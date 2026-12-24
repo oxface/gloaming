@@ -8,13 +8,13 @@ use sibling documents and public library contracts.
 ## Copy the skill
 
 The documents version with the Gloaming packages. Copy them from the release tag of the Gloaming
-version the application uses (`gloaming-v0.4.0` or later). Run from the consuming repository's
+version the application uses (`gloaming-v0.3.0` or later). Run from the consuming repository's
 root, with `curl`, `tar` and `sed`:
 
 <!-- x-release-please-start-version -->
 
 ```sh
-version=0.4.0
+version=0.3.0
 skill=.agents/skills/modular-monolith-patterns
 mkdir -p "$skill"
 curl -fsSL "https://github.com/oxface/gloaming/archive/refs/tags/gloaming-v$version.tar.gz" |
@@ -27,6 +27,9 @@ sed -i.bak -e "s#](\.\./#](https://github.com/oxface/gloaming/blob/gloaming-v$ve
 Each release sets the `version=` line above to its own version, so a copied folder names the
 release tag it came from. In this repository the documents link to the Gloaming source with
 relative paths; the `sed` line points those links at the same tag in the copy.
+
+The folder at `gloaming-v0.3.0` is older than this command: it also contains the npm installer that
+has since been retired, its README describes that installer, and its links point at `main`.
 
 This creates the skill folder with `SKILL.md` and every supporting document. The copy overwrites
 documents with the same name and keeps any others, so delete the folder before copying a newer
