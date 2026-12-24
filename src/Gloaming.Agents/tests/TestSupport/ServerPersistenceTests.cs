@@ -110,14 +110,14 @@ public abstract class ServerPersistenceTests(TestDatabase provider) : Persistenc
         Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));
     }
 
-    // The sample's lock fails once the second writer's bounded wait elapses.
+    // The document lock fails once the second writer's bounded wait elapses.
     protected override async Task AssertSecondWriterRefusedAsync(string connection)
     {
         await using var second = Open(connection);
         await using var transaction = await second.Database.BeginTransactionAsync(Token);
         await second.Database.ExecuteSqlRawAsync(Provider.LockWaitSql(100), Token);
         var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
-            DemoProgram.LockAsync(second, Token)
+            LockDocumentAsync(second, Token)
         );
         AssertLockRefused(refused);
     }

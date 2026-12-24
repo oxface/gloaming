@@ -81,6 +81,13 @@ public sealed class SqlitePersistenceTests(SqliteFixture sqlite)
         );
     }
 
+    // EF's SQLite provider begins IMMEDIATE transactions, which already hold the database's
+    // single write lock until they end.
+    protected override Task LockDocumentAsync(
+        DemoContext database,
+        CancellationToken cancellationToken
+    ) => Task.CompletedTask;
+
     // BEGIN itself fails with the database's busy error once a one-second wait elapses.
     protected override async Task AssertSecondWriterRefusedAsync(string connection)
     {
