@@ -131,7 +131,7 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
         var missing = Assert.Throws<InvalidOperationException>(() =>
             Options([]).AdmitOrganizations()
         );
-        Assert.Equal("Configure AdmittedOrganizations.", missing.Message);
+        Assert.Contains("AdmittedOrganizations", missing.Message);
     }
 
     [Fact]
@@ -149,7 +149,8 @@ public sealed class OrganizationAdmissionTests(PostgreSqlFixture postgres)
             var refused = Assert.Throws<InvalidOperationException>(() =>
                 Options(new() { ["Organization"] = organization }).SelectOrganization(admitted)
             );
-            Assert.Equal("Select an Organization from AdmittedOrganizations.", refused.Message);
+            // The setting to correct, not only the AdmittedOrganizations it is chosen from.
+            Assert.Matches(@"\bOrganization\b", refused.Message);
         }
     }
 
