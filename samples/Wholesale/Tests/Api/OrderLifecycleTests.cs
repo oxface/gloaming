@@ -467,10 +467,10 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
         Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
     }
 
-    // The host's Access and Sales logins are neither superusers nor exempt from row security.
+    // The host's three logins are neither superusers nor exempt from row security.
     private static async Task AssertRestrictedRuntimeLoginsAsync(ApiHost app)
     {
-        foreach (string name in new[] { "Access", "Sales" })
+        foreach (string name in new[] { "Access", "Sales", "Inventory" })
         {
             string? connection = app
                 .Services.GetRequiredService<IConfiguration>()
