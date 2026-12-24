@@ -27,6 +27,7 @@ Use normal .NET configuration and secret providers; environment variables use `_
 | `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), read only by `--initialize-demo`. The HTTP host refuses to start with it. |
 | `RuntimePasswords:Access`, `RuntimePasswords:Sales` | Optional passwords added to the matching connection string through Npgsql. |
 | `Oidc:Authority`, `Oidc:ClientId`, `Oidc:ClientSecret` | OIDC authority and authorization-code client, required for every HTTP start; the client secret is optional. |
+| `Authentication:Schemes:oidc:Scope:0`, `:1`, … | Optional scopes to request, read by ASP.NET Core itself. They replace the default, `openid` and `profile`. |
 | `DemoIdentity:Issuer`, `DemoIdentity:AlphaSubject`, `DemoIdentity:BetaSubject` | Optional finite-setup identity links. Supply all three, with an HTTPS issuer and distinct subjects. |
 | `DataProtection:KeysDirectory` | Optional directory for the keys that protect the identity and antiforgery cookies. Without it the framework keeps them in the user's profile, which suits one developer machine. A container needs a persistent directory and replicas need a shared one, or a restart or another replica rejects the cookies. The sample doesn't encrypt the keys at rest. |
 
@@ -212,5 +213,5 @@ none; a caller begins one only to read several things from one snapshot.
 [In-process tests](../Tests/Api) run this host with TestServer on PostgreSQL
 Testcontainers, on the two restricted logins and without an OIDC provider. The
 [runtime](../SystemTests/RuntimeTests.cs) tests run it under the AppHost with inert OIDC
-settings; the [browser](../SystemTests/BrowserTests.cs) tests add the local Keycloak. See
+settings; the [browser](../SystemTests/BrowserTests.cs) tests add the local Logto. See
 [development commands](../../../docs/development.md).
