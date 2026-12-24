@@ -636,8 +636,12 @@ natively, or closes the connection fails the turn with
 `The callback replaced or completed the owning transaction.`; the runner checks this once, after
 the reducer and before its save. A driver that reuses a native
 transaction object for the next transaction begun natively on the connection, as Npgsql does, lets
-a reducer that ends the transaction and natively begins another pass. The runner cannot undo
-effects of unsupported reducer behaviour.
+a reducer that ends the transaction and natively begins another pass that check; the PostgreSQL
+feed then [fails the turn](../Gloaming.EventSourcing.Postgres/README.md#reads-and-turns)
+after the save, and the runner rolls both back. If the reducer disposed the transaction and closed
+its connection, and another connection then began one on the same pooled session, that check can
+pass too; the turn then fails in the save or in the feed, and stores nothing. The runner cannot undo
+what the reducer committed itself, or other effects of unsupported reducer behaviour.
 
 The runner trusts the context's save, as the event store does, and reads no output back. After its
 save it checks only the change tracker: a staged insert or update left pending, as when an

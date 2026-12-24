@@ -88,13 +88,10 @@ public abstract class EventFeed
     /// that transaction, append source facts or perform external effects, and it can run again
     /// after a rollback. Commit when the result is <see cref="ProjectionTurnStatus.Applied"/>;
     /// <see cref="ProjectionTurnStatus.NoWork"/> and <see cref="ProjectionTurnStatus.Busy"/> wrote
-    /// nothing. Roll back after an exception. The turn's own check for a reducer that ended the
-    /// transaction throws only on a driver that clears an ended transaction's connection, such as
-    /// Microsoft.Data.Sqlite. Npgsql keeps the connection: a reducer that commits or rolls back
-    /// fails the checkpoint statement with Npgsql's own <see cref="InvalidOperationException"/>,
-    /// but one that commits and begins another transaction gets the same transaction object back
-    /// and is not detected. The turn then returns <see cref="ProjectionTurnStatus.Applied"/> and
-    /// the checkpoint commits apart from output already committed.
+    /// nothing. Roll back after an exception. A reducer that ends the transaction, whether or not
+    /// it then begins another, fails the turn before the checkpoint advances, but what it committed
+    /// stays committed. Microsoft.Data.Sqlite does not learn of a <c>COMMIT</c> sent as SQL text:
+    /// after one, the turn does not fail and the checkpoint is stored apart from the output.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction, under the database package's
     /// isolation rule.</param>
@@ -106,9 +103,8 @@ public abstract class EventFeed
     /// or <see cref="ProjectionTurnStatus.Busy"/>, with the page read for the first two.</returns>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended or breaks the isolation rule, the generation retains another
-    /// definition, the checkpoint belongs to another feed or was changed outside this turn, or,
-    /// on a driver that clears an ended transaction's connection, the reducer ended the
-    /// transaction (see the remarks).</exception>
+    /// definition, the checkpoint belongs to another feed or was changed outside this turn, or the
+    /// reducer ended the transaction (see the remarks).</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         DbTransaction transaction,
         ProjectionGeneration generation,
@@ -157,6 +153,7 @@ public abstract class EventFeed
         if (!created && page.Events.Count == 0 && page.Next.Equals(after))
             return new(ProjectionTurnStatus.NoWork, page);
 
+        await GuardTransactionAsync(transaction, cancellationToken);
         if (page.Events.Count > 0)
         {
             await projection.ApplyAsync(
@@ -316,6 +313,21 @@ public abstract class EventFeed
         string generation,
         CancellationToken cancellationToken
     );
+
+    /// <summary>Lets the checkpoint's advance find out whether the reducer that runs next left the
+    /// caller's transaction in place.</summary>
+    /// <remarks>Called once in every turn that advances its checkpoint, just before the reducer,
+    /// also when the page is empty and no reducer runs. Does nothing by default, which is enough
+    /// where the driver refuses an ended transaction from then on. Where the transaction can look
+    /// open again, the feed marks it here, and <see cref="AdvanceCheckpointAsync"/> throws
+    /// <see cref="InvalidOperationException"/> when the mark is gone.</remarks>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="cancellationToken">Cancels the step.</param>
+    /// <returns>A task that completes when the reducer may run.</returns>
+    protected virtual Task GuardTransactionAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) => Task.CompletedTask;
 
     /// <summary>Moves the checkpoint from one cursor to the next when it still holds the first
     /// and the definition.</summary>

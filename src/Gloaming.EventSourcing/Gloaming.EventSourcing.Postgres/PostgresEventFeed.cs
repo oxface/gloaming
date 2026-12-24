@@ -19,6 +19,9 @@ namespace Gloaming.EventSourcing.Postgres;
 /// </remarks>
 public sealed class PostgresEventFeed : EventFeed
 {
+    // Set just before the reducer and released with the checkpoint's advance.
+    private const string ReducerSavepoint = "gloaming_feed_reducer";
+
     private readonly string head;
     private readonly string entries;
     private readonly string checkpoints;
@@ -186,6 +189,12 @@ public sealed class PostgresEventFeed : EventFeed
     }
 
     /// <inheritdoc />
+    protected override Task GuardTransactionAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) => transaction.SaveAsync(ReducerSavepoint, cancellationToken);
+
+    /// <inheritdoc />
     protected override async Task<bool> AdvanceCheckpointAsync(
         DbTransaction transaction,
         string name,
@@ -199,6 +208,7 @@ public sealed class PostgresEventFeed : EventFeed
         await using var command = PostgresFeedSql.Command(
             transaction,
             $"""
+            RELEASE SAVEPOINT {ReducerSavepoint};
             UPDATE {checkpoints} SET cursor = @next
             WHERE name = @name AND generation = @generation AND definition = @definition AND cursor = @after
             """
@@ -208,7 +218,22 @@ public sealed class PostgresEventFeed : EventFeed
         PostgresFeedSql.Parameter(command, "generation", generation);
         PostgresFeedSql.Parameter(command, "definition", definitionId);
         PostgresFeedSql.Parameter(command, "after", afterCursor);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+
+        // Npgsql hands out an ended transaction's object again for the next one on its connection,
+        // so the object can't show that the reducer replaced the transaction. The savepoint is gone
+        // with it, and PostgreSQL then runs nothing after the failed release.
+        try
+        {
+            return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        }
+        catch (PostgresException missing)
+            when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
+        {
+            throw new InvalidOperationException(
+                "A reducer must not end the turn's transaction, or release or roll back to a savepoint it did not set.",
+                missing
+            );
+        }
     }
 
     /// <inheritdoc />
