@@ -84,29 +84,28 @@ public static class ApiLogins
             await transaction.CommitAsync(cancellationToken);
         }
 
-        await VerifyAsync(accessConnection, salesConnection, cancellationToken);
-        await VerifyInventoryAsync(inventoryConnection, cancellationToken);
+        await VerifyAsync(
+            accessConnection,
+            salesConnection,
+            inventoryConnection,
+            cancellationToken
+        );
     }
 
-    /// <summary>Certifies the Sales HTTP policies and the Access and Sales logins: neither may
-    /// hold more or less than its declared grants.</summary>
+    /// <summary>Certifies the Sales HTTP policies and the three logins: none may hold more or
+    /// less than its declared grants.</summary>
     public static async Task VerifyAsync(
         string accessConnection,
         string salesConnection,
+        string inventoryConnection,
         CancellationToken cancellationToken
     )
     {
         await SalesRowSecurityPolicies.VerifyHttpAsync(salesConnection, cancellationToken);
         await RuntimeLogin.VerifyAsync(salesConnection, Sales, cancellationToken);
         await RuntimeLogin.VerifyAsync(accessConnection, Access, cancellationToken);
+        await RuntimeLogin.VerifyAsync(inventoryConnection, Inventory, cancellationToken);
     }
-
-    /// <summary>Refuses an Inventory connection whose login holds more or less than its declared
-    /// grants, including a superuser.</summary>
-    public static Task VerifyInventoryAsync(
-        string inventoryConnection,
-        CancellationToken cancellationToken
-    ) => RuntimeLogin.VerifyAsync(inventoryConnection, Inventory, cancellationToken);
 
     private static async Task<bool> ExistsAsync(
         NpgsqlConnection owner,
