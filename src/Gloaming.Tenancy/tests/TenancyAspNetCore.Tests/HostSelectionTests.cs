@@ -101,6 +101,13 @@ public sealed class HostSelectionTests
         Assert.Equal(status, (int)response.StatusCode);
     }
 
+    [Fact]
+    public void ReturnedOptions_AfterSubdomainHostsAreApplied_AreTheSameInstance()
+    {
+        var options = new HostFilteringOptions();
+        Assert.Same(options, options.UseTenantSubdomainHosts("tenants.example.test"));
+    }
+
     [Theory]
     [InlineData("*.example.test")]
     [InlineData("127.0.0.1")]
