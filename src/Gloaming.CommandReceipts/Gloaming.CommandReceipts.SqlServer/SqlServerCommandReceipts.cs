@@ -42,7 +42,6 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
 
     /// <inheritdoc />
     protected override async Task LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         CancellationToken cancellationToken
@@ -55,7 +54,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
                 "Acquire a command receipt in a ReadCommitted transaction."
             );
 
-        await using var command = connection.CreateCommand();
+        await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             DECLARE @status int;
