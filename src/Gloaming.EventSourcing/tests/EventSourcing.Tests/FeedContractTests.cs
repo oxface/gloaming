@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Gloaming.EventSourcing.EntityFrameworkCore;
 
 namespace Gloaming.EventSourcing.Tests;
 
@@ -269,6 +270,25 @@ public sealed class FeedContractTests
             version,
             eventKeys ?? [eventKey]
         );
+
+    // A log line of a feed record must not hold the event or the keys it was captured with.
+    [Fact]
+    public void FeedAndReplayRecords_AsText_NameTheirPositionAndNoCargo()
+    {
+        var json = JsonElement.Parse("[\"cargo\"]");
+        object[] records =
+        [
+            new FeedEvent(4711, "source", json, 1, json, json),
+            new RetainedFeedEntry(4711, "source", "cargo", 1, "cargo", "cargo", 5),
+            new ReplayedEvent<string>(4711, DateTimeOffset.UnixEpoch, "cargo"),
+        ];
+
+        Assert.All(records, record =>
+        {
+            Assert.Contains("4711", record.ToString());
+            Assert.DoesNotContain("cargo", record.ToString());
+        });
+    }
 
     private static string Cursor(string source) =>
         Convert.ToBase64String(

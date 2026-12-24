@@ -9,4 +9,10 @@ public sealed record ReplayedEvent<TEvent>(
     DateTimeOffset RecordedAt,
     TEvent Event
 )
-    where TEvent : class;
+    where TEvent : class
+{
+    /// <summary>Names the event's place in the stream without the event.</summary>
+    /// <returns>The stream version and append time.</returns>
+    public override string ToString() =>
+        $"{nameof(ReplayedEvent<>)} {{ {nameof(StreamVersion)} = {StreamVersion}, {nameof(RecordedAt)} = {RecordedAt} }}";
+}

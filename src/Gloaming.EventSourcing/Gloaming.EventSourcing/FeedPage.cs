@@ -207,7 +207,13 @@ public sealed record FeedEvent(
     long Version,
     JsonElement EventKey,
     JsonElement Envelope
-);
+)
+{
+    /// <summary>Names the row without its keys or envelope.</summary>
+    /// <returns>The feed position, source name and stream version.</returns>
+    public override string ToString() =>
+        $"{nameof(FeedEvent)} {{ {nameof(Position)} = {Position}, {nameof(Source)} = {Source}, {nameof(Version)} = {Version} }}";
+}
 
 /// <summary>A bounded committed page, retained continuation and observed committed head.</summary>
 /// <param name="Events">Committed events after the read cursor in feed order, within the page limits.</param>
