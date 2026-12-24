@@ -1,13 +1,14 @@
 # Native EF event stores and aggregate rebuilding
 
 The package references the package-free EventSourcing core, Events.History integrity checks,
-Gloaming.Json payload admission, and EF Core Relational and DI abstractions. It uses no save
-coordinator and references no database provider, tenancy, business Contracts or event codec.
-PostgreSQL, SQL Server and SQLite are the verified runtimes; the
-[database support table](../../../docs/compatibility.md#database-support) states each database's
-limits, among them that the single-argument `EventStreamConflicts.IsStreamConflict` recognizes a
-lost insert only through `DbException.SqlState`, which SqlClient leaves null, so SQL Server needs
-an `IUniqueViolationClassifier`.
+Gloaming.Json payload admission, Gloaming.EntityFrameworkCore for its check of the caller's
+transaction, and EF Core Relational and DI abstractions. It uses no save coordinator and references
+no database provider, tenancy, business Contracts or event codec. PostgreSQL, SQL Server and SQLite
+are the verified runtimes; the [database support
+table](../../../docs/compatibility.md#database-support) states each database's limits, among them
+that the single-argument `EventStreamConflicts.IsStreamConflict` recognizes a lost insert only
+through `DbException.SqlState`, which SqlClient leaves null, so SQL Server needs an
+`IUniqueViolationClassifier`.
 
 ## Model and save boundary
 
@@ -514,7 +515,7 @@ explicit typed contexts, so a common scope never resolves an ambiguous bare DbCo
 requires no history registration; maintenance requires no writer registration.
 
 Malformed caller input and envelope metadata use native argument errors. Unsupported models,
-missing/replaced transactions, invalid observations and empty or repeated append use
+missing, ended or replaced transactions, invalid observations and empty or repeated append use
 InvalidOperationException; a store refuses an unsupported model when it is constructed. Invalid
 persisted state and history metadata use InvalidDataException, including inline state ahead of its header in a repeated observation of the
 store or rebuilder; history range gaps/order, missing or extra trailing positions and

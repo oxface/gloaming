@@ -1,4 +1,5 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -120,7 +121,7 @@ public static class EventReactionServiceCollectionExtensions
         public IEnumerable<PendingEvents> Collect()
         {
             var sources = registration.Collect(provider, context).ToArray();
-            if (HasPending(sources) && context.Database.CurrentTransaction is null)
+            if (HasPending(sources) && CallerTransaction.FindOpen(context) is null)
                 throw new InvalidOperationException(
                     "Begin the owning transaction before handling domain events."
                 );

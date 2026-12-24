@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -47,14 +48,10 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
 
     // Outside the delivery's transaction a write commits without the delivery, again on every retry.
     // The call before the handler covers what the handler saves itself, the call after it the base
-    // class's save. EF keeps its wrapper when the native transaction ends underneath it, and most
-    // drivers then clear that transaction's connection; one that keeps it refuses the save.
+    // class's save.
     private void RequireOwnTransaction(DbTransaction transaction)
     {
-        if (
-            !ReferenceEquals(Database.Database.CurrentTransaction?.GetDbTransaction(), transaction)
-            || transaction.Connection is null
-        )
+        if (!ReferenceEquals(CallerTransaction.FindOpen(Database)?.GetDbTransaction(), transaction))
             throw new InvalidOperationException(
                 "Process the delivery in a transaction begun through the handler's context, and keep that transaction open."
             );

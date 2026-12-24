@@ -22,3 +22,5 @@ Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.Phase.get -> Gloaming.Ent
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.RunAsync(TContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.Run(TContext! context) -> void
 static Gloaming.EntityFrameworkCore.CapabilityConfiguration.TryAddGloamingCapability<TContext, TCapability>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerTransaction
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerTransaction.FindOpen(Microsoft.EntityFrameworkCore.DbContext! database) -> Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?

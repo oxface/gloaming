@@ -8,3 +8,6 @@ namespace Gloaming.EntityFrameworkCore.Postgres.Tests;
 
 public sealed class PostgresDatabaseBehaviourTests(PostgreSqlFixture postgres)
     : DatabaseBehaviourTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCallerTransactionTests(PostgreSqlFixture postgres)
+    : CallerTransactionTests(new PostgreSqlDatabase(postgres));

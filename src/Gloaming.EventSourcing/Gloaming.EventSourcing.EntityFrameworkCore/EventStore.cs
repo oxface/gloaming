@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -71,6 +72,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     ) => null;
 
     /// <summary>Loads an aggregate and its consistent observed stream version in the owning write transaction; optional expected version rejects stale callers.</summary>
+    /// <exception cref="InvalidOperationException">The context has no open transaction, its
+    /// transaction ended or was replaced during the load, or it already tracks the
+    /// stream.</exception>
     public async Task<TAggregate?> GetForWritingAsync(
         Guid id,
         long? expectedVersion = null,
@@ -96,7 +100,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             stream.StreamType = streamType;
             if (stream.Version != 0 || database.Entry(stream).State != EntityState.Detached)
                 throw new InvalidOperationException("Return a detached unstarted stream.");
-            if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
+            if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(database)))
                 throw new InvalidOperationException(
                     "The native transaction changed during loading."
                 );
@@ -116,7 +120,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             throw new InvalidDataException(
                 "Reconstituted aggregate does not represent the captured stream version."
             );
-        if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
+        if (!ReferenceEquals(transaction, CallerTransaction.FindOpen(database)))
             throw new InvalidOperationException("The native transaction changed during loading.");
         loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
@@ -127,6 +131,9 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// An encoded payload fails <c>Gloaming.Json</c> admission or is longer than the events
     /// table's <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/>; nothing is tracked.
     /// </exception>
+    /// <exception cref="InvalidOperationException">This store didn't load the stream in the
+    /// context's open transaction or already appended to it, or the aggregate isn't the loaded one,
+    /// changed its expected version or has no pending events; nothing is tracked.</exception>
     public Task<EventAppendResult> AppendAsync(
         TAggregate aggregate,
         CancellationToken cancellationToken = default
@@ -192,7 +199,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     }
 
     private IDbContextTransaction RequireTransaction() =>
-        database.Database.CurrentTransaction
+        CallerTransaction.FindOpen(database)
         ?? throw new InvalidOperationException(
             "The store requires the caller's active native transaction."
         );

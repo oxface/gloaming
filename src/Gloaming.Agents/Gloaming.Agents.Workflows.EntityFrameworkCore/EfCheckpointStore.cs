@@ -90,6 +90,9 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF, the store's context factory pools its contexts, or the save guard refused the record, as
+    /// for another partition; nothing is saved.</exception>
     public async ValueTask<CheckpointInfo> CreateCheckpointAsync(
         string sessionId,
         JsonElement value,
@@ -99,6 +102,14 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
+
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                "Checkpoint writes require the caller's transaction to be open, or none."
+            );
 
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
         // Read the text first: it refuses invalid UTF-8, whatever the payload's size.

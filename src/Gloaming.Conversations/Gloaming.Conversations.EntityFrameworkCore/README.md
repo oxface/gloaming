@@ -64,7 +64,7 @@ collations; SQL Server's ignores case, and its `=` ignores trailing spaces, in k
 ([database support](../../../docs/compatibility.md#database-support)), and identity comparison
 under custom collations needs its own proof.
 
-Writes require the caller's existing transaction and serialize per conversation. Sequence
+Writes require the caller's open transaction and serialize per conversation. Sequence
 allocation uses retained max+1 plus a unique database index; the index does not itself serialize
 writers. An append saves its one entry through a short-lived context from `contexts`, on the
 connection of `db` and in its transaction, without commit. It saves nothing else: the consumer saves

@@ -84,6 +84,15 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         CancellationToken cancellationToken = default
     )
     {
+        // Refuse before the read and the consumer's reducer, which can call a model.
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                "History writes require the caller's transaction to be open, or none."
+            );
+
         var current = Restore(context.Session);
         var messages = await ReadAsync(current, cancellationToken);
         messages.AddRange(context.RequestMessages);

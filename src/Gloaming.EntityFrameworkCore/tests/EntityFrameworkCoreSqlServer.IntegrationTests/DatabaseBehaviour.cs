@@ -8,3 +8,6 @@ namespace Gloaming.EntityFrameworkCore.SqlServer.IntegrationTests;
 
 public sealed class SqlServerDatabaseBehaviourTests(SqlServerFixture sqlServer)
     : DatabaseBehaviourTests(new SqlServerDatabase(sqlServer));
+
+public sealed class SqlServerCallerTransactionTests(SqlServerFixture sqlServer)
+    : CallerTransactionTests(new SqlServerDatabase(sqlServer));

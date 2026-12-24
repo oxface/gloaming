@@ -63,6 +63,10 @@ own head update, in its own short transaction, decides which checkpoint is curre
 that needs a transaction for other reasons, such as protected writes under PostgreSQL row-level
 security, still needs one.
 
+A context whose transaction was committed, rolled back or disposed underneath EF still has a
+current transaction, but not an open one. A write on it throws `InvalidOperationException` before
+any command; the store does not write without a transaction instead.
+
 Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
 store's write; set them in the options the factory uses. When the context also uses
 [`Gloaming.EventReactions`](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md),

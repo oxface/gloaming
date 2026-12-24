@@ -77,6 +77,9 @@ public sealed class EfConversationTranscript<TContext>
 
     /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Saves only the entry, in the caller's transaction, without committing.</summary>
     /// <remarks>The returned entry is not tracked by the caller's context: attach it before relating an entity of your own to it.</remarks>
+    /// <exception cref="InvalidOperationException">The context has no open transaction, the store's
+    /// context factory pools its contexts, or the save guard refused the record, as for another
+    /// partition; nothing is saved.</exception>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
@@ -103,7 +106,7 @@ public sealed class EfConversationTranscript<TContext>
                 nameof(payload)
             );
 
-        var transaction = database.Database.CurrentTransaction
+        var transaction = CallerTransaction.FindOpen(database)
             ?? throw new InvalidOperationException(
                 "Transcript writes require the caller's transaction."
             );
