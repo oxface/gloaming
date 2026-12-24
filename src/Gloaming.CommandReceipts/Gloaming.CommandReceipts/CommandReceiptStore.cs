@@ -51,8 +51,9 @@ public abstract class CommandReceiptStore
     /// <paramref name="key"/> or <paramref name="input"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL, is not
     /// well-formed UTF-16 or exceeds the store's budget; refused before the lock.</exception>
-    /// <exception cref="InvalidOperationException">The transaction has ended, or the store
-    /// refused the transaction or did not get its lock.</exception>
+    /// <exception cref="InvalidOperationException">An ambient <c>System.Transactions</c>
+    /// transaction is current, the transaction has ended, or the store refused the transaction or
+    /// did not get its lock.</exception>
     /// <exception cref="CommandReceiptConflictException">The key's retained input
     /// differs.</exception>
     public async Task<CommandReceiptContent?> AcquireAsync(
@@ -65,6 +66,7 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         ValidateInput(input);
+        RequireNoAmbientTransaction();
 
         // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction.
         // Refuse it before the lock step, which uses the connection.
@@ -94,7 +96,8 @@ public abstract class CommandReceiptStore
     /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL or is not
     /// well-formed UTF-16, or it or the payload of <paramref name="result"/> exceeds the store's
     /// budget; refused before the insert.</exception>
-    /// <exception cref="InvalidOperationException">The transaction has ended.</exception>
+    /// <exception cref="InvalidOperationException">An ambient <c>System.Transactions</c>
+    /// transaction is current, or the transaction has ended.</exception>
     public async Task RetainAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
@@ -108,6 +111,7 @@ public abstract class CommandReceiptStore
         ValidateInput(input);
         ArgumentNullException.ThrowIfNull(result);
         CommandReceiptRules.RequireWithin(result.Payload, _maxTextBytes, nameof(result));
+        RequireNoAmbientTransaction();
 
         await using var insert = InsertCommand(transaction, key, input, result);
         await insert.ExecuteNonQueryAsync(cancellationToken);
@@ -196,6 +200,16 @@ public abstract class CommandReceiptStore
 
         CommandReceiptRules.RequireStorable(input, nameof(input));
         CommandReceiptRules.RequireWithin(input, _maxTextBytes, nameof(input));
+    }
+
+    // The caller's transaction isn't part of an ambient one: after the ambient transaction rolled
+    // back, the receipt would stay, and a retry would replay a result whose other writes are gone.
+    private static void RequireNoAmbientTransaction()
+    {
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "A command receipt requires the caller's open transaction without an ambient transaction."
+            );
     }
 
     // SqlClient and Microsoft.Data.Sqlite clear the connection of a completed transaction; Npgsql

@@ -5,7 +5,7 @@ namespace Gloaming.CommandReceipts.TestSupport;
 
 /// <summary>The receipt behaviour every database store must show. A database suite derives this
 /// class once per harness; xUnit runs the inherited facts in the deriving assembly.</summary>
-public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
+public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
 {
     /// <summary>The table each executed business decision writes one row to.</summary>
     protected const string Effects = "effects";
