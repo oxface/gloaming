@@ -33,26 +33,30 @@ read-only pending collection. An empty decision changes nothing. ExpectedVersion
 across accepted decisions; PendingEvents retains their order.
 
 ```csharp
-internal bool TryIssue(decimal[] quantities, out decimal requested)
+internal bool TryIssue(IReadOnlyList<StockIssue> issues, out decimal requested)
 {
-    var decision = StockPositionDecisions.Issues(State!, quantities);
-    requested = decision.Requested;
-    if (decision.Events is null)
+    var state = RequireOpen();
+    Validate(issues);
+
+    requested = issues.Sum(issue => issue.Quantity);
+    if (requested > state.Available)
         return false;
-    ApplyChanges(decision.Events);
+    ApplyChanges(issues
+        .Select(issue => (IStockPositionEvent)new StockPositionIssued(issue.Quantity))
+        .ToArray());
     return true;
 }
 
 protected override StockPositionState Evolve(
     StockPositionState? state, IReadOnlyList<IStockPositionEvent> events) =>
-    StockPositionEvolution.Evolve(state, events);
+    Apply(state, events);
 ```
 
-ApplyChanges mutates accepted aggregate bookkeeping; Evolve calculates a candidate. A module
-can share its internal pure reducer between aggregate evolution and historical reconstruction,
-without exposing aggregate mutation or sharing business policy with the library. Different
-projection state shapes retain their own reducers. The whole-batch hook avoids repeatedly
-copying a growing collection for each fact.
+ApplyChanges mutates accepted aggregate bookkeeping; Evolve calculates a candidate. Here
+`Apply` is the aggregate's private reducer, and the aggregate's `FromHistory` factory
+reconstructs history with it, without collecting pending facts or sharing business policy with
+the library. Different projection state shapes retain their own reducers. The whole-batch hook
+avoids repeatedly copying a growing collection for each fact.
 
 States/facts and consumer evolution/policy must be immutable and free of side effects. The
 base preserves its own accepted state/version/pending after ordinary failures; it cannot

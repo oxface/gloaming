@@ -12,7 +12,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
         CancellationToken cancellationToken
     )
     {
-        StockPositionDecisions.ValidateOpen(request);
+        StockPositionAggregate.Validate(request);
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -37,7 +37,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
         CancellationToken cancellationToken
     )
     {
-        var items = StockPositionDecisions.ReceiptItems(request);
+        StockPositionAggregate.Validate(request);
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -47,7 +47,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
             );
             if (aggregate is null)
                 return new StockPositionChangeResult.NotFound();
-            aggregate.Receive(items);
+            aggregate.Receive(request.Receipts);
             var recordedAt = (await store.AppendAsync(aggregate, cancellationToken)).RecordedAt;
             return new StockPositionChangeResult.Changed(
                 aggregate.State!.ToHistory(aggregate.Id, aggregate.Version, recordedAt)
@@ -64,7 +64,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
         CancellationToken cancellationToken
     )
     {
-        var quantities = StockPositionDecisions.IssueQuantities(request);
+        StockPositionAggregate.Validate(request);
         try
         {
             var aggregate = await store.GetForWritingAsync(
@@ -74,7 +74,7 @@ internal sealed class StockPositionCommands(IEventStore<StockPositionAggregate> 
             );
             if (aggregate is null)
                 return new StockPositionChangeResult.NotFound();
-            if (!aggregate.TryIssue(quantities, out decimal requested))
+            if (!aggregate.TryIssue(request.Issues, out decimal requested))
                 return new StockPositionChangeResult.InsufficientStock(
                     aggregate.State!.Available,
                     requested

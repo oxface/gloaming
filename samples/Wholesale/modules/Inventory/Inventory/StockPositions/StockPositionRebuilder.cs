@@ -22,10 +22,5 @@ internal sealed class StockPositionRebuilder(
     protected override StockPositionAggregate Rehydrate(
         EventStream observedStream,
         IReadOnlyList<IStockPositionEvent> events
-    ) =>
-        StockPositionAggregate.FromState(
-            observedStream.Id,
-            observedStream.Version,
-            StockPositionEvolution.Evolve(null, events)
-        );
+    ) => StockPositionAggregate.FromHistory(observedStream.Id, observedStream.Version, events);
 }
