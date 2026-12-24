@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- Every transport package's envelope mapping, in one shared suite. No broker. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

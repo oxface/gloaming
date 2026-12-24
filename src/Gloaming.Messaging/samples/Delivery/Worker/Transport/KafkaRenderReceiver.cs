@@ -1,9 +1,7 @@
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
 using Confluent.Kafka;
 using Gloaming.Messaging;
 using Gloaming.Messaging.EntityFrameworkCore;
+using Gloaming.Messaging.Kafka;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,8 +13,6 @@ public sealed class KafkaRenderReceiver(
     IServiceScopeFactory scopes
 )
 {
-    private static readonly UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
-
     /// <summary>
     /// Builds a consumer subscribed to <paramref name="topic"/> that never commits or stores a
     /// position by itself, so only <see cref="ReceiveAsync"/> advances the group, and that
@@ -53,39 +49,12 @@ public sealed class KafkaRenderReceiver(
     /// </summary>
     public static IncomingMessage Parse(ConsumeResult<byte[], byte[]> record)
     {
-        var headers = record.Message.Headers ?? [];
-        if (
-            record.Message.Value is null
-            || !Guid.TryParse(Header(headers, "message-id"), out Guid id)
-            || Header(headers, "producer-module") != "exports"
-            || Header(headers, "message-name") is not { } name
-            || !int.TryParse(
-                Header(headers, "schema-version"),
-                NumberStyles.None,
-                CultureInfo.InvariantCulture,
-                out int version
-            )
-        )
-            throw new InvalidDataException("Export transport metadata is invalid.");
-
         IncomingMessage message;
         try
         {
-            using var document = JsonDocument.Parse(record.Message.Value);
-            message = new IncomingMessage(
-                id,
-                "exports",
-                name,
-                version,
-                document.RootElement,
-                Header(headers, "tenant-key"),
-                Header(headers, "correlation-id"),
-                Header(headers, "causation-id"),
-                DiagnosticHeader(headers, "traceparent"),
-                DiagnosticHeader(headers, "tracestate")
-            );
+            message = KafkaEnvelope.Read(record.Message, "exports");
         }
-        catch (Exception failure) when (failure is JsonException or ArgumentException)
+        catch (MessageEnvelopeException failure)
         {
             throw new InvalidDataException("The export record envelope is malformed.", failure);
         }
@@ -156,35 +125,5 @@ public sealed class KafkaRenderReceiver(
             var record = consumer.Consume(cancellationToken);
             ReceiveAsync(record, cancellationToken).GetAwaiter().GetResult();
         }
-    }
-
-    // Diagnostic metadata must not reject an otherwise valid business delivery.
-    private static string? DiagnosticHeader(Headers headers, string key) =>
-        headers.TryGetLastBytes(key, out byte[] bytes) && bytes is not null
-            ? Encoding.UTF8.GetString(bytes)
-            : null;
-
-    // Identity and routing metadata appear at most once and are valid UTF-8.
-    private static string? Header(Headers headers, string key)
-    {
-        string? value = null;
-        foreach (var header in headers)
-        {
-            if (header.Key != key)
-                continue;
-            if (value is not null || header.GetValueBytes() is not { } bytes)
-                throw new InvalidDataException($"The {key} header must appear once with a value.");
-
-            try
-            {
-                value = Strict.GetString(bytes);
-            }
-            catch (DecoderFallbackException failure)
-            {
-                throw new InvalidDataException($"The {key} header is not UTF-8 text.", failure);
-            }
-        }
-
-        return value;
     }
 }

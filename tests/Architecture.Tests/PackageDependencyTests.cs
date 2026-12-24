@@ -109,6 +109,10 @@ public sealed class PackageDependencyTests
         // the driver.
         ["Gloaming.Messaging.Sqlite"] = Declares(projects: ["Gloaming.Messaging"]),
         ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
+        ["Gloaming.Messaging.Kafka"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["Confluent.Kafka"]
+        ),
         ["Gloaming.Messaging.RabbitMQ"] = Declares(
             projects: ["Gloaming.Messaging"],
             packages: ["RabbitMQ.Client"]
@@ -229,6 +233,8 @@ public sealed class PackageDependencyTests
         ["Gloaming.CommandReceipts"] = [],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, Messaging, "RabbitMQ.Client"],
+        // The envelope mapping needs the client's record type and nothing else.
+        ["Gloaming.Messaging.Kafka"] = [Messaging, "Confluent.Kafka"],
         // The context cores ship one registration method each, on the shared framework's DI
         // abstractions, and nothing else.
         [ActorIdentity] = [DependencyInjection],
@@ -242,6 +248,7 @@ public sealed class PackageDependencyTests
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
         Hosting,
+        "Gloaming.Messaging.Kafka",
         "Gloaming.Messaging.Postgres",
         "Gloaming.Messaging.RabbitMQ",
         "Gloaming.Messaging.Sqlite",
@@ -256,6 +263,7 @@ public sealed class PackageDependencyTests
         ".SqlServer",
         ".Sqlite",
         ".RabbitMQ",
+        ".Kafka",
     ];
 
     // Database drivers, EF providers and broker clients, by package and assembly name prefix.

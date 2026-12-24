@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Text;
 using Confluent.Kafka;
 using Gloaming.Messaging;
+using Gloaming.Messaging.Kafka;
 
 namespace Gloaming.Samples.Messaging.Worker.Transport;
 
@@ -40,40 +40,17 @@ public sealed class KafkaExportPublisher(IProducer<byte[], byte[]> producer, str
                 "Only exports.render v1/v2 is routed by this publisher."
             );
 
-        var headers = new Headers
-        {
-            { "message-id", Text(message.MessageId.ToString()) },
-            { "message-name", Text(message.MessageName) },
-            { "producer-module", Text("exports") },
-            {
-                "schema-version",
-                Text(message.SchemaVersion.ToString(CultureInfo.InvariantCulture))
-            },
-        };
-        Add(headers, "tenant-key", message.TenantKey);
-        Add(headers, "correlation-id", message.CorrelationId);
-        Add(headers, "causation-id", message.CausationId);
-
-        // Prefer the active publication context as one coherent parent/state pair. Without an
-        // activity, fall back to the explicitly retained context.
-        var current = Activity.Current;
-        Add(headers, "traceparent", current?.Id ?? message.TraceParent);
-        Add(headers, "tracestate", current is null ? message.TraceState : current.TraceStateString);
-
+        // A stable partitioning key keeps a repeated publication next to its original; it is
+        // neither delivery identity nor a credential.
+        var record = KafkaEnvelope.ToMessage(
+            message,
+            "exports",
+            Encoding.UTF8.GetBytes(message.MessageId.ToString()),
+            Activity.Current
+        );
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         bounded.CancelAfter(TimeSpan.FromSeconds(5));
-        var report = await producer.ProduceAsync(
-            topic,
-            new Message<byte[], byte[]>
-            {
-                // A stable partitioning key keeps a repeated publication next to its original;
-                // it is neither delivery identity nor a credential.
-                Key = Text(message.MessageId.ToString()),
-                Value = Text(message.Payload.GetRawText()),
-                Headers = headers,
-            },
-            bounded.Token
-        );
+        var report = await producer.ProduceAsync(topic, record, bounded.Token);
 
         // Acks.All, as CreateProducer sets, reports Persisted. Anything else, for example a
         // producer built without acknowledgements, proves nothing about the broker, so the
@@ -83,12 +60,4 @@ public sealed class KafkaExportPublisher(IProducer<byte[], byte[]> producer, str
                 $"Kafka reported {report.Status} for the export record, not Persisted."
             );
     }
-
-    private static void Add(Headers headers, string key, string? value)
-    {
-        if (value is not null)
-            headers.Add(key, Text(value));
-    }
-
-    private static byte[] Text(string value) => Encoding.UTF8.GetBytes(value);
 }

@@ -66,8 +66,8 @@ review. Some older code predates a rule; new and changed code follows it.
 
 A package ID is `Gloaming.<Capability>[.<Sub>][.EntityFrameworkCore][.<Vendor>]`, so the ID tells
 what the package needs. The `EntityFrameworkCore` segment is present exactly when the package
-references EF Core. The vendor comes last and is spelled `Postgres`, `SqlServer`, `Sqlite` or
-`RabbitMQ`. **Check:** review.
+references EF Core. The vendor comes last and is spelled `Postgres`, `SqlServer`, `Sqlite`,
+`RabbitMQ` or `Kafka`. **Check:** review.
 
 ### Namespaces
 
