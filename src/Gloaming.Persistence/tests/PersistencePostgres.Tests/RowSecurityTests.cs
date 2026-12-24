@@ -796,13 +796,13 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         );
         Assert.Single(await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token));
         await proof.PoliciesAsync(false, Token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
-        Assert.Contains(
-            "workspace.\"Owned Notes\": ROW LEVEL SECURITY is not enabled.",
-            failure.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            [
+                "workspace.\"Owned Notes\": ROW LEVEL SECURITY is not enabled.",
+                "workspace.\"Owned Notes\": FORCE ROW LEVEL SECURITY is not set.",
+                "workspace.\"Owned Notes\": policy gloaming_tenant is missing.",
+            ],
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
         await using (var disabled = new Operation(proof.Runtime, ProofDatabase.Alpha))
         {

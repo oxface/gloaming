@@ -301,8 +301,11 @@ public static class TenantRowSecurityInventory
         CancellationToken cancellationToken
     )
     {
-        var facts = await ReadFactsAsync(connection, targets, cancellationToken);
-        var (violations, verified) = RlsRules.Apply(facts);
+        var (violations, verified) = await CheckSessionAsync(
+            connection,
+            targets,
+            cancellationToken
+        );
         if (violations.Count > 0)
             throw new InvalidOperationException(
                 "PostgreSQL tenant row security verification failed:"
@@ -312,7 +315,31 @@ public static class TenantRowSecurityInventory
         return verified;
     }
 
+    // The violations before they become the text of one refusal, so that tests compare the list.
+    internal static async Task<(
+        IReadOnlyList<string> Violations,
+        IReadOnlyList<TenantRowSecurityTable> Verified
+    )> CheckSessionAsync(
+        NpgsqlConnection connection,
+        IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> targets,
+        CancellationToken cancellationToken
+    ) => RlsRules.Apply(await ReadFactsAsync(connection, targets, cancellationToken));
+
     private static async Task VerifyLaneSessionAsync(
+        NpgsqlConnection connection,
+        string exemptRole,
+        CancellationToken cancellationToken
+    )
+    {
+        var violations = await CheckLaneSessionAsync(connection, exemptRole, cancellationToken);
+        if (violations.Count > 0)
+            throw new InvalidOperationException(
+                "PostgreSQL row security lane verification failed:"
+                    + string.Concat(violations.Select(violation => "\n- " + violation))
+            );
+    }
+
+    internal static async Task<IReadOnlyList<string>> CheckLaneSessionAsync(
         NpgsqlConnection connection,
         string exemptRole,
         CancellationToken cancellationToken
@@ -361,11 +388,7 @@ public static class TenantRowSecurityInventory
                 $"role {login}: does not hold the privileges of exempt role {exemptRole}; grant the role to the lane login with INHERIT."
             );
 
-        if (violations.Count > 0)
-            throw new InvalidOperationException(
-                "PostgreSQL row security lane verification failed:"
-                    + string.Concat(violations.Select(violation => "\n- " + violation))
-            );
+        return violations;
     }
 
     private static async Task<RlsFacts> ReadFactsAsync(

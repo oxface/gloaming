@@ -139,21 +139,13 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             ),
             Token
         );
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        Assert.Equal(
+            [
+                "workspace.\"Varchar Keys\": policy gloaming_tenant USING ((((\"Tenant Key\")::text COLLATE \"C\") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) OR true) is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
+                "workspace.\"Varchar Keys\": policy gloaming_tenant WITH CHECK ((((\"Tenant Key\")::text COLLATE \"C\") = NULLIF(current_setting('consumer.tenant_id'::text, true), ''::text)) OR true) is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
+            ],
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
-        Assert.Contains(
-            "workspace.\"Varchar Keys\": policy gloaming_tenant USING",
-            failure.Message,
-            StringComparison.Ordinal
-        );
-        Assert.Contains(
-            "is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
-            failure.Message,
-            StringComparison.Ordinal
-        );
-        Assert.DoesNotContain("text_keys", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("uuid_keys", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -321,19 +313,21 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             (await TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)).Count
         );
 
-        // The two faults the verifier reads from the session: a missing privilege, and a role
-        // switched when the session starts.
+        // The faults the verifier reads from the session: a missing privilege, then a role
+        // switched and a setting set when the session starts. Those two are reported together,
+        // so a report that lost one would differ.
         await proof.AdminSqlAsync(
             $"REVOKE TEMPORARY ON DATABASE {settings.Database} FROM PUBLIC",
             Token
         );
-        await AssertSameReportAsync();
+        await AssertBothNameAsync("TEMPORARY");
 
         await proof.AdminSqlAsync(
             $"""
             GRANT TEMPORARY ON DATABASE {settings.Database} TO PUBLIC;
             GRANT pg_monitor TO {proof.Role};
             ALTER ROLE {proof.Role} SET role = 'pg_monitor';
+            ALTER ROLE {proof.Role} SET {LedgerDatabase.Setting} = 'unsafe-default';
             """,
             Token
         );
@@ -341,17 +335,19 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using (var pooled = new NpgsqlConnection(proof.Runtime))
             NpgsqlConnection.ClearPool(pooled);
 
-        await AssertSameReportAsync();
+        await AssertBothNameAsync("pg_monitor");
 
-        async Task AssertSameReportAsync()
+        async Task AssertBothNameAsync(string cause)
         {
-            var expected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
             );
-            var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)
             );
-            Assert.Equal(expected.Message, actual.Message);
+            Assert.Contains(cause, byString.Message, StringComparison.Ordinal);
+            Assert.Contains(cause, byDataSource.Message, StringComparison.Ordinal);
+            Assert.Equal(byString.Message, byDataSource.Message);
         }
     }
 
@@ -589,15 +585,12 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         }
 
         await using var model = Ledger(proof);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+        Assert.Equal(
+            [
+                $"{Audit}: partitioned tables, partitions and inheritance parents or children are unsupported for tenant row security.",
+            ],
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
-        Assert.Contains(
-            $"{Audit}: partitioned tables, partitions and inheritance parents or children are unsupported for tenant row security.",
-            failure.Message,
-            StringComparison.Ordinal
-        );
-        Assert.DoesNotContain(Entries, failure.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -612,14 +605,9 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await proof.AdminSqlAsync(Named(fault), Token);
         await using var model = Ledger(proof);
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
-
         Assert.Equal(
-            "PostgreSQL tenant row security verification failed:"
-                + string.Concat(expected.Select(violation => "\n- " + Named(violation))),
-            failure.Message
+            expected.Select(Named),
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
 
         string Named(string text) =>
@@ -715,13 +703,9 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         Assert.Equal(Audit, Assert.Single(verified).Table);
 
         await proof.AdminSqlAsync("CREATE VIEW first_schema.ledger_audit AS SELECT 1 AS id", Token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)
-        );
-        Assert.Contains(
-            "first_schema.ledger_audit: the resolved relation is not a table.",
-            failure.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            ["first_schema.ledger_audit: the resolved relation is not a table."],
+            await ProofDatabase.ViolationsAsync(model, runtime, Token)
         );
     }
 

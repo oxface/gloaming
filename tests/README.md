@@ -126,9 +126,6 @@ name its reader must act on, such as a service, setting, method or table, and th
 payload. Where another refusal of the same type could hide the one under test, arrange the case so
 that only the one under test refuses, or assert a state that only it leaves.
 
-The tests of the row security verification report still compare its text;
-[#402](https://github.com/oxface/gloaming/issues/402) corrects them.
-
 ### Test method names
 
 A test method is named `{Subject}_{Scenario}_{ExpectedResult}`, each block in PascalCase, so that a
