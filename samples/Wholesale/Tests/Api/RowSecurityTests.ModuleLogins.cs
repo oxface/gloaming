@@ -59,8 +59,9 @@ public sealed partial class RowSecurityTests
 
     // Each fault gives Access one right that nothing else in the check refuses.
     [Theory]
-    [InlineData("GRANT SELECT ON access.users TO")]
+    [InlineData("GRANT DELETE ON access.users TO")]
     [InlineData("GRANT USAGE ON SCHEMA inventory TO")]
+    [InlineData("GRANT CREATE ON SCHEMA access TO")]
     public async Task ApiLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
     {
         await using var proof = await StartRowSecurityAsync();
