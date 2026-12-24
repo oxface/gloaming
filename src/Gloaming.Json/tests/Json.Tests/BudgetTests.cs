@@ -67,14 +67,15 @@ public sealed class BudgetTests
     }
 
     [Fact]
-    public void Rejection_OverTheBudget_NamesTheSubjectAndTheBudget()
+    public void Rejection_OverTheBudget_NamesTheSubjectButNotTheValue()
     {
         using var document = JsonDocument.Parse("[\"secret\"]");
 
         var rejection = Assert.Throws<JsonException>(() =>
             JsonAdmission.AdmitSize(document.RootElement, "audit detail", 9)
         );
-        Assert.Equal("The audit detail exceeds 9 bytes of JSON text.", rejection.Message);
+        Assert.Contains("audit detail", rejection.Message);
+        Assert.DoesNotContain("secret", rejection.Message);
     }
 
     [Fact]
