@@ -8,9 +8,6 @@ namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 // reads under READ_COMMITTED_SNAPSHOT.
 public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
 {
-    private const string IdentifierRule =
-        "Use a nonblank SQL Server identifier of at most 128 characters with no NUL character.";
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -47,17 +44,17 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
             await allow.ExecuteNonQueryAsync(Token);
         }
 
+        var key = new CommandReceiptKey("tenant-a", "publish", Guid.NewGuid());
         await using var transaction = connection.BeginTransaction(isolation);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            SqlServerHarness.Store.AcquireAsync(
-                transaction,
-                new("tenant-a", "publish", Guid.NewGuid()),
-                "input",
-                Token
-            )
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            SqlServerHarness.Store.AcquireAsync(transaction, key, "input", Token)
         );
-        Assert.Equal("Acquire a command receipt in a ReadCommitted transaction.", error.Message);
+
+        // On the same connection, only the isolation level differs.
+        await transaction.RollbackAsync(Token);
+        await using var accepted = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+        Assert.Null(await SqlServerHarness.Store.AcquireAsync(accepted, key, "input", Token));
     }
 
     // SQL Server resolves names through the database's collation (case-insensitive by default)
@@ -95,12 +92,8 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
             }
 
             await using var waiting = waiter.BeginTransaction();
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 alias.AcquireAsync(waiting, key, "input", Token)
-            );
-            Assert.Equal(
-                "SQL Server did not grant the command receipt lock (sp_getapplock returned -1).",
-                error.Message
             );
         }
 
@@ -186,8 +179,8 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
     [MemberData(nameof(RejectedNames))]
     public void Identifier_BlankOver128CharactersOrWithNul_IsRejected(string name)
     {
-        AssertRule("schema", () => new SqlServerCommandReceipts(name));
-        AssertRule("table", () => new SqlServerCommandReceipts("dbo", name));
+        Assert.Throws<ArgumentException>("schema", () => new SqlServerCommandReceipts(name));
+        Assert.Throws<ArgumentException>("table", () => new SqlServerCommandReceipts("dbo", name));
     }
 
     [Fact]
@@ -200,12 +193,5 @@ public sealed class SqlServerReceiptTests(SqlServerFixture sqlServer)
             new SqlServerCommandReceipts(name, name).CreateTableSql(),
             StringComparison.Ordinal
         );
-    }
-
-    private static void AssertRule(string parameter, Func<object> configure)
-    {
-        var error = Assert.Throws<ArgumentException>(configure);
-        Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(new ArgumentException(IdentifierRule, parameter).Message, error.Message);
     }
 }

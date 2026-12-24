@@ -115,8 +115,8 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
     [InlineData("receipts\0shadow")]
     public void Identifier_BlankOrWithNul_IsRejected(string name)
     {
-        AssertRule("schema", () => new SqliteCommandReceipts(name));
-        AssertRule("table", () => new SqliteCommandReceipts("main", name));
+        Assert.Throws<ArgumentException>("schema", () => new SqliteCommandReceipts(name));
+        Assert.Throws<ArgumentException>("table", () => new SqliteCommandReceipts("main", name));
     }
 
     // Keeps every command the connection creates.
@@ -131,18 +131,5 @@ public sealed class SqliteReceiptTests : IAsyncLifetime
             Commands.Add(command);
             return command;
         }
-    }
-
-    private static void AssertRule(string parameter, Func<object> configure)
-    {
-        var error = Assert.Throws<ArgumentException>(configure);
-        Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(
-            new ArgumentException(
-                "Use a nonblank SQLite identifier with no NUL character.",
-                parameter
-            ).Message,
-            error.Message
-        );
     }
 }

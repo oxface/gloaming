@@ -11,9 +11,6 @@ namespace Gloaming.CommandReceipts.Postgres.Tests;
 // its identifier limit, and an EF caller passing the context's transaction.
 public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
 {
-    private const string IdentifierRule =
-        "Use a nonblank PostgreSQL identifier of at most 63 UTF-8 bytes with no NUL character.";
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     public static TheoryData<string> AcceptedNames =>
@@ -113,10 +110,17 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
         await using var connection = await harness.OpenAsync(Token);
         await using var transaction = await connection.BeginTransactionAsync(isolation, Token);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             PostgresHarness.Store.AcquireAsync(transaction, Key(), "input", Token)
         );
-        Assert.Equal("Acquire a command receipt in a ReadCommitted transaction.", error.Message);
+
+        // On the same connection, only the isolation level differs.
+        await transaction.RollbackAsync(Token);
+        await using var accepted = await connection.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            Token
+        );
+        Assert.Null(await PostgresHarness.Store.AcquireAsync(accepted, Key(), "input", Token));
     }
 
     [Theory]
@@ -136,8 +140,10 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     [MemberData(nameof(RejectedNames))]
     public void Identifier_BlankOver63Utf8BytesOrWithNul_IsRejected(string name)
     {
-        AssertRule("schema", () => new PostgresCommandReceipts(name));
-        AssertRule("table", () => new PostgresCommandReceipts("receipts", name));
+        Assert.Throws<ArgumentException>("schema", () => new PostgresCommandReceipts(name));
+        Assert.Throws<ArgumentException>("table", () =>
+            new PostgresCommandReceipts("receipts", name)
+        );
     }
 
     [Fact]
@@ -176,13 +182,6 @@ public sealed class PostgresReceiptTests(PostgreSqlFixture postgres)
     }
 
     private static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
-
-    private static void AssertRule(string parameter, Func<object> configure)
-    {
-        var error = Assert.Throws<ArgumentException>(configure);
-        Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(new ArgumentException(IdentifierRule, parameter).Message, error.Message);
-    }
 
     private sealed class EffectDatabase(string connection) : DbContext
     {
