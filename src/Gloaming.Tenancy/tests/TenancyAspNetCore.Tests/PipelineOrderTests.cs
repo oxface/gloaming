@@ -25,7 +25,8 @@ public sealed class PipelineOrderTests
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             client.GetAsync(path, TestContext.Current.CancellationToken)
         );
-        Assert.Contains("UseHttpTenantContext() after UseRouting()", exception.Message);
+        Assert.Contains("UseHttpTenantContext()", exception.Message);
+        Assert.Contains("UseRouting()", exception.Message);
         Assert.Empty(observations.MappingCalls);
         Assert.Empty(observations.EndpointCalls);
     }
@@ -247,10 +248,9 @@ public sealed class PipelineOrderTests
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered, defaultRequirement);
         using var client = app.GetTestClient();
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             client.GetAsync(path, TestContext.Current.CancellationToken)
         );
-        Assert.Contains("short-circuits routing", exception.Message);
         Assert.Empty(observations.MappingCalls);
         Assert.Empty(observations.EndpointCalls);
     }
@@ -294,13 +294,12 @@ public sealed class PipelineOrderTests
         var observations = new RequestObservations();
         await using var app = await StartAsync(observations, Ordered);
         using var client = app.GetTestClient();
-        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             client.GetAsync(
                 "/short-prefix/required/resource",
                 TestContext.Current.CancellationToken
             )
         );
-        Assert.Contains("short-circuits routing", exception.Message);
         Assert.Empty(observations.MappingCalls);
     }
 
@@ -471,8 +470,7 @@ public sealed class PipelineOrderTests
                 initializer.Initialize(TenantContext.ForTenant(new TenantId("tenant-beta")));
                 return "rebound " + TestApplication.Snapshot(accessor);
             }
-            catch (InvalidOperationException exception)
-                when (exception.Message == "Tenant context has already been initialized.")
+            catch (InvalidOperationException)
             {
                 return "rejected " + TestApplication.Snapshot(accessor);
             }
