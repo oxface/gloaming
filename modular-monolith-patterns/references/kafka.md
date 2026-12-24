@@ -1,15 +1,21 @@
 # Native Kafka delivery with PostgreSQL inbox/outbox
 
-Compose Kafka through the existing `IMessagePublisher` and typed PostgreSQL inbox/outbox
-interfaces. The application owns the native Confluent client, routing, topics, record key,
-trusted producer mapping, consumer group, bootstrap position and poison-record policy.
+This recipe carries messages from the sender's outbox to the receiver's inbox over Kafka.
+[Messaging](messaging.md#add-a-broker) says when to add a broker.
+
 The [Kafka package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md)
-maps an envelope to a record and back and fixes the header names and encodings, as the
-[RabbitMQ package](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
-does for AMQP properties. Confluent's client owns most of its own lifecycle, so the Kafka
-package has no counterpart to the RabbitMQ package's session. This recipe adds no runtime or
-reusable library mechanism beyond the packages it uses. The existing transport seam already has
-native adapters: RabbitMQ and Kafka in the Delivery sample.
+holds the mapping between an envelope and a record, with
+[fixed header names](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md#on-the-wire).
+The application owns the rest, with Confluent's client:
+
+| The application owns | Section |
+| --- | --- |
+| The producer and consumer: settings, credentials, lifetime | [Publish](#publish-retained-intent), [Lifetime](#lifetime-and-recovery) |
+| The topics, and the route from a message to its topic | [Publish](#publish-retained-intent) |
+| The record key | [Choose the record key](#choose-the-record-key) |
+| The consumer group, its reset policy and its position | [Commit intake](#commit-intake-before-advancing-a-position) |
+| The producer that a topic is trusted to carry | [Commit intake](#commit-intake-before-advancing-a-position) |
+| Records that intake cannot accept | [Reject or retain](#reject-or-retain-poison-work-deliberately) |
 
 The adapter pair is compiled code in the
 [Delivery sample](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/README.md),
@@ -24,9 +30,8 @@ next to its RabbitMQ adapters:
 
 The [Kafka proofs](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs)
 run all three against a real broker and PostgreSQL in containers. Copy the three files into the
-application, reference the Kafka package, and replace the sample's route, producer mapping and
-render command with its own. The header names and encodings are the package's and stay as they
-are. The topic names, record key and sample values are illustrative choices.
+application, reference the Kafka package, and replace the sample's route, producer name and
+render command with its own. The topic names, record key and sample values are illustrative choices.
 
 ## Publish retained intent
 
@@ -38,30 +43,37 @@ the publisher; no producer database transaction spans Kafka I/O. See the
 The host owns one native producer for its selected lifetime. `KafkaExportPublisher.CreateProducer`
 builds it from the host's `ProducerConfig` and sets the two settings the publisher relies on:
 `Acks.All` and `EnableIdempotence`. Bootstrap servers, credentials/TLS, native timeouts and
-disposal stay in host composition. `PublishAsync` validates the route, writes the message's
-metadata as record headers and its payload as the record value, and awaits `ProduceAsync` with
-a five-second bound. It returns normally only when the delivery report says
-`PersistenceStatus.Persisted`. A failed or unconfirmed report throws, so the outbox retries;
-a producer built without acknowledgements reports `PossiblyPersisted` and never completes
-outbox work. Cancellation does not withdraw a record the producer already queued.
+disposal stay in host composition. `PublishAsync` validates the route, maps the message with the
+package and awaits `ProduceAsync` on the configured topic with a five-second bound. It returns
+normally only when the delivery report says `PersistenceStatus.Persisted`. A failed or unconfirmed
+report throws, so the outbox retries; a producer built without acknowledgements reports
+`PossiblyPersisted` and never completes outbox work. Cancellation does not withdraw a record the
+producer already queued.
 
-The value is the retained payload JSON with no wrapper, so the core's 64-level payload
-admission holds unchanged through broker bytes. The outbox accepts payloads up to its budget,
-1 MiB unless set. On PostgreSQL it publishes the payload without the whitespace JSONB renders,
-but with every number in positional form, so each number written with an exponent is up to 320
-characters longer than measured. With headers, that can exceed Kafka's default record size limit
-of about 1 MB; such a record fails on every attempt until the application raises the broker,
-topic and producer limits or lowers the outbox's `maximumPayloadBytes` below the record limit,
-leaving room for headers and any exponent expansion.
+The outbox accepts payloads up to its budget, 1 MiB unless set. On PostgreSQL it publishes the
+payload without the whitespace JSONB renders, but with every number in positional form, so each
+number written with an exponent is up to 320 characters longer than measured. With headers, that
+can exceed Kafka's default record size limit of about 1 MB; such a record fails on every attempt
+until the application raises the broker, topic and producer limits or lowers the outbox's
+`maximumPayloadBytes` below the record limit, leaving room for headers and any exponent expansion.
 Keep application payload admission and transport byte budgets consistent
 before durable staging; another transport contract may impose stricter consumer-owned limits.
 
 Keep MessageId unchanged across dispatch attempts. A producer session's idempotence does not
 deduplicate a fresh producer after process loss. Broker acceptance can precede recorded outbox
-completion; receiving intake must still deduplicate. Kafka partition order does not establish
-domain causality or FIFO from an independently scheduled outbox. The sample keys records by
-MessageId, which keeps a repeated publication in its original's partition; the key is neither
-delivery identity nor a credential.
+completion; receiving intake must still deduplicate.
+
+## Choose the record key
+
+The envelope has no ordering key, so the publisher passes the
+[record key](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md#record-key)
+to the package. The sample passes the MessageId, which keeps a repeated publication in its
+original's partition. An entity's ID keeps all records of that entity in one partition, but not in
+order, because the outbox can publish a later change first. With either key, the receiver
+[compares the entity's version](messaging.md#order-and-repeats). A compacted topic whose record key
+is the entity's ID is
+[not a source for a rebuild](replay.md#why-sending-the-old-messages-again-does-nothing). The key is
+neither delivery identity nor a credential.
 
 ## Commit intake before advancing a position
 
@@ -82,11 +94,11 @@ far back to replay, is a production retention/replay decision that stays with th
 
 For each record, `ReceiveAsync`:
 
-1. Admits the record. `Parse` maps the trusted route to the stable producer namespace
-   (`exports`), requires each identity, routing and business-metadata header at most once as
-   UTF-8 text, and validates the render command. MessageId, message alias/version and business
-   metadata come from the record. An asserted producer name or TenantKey alone grants no
-   authority. Malformed diagnostic headers never reject an otherwise valid record.
+1. Admits the record. `Parse` names the only producer that the topic is trusted to carry
+   (`exports`), and the package
+   [refuses](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md#what-is-refused)
+   a record that names another producer or is not a valid envelope. `Parse` then validates the
+   render command. An asserted producer name or TenantKey alone grants no authority.
 2. Creates a fresh scope and receiving DbContext, begins a native transaction, calls
    `IInbox<TContext>.ReceiveAsync` and commits.
 3. Commits the record's position with `consumer.Commit(record)`. Both `Queued` and
@@ -112,8 +124,7 @@ caller, with atomic local effects and completion. Do not hold Kafka intake acros
 
 The receiving module names its inbox table with a `StorageTable`, as the sample's
 [`RenderDbContext`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderDbContext.cs)
-does, and its migration creates the table from the storage package's DDL without requiring an EF
-mapping.
+does, and [creates the table in its migration](data-ownership.md#tables-and-migrations).
 [`RenderServices`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/samples/Delivery/Rendering/RenderServices.cs)
 registers the inbox, its processor and the handler. The sending module names its outbox table the
 same way and enqueues with `EnqueueAsync` on the transaction it
@@ -150,7 +161,9 @@ policy: with no committed position and `Latest`, a restarted member starts after
 it is skipped without any decision. An application may select a
 different explicit policy: commit a receiver-owned quarantine record before committing that
 position. Distinguish controlled reasons such as invalid envelopes and identity/content
-conflicts; database/storage failures still propagate.
+conflicts; database/storage failures still propagate. For an invalid envelope, `KafkaEnvelope.Read`
+throws `MessageEnvelopeException`, whose `Reason` names the invalid part. The copied `Parse` wraps
+it, so around `ReceiveAsync` catch `InvalidDataException` and look for it in `InnerException`.
 
 A quarantine record should retain a source-incarnation key, topic, partition, position, raw
 key/value bytes, ordered headers and broker timestamp. Repeating disposition should check
@@ -194,4 +207,3 @@ the group, as after process loss. The hosted worker runs in an in-process host; 
 composition. Managed-service TLS/ACLs, the new consumer
 protocol, multiple partitions and rebalances during intake, parallel intake, broker
 availability, throughput and production migrations require the application's own evidence.
-No Share Groups dependency or new Gloaming root runtime is introduced.

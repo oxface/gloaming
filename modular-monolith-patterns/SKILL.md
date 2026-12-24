@@ -38,7 +38,7 @@ tool may not have shown you. If it is there, put its value in the place of `main
 | Read | When |
 | --- | --- |
 | [Structure](references/structure.md) | Always, before choosing projects, folders or dependencies |
-| [Data ownership](references/data-ownership.md) | Choosing schemas, database roles or reporting access; using another module's data |
+| [Data ownership](references/data-ownership.md) | Choosing schemas, database roles or reporting access; creating tables; using another module's data |
 | [Modules](references/modules.md) | Adding or changing a module or an aggregate |
 | [Bootstrap](references/bootstrap.md) | Initializing an application, or adding a missing host or AppHost |
 | [Verification](references/verification.md) | Always, before reporting the work as done |
@@ -54,7 +54,7 @@ foreign key, view or transaction across modules; the one exception is the read-o
 | --- | --- |
 | [Libraries and tools](references/libraries.md) | Choosing a library or a .NET version; validation and expected failures; adding a tool or a shared npm package |
 | [Portals](references/portals.md) | The application has a browser login, or gets another portal |
-| [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; command receipts |
+| [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; adding a broker; command receipts |
 | [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
 | [Event sourcing](references/event-sourcing.md) | An aggregate is event-sourced |
 | [Projections](references/projections.md) | Reading is too slow or spans many streams; storing derived data |

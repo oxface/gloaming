@@ -54,7 +54,8 @@ A message can arrive twice, and
 [delivery is not first in, first out](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/outbox.md#dispatch).
 The inbox recognizes a repeated delivery while it keeps the first one. It does not put messages in
 order, so a message about changing state carries the entity's version. The receiver stores that
-version with its copy and ignores a message whose version is not higher.
+version with its copy and ignores a message whose version is not higher. The envelope has no
+ordering key, because the outbox keeps no order that a broker could preserve.
 
 ## Outbox and inbox
 
@@ -72,12 +73,9 @@ completion and any next outgoing message in one transaction, which the caller be
 commits; follow its savepoint, failure-accounting and cancellation contract.
 
 Use the callable storage/dispatch/processing roles directly or select the separate Hosting
-package. The application decides polling, supervision and process restart. The module creates
-its outbox and inbox tables in its own migration from the
-[storage package's DDL](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tables);
-the same native roles serve EF and plain ADO.NET code without consulting EF mappings. Consumers
-can map columns for their own read models or policy deployment, but native operations don't
-apply EF query filters.
+package. The application decides polling, supervision and process restart. The same native roles
+serve EF and plain ADO.NET code. [Tables and migrations](data-ownership.md#tables-and-migrations)
+says how the module creates its outbox and inbox tables.
 
 Done: native tests prove producer rollback, receiver deduplication, redelivery after uncertain
 acceptance, competing processing and recovery after process death.
@@ -107,8 +105,22 @@ is a compiled example. Its
 kills the Worker before and after the receiver has stored a message. Each time, a new Worker
 finishes the order and no stock is reserved twice.
 
+### Add a broker
+
 Add a broker when a second process needs the messages; it changes the publisher and the intake
-adapter, not the module.
+adapter, not the module. Both use the broker's own client. A transport package holds the part that
+[every application would repeat](https://github.com/oxface/gloaming/blob/main/docs/adr/0021-optional-rabbitmq-session-lifecycle.md):
+it maps the envelope to the broker's message and back, and refuses an invalid message with a reason.
+
+- [`Gloaming.Messaging.RabbitMQ`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md)
+  also has an optional session that owns the connection and its channels.
+- [`Gloaming.Messaging.Kafka`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md)
+  holds only the mapping.
+
+Routing, topology, acknowledgement and the receive loop stay in the application. The
+[Kafka recipe](kafka.md) shows them for Kafka, and Wholesale's
+[broker worker](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Worker/Broker/README.md)
+for RabbitMQ.
 
 ### Dead letters
 
