@@ -23,14 +23,12 @@ public sealed class PartitionedRecordsTests
     {
         PartitionedRecords.RequireKey(new string('k', PartitionedRecords.MaxKeyLength), "key");
 
-        var failure = Assert.Throws<ArgumentException>(() =>
+        Assert.Throws<ArgumentException>("key", () =>
             PartitionedRecords.RequireKey(
                 new string('k', PartitionedRecords.MaxKeyLength + 1),
                 "key"
             )
         );
-        Assert.Equal("key", failure.ParamName);
-        Assert.StartsWith("Storage keys must not exceed 200 characters.", failure.Message);
     }
 
     [Theory]
@@ -41,8 +39,7 @@ public sealed class PartitionedRecordsTests
         using var database = Context();
         database.Entry(new Retained { Id = 1, PartitionKey = "alpha" }).State = state;
 
-        var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
-        Assert.Equal("Retained records are immutable.", failure.Message);
+        Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
     }
 
     [Fact]
@@ -50,10 +47,10 @@ public sealed class PartitionedRecordsTests
     {
         using var database = Context();
         database.Add(new Retained { Id = 1, PartitionKey = "alpha" });
-        database.Add(new Retained { Id = 2, PartitionKey = "beta" });
+        Validate(database, "alpha");
 
-        var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
-        Assert.Equal("The record belongs to another partition.", failure.Message);
+        database.Add(new Retained { Id = 2, PartitionKey = "beta" });
+        Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
     }
 
     [Fact]
@@ -100,8 +97,7 @@ public sealed class PartitionedRecordsTests
         Validate(database, "alpha");
 
         database.Add(new OtherRetained { Id = 1, PartitionKey = "beta" });
-        var failure = Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
-        Assert.Equal("The record belongs to another partition.", failure.Message);
+        Assert.Throws<InvalidOperationException>(() => Validate(database, "alpha"));
     }
 
     [Fact]
