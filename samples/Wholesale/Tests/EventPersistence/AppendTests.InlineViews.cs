@@ -1,4 +1,3 @@
-using Gloaming.EventSourcing;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
@@ -60,11 +59,16 @@ public sealed partial class AppendTests
         await AssertReadAsync(administrator, (5, 20m));
     }
 
+    // The current query reads the state row alone, so it shows what is stored; only a command
+    // compares the row with its stream. Neither repairs it.
     [Theory]
-    [InlineData("missing")]
-    [InlineData("behind")]
-    [InlineData("timestamp")]
-    public async Task AggregateStateDamageRejectsStagingAndQueriesWithoutRepair(string damage)
+    [InlineData("missing", null)]
+    [InlineData("behind", 2L)]
+    [InlineData("timestamp", 3L)]
+    public async Task StateRow_DamagedOutsideTheStore_IsRefusedByACommandAndShownByTheCurrentQuery(
+        string damage,
+        long? shown
+    )
     {
         string connection = await SeedAsync();
         string table = CurrentTable;
@@ -93,7 +97,8 @@ public sealed partial class AppendTests
         }
 
         await using var read = Scope(provider, Alpha);
-        await Assert.ThrowsAsync<InvalidDataException>(() => CurrentAsync(read));
+        (long Version, decimal Amount)? stored = shown is { } version ? (version, 5m) : null;
+        Assert.Equal(stored, await CurrentAsync(read));
         Assert.Equal(3, await EventCountAsync(connection));
         if (damage == "missing")
         {
@@ -104,14 +109,40 @@ public sealed partial class AppendTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CommitBeforeTheViewReadIsConcurrencyRatherThanCorruption(bool query)
+    [Fact]
+    public async Task CurrentQuery_WithAnAppendCommittedJustBeforeItsRead_ShowsTheAppendedState()
     {
         string connection = await SeedAsync();
         await using var winner = Provider(connection);
-        var observation = new QueryObservation(Schema)
+        var observation = CommitBeforeInlineRead(winner);
+        await using var provider = Provider(connection, observation);
+        await using var scope = Scope(provider, Alpha);
+
+        Assert.Equal((5, 20m), await CurrentAsync(scope));
+
+        Assert.Null(observation.BeforeInlineRead); // The append ran.
+        Assert.Single(observation.Commands);
+    }
+
+    [Fact]
+    public async Task CommitBeforeTheViewReadIsConcurrencyRatherThanCorruption()
+    {
+        string connection = await SeedAsync();
+        await using var winner = Provider(connection);
+        await using var provider = Provider(connection, CommitBeforeInlineRead(winner));
+        await using (var scope = Scope(provider, Alpha))
+        {
+            var database = Context(scope);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal("conflict", Status(await AppendAsync(scope, 3, InitialBatch)));
+            Assert.Empty(database.ChangeTracker.Entries());
+        }
+
+        await AssertReadAsync(winner, (5, 20m));
+    }
+
+    private static QueryObservation CommitBeforeInlineRead(ServiceProvider winner) =>
+        new(Schema)
         {
             BeforeInlineRead = async cancellation =>
             {
@@ -125,22 +156,6 @@ public sealed partial class AppendTests
                 await transaction.CommitAsync(cancellation);
             },
         };
-        await using var provider = Provider(connection, observation);
-        await using (var scope = Scope(provider, Alpha))
-        {
-            if (query)
-                await Assert.ThrowsAsync<StreamVersionMismatchException>(() => CurrentAsync(scope));
-            else
-            {
-                var database = Context(scope);
-                await using var transaction = await database.Database.BeginTransactionAsync(Token);
-                Assert.Equal("conflict", Status(await AppendAsync(scope, 3, InitialBatch)));
-                Assert.Empty(database.ChangeTracker.Entries());
-            }
-        }
-
-        await AssertReadAsync(winner, (5, 20m));
-    }
 
     [Fact]
     public async Task InvalidLaterInputCannotLeaveAnAcceptedPartialBatch()

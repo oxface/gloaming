@@ -49,17 +49,11 @@ public static class InventoryRegistration
     {
         services.AddPostgresOutbox<InventoryDbContext>(InventoryDbContext.Outbox);
         RegisterStore(services);
-        services.TryAddScoped(provider => new InlineStateReader<EventStream, StockPositionStateRow>(
-            provider.GetRequiredService<InventoryDbContext>()
-        ));
         return services.AddScoped<IStockPositionCommands, StockPositionCommands>();
     }
 
     public static IServiceCollection AddStockPositionQueries(this IServiceCollection services)
     {
-        services.TryAddScoped(provider => new InlineStateReader<EventStream, StockPositionStateRow>(
-            provider.GetRequiredService<InventoryDbContext>()
-        ));
         return services.AddScoped<IStockPositionQueries, StockPositionQueries>();
     }
 }
