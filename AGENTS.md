@@ -57,9 +57,12 @@ branch and one pull request, handled by one chat.
    that the head contains the current `main`: CI can otherwise test the change merged with an older
    one. If `main` has moved, merge `origin/main` into the branch and push, and check
    [whether the approval still covers the head](docs/agents/owner-collaboration.md#review-package).
-   Then mark the pull request ready. Find the run it started with
-   `gh run list --workflow CI --commit <head>`; it can take a few seconds to appear, and the skipped
-   runs a draft leaves do not count. Wait with `gh run
+   After opening a draft or pushing to one, first wait until `gh run list --workflow CI
+   --commit <head>` shows the skipped run this started: GitHub reads `ci / required` from the newest
+   run on the commit, and a skipped run that appears after the passing one leaves the check waiting
+   until a new head arrives. For the same reason, never move a ready pull request back to draft on
+   the same head. Then mark the pull request ready. The same command lists the run this starts; it
+   can take a few seconds to appear, and the skipped runs do not count. Wait with `gh run
    watch <run> --exit-status --interval 30`. CI passed when `gh pr checks --required` shows `ci /
    required` passing on that head. When a test fails at random, rerun the failed jobs of the newest
    run (`gh run rerun <run> --failed`) and report the test. For a failure your fix does not clear,
