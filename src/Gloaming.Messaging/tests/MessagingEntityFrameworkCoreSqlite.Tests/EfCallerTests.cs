@@ -97,7 +97,7 @@ public sealed class EfCallerTests : IAsyncLifetime
 
         var processor = new SqliteInboxProcessor<InvoiceContext>(
             SqliteBilling.Inbox,
-            new(TimeSpan.Zero)
+            TimeSpan.Zero
         );
         Assert.Equal(InboxProcessingResult.FailureRecorded, await StepAsync(failAfterSave: true));
         Assert.Equal(0L, await CountAsync("\"invoices\""));

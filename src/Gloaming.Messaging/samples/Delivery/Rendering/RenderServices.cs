@@ -16,7 +16,7 @@ public static class RenderServices
         services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
         services.AddPostgresInboxProcessor<RenderDbContext>(
             RenderDbContext.Inbox,
-            new(TimeSpan.FromSeconds(1))
+            TimeSpan.FromSeconds(1)
         );
         services.AddInboxHandler<RenderDbContext, RenderExportHandler>(
             RenderExportHandler.Subscription

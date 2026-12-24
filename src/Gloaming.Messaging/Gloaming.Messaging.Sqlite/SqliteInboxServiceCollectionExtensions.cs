@@ -71,24 +71,28 @@ public static class SqliteInboxServiceCollectionExtensions
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
-    /// <param name="options">The default retry delay.</param>
+    /// <param name="retryDelay">Nonnegative delay before a failed delivery is eligible again when
+    /// no failure policy is registered; zero makes it eligible at once. Other eligible work may
+    /// proceed while the delivery waits.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is
+    /// negative.</exception>
     /// <exception cref="InvalidOperationException">A processor is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteInboxProcessor<TStore>(
         this IServiceCollection services,
         StorageTable table,
-        InboxProcessingOptions options
+        TimeSpan retryDelay
     )
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        MessagingStorageRules.AdmitProcessingOptions(options);
+        ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqliteInboxProcessor<TStore>(
             table,
-            options,
+            retryDelay,
             provider.GetService<IInboxFailurePolicy<TStore>>(),
             provider.GetService<ILogger<SqliteInboxProcessor<TStore>>>()
         ));

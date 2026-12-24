@@ -147,7 +147,7 @@ through the role interfaces; they never call a step.
   lease token. It begins and commits each short transaction, dead-letters a row whose envelope
   no longer rebuilds, wraps unconfirmed outcomes in the accounting and completion exceptions,
   instruments the attempt and logs each failure.
-- `InboxProcessor<TStore>` admits the options, then for each `ProcessNextAsync` locks one
+- `InboxProcessor<TStore>` admits the retry delay, then for each `ProcessNextAsync` locks one
   delivery in the caller's transaction, rebuilds its envelope, sets a savepoint, runs the
   handler and completes the delivery, or rolls back to the savepoint, takes the failure decision
   and records it. It too dead-letters an unreadable row, wraps unconfirmed accounting,
@@ -199,10 +199,11 @@ package keeps its own SQL, locking and fences, and the rules never call back int
 - `MessagingStorageRules` admits a store's options before any database work:
   `AdmitDispatchOptions` (positive lease, nonnegative retry delay, and route keys that are null
   or a nonempty collection of keys `AdmitKey` admits, copied so later changes to the caller's
-  collection can't retarget a live dispatcher), `AdmitProcessingOptions` (nonnegative
-  retry delay) and `AdmitRetentionBatchSize` (1 through 1000). Invalid options throw
-  `ArgumentOutOfRangeException`, and an invalid route selection `ArgumentException`. The bases
-  apply the first two when they are constructed, and each registration applies them too.
+  collection can't retarget a live dispatcher) and `AdmitRetentionBatchSize` (1 through 1000).
+  Invalid options throw `ArgumentOutOfRangeException`, and an invalid route selection
+  `ArgumentException`. The dispatcher base applies the first when it is constructed, and each
+  registration applies it too. An inbox processor and its registration refuse a negative
+  `retryDelay` with `ArgumentOutOfRangeException`.
 - `MessagingStorageRules.AdmitRegistration<TService>` refuses a service that the collection already
   holds, with `InvalidOperationException`. Every registration method applies it.
 

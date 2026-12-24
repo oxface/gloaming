@@ -450,7 +450,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         builder.Services.AddPostgresInbox<ReportsConsumer>(Inbox);
         builder.Services.AddPostgresInboxProcessor<ReportsConsumer>(
             Inbox,
-            new(TimeSpan.FromSeconds(10))
+            TimeSpan.FromSeconds(10)
         );
         builder.Services.AddInboxHandler<ReportsConsumer, ReportsHandler>("reports");
         builder.Services.AddScoped<

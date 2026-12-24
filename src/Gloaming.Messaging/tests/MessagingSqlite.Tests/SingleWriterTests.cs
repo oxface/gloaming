@@ -43,7 +43,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         await using var transaction = caller.BeginTransaction(deferred: true);
         var step = new SqliteInboxProcessor<SingleWriterTests>(
             SqliteBilling.Inbox,
-            new(TimeSpan.Zero)
+            TimeSpan.Zero
         ).ProcessNextAsync(transaction, Subscription, handler, Token);
         try
         {

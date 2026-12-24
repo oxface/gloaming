@@ -32,7 +32,7 @@ public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres
         services
             .AddPostgresOutbox<TStore>(Outbox)
             .AddPostgresInbox<TStore>(Inbox)
-            .AddPostgresInboxProcessor<TStore>(Inbox, new(TimeSpan.FromMilliseconds(1)));
+            .AddPostgresInboxProcessor<TStore>(Inbox, TimeSpan.FromMilliseconds(1));
 
     protected override IServiceCollection AddWorkflow<TStore, TStart, TState>(
         IServiceCollection services,

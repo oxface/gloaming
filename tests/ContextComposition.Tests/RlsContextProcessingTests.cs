@@ -99,10 +99,7 @@ internal sealed class TenantInbox : IAsyncDisposable
         services.AddPostgresTenantRowSecurity<TenantInboxDatabase>();
         services.AddDbContext<TenantInboxDatabase>(options => options.UseNpgsql(runtime));
         services.AddPostgresOutbox<TenantInboxDatabase>(Outbox);
-        services.AddPostgresInboxProcessor<TenantInboxDatabase>(
-            Inbox,
-            new(TimeSpan.FromSeconds(30))
-        );
+        services.AddPostgresInboxProcessor<TenantInboxDatabase>(Inbox, TimeSpan.FromSeconds(30));
         services.AddInboxFailurePolicy<TenantInboxDatabase, RecordingFailurePolicy>();
         services.AddInboxHandler<TenantInboxDatabase, NoteHandler>("render");
         services.AddScoped<

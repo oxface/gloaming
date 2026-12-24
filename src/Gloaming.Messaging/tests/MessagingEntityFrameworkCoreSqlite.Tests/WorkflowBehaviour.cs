@@ -34,7 +34,7 @@ public sealed partial class SqliteWorkflowBehaviour(SqliteFixture sqlite)
         services
             .AddSqliteOutbox<TStore>(Outbox)
             .AddSqliteInbox<TStore>(Inbox)
-            .AddSqliteInboxProcessor<TStore>(Inbox, new(TimeSpan.FromMilliseconds(1)));
+            .AddSqliteInboxProcessor<TStore>(Inbox, TimeSpan.FromMilliseconds(1));
 
     protected override IServiceCollection AddWorkflow<TStore, TStart, TState>(
         IServiceCollection services,

@@ -117,7 +117,7 @@ public static class SqliteBilling
         public override IInboxProcessor<TStore> Processor(
             IInboxFailurePolicy<TStore>? failurePolicy = null,
             TimeSpan retryDelay = default
-        ) => new SqliteInboxProcessor<TStore>(SqliteBilling.Inbox, new(retryDelay), failurePolicy);
+        ) => new SqliteInboxProcessor<TStore>(SqliteBilling.Inbox, retryDelay, failurePolicy);
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,

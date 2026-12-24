@@ -7,15 +7,15 @@ namespace Gloaming.Messaging;
 
 /// <summary>
 /// The rules every outbox and inbox store applies before it touches the database: route,
-/// subscription and producer keys, dispatcher and processor options, retention batch sizes and
-/// one registration per service.
+/// subscription and producer keys, dispatcher options, retention batch sizes and one
+/// registration per service.
 /// </summary>
 /// <remarks>
-/// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> apply the option
-/// rules when they are constructed, and each database package's registration applies them too, so
-/// invalid options fail at registration. The rules never call back into storage; each store keeps
-/// its own SQL, locking and type mapping. <see cref="MessagingFailureRules"/> holds the rules for
-/// recorded failures and <see cref="DeadLetterPageRequest"/> those for dead-letter queries.
+/// <see cref="OutboxDispatcher{TStore}"/> applies the option rules when it is constructed, and each
+/// database package's registration applies them too, so invalid options fail at registration. The
+/// rules never call back into storage; each store keeps its own SQL, locking and type mapping.
+/// <see cref="MessagingFailureRules"/> holds the rules for recorded failures and
+/// <see cref="DeadLetterPageRequest"/> those for dead-letter queries.
 /// </remarks>
 public static class MessagingStorageRules
 {
@@ -111,20 +111,6 @@ public static class MessagingStorageRules
     internal static DbConnection Connection(DbTransaction transaction) =>
         transaction.Connection
         ?? throw new InvalidOperationException("The caller's transaction has ended.");
-
-    /// <summary>Checks an inbox processor's options.</summary>
-    /// <param name="options">The default retry delay.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The retry delay is negative.</exception>
-    public static void AdmitProcessingOptions(InboxProcessingOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-
-        if (!MessagingFailureRules.AdmitsRetryDelay(options.RetryDelay))
-            throw new ArgumentOutOfRangeException(
-                nameof(options),
-                "Use a nonnegative inbox retry delay."
-            );
-    }
 
     /// <summary>Checks that a service is not registered yet, before a registration method adds
     /// it.</summary>

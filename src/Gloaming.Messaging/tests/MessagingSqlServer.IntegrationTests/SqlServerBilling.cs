@@ -105,12 +105,7 @@ public static class SqlServerBilling
         public override IInboxProcessor<TStore> Processor(
             IInboxFailurePolicy<TStore>? failurePolicy = null,
             TimeSpan retryDelay = default
-        ) =>
-            new SqlServerInboxProcessor<TStore>(
-                SqlServerBilling.Inbox,
-                new(retryDelay),
-                failurePolicy
-            );
+        ) => new SqlServerInboxProcessor<TStore>(SqlServerBilling.Inbox, retryDelay, failurePolicy);
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,

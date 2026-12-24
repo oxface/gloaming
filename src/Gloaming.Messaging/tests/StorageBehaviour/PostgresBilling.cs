@@ -65,12 +65,7 @@ public static class PostgresBilling
         public override IInboxProcessor<TStore> Processor(
             IInboxFailurePolicy<TStore>? failurePolicy = null,
             TimeSpan retryDelay = default
-        ) =>
-            new PostgresInboxProcessor<TStore>(
-                PostgresBilling.Inbox,
-                new(retryDelay),
-                failurePolicy
-            );
+        ) => new PostgresInboxProcessor<TStore>(PostgresBilling.Inbox, retryDelay, failurePolicy);
 
         public override Task<OutboxBacklogSnapshot> BacklogAsync(
             DbTransaction transaction,

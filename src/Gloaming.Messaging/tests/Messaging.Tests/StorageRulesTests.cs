@@ -65,15 +65,6 @@ public sealed class StorageRulesTests
         );
     }
 
-    [Fact]
-    public void RetryDelay_InProcessingOptions_IsAdmittedOnlyIfNotNegative()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            MessagingStorageRules.AdmitProcessingOptions(new(TimeSpan.FromTicks(-1)))
-        );
-        MessagingStorageRules.AdmitProcessingOptions(new(TimeSpan.Zero));
-    }
-
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]
