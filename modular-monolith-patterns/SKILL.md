@@ -52,7 +52,13 @@ foreign key, view or transaction across modules; the one exception is the read-o
 
 | Read | When |
 | --- | --- |
-| [Messaging](references/messaging.md) | Work must survive a crash or cross module commits; command receipts |
+| [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; command receipts |
+| [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
+| [Event sourcing](references/event-sourcing.md) | An aggregate is event-sourced |
+
+Between modules, call the other module's Contracts by default. Send a durable message when the
+effect must survive the caller, or when the receiver may be slow or absent. Internal events stay in
+their module; what others receive is a separate, versioned type in Contracts.
 
 **Recipes**, for a selected technique:
 
