@@ -69,7 +69,7 @@ written once as abstract xUnit classes in the family's `tests/TestSupport` proje
 one suite per database: the family's PostgreSQL suite, `<Family>Sqlite.Tests` and
 `<Family>SqlServer.IntegrationTests`. EventReactions, which runs no SQL, has no SQL Server suite.
 Each derived suite supplies a provider harness from
-[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabase.cs). The table
+[`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabases.cs). The table
 states what those suites prove. Where a database behaves differently, a proof of its own or a branch
 in the shared proof asserts that, and the difference is listed below the table.
 
