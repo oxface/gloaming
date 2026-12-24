@@ -70,7 +70,15 @@ options type. **Check:** review.
 ### Collections
 
 A public collection is never null: it is empty by default and typed `IReadOnlyList<T>` or
-`IReadOnlySet<T>`. Callers then need no null check. **Check:** review.
+`IReadOnlySet<T>`. Callers then need no null check. The one exception is
+`OutboxDispatchOptions.RouteKeys`, typed `IReadOnlyCollection<string>?`, where null selects every
+route and an empty list is refused: a list that came out empty by mistake must not claim every
+route. **Check:** review.
+
+### Payload in records
+
+A public record that carries a payload, envelope or consumer state overrides `ToString` to print
+identifying members only, because the generated one writes every member to a log. **Check:** review.
 
 ### Limits
 
@@ -270,5 +278,6 @@ A name is a contract once a dashboard uses it. Metrics and spans are named
 `gloaming.<family>.<noun>`. An attribute uses the OpenTelemetry semantic-convention key where one
 exists and a `gloaming.` key otherwise. Every metric has a description and a unit in
 [UCUM](https://ucum.org/ucum) notation, such as `s` for seconds. A duration metric states its
-histogram buckets, and the activity source and meter carry the assembly version. The Messaging
+histogram buckets. The activity source and meter carry the package version without the commit
+suffix, because the assembly version stays `1.0.0.0` in every release. The Messaging
 instrumentation does not meet this rule yet. **Check:** review.
