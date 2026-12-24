@@ -116,18 +116,4 @@ public abstract class RecurrenceProof(PostgreSqlFixture postgres)
         Assert.Equal(expected, rows.Select(row => row.DueAt));
         Assert.Equal(rows.Length, rows.Select(row => row.MessageId).Distinct().Count());
     }
-
-    protected static async Task WaitForLockAsync(string connection)
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        await using var observer = new NpgsqlConnection(connection);
-        await observer.OpenAsync(deadline.Token);
-        await using var command = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            observer
-        );
-        while ((long)(await command.ExecuteScalarAsync(deadline.Token))! == 0)
-            await Task.Delay(25, deadline.Token);
-    }
 }

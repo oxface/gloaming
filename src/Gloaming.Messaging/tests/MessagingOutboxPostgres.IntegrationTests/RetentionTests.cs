@@ -125,14 +125,17 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Task<int>? competitor = null;
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-one' AND wait_event = 'advisory')"
+                applicationName: "cleaner-one",
+                waitEvent: "advisory",
+                cancellationToken: Token
             );
             competitor = second.DeleteCompletedBatchAsync("exports", Cutoff, 2, Token);
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cleaner-two' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "cleaner-two",
+                cancellationToken: Token
             );
             await using var dispatch = Context(connection);
             Assert.Equal(
@@ -184,9 +187,10 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
             1,
             cancellation.Token
         );
-        await WaitAsync(
+        await PostgreSqlSessions.WaitForBlockedAsync(
             connection,
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cancel-retention' AND cardinality(pg_blocking_pids(pid)) > 0)"
+            applicationName: "cancel-retention",
+            cancellationToken: Token
         );
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation);

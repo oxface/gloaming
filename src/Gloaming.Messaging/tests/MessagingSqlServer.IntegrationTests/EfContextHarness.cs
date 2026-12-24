@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 // through EF and the storage writes on its native transaction, and dispatch opens the context's
 // closed connection through the EF adapter.
 internal sealed class EfContextHarness(string connection, SqlConnection reads)
-    : SqlServerBilling.Harness<EfContextStorageTests.BillingContext>
+    : SqlServerBilling.Harness<EfContextStorageTests.BillingContext>(connection)
 {
     private readonly List<EfContextStorageTests.BillingContext> contexts = [];
 
@@ -53,7 +53,7 @@ internal sealed class EfContextHarness(string connection, SqlConnection reads)
     {
         var context = new EfContextStorageTests.BillingContext(
             new DbContextOptionsBuilder<EfContextStorageTests.BillingContext>()
-                .UseSqlServer(connection)
+                .UseSqlServer(Connection)
                 .Options
         );
         contexts.Add(context);

@@ -8,7 +8,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 // The storage harness of a consumer that opens its own SqlClient connections and begins and ends
 // its own transactions.
 public sealed class SqlClientHarness<TStore>(string connection, SqlConnection reads)
-    : SqlServerBilling.Harness<TStore>
+    : SqlServerBilling.Harness<TStore>(connection)
 {
     private readonly List<SqlConnection> opened = [reads];
 
@@ -28,7 +28,7 @@ public sealed class SqlClientHarness<TStore>(string connection, SqlConnection re
 
     public async Task<SqlConnection> OpenAsync()
     {
-        var session = new SqlConnection(connection);
+        var session = new SqlConnection(Connection);
         opened.Add(session);
         await session.OpenAsync(Token);
         return session;

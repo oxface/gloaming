@@ -64,8 +64,10 @@ public sealed class PostgreSqlDatabase : TestDatabase
     public override bool IsCheckViolation(DbException exception) =>
         exception.SqlState == PostgresErrorCodes.CheckViolation;
 
-    public override string BlockedSessionsSql =>
-        "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    public override Task WaitForBlockedSessionAsync(
+        string connection,
+        CancellationToken cancellationToken
+    ) => PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: cancellationToken);
 
     // Lasts until the transaction ends; a timed-out wait fails with lock_not_available (55P03).
     public override string LockWaitSql(int milliseconds) =>
@@ -133,8 +135,10 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommi
     public override bool IsCheckViolation(DbException exception) =>
         exception is SqlException { Number: 547 };
 
-    public override string BlockedSessionsSql =>
-        "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0 AND wait_type LIKE 'LCK%'";
+    public override Task WaitForBlockedSessionAsync(
+        string connection,
+        CancellationToken cancellationToken
+    ) => SqlServerSessions.WaitForBlockedAsync(connection, cancellationToken: cancellationToken);
 
     // Lasts for the session; sp_getapplock then returns -1 when its wait times out.
     public override string LockWaitSql(int milliseconds) => $"SET LOCK_TIMEOUT {milliseconds}";

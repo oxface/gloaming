@@ -13,7 +13,7 @@ namespace Gloaming.Messaging.Postgres.Tests;
 // through EF and the storage writes on its native transaction, and dispatch opens the context's
 // closed connection through the EF adapter.
 internal sealed class EfContextHarness(string connection, NpgsqlConnection reads)
-    : PostgresBilling.Harness<EfContextStorageTests.BillingContext>
+    : PostgresBilling.Harness<EfContextStorageTests.BillingContext>(connection)
 {
     private readonly List<EfContextStorageTests.BillingContext> contexts = [];
 
@@ -57,7 +57,7 @@ internal sealed class EfContextHarness(string connection, NpgsqlConnection reads
     {
         var context = new EfContextStorageTests.BillingContext(
             new DbContextOptionsBuilder<EfContextStorageTests.BillingContext>()
-                .UseNpgsql(connection)
+                .UseNpgsql(Connection)
                 .Options
         );
         contexts.Add(context);

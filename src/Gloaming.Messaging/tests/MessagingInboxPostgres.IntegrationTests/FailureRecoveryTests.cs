@@ -194,7 +194,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var pending = ProcessAsync(provider);
         try
         {
-            await AwaitBlockedAsync(connection, waitEvent: "advisory");
+            await PostgreSqlSessions.WaitForBlockedAsync(
+                connection,
+                waitEvent: "advisory",
+                cancellationToken: Token
+            );
             await using var read = Context(connection);
             Assert.Empty(await read.Set<HandledItem>().ToArrayAsync(Token));
             Assert.Empty(await read.Set<OutboxRow>().ToArrayAsync(Token));
@@ -270,7 +274,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await owner.Database.ExecuteSqlRawAsync("SELECT 1 FROM receiver.inbox FOR UPDATE", Token);
         var first = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
         var second = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
-        await AwaitBlockedAsync(connection, count: 2);
+        await PostgreSqlSessions.WaitForBlockedAsync(
+            connection,
+            count: 2,
+            cancellationToken: Token
+        );
         Assert.Equal(InboxProcessingResult.NoWork, await ProcessAsync(provider));
         await transaction.CommitAsync(Token);
         var results = await Task.WhenAll(first, second);

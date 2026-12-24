@@ -44,7 +44,7 @@ public sealed class BrokerRecoveryTests(PostgreSqlFixture postgres, RabbitMqFixt
 
         await using var barrier = await DatabaseBarrier.HoldIntakeAsync(topology.Rendering, token);
         var intake = await topology.StartWorkerAsync("receive", "proof-outage-intake", token);
-        await barrier.WaitForBlockedAsync(1, token);
+        await barrier.WaitForBlockedAsync(token);
         await topology.AssertCountsAsync(0, 0, 0, token);
         Guid secondExport;
         try

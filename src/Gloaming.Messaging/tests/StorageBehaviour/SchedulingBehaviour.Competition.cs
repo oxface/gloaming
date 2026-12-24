@@ -22,8 +22,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
 
         var suppression = Compete(() => SuppressAsync(harness, key));
-        await harness.WaitUntilBlockedAsync();
-        Assert.False(suppression.IsCompleted);
+        await harness.WaitUntilBlockedAsync(suppression);
         if (releaseCommits)
             await release.CommitAsync();
         else
@@ -55,8 +54,7 @@ public abstract partial class SchedulingBehaviour<TStore>
                 harness.DueIntents().SuppressPendingAsync(transaction, Scope, schedule, 1, Token)
             )
         );
-        await harness.WaitUntilBlockedAsync();
-        Assert.False(suppression.IsCompleted);
+        await harness.WaitUntilBlockedAsync(suppression);
         await release.CommitAsync();
 
         Assert.Equal(new(1, false), await suppression.WaitAsync(Bound, Token));
@@ -77,8 +75,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
 
         var second = Compete(() => AddAsync(harness, key, "ben"));
-        await harness.WaitUntilBlockedAsync();
-        Assert.False(second.IsCompleted);
+        await harness.WaitUntilBlockedAsync(second);
         await first.CommitAsync();
 
         Assert.Equal(ContributionResult.Completed, await second.WaitAsync(Bound, Token));
@@ -107,8 +104,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         var second = Compete(() =>
             AddAsync(harness, key, "ana", changed ? Value("""{"value":18}""") : Value())
         );
-        await harness.WaitUntilBlockedAsync();
-        Assert.False(second.IsCompleted);
+        await harness.WaitUntilBlockedAsync(second);
         await first.CommitAsync();
 
         if (changed)
@@ -144,7 +140,7 @@ public abstract partial class SchedulingBehaviour<TStore>
                 await sets.TimeoutAsync(first.Transaction, key, Due, Token)
             );
             var late = Compete(() => AddAsync(harness, key, "ben"));
-            await harness.WaitUntilBlockedAsync();
+            await harness.WaitUntilBlockedAsync(late);
             await first.CommitAsync();
             Assert.Equal(ContributionResult.AlreadyTimedOut, await late.WaitAsync(Bound, Token));
         }
@@ -155,7 +151,7 @@ public abstract partial class SchedulingBehaviour<TStore>
                 await sets.AddAsync(first.Transaction, key, "ben", Value(), Token)
             );
             var late = Compete(() => TimeoutAsync(harness, key, Due));
-            await harness.WaitUntilBlockedAsync();
+            await harness.WaitUntilBlockedAsync(late);
             await first.CommitAsync();
             Assert.Equal(
                 ContributionTimeoutResult.AlreadyCompleted,

@@ -41,7 +41,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             cancellation
         );
         var original = await topology.StartWorkerAsync("process", "proof-killed", cancellation);
-        await barrier.WaitForBlockedAsync(1, cancellation);
+        await barrier.WaitForBlockedAsync(cancellation);
         await original.KillAsync(cancellation);
         // PostgreSQL may notice the disconnect only after the blocked statement can resume.
         await barrier.ReleaseAsync(cancellation);
@@ -89,7 +89,7 @@ public sealed class WorkerProcessTests(PostgreSqlFixture postgres, RabbitMqFixtu
             leaseSeconds: 10
         );
         await original.WaitForOutputAsync($"Publication {message} confirmed", cancellation);
-        await barrier.WaitForBlockedAsync(1, cancellation);
+        await barrier.WaitForBlockedAsync(cancellation);
         var receiver = await topology.StartWorkerAsync("receive", "proof-receive", cancellation);
         var processor = await topology.StartWorkerAsync("process", "proof-process", cancellation);
         await receiver.WaitForOutputAsync(
