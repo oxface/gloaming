@@ -12,7 +12,7 @@ internal sealed partial class OutboxWorker<TStore>(
 {
     protected override void RequireServices(IServiceProvider services) => _ = Resolve(services);
 
-    protected override async Task<bool> AttemptAsync(
+    protected override async Task<bool?> AttemptAsync(
         IServiceProvider services,
         CancellationToken cancellationToken
     )
@@ -29,6 +29,14 @@ internal sealed partial class OutboxWorker<TStore>(
     {
         switch (failure)
         {
+            case OutboxFailureAccountingException { RetainedEnvelopeUnreadable: true } accounting:
+                UnreadableAccountingNotConfirmed(
+                    logger,
+                    accounting.AccountingFailure,
+                    accounting.MessageId,
+                    accounting.PublicationFailure.GetType().FullName
+                );
+                break;
             case OutboxFailureAccountingException accounting:
                 AccountingNotConfirmed(logger, accounting, accounting.MessageId);
                 break;
@@ -49,6 +57,17 @@ internal sealed partial class OutboxWorker<TStore>(
         ILogger logger,
         Exception exception,
         Guid messageId
+    );
+
+    [LoggerMessage(
+        Level = LogLevel.Critical,
+        Message = "Outbox failure accounting was not confirmed for {MessageId}, whose stored envelope is unreadable ({FailureType}); retrying in a fresh scope."
+    )]
+    private static partial void UnreadableAccountingNotConfirmed(
+        ILogger logger,
+        Exception accountingFailure,
+        Guid messageId,
+        string? failureType
     );
 
     [LoggerMessage(

@@ -9,14 +9,19 @@ public sealed class InboxFailureAccountingException : Exception
     /// <param name="subscriptionKey">The receiver's stable processing registration.</param>
     /// <param name="producerKey">The receiver-assigned producer namespace.</param>
     /// <param name="messageId">The retained delivery identity.</param>
-    /// <param name="processingFailure">The original error, which becomes the inner exception.</param>
+    /// <param name="processingFailure">The original handler, completion or envelope rebuild error,
+    /// which becomes the inner exception and can quote a fragment of a stored or received
+    /// value.</param>
     /// <param name="accountingFailure">The error that stopped the failure's recording.</param>
+    /// <param name="retainedEnvelopeUnreadable">Whether the original error came from rebuilding the
+    /// retained envelope.</param>
     public InboxFailureAccountingException(
         string subscriptionKey,
         string producerKey,
         Guid messageId,
         Exception processingFailure,
-        Exception accountingFailure
+        Exception accountingFailure,
+        bool retainedEnvelopeUnreadable = false
     )
         : base(
             "Inbox processing failed and failure accounting was not confirmed.",
@@ -28,6 +33,7 @@ public sealed class InboxFailureAccountingException : Exception
         MessageId = messageId;
         ProcessingFailure = processingFailure;
         AccountingFailure = accountingFailure;
+        RetainedEnvelopeUnreadable = retainedEnvelopeUnreadable;
     }
 
     /// <summary>The receiver's stable processing registration.</summary>
@@ -39,8 +45,17 @@ public sealed class InboxFailureAccountingException : Exception
     /// <summary>The retained delivery identity.</summary>
     public Guid MessageId { get; }
 
-    /// <summary>The original handler, save or completion error, also the inner exception.</summary>
+    /// <summary>The original handler, save, completion or envelope rebuild error, also the inner
+    /// exception.</summary>
+    /// <remarks>It can quote a fragment of a stored or received value.
+    /// <see cref="RetainedEnvelopeUnreadable"/> says when it is the rebuild error.</remarks>
     public Exception ProcessingFailure { get; }
+
+    /// <summary>Whether <see cref="ProcessingFailure"/> came from rebuilding the retained
+    /// envelope.</summary>
+    /// <remarks>When true, the retained values no longer form an envelope, no handler ran and the
+    /// error can quote a fragment of a stored value: log its type, not its text.</remarks>
+    public bool RetainedEnvelopeUnreadable { get; }
 
     /// <summary>The rollback, policy or metadata-write error.</summary>
     public Exception AccountingFailure { get; }

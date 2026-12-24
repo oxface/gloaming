@@ -171,9 +171,9 @@ exist. Otherwise, for example after a closed connection, it is an `InvalidOperat
 SQLite differs in one case: Microsoft.Data.Sqlite does not learn of a `COMMIT` sent as SQL text.
 If the handler begins no other transaction after it, the step's completion and an EF handler's
 tracked changes commit on their own. The delivery is then processed, although the step throws.
-Disposing the transaction throws the driver's `SqliteException` as well. With the worker that
-exception replaces the step's, so the worker logs an ordinary processing error, not the critical
-one for unconfirmed failure accounting.
+Disposing the transaction throws the driver's `SqliteException` as well. The worker logs the
+step's exception first, as the critical entry for unconfirmed failure accounting, and then the
+`SqliteException` as an ordinary processing error.
 
 A handler must close its readers before it returns. On SQLite, a return while a reader of a
 writing statement such as `INSERT ... RETURNING` is still open makes the step return

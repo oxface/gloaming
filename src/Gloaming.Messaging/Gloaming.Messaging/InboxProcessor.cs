@@ -39,7 +39,8 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
     /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
-    /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
+    /// <param name="logger">Records each failure returned as a result, while its activity is
+    /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     protected InboxProcessor(
         TimeSpan retryDelay,
@@ -67,8 +68,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ArgumentNullException.ThrowIfNull(handler);
         RequireLocking(transaction);
 
-        Guid? selectedMessageId = null;
-        bool unreadableEnvelope = false;
         MessagingAttempt? attempt = null;
         try
         {
@@ -87,8 +86,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             catch (Exception materializationFailure)
                 when (materializationFailure is JsonException or ArgumentException)
             {
-                unreadableEnvelope = true;
-                selectedMessageId = locked.MessageId;
                 attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
                 // The same retained values fail again on every selection, so stop the row with
                 // a fixed technical code, as the outbox does. Operator retry restarts it.
@@ -109,7 +106,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // The delivery lock predates this savepoint, so rollback of local effects retains
             // exclusion through failure accounting. Never schedule through a later transaction.
             await transaction.SaveAsync(Savepoint, cancellationToken);
-            selectedMessageId = delivery.MessageId;
             attempt = MessagingInstrumentation.StartProcess(delivery);
 
             // The caller's token governs the handler. Once its outcome is known, rollback to the
@@ -168,11 +164,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // The caller rolls back pending local work.
             throw;
         }
-        catch (Exception failure) when (selectedMessageId is Guid messageId)
+        catch (Exception failure) when (attempt is not null)
         {
-            attempt?.Fail(failure);
-            AttemptFailed(logger, "process", messageId, unreadableEnvelope ? null : failure);
-
+            // Whoever catches a thrown failure logs it; the step logs only what it returns.
+            attempt.Fail(failure);
             throw;
         }
         finally
@@ -270,7 +265,8 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 locked.ProducerKey,
                 locked.MessageId,
                 failure,
-                accountingFailure
+                accountingFailure,
+                retainedEnvelopeUnreadable: delivery is null
             );
         }
     }

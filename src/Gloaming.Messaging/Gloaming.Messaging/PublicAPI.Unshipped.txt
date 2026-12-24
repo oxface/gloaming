@@ -269,10 +269,11 @@ Gloaming.Messaging.InboxFailure.SubscriptionKey.get -> string!
 Gloaming.Messaging.InboxFailure.SubscriptionKey.init -> void
 Gloaming.Messaging.InboxFailureAccountingException
 Gloaming.Messaging.InboxFailureAccountingException.AccountingFailure.get -> System.Exception!
-Gloaming.Messaging.InboxFailureAccountingException.InboxFailureAccountingException(string! subscriptionKey, string! producerKey, System.Guid messageId, System.Exception! processingFailure, System.Exception! accountingFailure) -> void
+Gloaming.Messaging.InboxFailureAccountingException.InboxFailureAccountingException(string! subscriptionKey, string! producerKey, System.Guid messageId, System.Exception! processingFailure, System.Exception! accountingFailure, bool retainedEnvelopeUnreadable = false) -> void
 Gloaming.Messaging.InboxFailureAccountingException.MessageId.get -> System.Guid
 Gloaming.Messaging.InboxFailureAccountingException.ProcessingFailure.get -> System.Exception!
 Gloaming.Messaging.InboxFailureAccountingException.ProducerKey.get -> string!
+Gloaming.Messaging.InboxFailureAccountingException.RetainedEnvelopeUnreadable.get -> bool
 Gloaming.Messaging.InboxFailureAccountingException.SubscriptionKey.get -> string!
 Gloaming.Messaging.InboxMessageConflictException
 Gloaming.Messaging.InboxMessageConflictException.InboxMessageConflictException(string! subscriptionKey, string! producerKey, System.Guid messageId) -> void
@@ -430,8 +431,9 @@ Gloaming.Messaging.OutboxFailure.OutboxFailure(Gloaming.Messaging.OutgoingMessag
 Gloaming.Messaging.OutboxFailureAccountingException
 Gloaming.Messaging.OutboxFailureAccountingException.AccountingFailure.get -> System.Exception!
 Gloaming.Messaging.OutboxFailureAccountingException.MessageId.get -> System.Guid
-Gloaming.Messaging.OutboxFailureAccountingException.OutboxFailureAccountingException(System.Guid messageId, System.Exception! publicationFailure, System.Exception! accountingFailure) -> void
+Gloaming.Messaging.OutboxFailureAccountingException.OutboxFailureAccountingException(System.Guid messageId, System.Exception! publicationFailure, System.Exception! accountingFailure, bool retainedEnvelopeUnreadable = false) -> void
 Gloaming.Messaging.OutboxFailureAccountingException.PublicationFailure.get -> System.Exception!
+Gloaming.Messaging.OutboxFailureAccountingException.RetainedEnvelopeUnreadable.get -> bool
 Gloaming.Messaging.OutgoingMessage
 Gloaming.Messaging.OutgoingMessage.CausationId.get -> string?
 Gloaming.Messaging.OutgoingMessage.CorrelationId.get -> string?

@@ -29,7 +29,8 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     /// keys are copied here.</param>
     /// <param name="failurePolicy">The consumer's policy for publication failures, or null to retry
     /// after <see cref="OutboxDispatchOptions.RetryDelay"/> indefinitely.</param>
-    /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
+    /// <param name="logger">Records each failure returned as a result, while its activity is
+    /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <param name="timeProvider">Times the publication deadline; the system provider when null.</param>
     /// <exception cref="ArgumentException">The route selection is empty or holds a key that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>

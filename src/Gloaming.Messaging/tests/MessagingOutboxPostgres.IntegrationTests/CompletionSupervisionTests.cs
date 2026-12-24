@@ -325,15 +325,15 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Equal(0, row.FailureCount);
         Assert.Equal(!backendDies, row.DispatchedAt is not null);
         Assert.Equal(backendDies, row.LeaseToken is not null);
-        // A message that may publish again after expiry is named even at shutdown: by the
-        // dispatcher's attempt log and by the worker's critical entry.
+        // A message that may publish again after expiry is named even at shutdown, by the
+        // worker's critical entry.
         var alerts = logs.Alerts();
         if (backendDies)
         {
-            Assert.All(alerts, alert => Assert.True(alert.Names(message.MessageId)));
-            Assert.IsType<OutboxCompletionException>(
-                Assert.Single(alerts, alert => alert.Level == LogLevel.Critical).Exception
-            );
+            var critical = Assert.Single(alerts);
+            Assert.Equal(LogLevel.Critical, critical.Level);
+            Assert.True(critical.Names(message.MessageId));
+            Assert.IsType<OutboxCompletionException>(critical.Exception);
         }
         else
         {

@@ -142,6 +142,24 @@ same store and subscription, throws `InvalidOperationException`. The optional
 the handler; a consumer's own loop resolves it from each attempt's scope with
 `GetRequiredKeyedService<IInboxHandler<TStore>>(subscriptionKey)`.
 
+### Logging a thrown failure
+
+`DispatchNextAsync` and `ProcessNextAsync` log a failure they return as `FailureRecorded`, or as
+`ClaimLost` after a failed publication. They log nothing they throw: the
+[hosted workers](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) do, and a
+caller with its own loop logs each exception itself, with the `MessageId` of
+`OutboxFailureAccountingException`, `OutboxCompletionException` or
+`InboxFailureAccountingException`. Log it before disposing the transaction of a processing step,
+whose disposal can throw and replace it.
+
+One rule keeps Gloaming's own reading of a stored value out of the log: when
+`RetainedEnvelopeUnreadable` of an accounting exception is true, log the identity, the type of the
+inner exception and `AccountingFailure`, not the inner exception's text, which `ToString` includes.
+The retained envelope no longer rebuilds, and the parsing error can quote it. When it is false, the
+inner exception is what publication or processing threw, and can quote whatever your publisher or
+handler, or the database driver, put in it. So can an exception of your own that wraps an accounting
+exception: the property is not on the wrapper.
+
 ### Shared sequences
 
 The sequences that are the same on every database live here once, in abstract bases that the
@@ -154,12 +172,12 @@ through the role interfaces; they never call a step.
   lease, and completes the row or takes the failure decision and records it under the claim's
   lease token. It begins and commits each short transaction, dead-letters a row whose envelope
   no longer rebuilds, wraps unconfirmed outcomes in the accounting and completion exceptions,
-  instruments the attempt and logs each failure.
+  instruments the attempt and logs each failure it returns as a result.
 - `InboxProcessor<TStore>` admits the retry delay, then for each `ProcessNextAsync` locks one
   delivery in the caller's transaction, rebuilds its envelope, sets a savepoint, runs the
   handler and completes the delivery, or rolls back to the savepoint, takes the failure decision
   and records it. It too dead-letters an unreadable row, wraps unconfirmed accounting,
-  instruments the attempt and logs each failure.
+  instruments the attempt and logs each failure it returns as a result.
 - `DueIntents<TStore>` admits keys, instants, batch sizes and the payload budget and decides a
   suppression from the locked state. Release is one step: the database selects, copies and marks a
   batch.

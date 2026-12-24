@@ -133,6 +133,16 @@ without a log entry; any other exception an attempt throws during shutdown, the 
 included, is still logged. See [outbox recovery](../docs/outbox-recovery.md) and
 [inbox recovery](../docs/inbox-recovery.md) for the callable guarantees and repair steps.
 
+The dispatcher and the processing step log only the outcomes they return, so the worker logs what
+they throw, once. The inbox worker does so before it disposes the transaction; a disposal that
+throws as well replaces the exception and gets its own error entry. The worker's entry carries the
+exception whole, with one case apart: when `RetainedEnvelopeUnreadable` of an accounting exception
+is true, the parsing error can quote a stored value, so the entry names that error's type only and
+carries the accounting error. A publisher's or handler's own exception is logged as it is, whatever
+it quotes, and so is an exception of your own that wraps an accounting exception; filtering those
+is the host's. A caller without these workers
+[logs each thrown failure itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure).
+
 Cooperative cancellation reaches the operation and prevents subsequent attempts. A
 non-cooperative publisher or handler can still hold shutdown; this package imposes no
 deadline on arbitrary consumer code. Transport intake and delivery acknowledgments remain

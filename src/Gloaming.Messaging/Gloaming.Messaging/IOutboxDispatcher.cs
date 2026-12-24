@@ -24,6 +24,7 @@ public interface IOutboxDispatcher<TStore>
     /// completion and failure accounting ignore it once the publisher has returned or thrown.
     /// Rebuild or publisher exceptions whose failure accounting is unconfirmed throw OutboxFailureAccountingException.
     /// Claim and other storage failures propagate.
+    /// An exception is not logged; the caller logs it.
     /// </remarks>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.</param>
     /// <param name="cancellationToken">Governs the claim and the publisher.</param>

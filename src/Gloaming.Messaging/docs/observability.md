@@ -93,15 +93,16 @@ Callable failure logging uses optional native ILogger dependencies while the att
 activity remains current. A registered dispatcher or processor resolves `ILogger<T>` of its own
 type, such as `ILogger<PostgresOutboxDispatcher<TStore>>` or
 `ILogger<SqliteInboxProcessor<TStore>>`, when one is registered; a directly constructed one
-takes an optional logger argument. Hosted workers also log supervision failures outside the
-callable activity. Consumer exceptions may contain sensitive detail: host log
-filtering/retention remain consumer policy. No logging services become mandatory.
+takes an optional logger argument. Each logs the failures it returns as results. A
+[thrown failure](../Gloaming.Messaging/README.md#logging-a-thrown-failure) is logged by its
+caller; hosted workers log it outside the callable activity. Consumer exceptions may contain
+sensitive detail: host log filtering/retention remain consumer policy. No logging services become mandatory.
 
 The dispatch and processing bases in the messaging core,
 [`OutboxDispatcher<TStore>` and `InboxProcessor<TStore>`](../Gloaming.Messaging/README.md#shared-sequences),
 emit every storage package's attempts and failure logs, so each database emits the same
 signals; the attempt API is internal to the core. The bases determine the attempt boundaries and
-emit their failure logs before the attempt ends.
+log the failures they return before the attempt ends.
 These are operation failure logs (including publisher or handler exceptions), not database
 engine diagnostics; database tracing/logging comes separately from native driver/EF
 instrumentation.
@@ -182,7 +183,7 @@ In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTL
   attempts can be separate traces, rather than one long HTTP request waterfall; each retry has a
   distinct span. The upstream trace must also have been collected and retained to inspect its
   details.
-- **Structured logs:** a callable attempt failure includes MessageId/Operation and the
+- **Structured logs:** a recorded attempt failure includes MessageId/Operation and the
   current trace/span identifiers. Open its associated trace to see which operation failed.
   Worker supervision logs outside an attempt need not have that context.
 - **Metrics:** select `Gloaming.Messaging` and the attempt counter/duration histogram, split by

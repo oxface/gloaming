@@ -36,14 +36,14 @@ internal abstract class SequentialWorker(
                 await using var scope = scopes.CreateAsyncScope();
                 try
                 {
-                    delay = await AttemptAsync(scope.ServiceProvider, stoppingToken)
-                        ? TimeSpan.Zero
-                        : delays.Idle;
+                    delay = await AttemptAsync(scope.ServiceProvider, stoppingToken) switch
+                    {
+                        true => TimeSpan.Zero,
+                        false => delays.Idle,
+                        null => delays.Failure,
+                    };
                 }
-                catch (Exception failure)
-                    when (failure is not OperationCanceledException
-                        || !stoppingToken.IsCancellationRequested
-                    )
+                catch (Exception failure) when (IsReportable(failure, stoppingToken))
                 {
                     // Before the scope is disposed: a disposal that fails too would replace it.
                     LogFailure(failure);
@@ -67,8 +67,9 @@ internal abstract class SequentialWorker(
     // Resolves everything one attempt calls, so that a missing registration fails startup.
     protected abstract void RequireServices(IServiceProvider services);
 
-    // Resolves and runs one attempt and reports whether it found work.
-    protected abstract Task<bool> AttemptAsync(
+    // Resolves and runs one attempt and reports whether it found work, or null when it failed and
+    // has logged the failure itself.
+    protected abstract Task<bool?> AttemptAsync(
         IServiceProvider services,
         CancellationToken cancellationToken
     );
@@ -76,4 +77,8 @@ internal abstract class SequentialWorker(
     // Logs an attempt's exception before the failure delay: critical when the operation could not
     // confirm its failure accounting or completion, an error otherwise.
     protected abstract void LogFailure(Exception failure);
+
+    // A cancellation that shutdown asked for is not a failure to log.
+    protected static bool IsReportable(Exception failure, CancellationToken stoppingToken) =>
+        failure is not OperationCanceledException || !stoppingToken.IsCancellationRequested;
 }
