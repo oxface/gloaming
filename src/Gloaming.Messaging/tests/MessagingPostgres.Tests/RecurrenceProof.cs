@@ -1,11 +1,10 @@
 using System.Text.Json;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // One database per test with one registered generation, and the steps the recurrence suites share.
 public abstract class RecurrenceProof(PostgreSqlFixture postgres)

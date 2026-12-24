@@ -206,7 +206,7 @@ contract and runs through
 [plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
 [plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs). The release
 plan, row security and isolation have their own
-[PostgreSQL tests](../tests/MessagingDueIntentsPostgres.IntegrationTests/PostgresSchedulingTests.cs).
+[PostgreSQL tests](../tests/MessagingPostgres.Tests/PostgresSchedulingTests.cs).
 An EF context's use is proven on
-[PostgreSQL](../tests/MessagingDueIntentsPostgres.IntegrationTests/EfContextDueIntentTests.cs) and
+[PostgreSQL](../tests/MessagingPostgres.Tests/EfContextDueIntentTests.cs) and
 [SQLite](../tests/MessagingSqlite.Tests/EfContextSchedulingTests.cs).

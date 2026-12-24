@@ -1,11 +1,10 @@
 using System.Text.Json;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // A module on EF Core: it saves its own row and moves its reminder in one transaction of its
 // context. The stores write at once on that transaction, so a commit needs no save for them and a

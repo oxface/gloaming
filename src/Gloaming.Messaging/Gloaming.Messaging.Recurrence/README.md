@@ -196,5 +196,5 @@ The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-
 [calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) daylight saving and changed
 rules, and the [shared behaviour suite](../tests/StorageBehaviour/RecurrenceBehaviour.cs) the
 transactions, on PostgreSQL and SQLite. PostgreSQL's
-[own suite](../tests/MessagingRecurrencePostgres.IntegrationTests/RecurrenceTransactionTests.cs) adds
+[own tests](../tests/MessagingPostgres.Tests/RecurrenceTransactionTests.cs) add
 competing planners.

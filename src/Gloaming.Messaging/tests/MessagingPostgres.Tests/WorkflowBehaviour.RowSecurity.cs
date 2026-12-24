@@ -2,7 +2,7 @@ using System.Data.Common;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Npgsql;
 
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 public sealed partial class PostgresWorkflowBehaviour
 {

@@ -1,10 +1,9 @@
 using System.Data;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // What recurrence asks of its table name, its registration and the caller's transaction.
 public sealed class RecurrenceSetupTests(PostgreSqlFixture postgres) : RecurrenceProof(postgres)

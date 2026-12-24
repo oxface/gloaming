@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
-namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // The storage harness of a consumer with an EF context: each transaction is begun and ended
 // through EF and the storage writes on its native transaction, and dispatch opens the context's

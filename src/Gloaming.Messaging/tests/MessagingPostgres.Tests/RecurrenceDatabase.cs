@@ -1,11 +1,10 @@
 using System.Data.Common;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> options)
     : DbContext(options)

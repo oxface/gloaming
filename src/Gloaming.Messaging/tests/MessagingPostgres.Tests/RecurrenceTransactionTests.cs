@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
-namespace Gloaming.Messaging.RecurrencePostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // An EF caller's failed save and lost commit response, and competing operations, which decide on what
 // the earlier one committed. The recurrence behaviour suite proves rollback and savepoints.

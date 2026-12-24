@@ -1,4 +1,3 @@
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -6,10 +5,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-[assembly: CollectionBehavior(CollectionBehavior.CollectionPerAssembly)]
-[assembly: AssemblyFixture(typeof(PostgreSqlFixture))]
-
-namespace Gloaming.Messaging.WorkflowPostgres.Tests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres)
     : WorkflowBehaviour.ServerWorkflowBehaviour(new PostgreSqlDatabase(postgres))

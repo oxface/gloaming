@@ -12,7 +12,6 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
-    <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>
