@@ -173,6 +173,29 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync(Token));
     }
 
+    [Fact]
+    public async Task ExemptRole_UsedAsTheRuntimeLogin_FailsVerification()
+    {
+        await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        string password = Guid.NewGuid().ToString("N");
+        await proof.Database.AdminSqlAsync(
+            $"ALTER ROLE {AccountsDatabase.LaneRole} LOGIN PASSWORD '{password}'",
+            Token
+        );
+        string login = new NpgsqlConnectionStringBuilder(proof.Runtime)
+        {
+            Username = AccountsDatabase.LaneRole,
+            Password = password,
+            Pooling = false,
+        }.ConnectionString;
+        await using var model = Model(proof);
+
+        Assert.Equal(
+            [$"role {AccountsDatabase.LaneRole}: is exempt role {AccountsDatabase.LaneRole}."],
+            await ProofDatabase.ViolationsAsync(model, login, Token)
+        );
+    }
+
     // What the rules use of the lane's policy, as read: its command, roles, clauses and
     // neighbours. RlsRulesTests proves the rules themselves.
     public static TheoryData<string, string[]> ExemptFaults =>
