@@ -58,6 +58,16 @@ reconstructs history with it, without collecting pending facts or sharing busine
 the library. Different projection state shapes retain their own reducers. The whole-batch hook
 avoids repeatedly copying a growing collection for each fact.
 
+`Evolve` applies facts and asks no business rule: a fact that was accepted once must still load.
+Refusing a gap, an unknown event or a wrong version is not such a rule and stays.
+
+An append stores the state computed in memory; a rebuild computes it from decoded events. The two
+differ when a member is not serialized or `Evolve` depends on the batch size, and nothing reports it.
+Test it per aggregate: after each decision, encode and decode the events, replay them and compare the
+result with the state read back from its row. Then compare one batch with the same events applied one
+at a time. [The stock position's test](../../../samples/Wholesale/Tests/Domain/StockPositionReplayTests.cs)
+does both.
+
 States/facts and consumer evolution/policy must be immutable and free of side effects. The
 base preserves its own accepted state/version/pending after ordinary failures; it cannot
 undo arbitrary consumer mutation or external effects. An aggregate belongs to one operation
@@ -75,6 +85,14 @@ Exceptions from consumer `Evolve` and `ValidateCandidate` propagate unchanged.
 See the [EF store](../Gloaming.EventSourcing.EntityFrameworkCore/README.md),
 [consumer aggregate](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
 and [core tests](../tests/EventSourcing.Tests/AggregateTests.cs).
+
+## Personal data in events
+
+Events are never changed or deleted, so decide how to erase personal data before you store the first
+event. Encrypt the personal fields with a key per person before they enter an event, and delete the
+key to erase them. Encrypting later does not reach events already stored. Inline state, outbox
+messages, audit rows, projections and backups can hold further copies. `Evolve` and every reducer must
+accept a field that can no longer be decrypted. Gloaming supplies no encryption.
 
 ## Committed event feed contract
 
