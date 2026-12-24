@@ -7,6 +7,10 @@ called through Inventory's
 [StockPositionMaintenance](../../modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs).
 Ordinary Inventory reads and commands never invoke it.
 
+After [`StateDefinition`](../../modules/Inventory/Inventory/StockPositions/StockPositionAggregate.cs)
+is raised, commands and the current read refuse each stock position until this command has run for
+it. The refusal is an `InvalidDataException` whose text says to regenerate it.
+
 The local operator supplies the Organization key and stock-position ID. The command trusts that
 selection and its database credentials; establishing the tenant grants no permission. Use an
 already migrated Inventory database and the worker's restricted Inventory login, which a worker

@@ -164,6 +164,9 @@ internal sealed class StockPositionAggregate
             );
     }
 
+    // Raise it with every change to what the state means or to how Evolve computes it.
+    internal const int StateDefinition = 1;
+
     protected override StockPositionState Evolve(
         StockPositionState? state,
         IReadOnlyList<IStockPositionEvent> events

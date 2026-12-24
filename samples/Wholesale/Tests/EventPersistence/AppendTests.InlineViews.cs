@@ -1,3 +1,4 @@
+using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
@@ -259,9 +260,9 @@ public sealed partial class AppendTests
         string state = damage switch
         {
             "null" => "'null'::jsonb",
-            "stock-item" => $"jsonb_set(state, '{{stockItemId}}', {emptyId})",
-            "stocking-location" => $"jsonb_set(state, '{{stockingLocationId}}', {emptyId})",
-            "base-unit" => "jsonb_set(state, '{baseUnitCode}', '\"\"')",
+            "stock-item" => $"jsonb_set(state, '{{state,stockItemId}}', {emptyId})",
+            "stocking-location" => $"jsonb_set(state, '{{state,stockingLocationId}}', {emptyId})",
+            "base-unit" => "jsonb_set(state, '{state,baseUnitCode}', '\"\"')",
             _ => throw new ArgumentOutOfRangeException(nameof(damage)),
         };
         await Sql.ExecuteAsync(
@@ -278,6 +279,71 @@ public sealed partial class AppendTests
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
+    // On each reader of the state row: another number, none, and another number on a state that
+    // does not read, where the number must decide. 0 is never current: numbering starts at 1.
+    [Theory]
+    [InlineData("jsonb_set(state, '{definition}', '0')")]
+    [InlineData("state - 'definition'")]
+    [InlineData("""'{"definition":0,"state":{}}'::jsonb""")]
+    public async Task StateDefinition_NotTheCurrentNumberOnALoadForADecision_IsRefusedUntilRegenerated(
+        string body
+    )
+    {
+        string connection = await SeedAsync();
+        await Sql.ExecuteAsync(
+            connection,
+            $"UPDATE {Schema}.{CurrentTable} SET state = {body}",
+            Token
+        );
+        await using var provider = RebuildProvider(connection);
+        await using (var write = Scope(provider, Alpha))
+        {
+            var database = Context(write);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                AppendAsync(write, 3, WinningBatch)
+            );
+            Assert.Empty(database.ChangeTracker.Entries());
+        }
+
+        Assert.Equal(3, await EventCountAsync(connection));
+        var regenerated = await StockPositionMaintenance.RegenerateAsync(
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            Alpha,
+            Id,
+            new AggregateRegenerationOptions(),
+            Token
+        );
+        Assert.Equal(AggregateRegenerationStatus.Completed, regenerated.Status);
+        Assert.Equal(
+            StockPositionAggregate.StateDefinition,
+            await Sql.ScalarAsync<int>(
+                connection,
+                $"SELECT (state->>'definition')::int FROM {Schema}.{CurrentTable}",
+                Token
+            )
+        );
+        await CommitBatchAsync(provider, 3, WinningBatch);
+        await AssertReadAsync(provider, (5, 20m));
+    }
+
+    [Theory]
+    [InlineData("jsonb_set(state, '{definition}', '0')")]
+    [InlineData("state - 'definition'")]
+    [InlineData("""'{"definition":0,"state":{}}'::jsonb""")]
+    public async Task StateDefinition_NotTheCurrentNumberOnTheCurrentQuery_IsRefused(string body)
+    {
+        string connection = await SeedAsync();
+        await Sql.ExecuteAsync(
+            connection,
+            $"UPDATE {Schema}.{CurrentTable} SET state = {body}",
+            Token
+        );
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        await Assert.ThrowsAsync<InvalidDataException>(() => CurrentAsync(scope));
+    }
+
     private const string CurrentTable = "stock_position_current";
 
     // An earlier rule let more be reserved than was on hand: the stored state has -3 available.
@@ -286,7 +352,7 @@ public sealed partial class AppendTests
         string connection = await SeedAsync(); // Version 3, on-hand 5.
         await Sql.ExecuteAsync(
             connection,
-            $"UPDATE {Schema}.{CurrentTable} SET state = jsonb_set(state, '{{reserved}}', '8')",
+            $"UPDATE {Schema}.{CurrentTable} SET state = jsonb_set(state, '{{state,reserved}}', '8')",
             Token
         );
         return connection;
