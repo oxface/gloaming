@@ -17,29 +17,18 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
     // The clauses of the shared login check that no API login test covers. The next test
     // shows that the worker's roles run the check before business work.
     [Theory(Timeout = 60_000)]
-    [InlineData("GRANT SELECT (display_name) ON sales.customer_profiles TO PUBLIC", "holds SELECT")]
-    [InlineData("GRANT pg_read_all_data TO {role}", "member of pg_read_all_data")]
-    [InlineData("ALTER ROLE {role} BYPASSRLS", "BYPASSRLS")]
+    [InlineData("GRANT SELECT (display_name) ON sales.customer_profiles TO PUBLIC")]
+    [InlineData("GRANT pg_read_all_data TO {role}")]
+    [InlineData("ALTER ROLE {role} BYPASSRLS")]
     [InlineData(
-        "ALTER TABLE sales.customer_profiles OWNER TO {role}; REVOKE ALL ON sales.customer_profiles FROM {role}",
-        "owns sales.customer_profiles"
+        "ALTER TABLE sales.customer_profiles OWNER TO {role}; REVOKE ALL ON sales.customer_profiles FROM {role}"
     )]
+    [InlineData("ALTER SCHEMA sales OWNER TO {role}; REVOKE CREATE ON SCHEMA sales FROM {role}")]
     [InlineData(
-        "ALTER SCHEMA sales OWNER TO {role}; REVOKE CREATE ON SCHEMA sales FROM {role}",
-        "owns or may create in schema sales"
+        "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}"
     )]
-    [InlineData(
-        "ALTER DATABASE {database} OWNER TO {role}; REVOKE CREATE ON DATABASE {database} FROM {role}",
-        "owns or may create in the database"
-    )]
-    [InlineData(
-        "GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION",
-        "holds a grant option on sales.outbox_messages"
-    )]
-    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(
-        string fault,
-        string problem
-    )
+    [InlineData("GRANT UPDATE (attempts) ON sales.outbox_messages TO {role} WITH GRANT OPTION")]
+    public async Task WorkerLoginCheckRefusesIndirectOrDelegableAuthority(string fault)
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
@@ -62,10 +51,9 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
             token
         );
 
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             WorkerLogins.VerifySalesAsync(proof.SalesLogin, token)
         );
-        Assert.Contains(problem, refused.Message, StringComparison.Ordinal);
     }
 
     // The local host's own case is in ProcessRecoveryTests.

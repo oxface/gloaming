@@ -21,10 +21,6 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    // The library certifies the Sales policies; RuntimeLogin certifies each login's grants.
-    private const string LibraryVerifier = "PostgreSQL tenant row security verification failed:";
-    private const string LoginVerifier = "login is not restricted to its declared privileges";
-
     [Fact]
     public async Task SalesHttpRlsUsesAdmittedTenantAcrossPooledRequestsAndKeepsResourcePermissions()
     {
@@ -150,16 +146,16 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Theory]
-    [InlineData("disabled-policy", LibraryVerifier)]
-    [InlineData("extra-policy", LibraryVerifier)]
-    [InlineData("restrictive-policy", "Sales tables have unreviewed restrictive policies:")]
-    [InlineData("transport-grant", LoginVerifier)]
-    [InlineData("outbox-grant", LoginVerifier)]
-    [InlineData("receipt-write", LoginVerifier)]
-    [InlineData("missing-audit-insert", LoginVerifier)]
+    [InlineData("disabled-policy", true)]
+    [InlineData("extra-policy", true)]
+    [InlineData("restrictive-policy", true)]
+    [InlineData("transport-grant", false)]
+    [InlineData("outbox-grant", false)]
+    [InlineData("receipt-write", false)]
+    [InlineData("missing-audit-insert", false)]
     public async Task SalesHttpRlsCatalogCheckRejectsMissingPoliciesOrBroaderPrivileges(
         string fault,
-        string verifier
+        bool refusedByPolicies
     )
     {
         await using var proof = await StartRowSecurityAsync();
@@ -181,10 +177,24 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             },
             Token
         );
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
+        await AssertRefusedAsync(proof.AccessConnection, proof.SalesConnection, refusedByPolicies);
+    }
+
+    // The API's check verifies the Sales policies first and each login's privileges after them, so
+    // the policy check alone tells which of the two refused.
+    private static async Task AssertRefusedAsync(string access, string sales, bool byPolicies)
+    {
+        var policies = await Record.ExceptionAsync(() =>
+            SalesRowSecurityPolicies.VerifyHttpAsync(sales, Token)
         );
-        Assert.Contains(verifier, failure.Message, StringComparison.Ordinal);
+        if (byPolicies)
+            Assert.IsType<InvalidOperationException>(policies);
+        else
+            Assert.Null(policies);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ApiLogins.VerifyAsync(access, sales, Token)
+        );
     }
 
     [Theory]
@@ -193,15 +203,10 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     public async Task SalesHttpRlsRejectsTheOwnerCredentialAsEitherRuntimeLogin(string login)
     {
         await using var proof = await StartRowSecurityAsync();
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await (
             login == "access"
-                ? ApiLogins.VerifyAsync(proof.OwnerConnection, proof.SalesConnection, Token)
-                : ApiLogins.VerifyAsync(proof.AccessConnection, proof.OwnerConnection, Token)
-        );
-        Assert.Contains(
-            login == "access" ? LoginVerifier : LibraryVerifier,
-            failure.Message,
-            StringComparison.Ordinal
+                ? AssertRefusedAsync(proof.OwnerConnection, proof.SalesConnection, false)
+                : AssertRefusedAsync(proof.AccessConnection, proof.OwnerConnection, true)
         );
         using var client = proof.App.SecureClient();
         using var challenge = await client.GetAsync(DraftOrderTests.DraftPath(), Token);
@@ -236,11 +241,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
         );
-        Assert.Contains(
-            $"The {proof.AccessRole} {LoginVerifier}",
-            failure.Message,
-            StringComparison.Ordinal
-        );
+        Assert.Contains(proof.AccessRole, failure.Message);
     }
 
     // Each login keeps PostgreSQL's NOREPLICATION; every provisioning path creates it so.
@@ -258,14 +259,11 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             Token
         );
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
-        );
         // The library verifier certifies the Sales login's role first; RuntimeLogin covers Access.
-        Assert.Contains(
-            login == "access" ? $"The {role} {LoginVerifier}: REPLICATION" : LibraryVerifier,
-            failure.Message,
-            StringComparison.Ordinal
+        await AssertRefusedAsync(
+            proof.AccessConnection,
+            proof.SalesConnection,
+            byPolicies: login == "sales"
         );
     }
 

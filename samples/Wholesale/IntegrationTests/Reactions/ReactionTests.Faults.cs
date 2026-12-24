@@ -57,7 +57,7 @@ public sealed partial class ReactionTests
                 "ALTER TABLE sales.customer_order_allowances ADD CONSTRAINT injected_fault CHECK (reserved = 0)",
             "commit" => """
                 CREATE FUNCTION sales.injected_fault() RETURNS trigger LANGUAGE plpgsql AS $$
-                BEGIN RAISE EXCEPTION 'submission commit rejected'; END; $$;
+                BEGIN RAISE EXCEPTION 'submission commit rejected' USING ERRCODE = 'WS001'; END; $$;
                 CREATE CONSTRAINT TRIGGER injected_fault AFTER UPDATE ON sales.customer_order_allowances
                 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sales.injected_fault();
                 """,
@@ -80,7 +80,7 @@ public sealed partial class ReactionTests
                 var failure = await Assert.ThrowsAsync<PostgresException>(() =>
                     transaction.CommitAsync(Token)
                 );
-                Assert.Equal("submission commit rejected", failure.MessageText);
+                Assert.Equal("WS001", failure.SqlState);
             }
             else
             {
