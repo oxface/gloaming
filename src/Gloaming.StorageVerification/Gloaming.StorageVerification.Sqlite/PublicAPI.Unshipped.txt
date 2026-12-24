@@ -1,0 +1,6 @@
+#nullable enable
+const Gloaming.StorageVerification.Sqlite.StorageAuthoring.SqliteTableVerification.ExpectedSchema = "temp" -> string!
+Gloaming.StorageVerification.Sqlite.StorageAuthoring.SqliteTableVerification
+Gloaming.StorageVerification.Sqlite.StorageAuthoring.SqliteTableVerification.ReferencedTable.get -> string?
+Gloaming.StorageVerification.Sqlite.StorageAuthoring.SqliteTableVerification.ReferencedTable.init -> void
+Gloaming.StorageVerification.Sqlite.StorageAuthoring.SqliteTableVerification.SqliteTableVerification(string! capability, string! schema, string! table, string! createExpectedSql, string! expectedTable) -> void

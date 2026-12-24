@@ -1,3 +1,4 @@
+using Gloaming.Messaging.Postgres;
 using Gloaming.Samples.Messaging.Exports;
 using Gloaming.Samples.Messaging.Rendering;
 using Microsoft.EntityFrameworkCore;
@@ -33,27 +34,36 @@ internal static class WorkerSetup
         );
     }
 
+    // Stops a worker at startup when setup has not run, or left a table that this version of
+    // Gloaming can't use. The message names every difference.
+    internal static async Task RequireExportsAsync(
+        string connection,
+        CancellationToken cancellation
+    )
+    {
+        await using var database = ExportDbContext.Create(connection);
+        await database.Database.OpenConnectionAsync(cancellation);
+        await PostgresMessagingSchema.VerifyOutboxTableAsync(
+            database.Database.GetDbConnection(),
+            ExportDbContext.Outbox,
+            cancellation
+        );
+    }
+
     internal static async Task RequireRenderingAsync(
         string connection,
         CancellationToken cancellation
     )
     {
         await using var database = RenderDbContext.Create(connection);
-        await RequireTableAsync(
-            database,
-            "SELECT 1 FROM rendering.incoming_work LIMIT 0",
+        await database.Database.OpenConnectionAsync(cancellation);
+        await PostgresMessagingSchema.VerifyInboxTableAsync(
+            database.Database.GetDbConnection(),
+            RenderDbContext.Inbox,
             cancellation
         );
         _ = await database.Set<RenderJob>().AnyAsync(cancellation);
     }
-
-    // Reads none of a migrated table that the EF model doesn't map, so a missing table fails fast
-    // when setup has not run.
-    internal static Task RequireTableAsync(
-        DbContext database,
-        string probe,
-        CancellationToken cancellation
-    ) => database.Database.ExecuteSqlRawAsync(probe, cancellation);
 }
 
 public sealed class WorkerAssemblyMarker;

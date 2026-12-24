@@ -1,0 +1,8 @@
+#nullable enable
+const Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.ExpectedSchema = "pg_temp" -> string!
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.PostgresTableVerification(string! capability, string! schema, string! table, string! createExpectedSql, string! expectedTable) -> void
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.ReferencedSchema.get -> string?
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.ReferencedSchema.init -> void
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.ReferencedTable.get -> string?
+Gloaming.StorageVerification.Postgres.StorageAuthoring.PostgresTableVerification.ReferencedTable.init -> void

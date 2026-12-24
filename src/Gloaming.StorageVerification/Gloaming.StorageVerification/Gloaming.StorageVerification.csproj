@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The comparison of live storage with what a Gloaming version needs, which the storage packages share: a table against its DDL text, one message that names every difference, and nothing changed in the database.</Description>
+    <PackageTags>storage-verification;schema;ddl;ado.net</PackageTags>
+  </PropertyGroup>
+</Project>

@@ -3,7 +3,8 @@
 SQL Server storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#role-contracts)
 and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased dispatch, deduplicated
 intake, locked processing steps, dead letters, retention, backlog diagnostics and the tables'
-DDL. The package references only `Gloaming.Messaging`: it uses the base ADO.NET types, and the
+DDL. The package references only `Gloaming.Messaging` and
+`Gloaming.StorageVerification.SqlServer`: it uses the base ADO.NET types, and the
 caller's `Microsoft.Data.SqlClient` connection supplies the driver. It references no EF,
 transport, hosting or business contract. Plain SqlClient, Dapper and EF callers use the same
 types. The [SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj)
@@ -71,6 +72,62 @@ envelopes admit: a number, string or boolean as well as an object or array. With
 argument `ISJSON` accepts only an object or array. The argument arrived in SQL Server 2022 (16.x)
 and works there at every database compatibility level; SQL Server 2019 and earlier reject the DDL.
 
+## Verifying the tables
+
+`SqlServerMessagingSchema.VerifyOutboxTableAsync`, `VerifyInboxTableAsync` and
+`VerifyWorkflowTableAsync` compare a live table with the table that this version's DDL text creates:
+
+```csharp
+await using var connection = new SqlConnection(connectionString);
+await connection.OpenAsync(cancellationToken);
+await SqlServerMessagingSchema.VerifyOutboxTableAsync(connection, outboxTable, cancellationToken);
+await SqlServerMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancellationToken);
+```
+
+Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
+message lists every difference of that table:
+
+```text
+Gloaming storage verification failed:
+- outbox table billing.outbox: column last_redriven_at is missing; expected datetimeoffset(7).
+- outbox table billing.outbox: index is missing: NONCLUSTERED (available_at, queued_at, message_id) INCLUDE (dead_lettered_at, dispatched_at, lease_until, route_key) WHERE ([dispatched_at] IS NULL AND [dead_lettered_at] IS NULL).
+```
+
+Gloaming calls none of them. Call them in a test that runs your migrations against a real SQL
+Server, in a deployment step after the migrations, or at startup, so that a worker stops instead of
+running on a table it can't use. Several replicas can verify at the same time. A verification waits
+while an uncommitted migration changes its table, and not for one that changes other tables.
+
+A missing column together with a column that is not in the DDL text usually means a rename: rename
+the old column and keep its data.
+
+The method looks in one direction, from the DDL text to the live table:
+
+| | |
+| --- | --- |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, check or index, including its included columns, its filter and whether it is clustered; a check that is disabled or not trusted; a disabled index; a key or unique index with `IGNORE_DUP_KEY = ON`, which drops a duplicate row instead of refusing it; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints, also a `rowversion` or `IDENTITY` column; other names for constraints and indexes, except the inbox's `ix_pending`, which the processing step names; a `tenant_key` tightened to `NOT NULL`; a masked column |
+| Not seen | Grants, security policies, triggers, rows, and index options such as `FILLFACTOR` and compression. A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an earlier version, and the method doesn't report it; drop what a changed definition replaces. With a mask on a column such as `payload`, a login without `UNMASK` reads masked data, and a worker would publish or process that |
+
+A column for which the DDL text states no collation is compared with the database's default
+collation, whatever `tempdb` uses.
+
+It reads the catalog, not the rows, so its cost doesn't grow with the table. It creates a temporary
+table from the DDL text in a transaction that it always rolls back, and changes nothing in your
+schema. The connection must have no transaction, whether begun through SqlClient or with SQL text,
+also by `SET IMPLICIT_TRANSACTIONS ON`, and no ambient transaction may be current; the method
+refuses them with `InvalidOperationException` and leaves the transaction as it was. Any login may
+create a temporary table, but reading a table's definition needs more than `SELECT`: grant
+`VIEW DEFINITION` on the table. Without it, SQL Server hides the text of checks, defaults and index
+filters, and the method throws `InvalidOperationException` naming the permission instead of
+comparing what it can't see. A login with no permission on a table, or with `VIEW DEFINITION`
+denied, can't see that the table exists, so the method reports the table as not found. It follows no
+synonym and reports one as not found too. Any other failure is SqlClient's own exception.
+
+The database needs compatibility level 110 or higher for a verification, because it uses
+`STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error. The tables and the
+stores work at every level.
+
 ## Identifiers
 
 `StorageTable` keeps both names exactly as given. This package quotes each name in brackets
@@ -90,6 +147,7 @@ rejects a longer name with an `ArgumentException` before any database work.
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
 | Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
+| `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerOutboxRetention.DeleteCompletedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
 
 ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reject any other

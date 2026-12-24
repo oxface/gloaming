@@ -1,6 +1,10 @@
+using System.Data.Common;
+using Gloaming.StorageVerification.StorageAuthoring;
+
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>The PostgreSQL DDL of the provided tables, as text.</summary>
+/// <summary>The PostgreSQL DDL of the provided tables, as text, and the verification of live tables
+/// against it.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
@@ -8,6 +12,15 @@ namespace Gloaming.Messaging.Postgres;
 /// operations rely on: pending claims, dead-letter reads, retention and release. Primary keys and
 /// indexes take PostgreSQL's default names, which derive from the table name. Grants and row-level security stay
 /// the consumer's.
+/// <para>
+/// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
+/// same text, in a transaction that it always rolls back. Nothing calls it for you. It looks from the
+/// text to the live table: it reports what the text has and the table lacks or has differently, and
+/// of what the table has in addition only a column that is <c>NOT NULL</c> without a default. It
+/// accepts a <c>tenant_key</c> tightened to <c>NOT NULL</c> and compares no constraint or index name.
+/// It sees no grants, policies, triggers or rows. It needs <c>TEMPORARY</c> on the database and no
+/// right on the table.
+/// </para>
 /// </remarks>
 public static class PostgresMessagingSchema
 {
@@ -59,6 +72,29 @@ public static class PostgresMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live outbox table has everything the DDL of
+    /// <see cref="CreateOutboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live outbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyOutboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresMessagingTables.Outbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one inbox table.</summary>
     /// <param name="table">The inbox table.</param>
     /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
@@ -105,6 +141,29 @@ public static class PostgresMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live inbox table has everything the DDL of
+    /// <see cref="CreateInboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live inbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyInboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresMessagingTables.Inbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one due-intent table.</summary>
     /// <param name="table">The due-intent table.</param>
     /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
@@ -140,6 +199,29 @@ public static class PostgresMessagingSchema
             CREATE INDEX ON {quoted} (scope_key, closed_at, schedule_id, occurrence_id) WHERE closed_at IS NOT NULL;
             """;
     }
+
+    /// <summary>Verifies that a live due-intent table has everything the DDL of
+    /// <see cref="CreateDueIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live due-intent table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyDueIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresMessagingTables.DueIntent(table)],
+            connection,
+            cancellationToken
+        );
 
     /// <summary>The DDL of one pair of contribution tables.</summary>
     /// <param name="sets">The set table.</param>
@@ -180,6 +262,32 @@ public static class PostgresMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live pair of contribution tables has everything the DDL of
+    /// <see cref="CreateContributionTablesSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="sets">The live set table.</param>
+    /// <param name="contributions">The live contribution table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when neither table lacks anything.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes, or both tables are
+    /// the same.</exception>
+    /// <exception cref="InvalidOperationException">A table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyContributionTablesAsync(
+        DbConnection connection,
+        StorageTable sets,
+        StorageTable contributions,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            PostgresMessagingTables.ContributionPair(sets, contributions),
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one table of recurring generations.</summary>
     /// <param name="table">The generation table.</param>
     /// <returns>A CREATE TABLE statement.</returns>
@@ -196,6 +304,29 @@ public static class PostgresMessagingSchema
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
         );
         """;
+
+    /// <summary>Verifies that a live recurring-generation table has everything the DDL of
+    /// <see cref="CreateRecurringIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live recurring-generation table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyRecurringIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresMessagingTables.RecurringIntent(table)],
+            connection,
+            cancellationToken
+        );
 
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
@@ -220,4 +351,27 @@ public static class PostgresMessagingSchema
             CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
         );
         """;
+
+    /// <summary>Verifies that a live workflow table has everything the DDL of
+    /// <see cref="CreateWorkflowTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live workflow table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public static Task VerifyWorkflowTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresMessagingTables.Workflow(table)],
+            connection,
+            cancellationToken
+        );
 }

@@ -1,0 +1,51 @@
+using System.Data.Common;
+
+namespace Gloaming.StorageVerification.StorageAuthoring;
+
+/// <summary>Runs storage verifications and words their differences in one message.</summary>
+public static class StorageVerifications
+{
+    /// <summary>Runs every verification in turn on one connection and throws when any finds a
+    /// difference.</summary>
+    /// <param name="verifications">What to verify.</param>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>The name of each verification, in the given order.</returns>
+    /// <exception cref="InvalidOperationException">Something differs, and the message lists every
+    /// difference of every verification, one per line; or a verification can't run, because the
+    /// connection has a transaction, an ambient transaction is current, the connection is not open,
+    /// or it lacks a right. That ends the call at once with that verification's own
+    /// message.</exception>
+    /// <exception cref="DbException">The database refused a statement.</exception>
+    public static async Task<IReadOnlyList<string>> VerifyAsync(
+        IEnumerable<IStorageVerification> verifications,
+        DbConnection connection,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(verifications);
+        ArgumentNullException.ThrowIfNull(connection);
+
+        var names = new List<string>();
+        var lines = new List<string>();
+        foreach (var verification in verifications)
+        {
+            var differences = await verification.FindDifferencesAsync(
+                connection,
+                cancellationToken
+            );
+            names.Add(verification.Name);
+            lines.AddRange(
+                differences.Select(difference => $"\n- {verification.Name}: {difference}")
+            );
+        }
+
+        if (lines.Count > 0)
+            throw new InvalidOperationException(
+                "Gloaming storage verification failed:" + string.Concat(lines)
+            );
+
+        return names;
+    }
+}

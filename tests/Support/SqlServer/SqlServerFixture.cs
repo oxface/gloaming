@@ -27,19 +27,45 @@ public sealed class SqlServerFixture : IAsyncLifetime
     public Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
         CreateDatabaseAsync(readCommittedSnapshot: true, cancellationToken);
 
+    public Task<string> CreateDatabaseAsync(
+        bool readCommittedSnapshot,
+        CancellationToken cancellationToken
+    ) => CreateDatabaseAsync("", readCommittedSnapshot, cancellationToken);
+
+    // With clauses for CREATE DATABASE, such as a collation. A contained database needs a server
+    // setting, which stays on.
     public async Task<string> CreateDatabaseAsync(
+        string options,
+        CancellationToken cancellationToken
+    )
+    {
+        await using (var connection = new SqlConnection(_sqlServer.GetConnectionString()))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                "EXEC sp_configure 'contained database authentication', 1; RECONFIGURE";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return await CreateDatabaseAsync(options, true, cancellationToken);
+    }
+
+    private async Task<string> CreateDatabaseAsync(
+        string options,
         bool readCommittedSnapshot,
         CancellationToken cancellationToken
     )
     {
-        // Only a locally generated identifier is interpolated; no consumer input or credentials.
+        // Only a locally generated identifier and the test's own clauses are interpolated; no consumer
+        // input or credentials.
         string database = "proof_" + Guid.NewGuid().ToString("N");
         await using var connection = new SqlConnection(_sqlServer.GetConnectionString());
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         // Test setup: about four times the slowest statement measured on a loaded machine (29 s).
         command.CommandTimeout = 120;
-        command.CommandText = $"CREATE DATABASE [{database}]";
+        command.CommandText = $"CREATE DATABASE [{database}] {options}";
         await _createDatabaseGate.WaitAsync(cancellationToken);
         try
         {

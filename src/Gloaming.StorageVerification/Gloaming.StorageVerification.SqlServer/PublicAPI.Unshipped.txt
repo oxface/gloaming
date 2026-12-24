@@ -1,0 +1,6 @@
+#nullable enable
+const Gloaming.StorageVerification.SqlServer.StorageAuthoring.SqlServerTableVerification.ExpectedSchema = "dbo" -> string!
+Gloaming.StorageVerification.SqlServer.StorageAuthoring.SqlServerTableVerification
+Gloaming.StorageVerification.SqlServer.StorageAuthoring.SqlServerTableVerification.NamedIndex.get -> string?
+Gloaming.StorageVerification.SqlServer.StorageAuthoring.SqlServerTableVerification.NamedIndex.init -> void
+Gloaming.StorageVerification.SqlServer.StorageAuthoring.SqlServerTableVerification.SqlServerTableVerification(string! capability, string! schema, string! table, string! createExpectedSql, string! expectedTable) -> void

@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../Gloaming.StorageVerification/Gloaming.StorageVerification.Postgres/Gloaming.StorageVerification.Postgres.csproj" />
     <PackageReference Include="Npgsql" />
   </ItemGroup>
 </Project>
