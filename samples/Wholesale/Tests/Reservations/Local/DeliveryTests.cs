@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -300,10 +299,6 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         builder.Services.AddSalesDatabase(proof.Sales);
         builder.Services.AddLocalReservationDemo(proof.Inventory, DemoOrganizations.Admitted());
         builder.Services.AddLocalReservationWorkers();
-        builder.Services.AddScoped<
-            IInboxTransactionSource<InventoryDbContext>,
-            EfInboxTransactionSource<InventoryDbContext>
-        >();
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
             new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100))

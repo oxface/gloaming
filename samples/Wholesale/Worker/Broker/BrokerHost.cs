@@ -271,22 +271,10 @@ internal static class BrokerHost
             InventoryDbContext.Outbox,
             dispatch
         );
-        services.AddScoped<
-            IOutboxConnectionSource<SalesDbContext>,
-            EfOutboxConnectionSource<SalesDbContext>
-        >();
-        services.AddScoped<
-            IOutboxConnectionSource<InventoryDbContext>,
-            EfOutboxConnectionSource<InventoryDbContext>
-        >();
-        services.AddScoped<
-            IInboxTransactionSource<SalesDbContext>,
-            EfInboxTransactionSource<SalesDbContext>
-        >();
-        services.AddScoped<
-            IInboxTransactionSource<InventoryDbContext>,
-            EfInboxTransactionSource<InventoryDbContext>
-        >();
+        services.AddEfOutboxConnectionSource<SalesDbContext>();
+        services.AddEfOutboxConnectionSource<InventoryDbContext>();
+        services.AddEfInboxTransactionSource<SalesDbContext>();
+        services.AddEfInboxTransactionSource<InventoryDbContext>();
         var polling = new WorkerPollingOptions(
             TimeSpan.FromMilliseconds(100),
             TimeSpan.FromSeconds(1)
