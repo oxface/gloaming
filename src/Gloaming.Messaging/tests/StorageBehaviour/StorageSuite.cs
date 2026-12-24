@@ -105,12 +105,17 @@ public abstract class StorageSuite<TStore>
     {
         const int workers = 4;
         const int messages = 200;
-        var publisher = new RecordingPublisher();
+        // Each publication waits, so the other workers claim while its lease is held.
+        var publisher = new RecordingPublisher { OnPublish = (_, token) => Task.Delay(10, token) };
         await EnqueueCommittedAsync(
             harness,
             [.. Enumerable.Range(0, messages).Select(_ => Message())]
         );
-        var dispatcher = harness.Dispatcher(publisher);
+        // A lease no slow run can outlive: an expired one lets another worker publish again.
+        var dispatcher = harness.Dispatcher(
+            publisher,
+            options: new() { LeaseDuration = TimeSpan.FromHours(1), RetryDelay = TimeSpan.Zero }
+        );
         var connections = new System.Data.Common.DbConnection[workers];
         for (int worker = 0; worker < workers; worker++)
             connections[worker] = await harness.DispatchConnectionAsync();
