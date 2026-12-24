@@ -49,6 +49,15 @@ Verify Server startup and one real endpoint. Verify Migrator applies the selecte
 and exits with failure when setup fails. Verify AppHost resource references, migration completion
 ordering and configured readiness before claiming local orchestration works.
 
+Test the Server through its real entry point:
+[`WebApplicationFactory<Program>`](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests)
+runs the application's own `Program`, so the tests use its registrations, middleware order and
+endpoints. Give it test settings instead of composing a second host for the tests.
+[`ApiFactory`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/TestSupport/ApiFactory.cs)
+is a compiled example. It passes test connection strings and a fictional identity provider as host
+settings, and keeps the protection keys in memory unless a test names a directory for them. Its
+requests stay in memory, so it does not prove a real port, TLS or a login at the provider.
+
 For configured OIDC, use the actual local issuer for one login/callback/protected/logout flow.
 Test-only authentication verifies application policy separately and does not certify OIDC.
 Restart the developer stack and verify persistent data, identity mappings and signed-in cookies.
