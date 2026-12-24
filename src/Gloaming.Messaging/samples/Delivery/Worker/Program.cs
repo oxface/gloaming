@@ -80,10 +80,7 @@ switch (role)
                 TimeSpan.FromSeconds(1)
             )
         );
-        builder.Services.AddScoped<
-            IOutboxConnectionSource<ExportDbContext>,
-            EfOutboxConnectionSource<ExportDbContext>
-        >();
+        builder.Services.AddEfOutboxConnectionSource<ExportDbContext>();
         builder.Services.AddOutboxWorker<ExportDbContext>(polling);
         break;
     }
@@ -103,10 +100,7 @@ switch (role)
         string connection = WorkerSetup.Connection(builder.Configuration, "Rendering");
         await WorkerSetup.RequireRenderingAsync(connection, startup.Token);
         RenderServices.AddRendering(builder.Services, connection);
-        builder.Services.AddScoped<
-            IInboxTransactionSource<RenderDbContext>,
-            EfInboxTransactionSource<RenderDbContext>
-        >();
+        builder.Services.AddEfInboxTransactionSource<RenderDbContext>();
         builder.Services.AddInboxWorker<RenderDbContext>(RenderExportHandler.Subscription, polling);
         break;
     }

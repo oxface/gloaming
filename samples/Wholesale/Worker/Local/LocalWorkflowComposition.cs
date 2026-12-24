@@ -59,28 +59,16 @@ public static class LocalWorkflowComposition
             TimeSpan.FromMilliseconds(50),
             TimeSpan.FromMilliseconds(100)
         );
-        services.AddScoped<
-            IOutboxConnectionSource<SalesDbContext>,
-            EfOutboxConnectionSource<SalesDbContext>
-        >();
+        services.AddEfOutboxConnectionSource<SalesDbContext>();
         services.AddOutboxWorker<SalesDbContext>(polling);
-        services.AddScoped<
-            IOutboxConnectionSource<InventoryDbContext>,
-            EfOutboxConnectionSource<InventoryDbContext>
-        >();
+        services.AddEfOutboxConnectionSource<InventoryDbContext>();
         services.AddOutboxWorker<InventoryDbContext>(polling);
-        services.AddScoped<
-            IInboxTransactionSource<InventoryDbContext>,
-            EfInboxTransactionSource<InventoryDbContext>
-        >();
+        services.AddEfInboxTransactionSource<InventoryDbContext>();
         services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
             polling
         );
-        services.AddScoped<
-            IInboxTransactionSource<SalesDbContext>,
-            EfInboxTransactionSource<SalesDbContext>
-        >();
+        services.AddEfInboxTransactionSource<SalesDbContext>();
         services.AddInboxWorker<SalesDbContext>(
             StockReservationReplyAdmission.Subscription,
             polling
