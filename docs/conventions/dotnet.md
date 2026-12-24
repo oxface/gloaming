@@ -301,8 +301,8 @@ returned value. A broken assumption is an exception. **Check:** review.
 
 An error from parsing stored or received data can quote a fragment of it. When an exception carries
 such an error as its inner exception, say so in its documentation. In library code, log the identity
-and the exception type instead of such an error, also when another exception carries it. **Check:**
-review.
+and the exception type instead of such an error, also when another exception carries it. An
+exception that consumer code throws is the consumer's, and is logged whole. **Check:** review.
 
 ### Catching
 
