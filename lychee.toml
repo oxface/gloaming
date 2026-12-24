@@ -1,6 +1,9 @@
 # Local Markdown links, checked by `npm run check` (eng/repository/links.ts).
 # Only files: links to other sites are not checked.
 offline = true
+# A link to this repository's `main` on GitHub is checked as the file in the working tree, which
+# eng/repository/links.ts mounts at /repository.
+remap = ["^https://github\\.com/oxface/gloaming/blob/main/(.*)$ file:///repository/$1"]
 # A link to a heading (`file.md#section`, `#section`) must name a heading of the target file.
 include_fragments = "anchor-only"
 no_progress = true

@@ -2,7 +2,7 @@
 
 Gloaming publishes its .NET libraries together on NuGet, with one changelog, tag and GitHub
 Release per version. The [modular monolith patterns](../modular-monolith-patterns/README.md)
-are not published; consumers copy them from a release tag. Read [compatibility](compatibility.md)
+are not published; consumers install them from a release tag. Read [compatibility](compatibility.md)
 and the changelog's breaking changes before upgrading, and retain exact versions and locks.
 
 ## From PR to publish
@@ -57,7 +57,7 @@ PR is labeled `autorelease: tagged` as soon as its tag exists.
 
 Release Please updates the [manifest](../.release-please-manifest.json), `VersionPrefix` in
 [src/Version.props](../src/Version.props), the marked install command in the root
-[README](../README.md) and the marked copy command in the
+[README](../README.md) and the two marked install commands in the
 [patterns README](../modular-monolith-patterns/README.md).
 The PR title names the release branch (`chore: release main`); the PR body lists
 the selected version.

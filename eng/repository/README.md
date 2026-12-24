@@ -147,7 +147,9 @@ reads each Markdown file that Git tracks or does not ignore, as the working tree
 the settings in the root [`lychee.toml`](../../lychee.toml). Each inline link, image and
 reference definition with a local destination must name a file or directory that exists, and a
 link to a heading (`file.md#section` or `#section`) must name a heading of that Markdown file.
-Code and HTML comments are not read as links. Links to other sites are not checked. Each broken
+Code and HTML comments are not read as links. A link to a file on this repository's `main` on
+GitHub, as the [modular monolith patterns](../../modular-monolith-patterns/README.md) use, is
+checked against the working tree in the same way. Links to other sites are not checked. Each broken
 link is reported with its file, line and column, and the command then exits unsuccessfully.
 
 The check keeps documentation working; it is not a security boundary, because a pull request

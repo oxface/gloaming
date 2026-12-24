@@ -99,7 +99,7 @@ container of each kind. Architecture tests remain repository-owned.
 
 ## Native Kafka adoption
 
-The [application recipe](../../modular-monolith-patterns/kafka.md) describes native Kafka
+The [application recipe](../../modular-monolith-patterns/references/kafka.md) describes native Kafka
 publication and sequential durable intake over the outbox and inbox interfaces. Its adapters are
 compiled code in the [Delivery sample](samples/Delivery/README.md), proven against a real
 broker. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer

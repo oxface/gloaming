@@ -178,7 +178,7 @@ Use executable adoption tests to verify a fixture's behavior.
 The [development guide](../docs/development.md#package-candidates-and-smoke) describes `npm run package`,
 which packs the candidates with the SDK and builds the [PackageSmoke consumer](PackageSmoke/README.md)
 from them. The Delivery suite proves the
-[Kafka recipe](../modular-monolith-patterns/kafka.md)'s adapters against a real broker.
+[Kafka recipe](../modular-monolith-patterns/references/kafka.md)'s adapters against a real broker.
 
 ## Reports
 
