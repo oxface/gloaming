@@ -26,7 +26,8 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
     /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
-    /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
+    /// <param name="logger">Records each failure returned as a result, while its activity is
+    /// current, or null. A thrown failure is left to the caller to log.</param>
     /// <exception cref="ArgumentException">A table name is longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     public PostgresInboxProcessor(

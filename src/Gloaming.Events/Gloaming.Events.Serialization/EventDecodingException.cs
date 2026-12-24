@@ -7,7 +7,10 @@ public sealed class EventDecodingException : Exception
     /// <param name="eventName">The durable event alias supplied for decoding.</param>
     /// <param name="schemaVersion">The durable schema version supplied for decoding.</param>
     /// <param name="reason">Why decoding failed.</param>
-    /// <param name="innerException">The native decoding error, or null when there was none.</param>
+    /// <param name="innerException">
+    /// The native decoding or upcasting error, which can quote a fragment of the payload, or null
+    /// when there was none.
+    /// </param>
     public EventDecodingException(
         string eventName,
         int schemaVersion,

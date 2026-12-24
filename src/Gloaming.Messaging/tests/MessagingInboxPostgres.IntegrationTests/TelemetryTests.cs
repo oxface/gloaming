@@ -173,9 +173,18 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.Null(failed.GetTagItem("messaging.message.conversation_id"));
         Assert.Null(failed.GetTagItem("gloaming.messaging.causation_id"));
         Assert.Empty(failed.Links);
-        var logged = Assert.Single(logger.Errors);
-        Assert.Equal(failed.Context, logged.Context);
-        Assert.Null(logged.Failure);
+        // A recorded failure is logged within the attempt; a thrown one is left to the caller.
+        if (accountingFails)
+        {
+            Assert.Empty(logger.Errors);
+        }
+        else
+        {
+            var logged = Assert.Single(logger.Errors);
+            Assert.Equal(failed.Context, logged.Context);
+            Assert.Null(logged.Failure);
+        }
+
         var count = Assert.Single(probe.Metrics, m =>
             m.Instrument == "gloaming.messaging.attempts"
         );

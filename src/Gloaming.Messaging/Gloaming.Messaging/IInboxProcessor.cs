@@ -19,6 +19,7 @@ public interface IInboxProcessor<TStore>
     /// nothing and throws. When recording a failure is not confirmed, InboxFailureAccountingException is
     /// thrown. The token governs selection and the handler; rollback to the savepoint, accounting and
     /// completion ignore it once the handler's outcome is known.
+    /// An exception is not logged; the caller logs it.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction.</param>
     /// <param name="subscriptionKey">The receiver's stable processing registration.</param>
