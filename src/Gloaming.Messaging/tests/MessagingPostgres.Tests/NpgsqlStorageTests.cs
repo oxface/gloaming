@@ -23,9 +23,6 @@ public sealed class NpgsqlStorageTests(PostgreSqlFixture postgres)
         Assert.DoesNotContain(typeof(PostgresOutbox<>).Assembly.GetReferencedAssemblies(), name =>
             IsEf(name)
         );
-        Assert.DoesNotContain(typeof(NpgsqlStorageTests).Assembly.GetReferencedAssemblies(), name =>
-            IsEf(name)
-        );
     }
 
     protected override async Task<StorageHarness<Billing>> HarnessAsync() =>

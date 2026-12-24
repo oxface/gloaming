@@ -70,13 +70,10 @@ Tests run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingRecurrencePostgres.IntegrationTests/MessagingRecurrencePostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj
@@ -84,16 +81,15 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.I
 dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj
 ```
 
-Provider tests require a reachable Docker Engine; the SQLite suites need none. The
-[storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
-behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
-Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite suite through an
-EF context. The [scheduling suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for
-due intents and contribution sets, and the
-[recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on plain Npgsql
-and plain Microsoft.Data.Sqlite. The storage, inbox, outbox, due-intent and recurrence suites each
-share one PostgreSQL container, with separate databases and bounded parallelism. Broker tests also
-require RabbitMQ, and the Delivery suite's Kafka proofs start a Kafka broker; that suite shares one
+Provider tests require a reachable Docker Engine; the SQLite suites need none. The [storage
+behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox behaviours
+once; the PostgreSQL, SQL Server and SQLite suites each run it through the plain driver (Npgsql,
+SqlClient or Microsoft.Data.Sqlite) and through an EF context. The [scheduling
+suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for due intents and contribution
+sets, and the [recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on
+plain Npgsql and plain Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one
+PostgreSQL container, with separate databases and bounded parallelism. Broker tests also require
+RabbitMQ, and the Delivery suite's Kafka proofs start a Kafka broker; that suite shares one
 container of each kind. Architecture tests remain repository-owned.
 
 ## Native Kafka adoption

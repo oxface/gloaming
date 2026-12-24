@@ -1,14 +1,13 @@
 using System.Data;
 using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
-namespace Gloaming.Messaging.DueIntentsPostgres.IntegrationTests;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // What only PostgreSQL has to prove about due intents and contribution sets: the release plan, row
 // security, the isolation the row locks need, registration and the table names.

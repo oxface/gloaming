@@ -3,15 +3,23 @@
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
-  <!-- The storage package alone, driven through Npgsql and through the Dapper sample: no EF
-       package, DbContext or service container. -->
+  <!-- One PostgreSQL container for the storage package, driven through Npgsql, through the Dapper
+       sample and through an EF context. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../samples/Dapper/Messaging.Dapper.csproj" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- The workflow behaviour suite on the same container. -->
+  <ItemGroup>
+    <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
   </ItemGroup>
 </Project>
