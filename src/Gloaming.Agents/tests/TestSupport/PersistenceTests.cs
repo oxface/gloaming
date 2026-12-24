@@ -44,7 +44,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     [Fact]
     public async Task ReconstructedWorkflow_RefinedThenAccepted_KeepsContextAndAcceptsWithoutAModelCall()
     {
-        await DemoProgram.RunJourneyAsync(Options(await DatabaseAsync()), Token);
+        await DemoProgram.RunJourneyAsync(Options(await DatabaseAsync()), LockDocumentAsync, Token);
     }
 
     [Fact]
@@ -484,7 +484,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         Assert.Empty(await fresh.Set<AgentCheckpoint>().ToArrayAsync(Token));
         Assert.Empty(await DemoProgram.Transcript(fresh).ReadAsync(cancellationToken: Token));
         Assert.Empty(await fresh.Set<DocumentHead>().ToArrayAsync(Token));
-        await DemoProgram.RunJourneyAsync(Options(connection), Token);
+        await DemoProgram.RunJourneyAsync(Options(connection), LockDocumentAsync, Token);
     }
 
     [Fact]
@@ -648,14 +648,14 @@ public abstract partial class PersistenceTests(TestDatabase provider)
     }
 
     // The library owns no lock: this is the one proof of the consumer pattern the Agents READMEs
-    // document, run through the sample's lock helper.
+    // document, run through the sample's lock on PostgreSQL and each other suite's own.
     [Fact]
     public async Task SecondWriter_WhileTheSampleDocumentLockIsHeld_IsAdmittedOnlyAfterTheCommit()
     {
         var connection = await DatabaseAsync();
         await using var first = Open(connection);
         await using var firstTransaction = await first.Database.BeginTransactionAsync(Token);
-        await DemoProgram.LockAsync(first, Token);
+        await LockDocumentAsync(first, Token);
         await AssertSecondWriterRefusedAsync(connection);
 
         var one = await new EfCheckpointStore<DemoContext>(
@@ -678,7 +678,7 @@ public abstract partial class PersistenceTests(TestDatabase provider)
         await firstTransaction.CommitAsync(Token);
         await using var second = Open(connection);
         await using var secondTransaction = await second.Database.BeginTransactionAsync(Token);
-        await DemoProgram.LockAsync(second, Token);
+        await LockDocumentAsync(second, Token);
         // The second writer holds the released lock now.
         await AssertSecondWriterRefusedAsync(connection);
 
@@ -720,6 +720,12 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             )
         );
     }
+
+    // Serializes a document's writers on this database until the caller's transaction ends.
+    protected abstract Task LockDocumentAsync(
+        DemoContext database,
+        CancellationToken cancellationToken
+    );
 
     // Another writer, started while a transaction holds the document, is refused once its bounded
     // wait elapses. Each suite says how its database refuses it.

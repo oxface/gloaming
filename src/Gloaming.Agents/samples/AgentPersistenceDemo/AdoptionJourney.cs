@@ -12,10 +12,12 @@ public static class AdoptionJourney
     public static Task RunJourneyAsync(
         string connection,
         CancellationToken cancellationToken = default
-    ) => RunJourneyAsync(DemoContext.Options(connection), cancellationToken);
+    ) => RunJourneyAsync(DemoContext.Options(connection), LockAsync, cancellationToken);
 
+    // Each transaction of the journey takes lockDocument before it reads or writes the document.
     public static async Task RunJourneyAsync(
         DbContextOptions<DemoContext> options,
+        Func<DemoContext, CancellationToken, Task> lockDocument,
         CancellationToken cancellationToken = default
     )
     {
@@ -27,7 +29,7 @@ public static class AdoptionJourney
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            await LockAsync(database, cancellationToken);
+            await lockDocument(database, cancellationToken);
             var head = new DocumentHead();
             database.Add(head);
             var events = await NativeWorkflowExecution.StartAsync(
@@ -55,7 +57,7 @@ public static class AdoptionJourney
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            await LockAsync(database, cancellationToken);
+            await lockDocument(database, cancellationToken);
             var head = await database.Set<DocumentHead>().SingleAsync(cancellationToken);
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
                 DemoWorkflow.Build(database, client),
@@ -85,7 +87,7 @@ public static class AdoptionJourney
             await using var transaction = await database.Database.BeginTransactionAsync(
                 cancellationToken
             );
-            await LockAsync(database, cancellationToken);
+            await lockDocument(database, cancellationToken);
             var head = await database.Set<DocumentHead>().SingleAsync(cancellationToken);
             var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
                 DemoWorkflow.Build(database, client),
@@ -132,59 +134,16 @@ public static class AdoptionJourney
         new(database, database.Contexts, database.Partition, "document");
 
     // Consumer-selected lock namespace for this one-document proof, not a library lock protocol.
-    // The statements below name it literally.
     public const long LockKey = 48201029;
 
-    // Serializes this document's writers until the caller's transaction ends, or fails before the
-    // protected work starts. The sample runs on PostgreSQL; its proofs also run it on SQL Server
-    // and SQLite.
+    // Serializes this document's writers until the caller's transaction ends. A wait that times
+    // out or is cancelled fails the statement, before the protected work starts.
     public static Task LockAsync(
         DemoContext database,
         CancellationToken cancellationToken = default
     ) =>
-        database.Database.ProviderName switch
-        {
-            // A wait that times out or is cancelled fails the statement.
-            "Npgsql.EntityFrameworkCore.PostgreSQL" => database.Database.ExecuteSqlRawAsync(
-                "SELECT pg_advisory_xact_lock(48201029)",
-                cancellationToken
-            ),
-            "Microsoft.EntityFrameworkCore.SqlServer" => SqlServerLockAsync(
-                database,
-                cancellationToken
-            ),
-            // EF's SQLite provider begins IMMEDIATE transactions, which already hold the
-            // database's single write lock until they end.
-            "Microsoft.EntityFrameworkCore.Sqlite" => Task.CompletedTask,
-            var provider => throw new NotSupportedException(
-                $"The sample has no document lock for {provider}."
-            ),
-        };
-
-    // sp_getapplock reports a refused lock as a negative return value rather than an error (-1
-    // timeout, -2 cancelled, -3 deadlock victim, -999 call error), so the caller's work would
-    // otherwise run unlocked.
-    private static async Task SqlServerLockAsync(
-        DemoContext database,
-        CancellationToken cancellationToken
-    )
-    {
-        // Not composed, so the batch runs as written inside the context's transaction.
-        var granted = (
-            await database
-                .Database.SqlQueryRaw<int>(
-                    """
-                    DECLARE @result int;
-                    EXEC @result = sp_getapplock @Resource = N'48201029', @LockMode = N'Exclusive',
-                        @LockOwner = N'Transaction';
-                    SELECT @result AS [Value]
-                    """
-                )
-                .ToListAsync(cancellationToken)
-        ).Single();
-        if (granted < 0)
-            throw new InvalidOperationException(
-                $"SQL Server refused the document lock: sp_getapplock returned {granted}."
-            );
-    }
+        database.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({LockKey})",
+            cancellationToken
+        );
 }
