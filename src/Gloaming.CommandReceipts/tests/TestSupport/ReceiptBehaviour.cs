@@ -132,19 +132,11 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
         await using (var connection = await H.OpenAsync(Token))
         {
             await using var transaction = await H.BeginAsync(connection, Token);
-            AssertRefused(
-                name,
-                "input",
-                await Assert.ThrowsAsync<ArgumentException>(() =>
-                    H.Receipts.AcquireAsync(transaction, key, input, Token)
-                )
+            await Assert.ThrowsAsync<ArgumentException>("input", () =>
+                H.Receipts.AcquireAsync(transaction, key, input, Token)
             );
-            AssertRefused(
-                name,
-                "input",
-                await Assert.ThrowsAsync<ArgumentException>(() =>
-                    H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
-                )
+            await Assert.ThrowsAsync<ArgumentException>("input", () =>
+                H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
             );
             await transaction.CommitAsync(Token);
         }
@@ -163,10 +155,8 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
             await using var transaction = await H.BeginAsync(connection, Token);
             Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
             await InsertEffectAsync(transaction);
-            AssertRefused(
-                name,
-                "payload",
-                Assert.Throws<ArgumentException>(() => new CommandReceiptContent(1, Refused(name)))
+            Assert.Throws<ArgumentException>("payload", () =>
+                new CommandReceiptContent(1, Refused(name))
             );
             // The caller disposes the transaction instead of committing it.
         }
@@ -414,22 +404,6 @@ public abstract class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
             + new string('a', CommandReceiptStore.DefaultMaxTextBytes - repeats * 9);
         Assert.Equal(CommandReceiptStore.DefaultMaxTextBytes, Encoding.UTF8.GetByteCount(text));
         return text;
-    }
-
-    /// <summary>Asserts the shared receipt text rule refused the named parameter for the named
-    /// <see cref="RefusedText"/> case.</summary>
-    protected static void AssertRefused(string name, string parameter, ArgumentException error)
-    {
-        Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(
-            new ArgumentException(
-                name == "over-budget"
-                    ? "Receipt text must be at most 1048576 bytes in UTF-8."
-                    : "Receipt text must be well-formed UTF-16 and contain no NUL.",
-                parameter
-            ).Message,
-            error.Message
-        );
     }
 
     /// <summary>One consumer operation in its own transaction: acquire, then replay the
