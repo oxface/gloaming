@@ -9,9 +9,8 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <remarks>
 /// Each call begins a ReadCommitted transaction through the context, so EF's transaction
 /// interceptors see the begin and the commit, and an <see cref="EfInboxHandler{TContext}"/>
-/// on the same scoped context works in it. The commit ignores cancellation. Register it scoped for
-/// the context:
-/// <c>services.AddScoped&lt;IInboxTransactionSource&lt;TContext&gt;, EfInboxTransactionSource&lt;TContext&gt;&gt;()</c>.
+/// on the same scoped context works in it. The commit ignores cancellation. Register it with
+/// <see cref="EfMessagingServiceCollectionExtensions.AddEfInboxTransactionSource{TContext}"/>.
 /// </remarks>
 /// <typeparam name="TContext">The scoped context, which is also the store key.</typeparam>
 public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource<TContext>
