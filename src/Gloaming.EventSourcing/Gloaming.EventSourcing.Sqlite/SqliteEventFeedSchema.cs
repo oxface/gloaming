@@ -6,10 +6,6 @@ namespace Gloaming.EventSourcing.Sqlite;
 /// <summary>Produces reviewed, one-time SQL for a consumer-owned migration, never startup DDL.</summary>
 public static class SqliteEventFeedSchema
 {
-    /// <summary>The most sources one feed captures.</summary>
-    /// <remarks>Policy, not a database limit.</remarks>
-    public const int MaxSources = 32;
-
     // Policy: SQLite has no such index limit, but PostgreSQL does, and one bound keeps the keys a
     // source can use about the same on both. SQLite measures the rendered text.
     private const int MaxKeyBytes = 512;
@@ -42,14 +38,7 @@ public static class SqliteEventFeedSchema
         ArgumentNullException.ThrowIfNull(location);
         ArgumentNullException.ThrowIfNull(sources);
         var selected = sources.OrderBy(x => x.Table, StringComparer.Ordinal).ToArray();
-        if (
-            selected.Length is < 1 or > MaxSources
-            || selected.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count()
-                != selected.Length
-            || selected.Select(x => x.Table).Distinct(StringComparer.Ordinal).Count()
-                != selected.Length
-        )
-            throw new ArgumentException("Select one to 32 distinct source names and tables.");
+        EventFeedSource.ValidateSelection(selected);
 
         if (selected.Any(source => source.Schema != location.Schema))
             throw new ArgumentException(

@@ -110,6 +110,10 @@ public sealed class EventFeedSource
     /// limit.</remarks>
     public const int MaxKeyColumns = 8;
 
+    /// <summary>The most sources one feed captures.</summary>
+    /// <remarks>Policy, not a database limit.</remarks>
+    public const int MaxSources = 32;
+
     /// <summary>Freezes an ordinary table's captured columns and keys; installation verifies
     /// them against the table.</summary>
     /// <param name="name">Stable ordinal source identity retained in captured entries.</param>
@@ -189,6 +193,25 @@ public sealed class EventFeedSource
 
     /// <summary>Complete primary-key columns in primary-key order.</summary>
     public IReadOnlyList<string> EventKeyColumns { get; }
+
+    /// <summary>Refuses a source selection that no database package installs.</summary>
+    /// <remarks>Each package's schema script calls it; installation verifies the rest against the
+    /// database.</remarks>
+    /// <param name="sources">One to <see cref="MaxSources"/> sources with distinct names and
+    /// tables.</param>
+    /// <exception cref="ArgumentException">The selection is empty, too large or repeats a name or
+    /// table.</exception>
+    public static void ValidateSelection(IReadOnlyList<EventFeedSource> sources)
+    {
+        ArgumentNullException.ThrowIfNull(sources);
+
+        if (
+            sources.Count is < 1 or > MaxSources
+            || sources.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != sources.Count
+            || sources.Select(x => (x.Schema, x.Table)).Distinct().Count() != sources.Count
+        )
+            throw new ArgumentException("Select one to 32 distinct source names and tables.");
+    }
 
     private static ReadOnlyCollection<string> Keys(
         IEnumerable<string> columns,
