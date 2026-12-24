@@ -28,7 +28,7 @@ public sealed partial class BrowserTests(BrowserAppHost host)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact(Timeout = 120_000)]
-    public async Task AlphaLogsInSelectsTwoTenantsAndCommitsProtectedProfileEditWithRowSecurity()
+    public async Task Member_SigningInToEditAProfile_ChangesOnlyThatProfileAndLeavesOneAuditEntry()
     {
         var token = TestContext.Current.CancellationToken;
         const string scenario = "alpha-row-security";
@@ -124,7 +124,7 @@ public sealed partial class BrowserTests(BrowserAppHost host)
     }
 
     [Fact(Timeout = 120_000)]
-    public async Task RealUnmappedAccountIsRejectedWithoutEmailLinkingOrProvisioning()
+    public async Task AccountWithoutAMapping_AfterSigningIn_IsForbiddenAndGetsNoUserOrIdentityLink()
     {
         var token = TestContext.Current.CancellationToken;
         const string scenario = "unmapped";

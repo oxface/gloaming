@@ -20,7 +20,7 @@ public sealed class RuntimeTests
     private const string InventoryPassword = "inventory runtime;\"quotes'and\\slashes";
 
     [Fact(Timeout = 180_000)]
-    public async Task ExplicitSetupProvisionsRestrictedLoginsAndDatabaseOutageLeavesApiAlive()
+    public async Task Api_OnRestrictedLoginsDuringADatabaseOutage_IsAliveButNotReady()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         await using var builder = await WholesaleTestHost.CreateAsync(cancellation);
