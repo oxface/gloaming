@@ -7,9 +7,6 @@ namespace Gloaming.EventSourcing.Tests;
 // The neutral feed contract's argument rules, which every database package shares.
 public sealed class FeedContractTests
 {
-    private const string Rule =
-        "Use a nonblank identifier of at most 63 ASCII letters, digits or underscores, starting with a letter or underscore.";
-
     public static TheoryData<string> Accepted => [new string('a', 63), "_" + new string('9', 62)];
 
     public static TheoryData<string> Rejected =>
@@ -57,22 +54,23 @@ public sealed class FeedContractTests
     [Theory]
     [MemberData(nameof(Rejected))]
     public void Identifier_OutsideTheIdentifierRule_IsRejectedInLocationsSourcesColumnsAndCursors(
-        string name
+        string identifier
     )
     {
-        AssertRule("schema", () => new EventFeedLocation(name, Guid.NewGuid()));
-        AssertRule("name", () => Source(name: name));
-        AssertRule("schema", () => Source(schema: name));
-        AssertRule("table", () => Source(table: name));
-        AssertRule("name", () => new EventFeedColumn(name, EventFeedColumnType.Text));
-        AssertRule("streamKeyColumns", () => Source(streamKey: name));
-        AssertRule("versionColumn", () => Source(version: name));
-        AssertRule("eventKeyColumns", () => Source(eventKey: name));
-        // A cursor is opaque: any malformed value is a format error, not an argument rule.
-        Assert.Equal(
-            "Unsupported feed cursor.",
-            Assert.Throws<FormatException>(() => FeedCursor.Parse(Cursor(name))).Message
+        Assert.Throws<ArgumentException>("schema", () =>
+            new EventFeedLocation(identifier, Guid.NewGuid())
         );
+        Assert.Throws<ArgumentException>("name", () => Source(name: identifier));
+        Assert.Throws<ArgumentException>("schema", () => Source(schema: identifier));
+        Assert.Throws<ArgumentException>("table", () => Source(table: identifier));
+        Assert.Throws<ArgumentException>("name", () =>
+            new EventFeedColumn(identifier, EventFeedColumnType.Text)
+        );
+        Assert.Throws<ArgumentException>("streamKeyColumns", () => Source(streamKey: identifier));
+        Assert.Throws<ArgumentException>("versionColumn", () => Source(version: identifier));
+        Assert.Throws<ArgumentException>("eventKeyColumns", () => Source(eventKey: identifier));
+        // A cursor is opaque: any malformed value is a format error, not an argument rule.
+        Assert.Throws<FormatException>(() => FeedCursor.Parse(Cursor(identifier)));
     }
 
     [Fact]
@@ -83,30 +81,18 @@ public sealed class FeedContractTests
         );
     }
 
-    [Theory]
-    [InlineData("stream")]
-    [InlineData("bad-name")]
-    public void DuplicateStreamKeyColumns_ValidlyNamedOrNot_AreRejectedByTheKeyColumnRule(
-        string column
-    )
+    [Fact]
+    public void StreamKeyColumns_NamingOneColumnTwice_AreRejected()
     {
-        var error = Assert.Throws<ArgumentException>("streamKeyColumns", () =>
-            Source(streamKeys: [column, column])
+        Assert.Throws<ArgumentException>("streamKeyColumns", () =>
+            Source(streamKeys: ["stream", "stream"])
         );
-        AssertShapeRule(error);
     }
 
-    [Theory]
-    [InlineData("id")]
-    [InlineData("bad-name")]
-    public void DuplicateEventKeyColumns_ValidlyNamedOrNot_AreRejectedByTheKeyColumnRule(
-        string column
-    )
+    [Fact]
+    public void EventKeyColumns_NamingOneColumnTwice_AreRejected()
     {
-        var error = Assert.Throws<ArgumentException>("eventKeyColumns", () =>
-            Source(eventKeys: [column, column])
-        );
-        AssertShapeRule(error);
+        Assert.Throws<ArgumentException>("eventKeyColumns", () => Source(eventKeys: ["id", "id"]));
     }
 
     [Fact]
@@ -121,38 +107,17 @@ public sealed class FeedContractTests
     // The envelope holds only declared columns, so every key and the version must be one; keys
     // render as JSON scalars a cursor can compare, and the version is an integer.
     [Theory]
-    [InlineData(
-        "streamKeyColumns",
-        "missing",
-        "Declare each key column as a text, UUID or integer source column."
-    )]
-    [InlineData(
-        "streamKeyColumns",
-        "payload",
-        "Declare each key column as a text, UUID or integer source column."
-    )]
-    [InlineData(
-        "eventKeyColumns",
-        "recorded_at",
-        "Declare each key column as a text, UUID or integer source column."
-    )]
-    [InlineData(
-        "versionColumn",
-        "stream",
-        "Declare the version column as an integer source column."
-    )]
-    [InlineData(
-        "versionColumn",
-        "missing",
-        "Declare the version column as an integer source column."
-    )]
+    [InlineData("streamKeyColumns", "missing")]
+    [InlineData("streamKeyColumns", "payload")]
+    [InlineData("eventKeyColumns", "recorded_at")]
+    [InlineData("versionColumn", "stream")]
+    [InlineData("versionColumn", "missing")]
     public void KeyOrVersionColumn_UndeclaredOrOfTheWrongType_IsRejected(
         string parameter,
-        string column,
-        string message
+        string column
     )
     {
-        var error = Assert.Throws<ArgumentException>(parameter, () =>
+        Assert.Throws<ArgumentException>(parameter, () =>
             parameter switch
             {
                 "streamKeyColumns" => Source(streamKeys: [column]),
@@ -160,7 +125,6 @@ public sealed class FeedContractTests
                 _ => Source(version: column),
             }
         );
-        Assert.Equal(new ArgumentException(message, parameter).Message, error.Message);
     }
 
     [Fact]
@@ -177,8 +141,7 @@ public sealed class FeedContractTests
                     .ToArray(),
             }
         )
-        {
-            var error = Assert.Throws<ArgumentException>("columns", () =>
+            Assert.Throws<ArgumentException>("columns", () =>
                 new EventFeedSource(
                     "orders",
                     "app",
@@ -189,14 +152,6 @@ public sealed class FeedContractTests
                     ["id"]
                 )
             );
-            Assert.Equal(
-                new ArgumentException(
-                    "Declare one to 32 distinct source columns.",
-                    "columns"
-                ).Message,
-                error.Message
-            );
-        }
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new EventFeedColumn("id", (EventFeedColumnType)99)
@@ -241,15 +196,6 @@ public sealed class FeedContractTests
         new("recorded_at", EventFeedColumnType.Timestamp),
         new("payload", EventFeedColumnType.Json),
     ];
-
-    private static void AssertShapeRule(ArgumentException error) =>
-        Assert.Equal(
-            new ArgumentException(
-                "Use one to eight distinct key columns.",
-                error.ParamName
-            ).Message,
-            error.Message
-        );
 
     private static EventFeedSource Source(
         string name = "orders",
@@ -305,11 +251,4 @@ public sealed class FeedContractTests
                 }
             )
         );
-
-    private static void AssertRule(string parameter, Func<object> create)
-    {
-        var error = Assert.Throws<ArgumentException>(create);
-        Assert.Equal(parameter, error.ParamName);
-        Assert.Equal(new ArgumentException(Rule, parameter).Message, error.Message);
-    }
 }

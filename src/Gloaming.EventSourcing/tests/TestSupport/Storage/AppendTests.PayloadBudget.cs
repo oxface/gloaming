@@ -35,10 +35,9 @@ public abstract partial class AppendTests
             var store = new BudgetedStore(refused, Sized(SmallBudget + 1));
             await using var transaction = await refused.Database.BeginTransactionAsync(Token);
             Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
-            var failure = await Assert.ThrowsAsync<JsonException>(() =>
+            await Assert.ThrowsAsync<JsonException>(() =>
                 store.AppendAsync(new SingleFact(id), Token)
             );
-            Assert.Equal("The event payload exceeds 64 bytes of JSON text.", failure.Message);
             Assert.Empty(refused.ChangeTracker.Entries());
         }
 

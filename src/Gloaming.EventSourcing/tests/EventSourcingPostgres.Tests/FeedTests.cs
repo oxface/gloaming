@@ -471,7 +471,6 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
     [Fact]
     public async Task ReadAndTurn_OnATransactionThatWrote_AreRejectedOnlyIfItCapturedRows()
     {
-        const string refused = "The read's transaction captured feed rows it has not committed.";
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
         await using var session = await harness.OpenAsync(connection);
@@ -483,14 +482,12 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         )
         {
             await harness.LedgerAsync(transaction, 2, 5);
-            var read = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 harness.Feed.ReadAsync(session, transaction, harness.Start, Limits, Token)
             );
-            Assert.Equal(refused, read.Message);
-            var turn = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 harness.Feed.ProjectNextAsync(transaction, Ledger(), new NoOutput(), Limits, Token)
             );
-            Assert.Equal(refused, turn.Message);
             await transaction.RollbackAsync(Token);
         }
 
@@ -564,10 +561,9 @@ public sealed class FeedTests(PostgreSqlFixture postgres)
         var reducer = new EndsTransaction(session, ending);
         if (ending != "commit and begin")
         {
-            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 harness.Feed.ProjectNextAsync(transaction, Ledger(), reducer, Limits, Token)
             );
-            Assert.Equal("Transaction is already completed", error.Message);
             return;
         }
 

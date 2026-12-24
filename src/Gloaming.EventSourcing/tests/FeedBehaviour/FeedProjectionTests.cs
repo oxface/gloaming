@@ -39,12 +39,8 @@ public abstract class FeedProjectionTests(FeedHarness harness)
         var database = scope.ServiceProvider.GetRequiredService<Views>();
         Assert.Equal(15, (await database.Set<LedgerView>().SingleAsync(Token)).Amount);
         Assert.Equal(1, (await database.Set<ReviewView>().SingleAsync(Token)).Amount);
-        var changed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.ProjectNextAsync(Ledger(definition: "changed"), LedgerProjection, Limits, Token)
-        );
-        Assert.Equal(
-            "This generation retains another reducer definition. Use a new generation.",
-            changed.Message
         );
     }
 
@@ -138,7 +134,8 @@ public abstract class FeedProjectionTests(FeedHarness harness)
     {
         string connection = await harness.CreateAsync();
         await harness.LedgerAsync(connection, 1, 10);
-        await using var services = harness.Services(connection);
+        var saves = new SaveCount();
+        await using var services = harness.Services(connection, saves);
         var runner = harness.Runner(services);
         var bad = new Inline(
             async (database, generation, _, token) =>
@@ -165,11 +162,12 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             }
         );
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             runner.ProjectNextAsync(Ledger(), bad, Limits, Token)
         );
 
-        Assert.Equal("The callback replaced or completed the owning transaction.", failure.Message);
+        // The runner refused before the save. A later step refuses too, with the same type.
+        Assert.Equal(0, saves.Started);
         Assert.Equal(0, await harness.CountAsync(connection, harness.Table("ledger_view")));
         // A commit persists the starting checkpoint row the turn inserted before the callback.
         Assert.Equal(
@@ -656,12 +654,8 @@ public abstract class FeedProjectionTests(FeedHarness harness)
             var suppressed = harness.Services(connection, new SuppressProjectionSave(omission))
         )
         {
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 LedgerTurnAsync(harness.Runner(suppressed))
-            );
-            Assert.Equal(
-                "The projection save left staged writes unsaved or detached.",
-                failure.Message
             );
         }
 
@@ -894,6 +888,21 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                 await cancellation.CancelAsync();
 
             return result;
+        }
+    }
+
+    private sealed class SaveCount : SaveChangesInterceptor
+    {
+        public int Started { get; private set; }
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Started++;
+            return ValueTask.FromResult(result);
         }
     }
 

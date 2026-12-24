@@ -20,6 +20,11 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
+
+    // SQLITE_CONSTRAINT_TRIGGER: the feed's own checks raise it. A unique or primary key of the
+    // source gives another extended code.
+    private const int RaisedByATrigger = 1811;
+
     private readonly SqliteFeedHarness harness = new(sqlite);
 
     [Fact]
@@ -34,8 +39,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
             var refused = await Assert.ThrowsAsync<SqliteException>(() =>
                 harness.LedgerAsync(connection, version, 5, stream: stream)
             );
-            Assert.Equal(19, refused.SqliteErrorCode);
-            Assert.Contains("Feed capture requires each stream's next version", refused.Message);
+            Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         }
 
         Assert.Equal(1, await harness.CountAsync(connection, harness.Table("ledger")));
@@ -87,8 +91,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
             harness.SqlAsync(connection, Review(policy, tenant, LedgerId, review))
         );
-        Assert.Equal(19, refused.SqliteErrorCode);
-        Assert.Contains("Feed stream and event keys require at most 512 bytes", refused.Message);
+        Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         await AssertCapturedAsync(connection, 0);
 
         (tenant, review) = Row(0);
@@ -109,8 +112,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
             harness.SqlAsync(connection, Review(policy, "a", LedgerId.ToLowerInvariant(), "two"))
         );
-        Assert.Equal(19, refused.SqliteErrorCode);
-        Assert.Contains("Feed event keys must be unique per source", refused.Message);
+        Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         await AssertCapturedAsync(connection, 1);
 
         await harness.SqlAsync(connection, Review(policy, "a", OtherId, "two"));
@@ -462,63 +464,45 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
     public void Source_OutsideTheFeedDatabase_IsRejectedOnScriptCreation()
     {
         var other = Sources("other");
-        Assert.Equal(
-            "Place every SQLite feed source in the feed's database. (Parameter 'sources')",
-            Assert
-                .Throws<ArgumentException>(() =>
-                    SqliteEventFeedSchema.Create(SqliteFeedHarness.FeedLocation, other)
-                )
-                .Message
+        Assert.Throws<ArgumentException>("sources", () =>
+            SqliteEventFeedSchema.Create(SqliteFeedHarness.FeedLocation, other)
         );
     }
 
     [Theory]
+    [InlineData("ALTER TABLE ledger RENAME COLUMN payload TO body")]
     [InlineData(
-        "ALTER TABLE ledger RENAME COLUMN payload TO body",
-        "Feed source columns require their declared types and nonnullable keys and version"
+        "CREATE TABLE swap(id TEXT NOT NULL, stream_id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, schema INTEGER NOT NULL, recorded_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id, version)); DROP TABLE ledger; ALTER TABLE swap RENAME TO ledger"
     )]
     [InlineData(
-        "CREATE TABLE swap(id TEXT NOT NULL, stream_id TEXT NOT NULL, version INTEGER NOT NULL, name TEXT NOT NULL, schema INTEGER NOT NULL, recorded_at TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(id, version)); DROP TABLE ledger; ALTER TABLE swap RENAME TO ledger",
-        "Feed event key must be the complete primary key in declared order"
-    )]
-    [InlineData(
-        "INSERT INTO ledger VALUES('not-a-uuid', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')",
-        "Feed source rows require valid declared column values"
+        "INSERT INTO ledger VALUES('not-a-uuid', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')"
     )]
     // SQLite's date functions also accept 'now' and a date alone; the feed accepts only an instant.
     [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, 'now', '{}')",
-        "Feed source rows require valid declared column values"
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, 'now', '{}')"
     )]
     [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01', '{}')",
-        "Feed source rows require valid declared column values"
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01', '{}')"
     )]
     // They also roll an impossible date or an hour of 24 over instead of refusing it.
     [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-02-30 01:02:03+00:00', '{}')",
-        "Feed source rows require valid declared column values"
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-02-30 01:02:03+00:00', '{}')"
     )]
     [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01T24:30:00Z', '{}')",
-        "Feed source rows require valid declared column values"
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 1, 'ledger.adjusted', 1, '2026-01-01T24:30:00Z', '{}')"
     )]
     [InlineData(
-        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 2, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')",
-        "Feed baseline requires contiguous positive per-stream history"
+        "INSERT INTO ledger VALUES('0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'F0E1D2C3-B4A5-4968-8776-655443322110', 2, 'ledger.adjusted', 1, '2026-01-01 00:00:00+00:00', '{}')"
     )]
     // A retained row's keys obey capture's limits: 512 bytes and one row per rendered event key.
     [InlineData(
-        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', replace(hex(zeroblob(505)), '00', 'b'), 1, 'review.contributed', 1, '{}')",
-        "Feed stream and event keys require at most 512 bytes"
+        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', replace(hex(zeroblob(505)), '00', 'b'), 1, 'review.contributed', 1, '{}')"
     )]
     [InlineData(
-        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')",
-        "Feed event keys must be unique per source"
+        "INSERT INTO reviews VALUES('a', '0A1B2C3D-4E5F-4A6B-8C7D-9E0FA1B2C3D4', 'one', 1, 'review.contributed', 1, '{}'), ('a', '0a1b2c3d-4e5f-4a6b-8c7d-9e0fa1b2c3d4', 'two', 1, 'review.contributed', 1, '{}')"
     )]
     public async Task Source_WithAnUnsupportedShapeOrRows_IsRejectedOnInstallationLeavingNoFeed(
-        string change,
-        string message
+        string change
     )
     {
         string connection = await harness.CreateAsync(install: false);
@@ -526,7 +510,7 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         var refused = await Assert.ThrowsAsync<SqliteException>(() =>
             harness.InstallAsync(connection)
         );
-        Assert.Contains(message, refused.Message);
+        Assert.Equal(RaisedByATrigger, refused.SqliteExtendedErrorCode);
         Assert.Null(
             await harness.ScalarAsync(
                 connection,

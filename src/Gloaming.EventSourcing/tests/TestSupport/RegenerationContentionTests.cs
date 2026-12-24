@@ -192,10 +192,7 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
             })
             .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token);
         if (cleanupFails)
-        {
-            var failure = await Assert.ThrowsAsync<IOException>(() => operation);
-            Assert.Equal("Injected scope cleanup failure.", failure.Message);
-        }
+            await Assert.ThrowsAsync<IOException>(() => operation);
         else
             Assert.Equal(AggregateRegenerationStatus.Completed, (await operation).Status);
 

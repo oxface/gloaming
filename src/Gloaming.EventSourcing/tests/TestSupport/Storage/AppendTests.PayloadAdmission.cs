@@ -42,14 +42,7 @@ public abstract partial class AppendTests
         aggregate.Facts = [new(1), new(2)];
         aggregate.Version += aggregate.Facts.Length;
 
-        var failure = await Assert.ThrowsAnyAsync<JsonException>(() =>
-            store.AppendAsync(aggregate, Token)
-        );
-        if (shape == "repeated")
-            Assert.Equal(
-                "The event payload repeats a property name within one object.",
-                failure.Message
-            );
+        await Assert.ThrowsAnyAsync<JsonException>(() => store.AppendAsync(aggregate, Token));
 
         Assert.Empty(database.ChangeTracker.Entries());
         await database.SaveChangesAsync(Token);

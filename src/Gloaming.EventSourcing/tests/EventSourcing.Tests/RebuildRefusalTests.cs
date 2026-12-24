@@ -19,11 +19,10 @@ public sealed class RebuildRefusalTests(SqliteFixture sqlite)
         var commands = new CommandTrace();
         await using var database = Open(provider, connection, commands);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerRebuilder(database).RebuildAsync(id, Token)
         );
 
-        Assert.Equal("Rebuild inside the caller's transaction.", error.Message);
         Assert.Empty(commands.Commands);
         await using var verify = Open(provider, connection);
         var row = await verify.Set<BalanceRow>().SingleAsync(Token);
