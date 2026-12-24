@@ -15,11 +15,14 @@ Implement IEventStreamRecord on the header, including its application-managed Gu
 ConcurrencyStamp. Use the supplied StoredEventRecord or your own IStoredEventRecord envelope.
 ConfigureEventSourcingStorage<TStreamRecord,TStoredEventRecord>() maps headers, envelopes, the complete
 PK/FK, unique per-stream positions and native Version/ConcurrencyStamp concurrency tokens.
-An overload accepts native composite key expressions for tenant-owned rows. A second call for the
-same row types replaces the first one's tables, schema, check constraints and payload budget. Its
-keys must be the same. Configure payload as JSONB in your PostgreSQL consumer. JsonElement is the
-durable envelope payload, not the shape of a domain event: heterogeneous concrete event types
-serialize into separate envelopes. The library admits and clones payloads before tracking (see
+An overload accepts native composite key expressions for tenant-owned rows. Configure each event row
+type one way per model: a later call for it must give the same header row type, equal options and the
+same key properties, or it throws InvalidOperationException while the model is built. Two event row
+types can share a header row type; their calls must give the same streams table, schema and header
+key. A context that builds on another passes its tables, schema and budget to that one call.
+Configure payload as JSONB in your PostgreSQL consumer. JsonElement is the durable envelope payload,
+not the shape of a domain event: heterogeneous concrete event types serialize into separate
+envelopes. The library admits and clones payloads before tracking (see
 [payload admission](#payload-admission)); consumers select aliases, schemas and decoding.
 
 Map one IInlineStateRecord row per complete stream key, its Version as a native concurrency

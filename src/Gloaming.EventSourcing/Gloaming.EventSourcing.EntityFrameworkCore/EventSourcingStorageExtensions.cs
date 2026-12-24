@@ -1,6 +1,8 @@
 using System.Linq.Expressions;
+using System.Runtime.CompilerServices;
 using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
@@ -15,11 +17,15 @@ public static class EventSourcingStorageExtensions
 
     private const string PayloadBudgetAnnotation = "Gloaming:EventPayloadBudget";
 
+    // What each row type was first configured with, held while its model is built. EF refuses a
+    // runtime annotation then, and an ordinary one would reach the consumer's migration snapshot.
+    private static readonly ConditionalWeakTable<IMutableEntityType, object> Configured = new();
+
     /// <summary>Registers storage using Id/EventId keys and StreamId references, without tenancy.</summary>
-    /// <remarks>
-    /// A later call for the same row types replaces the earlier tables, schema, check constraints
-    /// and payload budget. It must give the same keys.
-    /// </remarks>
+    /// <remarks>A later call for the same row types must give equal options and the same keys.</remarks>
+    /// <exception cref="InvalidOperationException">
+    /// An earlier call configured a row type with other options or keys.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
     /// </exception>
@@ -40,10 +46,10 @@ public static class EventSourcingStorageExtensions
     /// Registers two consumer row types using native key expressions. Payload/provider mapping,
     /// ownership filters, migrations, value population and saving remain consumer responsibilities.
     /// </summary>
-    /// <remarks>
-    /// A later call for the same row types replaces the earlier tables, schema, check constraints
-    /// and payload budget. It must give the same keys.
-    /// </remarks>
+    /// <remarks>A later call for the same row types must give equal options and the same keys.</remarks>
+    /// <exception cref="InvalidOperationException">
+    /// An earlier call configured a row type with other options or keys.
+    /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
     /// </exception>
@@ -81,11 +87,23 @@ public static class EventSourcingStorageExtensions
         )
             throw new InvalidOperationException("Use ordinary independent single-table row types.");
 
-        // An earlier call named its check constraints after its own tables.
-        stream.Metadata.RemoveCheckConstraint($"ck_{stream.Metadata.GetTableName()}_version");
-        string? earlierEvents = stored.Metadata.GetTableName();
-        stored.Metadata.RemoveCheckConstraint($"ck_{earlierEvents}_stream_version");
-        stored.Metadata.RemoveCheckConstraint($"ck_{earlierEvents}_schema_version");
+        // Checked before the call configures anything, although both row types are in the model by
+        // now and the header is recorded even when the event row type is refused. What the call was
+        // given is compared, not the model, which the consumer may go on configuring between calls.
+        if (
+            !IsAsFirstConfigured(
+                stream.Metadata,
+                new StreamRows(options.StreamsTable, options.Schema, Names(streamKey))
+            )
+            || !IsAsFirstConfigured(
+                stored.Metadata,
+                new EventRows(typeof(TStream), options, Names(eventKey), Names(eventStreamKey))
+            )
+        )
+            throw new InvalidOperationException(
+                $"An earlier ConfigureEventSourcingStorage call configured {typeof(TStream).Name} or {typeof(TEvent).Name} with other options, keys or row types. Give the final ones in one call."
+            );
+
         stream.ToTable(options.StreamsTable, options.Schema, table =>
             table.HasCheckConstraint($"ck_{options.StreamsTable}_version", "version >= 1")
         );
@@ -130,9 +148,7 @@ public static class EventSourcingStorageExtensions
         stored.Property(row => row.Payload).HasColumnName("payload");
         // Only a budget other than the default is recorded, so a model that keeps the default,
         // and its migration snapshot, don't change.
-        if (options.MaximumPayloadBytes == JsonAdmission.DefaultMaximumBytes)
-            stored.Metadata.RemoveAnnotation(PayloadBudgetAnnotation);
-        else
+        if (options.MaximumPayloadBytes != JsonAdmission.DefaultMaximumBytes)
             stored.HasAnnotation(PayloadBudgetAnnotation, options.MaximumPayloadBytes);
 
         var headerKey = stream.HasKey(streamKey).Metadata;
@@ -170,6 +186,12 @@ public static class EventSourcingStorageExtensions
         events?.FindAnnotation(PayloadBudgetAnnotation)?.Value as int?
         ?? JsonAdmission.DefaultMaximumBytes;
 
+    private static bool IsAsFirstConfigured(IMutableEntityType rows, object given) =>
+        Configured.GetValue(rows, _ => given).Equals(given);
+
+    private static string Names(LambdaExpression key) =>
+        string.Join(',', key.GetMemberAccessList().Select(member => member.Name));
+
     private static void RequireIdentity(IReadOnlyList<IMutableProperty> properties, string last)
     {
         if (properties[^1].Name != last || !properties.All(StreamModel.IsUnconvertedMember))
@@ -177,4 +199,16 @@ public static class EventSourcingStorageExtensions
                 $"Use mapped, unconverted identity properties ending in {last}."
             );
     }
+
+    // Only what shapes the header, because event row types with other options may share it. A new
+    // option that shapes the header belongs here too.
+    private sealed record StreamRows(string Table, string? Schema, string Key);
+
+    // A record compares every option, a new one too.
+    private sealed record EventRows(
+        Type Stream,
+        EventSourcingStorageOptions Options,
+        string Key,
+        string StreamKey
+    );
 }
