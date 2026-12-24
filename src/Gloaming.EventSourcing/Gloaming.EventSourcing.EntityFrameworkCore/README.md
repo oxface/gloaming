@@ -46,15 +46,61 @@ Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
 ## Writing
 
-Derive a typed module store from EventStore<TAggregate,TEvent,TStreamRecord,TStoredEventRecord>,
-which implements the core's `IEventStore<TAggregate>`; application code can depend on that
-interface without referencing this package.
-Its constructor passes the module's concrete DbContext, EventRecordMapping and TimeProvider.
-ConfigureInlineState(new AggregateStateMappingImplementation()) binds that aggregate's state.
+Derive a typed module store from one of two base classes. Both implement the core's
+`IEventStore<TAggregate>`; application code can depend on that interface without referencing this
+package.
+
+| Store | Base class | How it loads |
+| --- | --- | --- |
+| Inline state store | `InlineStateEventStore<TAggregate,TEvent,TStreamRecord,TStoredEventRecord,TInlineStateRecord>` | From one state row per stream, which every append writes |
+| Raw store | `EventStore<TAggregate,TEvent,TStreamRecord,TStoredEventRecord>` | From the stream's events, in the store's own `LoadAggregateAsync` |
+
+Each constructor passes the module's concrete DbContext, EventRecordMapping and TimeProvider.
 CreateStream supplies ownership and consumer-specific fields; the library assigns identity,
 stream type, event positions, GUIDs, UTC batch time, version and concurrency stamp.
-The state mapping converts row to aggregate and aggregate to a fresh detached row. The library
-fills its complete key/version/time. It preserves EF's original header and state tokens.
+
+An inline state store also passes its AggregateStateMapping, which converts row to aggregate and
+aggregate to a fresh detached row. The library fills the row's complete key/version/time and
+preserves EF's original header and state tokens:
+
+~~~csharp
+public sealed class LedgerStore(LedgerDatabase database, TimeProvider clock)
+    : InlineStateEventStore<Ledger, Movement, LedgerStream, StoredEventRecord, BalanceRow>(
+        database, new LedgerEventMapping(), new LedgerStateMapping(), clock)
+{
+    protected override LedgerStream CreateStream(Guid id) => new();
+}
+~~~
+
+A raw store has no state row. It can read its events through the
+[bounded history reader](#bounded-event-history) and fold them:
+
+~~~csharp
+public sealed class RawLedgerStore(
+    LedgerDatabase database,
+    IEventHistoryReader<Movement, LedgerStream> history,
+    TimeProvider clock)
+    : EventStore<Ledger, Movement, LedgerStream, StoredEventRecord>(
+        database, new LedgerEventMapping(), clock)
+{
+    protected override LedgerStream CreateStream(Guid id) => new();
+
+    protected override async Task<Ledger> LoadAggregateAsync(
+        LedgerStream stream, CancellationToken cancellationToken)
+    {
+        var events = await history.ReadAsync(stream, cancellationToken: cancellationToken);
+        return new(stream.Id, stream.Version, Ledger.Fold(events.Select(item => item.Event)));
+    }
+}
+~~~
+
+A store written for 0.3.0 that calls `ConfigureInlineState` changes its base class to
+`InlineStateEventStore`, names its state row type as the fifth type argument, passes the mapping to
+the base constructor between the event mapping and the TimeProvider, and removes the call. A raw
+store that overrides `LoadAggregateAsync` changes nothing; one that doesn't must now implement it.
+No stored data changes.
+
+Either store is used the same way:
 
 ~~~csharp
 await using var transaction = await database.Database.BeginTransactionAsync(token);
@@ -66,13 +112,15 @@ await database.SaveChangesAsync(token);
 await transaction.CommitAsync(token);
 ~~~
 
-GetForWritingAsync captures a filtered header and its inline state in one statement, read again
-while their versions disagree until the observation repeats. Missing
-streams return null; existing required state must exactly match the head and recorded
-time. No automatic catch-up or replay happens on this path. Eligibility, reducers, accepted
+In an inline state store, GetForWritingAsync captures a filtered header and its inline state in one
+statement, read again while their versions disagree until the observation repeats. The state must
+exactly match the head and recorded time, and no automatic catch-up or replay happens on this path.
+A raw store reads the filtered header and then calls its LoadAggregateAsync, whose aggregate must be
+at the header's version. Missing streams return null. Eligibility, reducers, accepted
 events and business validation stay in the aggregate/consumer. AppendAsync encodes the entire
-batch and state before
-changing tracked rows, then advances the header and adds envelopes with the updated aggregate.
+batch and any inline state before
+changing tracked rows, then advances the header and adds envelopes and, in an inline state store,
+the updated state.
 One append per observation/context is supported. Empty/rejected decisions need no append.
 Final SaveChanges, commit/rollback and retry are consumer-owned;
 [EventStreamConflicts](#classifying-a-lost-race) tells a lost race from other save failures.
@@ -101,8 +149,6 @@ can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creatin
 a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
 append to an existing stream records its later UpdatedAt and succeeds.
 
-Raw streams omit required state and override LoadAggregateAsync with their own captured
-history loading. They can use the provided bounded history reader described below.
 InlineStateReader<TStreamRecord,TInlineStateRecord>.ReadAsync supports filtered state lookup; Validate checks an
 already fetched row without another query. Consumers build Queries/Filters with native LINQ,
 including mapped predicates and joins. Read queries never repair stored state.

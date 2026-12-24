@@ -91,6 +91,34 @@ public abstract class StoreTests(TestDatabase provider)
         Assert.Empty(database.ChangeTracker.Entries());
     }
 
+    // The append updates the row its own load read, not the one an earlier load of the stream read.
+    [Fact]
+    public async Task SecondLoad_AfterTheStreamAdvanced_AppendsWithTheFreshStateRow()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        await using (var database = Open(provider, connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var store = new LedgerStore(database);
+            Assert.NotNull(await store.GetForWritingAsync(id, cancellationToken: Token));
+
+            var other = new LedgerStore(database);
+            var advanced = (await other.GetForWritingAsync(id, cancellationToken: Token))!;
+            advanced.Move(1);
+            await other.AppendAsync(advanced, Token);
+            await database.SaveChangesAsync(Token);
+            database.ChangeTracker.Clear();
+
+            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+            ledger.Move(2);
+            await store.AppendAsync(ledger, Token);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertCommittedAsync(provider, connection, id, 18, 4);
+    }
+
     [Fact]
     public async Task AppendTime_WithAWriterClockAheadOfTheLastAppend_IsTheClocksTime()
     {

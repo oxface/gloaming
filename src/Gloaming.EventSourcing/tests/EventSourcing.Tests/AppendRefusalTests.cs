@@ -59,6 +59,26 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
         await AssertCounterAsync(connection, 2, 17);
     }
 
+    // The token is cancelled after the last event is encoded, so only the check that follows the
+    // state encoding is left to refuse the append.
+    [Fact]
+    public async Task InlineStateAppend_CancelledWhileEncodingTheState_TracksNothing()
+    {
+        var (connection, id) = await RebuildConsumer.SeedAsync(Provider);
+        await using var database = RebuildConsumer.Open(Provider, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        using var cancellation = new CancellationTokenSource();
+        var store = new LedgerStore(database, new CancellingStateMapping(cancellation));
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(1);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            store.AppendAsync(ledger, cancellation.Token)
+        );
+
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -146,6 +166,20 @@ public sealed class AppendRefusalTests(SqliteFixture sqlite)
         aggregate.Version++;
         await store.AppendAsync(aggregate, Token);
         return aggregate;
+    }
+
+    private sealed class CancellingStateMapping(CancellationTokenSource cancellation)
+        : AggregateStateMapping<Ledger, BalanceRow>
+    {
+        private readonly LedgerStateMapping mapping = new();
+
+        public override Ledger ToAggregate(BalanceRow state) => mapping.ToAggregate(state);
+
+        public override BalanceRow ToRow(Ledger aggregate)
+        {
+            cancellation.Cancel();
+            return mapping.ToRow(aggregate);
+        }
     }
 
     private sealed class TokenlessContext(

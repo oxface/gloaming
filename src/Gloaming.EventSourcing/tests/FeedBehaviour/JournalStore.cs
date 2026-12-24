@@ -37,6 +37,12 @@ internal sealed class JournalStore(JournalStore.Database database, JsonElement p
 
     protected override StreamRow CreateStream(Guid id) => new();
 
+    // This store only starts streams; its aggregate cannot represent an existing one.
+    protected override Task<SingleFact> LoadAggregateAsync(
+        StreamRow stream,
+        CancellationToken cancellationToken
+    ) => throw new NotSupportedException();
+
     internal sealed class SingleFact(Guid id) : IEventSourcedAggregate<object>
     {
         public Guid Id => id;

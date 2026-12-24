@@ -83,6 +83,12 @@ public abstract partial class AppendTests
     {
         protected override EventStreamRecord CreateStream(Guid id) =>
             new() { Description = "Default envelope" };
+
+        // This store only starts streams; its aggregate cannot represent an existing one.
+        protected override Task<EnvelopeProposal> LoadAggregateAsync(
+            EventStreamRecord stream,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
     }
 
     private sealed class DefaultEnvelopeAdapter
