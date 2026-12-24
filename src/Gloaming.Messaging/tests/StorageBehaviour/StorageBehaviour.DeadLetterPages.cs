@@ -328,8 +328,7 @@ public abstract partial class StorageBehaviour<TStore>
 
     // Walks the pages one letter at a time. The letters get distinct times in one order and then in
     // the opposite one, so an order by id alone fails one of the walks; then all of them share one
-    // time, where the databases order ids differently but each letter must still appear exactly
-    // once.
+    // time, where the pages follow the order the database itself gives the ids.
     private static async Task AssertPagesFollowTimeAsync(
         StorageHarness<TStore> harness,
         string table,
@@ -357,7 +356,10 @@ public abstract partial class StorageBehaviour<TStore>
 
         foreach (var letter in letters)
             await harness.SetAsync(table, letter, "dead_lettered_at = @at", first);
-        Assert.Equal(letters.Order(), (await WalkAsync()).Order());
+        Assert.Equal(
+            (await harness.MessageIdsInOrderAsync(table)).Where(letters.Contains),
+            await WalkAsync()
+        );
 
         Task<List<Guid>> WalkAsync() => ReadAsync(harness, async transaction =>
             {

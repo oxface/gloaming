@@ -133,9 +133,12 @@ public sealed partial class RetentionTests
         );
 
     [Fact]
-    public async Task InboxRetention_CancelledToken_Throws()
+    public async Task InboxRetention_WithACancelledToken_IsCancelledAndDeletesNothing()
     {
         string connection = await DatabaseAsync(postgres);
+        await using var provider = Provider(connection);
+        await ReceiveAsync(provider, Message());
+        await SqlAsync(connection, "UPDATE receiver.inbox SET processed_at = '2020-01-01Z'");
         await using var database = new NpgsqlConnection(connection);
         await database.OpenAsync(Token);
         await using var transaction = await database.BeginTransactionAsync(
@@ -156,5 +159,9 @@ public sealed partial class RetentionTests
                 cancelled.Token
             )
         );
+        await transaction.CommitAsync(Token);
+
+        await using var read = Context(connection);
+        Assert.Single(await read.Set<InboxRow>().ToArrayAsync(Token));
     }
 }

@@ -127,12 +127,14 @@ public abstract partial class SchedulingBehaviour<TStore>
         );
 
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Released));
-        Assert.Equal(
-            [
-                definition.Timeout.Signal.MessageId,
-                completes ? definition.Completion.MessageId : definition.Timeout.Outcome.MessageId,
-            ],
-            (await DispatchAsync(harness)).Select(message => message.MessageId)
+        Assert.Collection(
+            await DispatchAsync(harness),
+            signal => AssertSameEnvelope(definition.Timeout.Signal, signal),
+            notice =>
+                AssertSameEnvelope(
+                    completes ? definition.Completion : definition.Timeout.Outcome,
+                    notice
+                )
         );
     }
 

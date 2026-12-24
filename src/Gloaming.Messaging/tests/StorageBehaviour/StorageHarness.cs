@@ -56,8 +56,14 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         return scope.ServiceProvider.GetRequiredService<TService>();
     }
 
-    public abstract IOutboxDeadLetters<TStore> OutboxDeadLetters { get; }
-    public abstract IInboxDeadLetters<TStore> InboxDeadLetters { get; }
+    // The same tables' dead-letter store registrations, and the stores they resolve.
+    protected abstract void RegisterDeadLetters(IServiceCollection services);
+
+    public IOutboxDeadLetters<TStore> OutboxDeadLetters =>
+        Registered<IOutboxDeadLetters<TStore>>(RegisterDeadLetters);
+
+    public IInboxDeadLetters<TStore> InboxDeadLetters =>
+        Registered<IInboxDeadLetters<TStore>>(RegisterDeadLetters);
 
     // The dispatcher the registration resolves, with the failure policy and clock it finds there. By
     // default a claim leases for 30 seconds, a failure retries at once, every route is selected and
@@ -182,6 +188,21 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         if (at is { } time)
             Bind(command, "at", Stored(time));
         Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+    }
+
+    // Every message id of the table, in the order this database gives them.
+    public async Task<IReadOnlyList<Guid>> MessageIdsInOrderAsync(string table)
+    {
+        await using var command = Reads.CreateCommand();
+        command.CommandText = $"SELECT message_id FROM {table} ORDER BY message_id";
+        await using var reader = await command.ExecuteReaderAsync(
+            TestContext.Current.CancellationToken
+        );
+        List<Guid> ids = [];
+        while (await reader.ReadAsync(TestContext.Current.CancellationToken))
+            ids.Add(reader.GetGuid(0));
+
+        return ids;
     }
 
     // Moves a claimed message's lease into the past on the database clock, without sleeping.

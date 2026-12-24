@@ -42,7 +42,7 @@ public sealed partial class RetentionTests
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
                 .ReceiveAsync(transaction.GetDbTransaction(), "render", message, deadline.Token)
         );
-        await transaction.RollbackAsync(Token);
+        await transaction.CommitAsync(Token);
         await using var fresh = Context(connection);
         Assert.Single(await fresh.Set<InboxRow>().ToArrayAsync(Token));
     }

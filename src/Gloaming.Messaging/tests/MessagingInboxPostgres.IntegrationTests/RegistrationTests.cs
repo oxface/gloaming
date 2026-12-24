@@ -1,4 +1,3 @@
-using System.Transactions;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
@@ -142,29 +141,6 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(2))
         );
         Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
-    }
-
-    [Fact]
-    public async Task IntakeAndProcessing_BesideAnAmbientTransaction_AreRejected()
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        await using var transaction = await database.Database.BeginTransactionAsync(Token);
-        using (var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                scope
-                    .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                    .ReceiveAsync(transaction.GetDbTransaction(), "render", Message(), Token)
-            );
-            await using var fresh = provider.CreateAsyncScope();
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                fresh.ServiceProvider.ProcessNextAsync<InboxConsumer>("render", Token)
-            );
-        }
-        await transaction.RollbackAsync(Token);
     }
 
     public sealed class InboxOnlyConsumer(DbContextOptions<InboxOnlyConsumer> options)

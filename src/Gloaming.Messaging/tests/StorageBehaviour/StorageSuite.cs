@@ -99,9 +99,8 @@ public abstract class StorageSuite<TStore>
         }
     }
 
-    // Four workers empty one backlog, each on its own connection, and publish each message once;
-    // returns how many each published.
-    protected static async Task<int[]> DispatchConcurrentlyAsync(StorageHarness<TStore> harness)
+    // Four workers empty one backlog, each on its own connection, and publish each message once.
+    protected static async Task DispatchConcurrentlyAsync(StorageHarness<TStore> harness)
     {
         const int workers = 4;
         const int messages = 200;
@@ -165,7 +164,6 @@ public abstract class StorageSuite<TStore>
                 "dispatched_at IS NOT NULL AND lease_token IS NULL AND attempts = 1"
             )
         );
-        return published;
     }
 
     // Only the harness's quoted table names and the suite's fixed predicates are concatenated.

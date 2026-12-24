@@ -28,7 +28,18 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
         Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
 
-        var committed = Message();
+        var committed = new OutgoingMessage(
+            Guid.NewGuid(),
+            Route,
+            "billing.invoice-issued",
+            3,
+            Amount(),
+            "tenant-alpha",
+            "conversation",
+            "cause",
+            "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+            "vendor=value"
+        );
         await using (var transaction = await harness.BeginAsync())
         {
             await harness.IssueInvoiceAsync(transaction.Transaction, committed);
@@ -52,7 +63,14 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
 
         var published = Assert.Single(publisher.Messages);
         Assert.Equal(committed.MessageId, published.MessageId);
-        Assert.Equal(Route, published.RouteKey);
+        Assert.Equal(committed.RouteKey, published.RouteKey);
+        Assert.Equal(committed.MessageName, published.MessageName);
+        Assert.Equal(committed.SchemaVersion, published.SchemaVersion);
+        Assert.Equal(committed.TenantKey, published.TenantKey);
+        Assert.Equal(committed.CorrelationId, published.CorrelationId);
+        Assert.Equal(committed.CausationId, published.CausationId);
+        Assert.Equal(committed.TraceParent, published.TraceParent);
+        Assert.Equal(committed.TraceState, published.TraceState);
         Assert.Equal(7, published.Payload.GetProperty("amount").GetInt32());
         Assert.Equal(
             1L,
