@@ -28,6 +28,41 @@ public sealed class SampleModuleBoundaryTests
         typeof(ICustomerProfiles).Assembly,
     ];
 
+    // The module map: which other modules a module's projects may reference.
+    private static readonly (string Module, string Uses)[] ModuleMap =
+    [
+        ("Inventory", "Access"),
+        ("Sales", "Access"),
+        ("Sales", "Inventory"),
+    ];
+
+    private static readonly ProjectDeclaration[] ModuleProjects = Directory
+        .GetFiles(
+            Path.Combine(RepositoryProjects.Root, "samples/Wholesale/modules"),
+            "*.csproj",
+            SearchOption.AllDirectories
+        )
+        .Select(ProjectDeclaration.Load)
+        .ToArray();
+
+    // Declared and compiled references: the compiler drops an unused project reference, and code
+    // can use a transitive one that no project file declares. Contracts count like implementations.
+    private static readonly (string Module, string Uses)[] ModuleReferences = ModuleProjects
+        .SelectMany(project =>
+            project
+                .Projects.Concat(
+                    ReflectionAssembly
+                        .Load(project.Name)
+                        .GetReferencedAssemblies()
+                        .Select(reference => reference.Name!)
+                )
+                .Where(name => ModuleProjects.Any(module => module.Name == name))
+                .Select(name => (Module: project.Name.Split('.')[0], Uses: name.Split('.')[0]))
+        )
+        .Where(reference => reference.Module != reference.Uses)
+        .Distinct()
+        .ToArray();
+
     private const string EntityFrameworkPrefix = "Microsoft.EntityFrameworkCore";
 
     // Every shipping package, so a new package is checked without editing this list.
@@ -235,6 +270,44 @@ public sealed class SampleModuleBoundaryTests
                 .Should()
                 .NotDependOnAny(Types().That().ResideInAssembly(broker))
                 .Check(Architecture);
+    }
+
+    [Fact]
+    public void ModuleReferences_InWholesale_StayInsideTheModuleMap() =>
+        Assert.Empty(ModuleReferences.Except(ModuleMap));
+
+    [Fact]
+    public void ModuleMapEntries_InWholesale_AreEachUsedByAReference() =>
+        Assert.Empty(ModuleMap.Except(ModuleReferences));
+
+    [Fact]
+    public void ModuleDependencies_InWholesale_HaveNoCycle()
+    {
+        foreach (var graph in new[] { ModuleMap, ModuleReferences })
+        {
+            var uses = graph.ToLookup(edge => edge.Module, edge => edge.Uses);
+            foreach (var module in uses)
+            {
+                string? cycle = Cycle(uses, module.Key);
+                Assert.True(cycle is null, $"Module cycle: {cycle}");
+            }
+        }
+    }
+
+    // The first cycle that the path leads to, as "A -> B -> A", or null.
+    private static string? Cycle(ILookup<string, string> uses, params string[] path)
+    {
+        foreach (string next in uses[path[^1]])
+        {
+            int start = Array.IndexOf(path, next);
+            string? cycle =
+                start < 0
+                    ? Cycle(uses, [.. path, next])
+                    : string.Join(" -> ", [.. path[start..], next]);
+            if (cycle is not null)
+                return cycle;
+        }
+        return null;
     }
 
     private static void NoDependency(ReflectionAssembly source, ReflectionAssembly forbidden)
