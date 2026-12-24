@@ -1,6 +1,6 @@
 #nullable enable
 abstract Gloaming.CommandReceipts.CommandReceiptStore.CreateTableSql() -> string!
-abstract Gloaming.CommandReceipts.CommandReceiptStore.LockAsync(System.Data.Common.DbConnection! connection, System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+abstract Gloaming.CommandReceipts.CommandReceiptStore.LockAsync(System.Data.Common.DbTransaction! transaction, Gloaming.CommandReceipts.CommandReceiptKey! key, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 const Gloaming.CommandReceipts.CommandReceiptStore.DefaultMaxTextBytes = 1048576 -> int
 Gloaming.CommandReceipts.CommandReceiptConflictException
 Gloaming.CommandReceipts.CommandReceiptConflictException.CommandReceiptConflictException() -> void

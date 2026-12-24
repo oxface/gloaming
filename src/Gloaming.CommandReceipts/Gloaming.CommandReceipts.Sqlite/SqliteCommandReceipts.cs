@@ -41,7 +41,6 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
 
     /// <inheritdoc />
     protected override async Task LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         CancellationToken cancellationToken
@@ -49,7 +48,7 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     {
         // A deferred transaction takes the write lock here, before it reads, so the read sees
         // the previous writer's commit. Without the lock it could read and then fail to upgrade.
-        await using var command = connection.CreateCommand();
+        await using var command = transaction.Connection!.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = $"UPDATE {QuotedTable} SET scope_key = scope_key WHERE 0";
         await command.ExecuteNonQueryAsync(cancellationToken);

@@ -66,11 +66,13 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(key);
         ValidateInput(input);
 
-        var connection = Connection(transaction);
-        await LockAsync(connection, transaction, key, cancellationToken);
+        // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction.
+        // Refuse it before the lock step, which uses the connection.
+        _ = Connection(transaction);
+        await LockAsync(transaction, key, cancellationToken);
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
-        await using var read = ReadCommand(connection, transaction, key);
+        await using var read = ReadCommand(transaction, key);
         await using var reader = await read.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
@@ -107,13 +109,7 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(result);
         CommandReceiptRules.RequireWithin(result.Payload, _maxTextBytes, nameof(result));
 
-        await using var insert = InsertCommand(
-            Connection(transaction),
-            transaction,
-            key,
-            input,
-            result
-        );
+        await using var insert = InsertCommand(transaction, key, input, result);
         await insert.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -122,8 +118,10 @@ public abstract class CommandReceiptStore
     /// read sees that holder's commit. Where the database can tell that the transaction would
     /// read from before that commit, refuses it first with an
     /// <see cref="InvalidOperationException"/>. Returns once the lock is held.</summary>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="key">The key whose attempts the lock serializes.</param>
+    /// <param name="cancellationToken">The caller's token.</param>
     protected abstract Task LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         CancellationToken cancellationToken
@@ -138,14 +136,9 @@ public abstract class CommandReceiptStore
     protected virtual void SetParameterValue(DbParameter parameter, object value) =>
         parameter.Value = value;
 
-    private DbCommand ReadCommand(
-        DbConnection connection,
-        DbTransaction transaction,
-        CommandReceiptKey key
-    )
+    private DbCommand ReadCommand(DbTransaction transaction, CommandReceiptKey key)
     {
         var read = Command(
-            connection,
             transaction,
             $"SELECT format_version, input, result FROM {QuotedTable} WHERE scope_key = @scope AND operation = @operation AND operation_id = @id"
         );
@@ -154,7 +147,6 @@ public abstract class CommandReceiptStore
     }
 
     private DbCommand InsertCommand(
-        DbConnection connection,
         DbTransaction transaction,
         CommandReceiptKey key,
         string input,
@@ -162,7 +154,6 @@ public abstract class CommandReceiptStore
     )
     {
         var insert = Command(
-            connection,
             transaction,
             $"INSERT INTO {QuotedTable} (scope_key, operation, operation_id, format_version, input, result) VALUES (@scope, @operation, @id, @version, @input, @result)"
         );
@@ -173,9 +164,9 @@ public abstract class CommandReceiptStore
         return insert;
     }
 
-    private static DbCommand Command(DbConnection connection, DbTransaction transaction, string sql)
+    private static DbCommand Command(DbTransaction transaction, string sql)
     {
-        var command = connection.CreateCommand();
+        var command = Connection(transaction).CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
         return command;
