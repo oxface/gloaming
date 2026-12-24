@@ -143,6 +143,12 @@ it quotes, and so is an exception of your own that wraps an accounting exception
 is the host's. A caller without these workers
 [logs each thrown failure itself](../Gloaming.Messaging/README.md#logging-a-thrown-failure).
 
+To filter or alert on the workers' entries, use the logger category
+(`Gloaming.Messaging.Hosting.OutboxWorker` or `Gloaming.Messaging.Hosting.InboxWorker`), the level
+and the event name: no explicit event ID is set, so .NET derives the name and the ID from the log
+method's name, and renaming that method changes both. The names are not a contract: a release can
+rename one. An alert on the category and `Critical` does not depend on them.
+
 Cooperative cancellation reaches the operation and prevents subsequent attempts. A
 non-cooperative publisher or handler can still hold shutdown; this package imposes no
 deadline on arbitrary consumer code. Transport intake and delivery acknowledgments remain
