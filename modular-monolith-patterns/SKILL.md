@@ -52,6 +52,7 @@ foreign key, view or transaction across modules; the one exception is the read-o
 
 | Read | When |
 | --- | --- |
+| [Libraries and tools](references/libraries.md) | Choosing a library or a .NET version; validation and expected failures; adding a tool or a shared npm package |
 | [Portals](references/portals.md) | The application has a browser login, or gets another portal |
 | [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; command receipts |
 | [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
@@ -63,12 +64,16 @@ foreign key, view or transaction across modules; the one exception is the read-o
 Prefer a live query to stored derived data. Stored derived data can be rebuilt from a named source,
 and filling it sends nothing.
 
+Use ASP.NET Core and EF Core directly, without a mediator or a messaging framework. An expected
+failure is a case of the operation's result, not an exception.
+
 Between modules, call the other module's Contracts by default. Send a durable message when the
 effect must survive the caller, or when the receiver may be slow or absent. Internal events stay in
 their module; what others receive is a separate, versioned type in Contracts.
 
 Portals for different people or identity providers never share a backend host or a cookie, and every
-host checks changing requests itself.
+host checks changing requests itself. Portals on separate hosts may share login code, never its
+settings.
 
 **Recipes**, for a selected technique:
 
