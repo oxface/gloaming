@@ -82,7 +82,13 @@ public sealed class PackageDependencyTests
         ["Gloaming.Events.Serialization"] = Declares(),
         ["Gloaming.EventSourcing"] = Declares(),
         ["Gloaming.EventSourcing.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EventSourcing", "Gloaming.Events.History", "Gloaming.Json"],
+            projects:
+            [
+                "Gloaming.EntityFrameworkCore",
+                "Gloaming.EventSourcing",
+                "Gloaming.Events.History",
+                "Gloaming.Json",
+            ],
             packages: [EfRelational]
         ),
         // The committed feed per database over the caller's ADO.NET transaction.
@@ -97,7 +103,7 @@ public sealed class PackageDependencyTests
         ["Gloaming.Json"] = Declares(),
         ["Gloaming.Messaging"] = Declares(projects: ["Gloaming.Json"]),
         ["Gloaming.Messaging.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.Messaging"],
+            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
             packages: [EfRelational]
         ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),

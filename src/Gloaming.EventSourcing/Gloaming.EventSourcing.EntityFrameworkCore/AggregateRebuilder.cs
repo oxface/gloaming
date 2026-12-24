@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Events.History;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -52,6 +53,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// tracking both. A failed
     /// rebuild leaves its rows tracked: discard the context and transaction.
     /// </remarks>
+    /// <exception cref="InvalidOperationException">The context has no open transaction, or it
+    /// tracks entities; nothing is read.</exception>
     public async Task<AggregateRebuildResult?> RebuildAsync(
         Guid id,
         CancellationToken cancellationToken = default
@@ -60,7 +63,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         ArgumentOutOfRangeException.ThrowIfEqual(id, Guid.Empty);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (database.Database.CurrentTransaction is null)
+        if (CallerTransaction.FindOpen(database) is null)
             throw new InvalidOperationException("Rebuild inside the caller's transaction.");
         if (database.ChangeTracker.Entries().Any())
             throw new InvalidOperationException("Rebuild in a context that tracks no entities.");

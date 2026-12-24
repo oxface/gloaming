@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Gloaming.EventSourcing/Gloaming.EventSourcing.csproj" />
+    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />
     <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />

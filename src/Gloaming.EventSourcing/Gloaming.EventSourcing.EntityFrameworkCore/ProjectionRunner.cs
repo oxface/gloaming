@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -156,29 +157,10 @@ public sealed class ProjectionRunner<TContext>
     // staged output in a transaction of its own, apart from the checkpoint.
     private static void RequireTransaction(TContext database, IDbContextTransaction transaction)
     {
-        if (
-            !ReferenceEquals(database.Database.CurrentTransaction, transaction)
-            || !IsActive(transaction.GetDbTransaction(), database.Database.GetDbConnection())
-        )
+        if (!ReferenceEquals(CallerTransaction.FindOpen(database), transaction))
             throw new InvalidOperationException(
                 "The callback replaced or completed the owning transaction."
             );
-    }
-
-    // EF's wrapper stays current when the native transaction ends underneath it. Npgsql then keeps
-    // the connection of a committed or rolled-back transaction but refuses its isolation level, as
-    // SqlClient does; Microsoft.Data.Sqlite still reports the level but clears the connection.
-    private static bool IsActive(DbTransaction native, DbConnection connection)
-    {
-        try
-        {
-            _ = native.IsolationLevel;
-            return native.Connection == connection;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
     }
 
     // Runs the consumer's reducer on the turn's context, then saves what it staged.

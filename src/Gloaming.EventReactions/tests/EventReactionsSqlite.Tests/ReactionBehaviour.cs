@@ -16,3 +16,6 @@ public sealed class SqliteAdHocSourceTests(SqliteFixture sqlite)
 
 public sealed class SqliteRegistrationTests(SqliteFixture sqlite)
     : RegistrationTests(new SqliteDatabase(sqlite));
+
+public sealed class SqliteEndedTransactionTests(SqliteFixture sqlite)
+    : EndedTransactionTests(new SqliteDatabase(sqlite));

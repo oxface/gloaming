@@ -192,6 +192,30 @@ admitted partition. Its guard rejects every tracked `IPartitionedRecord` that is
 deleted and every inserted one outside the admitted partition, calling the selector once and only
 when the save inserts. Agent history, agent checkpoints and conversation transcripts use it.
 
+## The caller's transaction for capability authors
+
+A capability whose work must commit or roll back with the caller's transaction asks
+`CallerTransaction.FindOpen(context)` for it, not `Database.CurrentTransaction`. EF keeps the latter
+after the ADO.NET transaction was committed, rolled back or disposed underneath it, or its
+connection closed; `FindOpen` then returns null, as it does when the context has no transaction. It
+runs no statement and accepts every isolation level. Throw `InvalidOperationException` when it
+returns null. To check that a transaction kept from an earlier step is still the caller's, compare
+the two references.
+
+It cannot see everything. Three endings still count as open:
+
+- On Npgsql, the transaction ended and another began on the connection: Npgsql reuses the object.
+- On Npgsql with pooling, the transaction was disposed and its connection closed, and another
+  connection then took the same session and began one. `FindOpen` returns a transaction that now
+  belongs to that connection.
+- On Microsoft.Data.Sqlite, a `COMMIT` or `ROLLBACK` sent as SQL text ended it.
+
+Where consumer code runs inside an operation and that matters, set a savepoint before it and release
+it afterwards.
+
+The event store, the aggregate rebuilder, the projection runner, auditing, event reactions,
+conversation transcripts, agent stores and the EF inbox handler use this check.
+
 ## Boundaries
 
 The coordinator never starts, commits or rolls back transactions. Feature requirements still apply:

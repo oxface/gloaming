@@ -8,3 +8,6 @@ namespace Gloaming.EntityFrameworkCore.Sqlite.Tests;
 
 public sealed class SqliteDatabaseBehaviourTests(SqliteFixture sqlite)
     : DatabaseBehaviourTests(new SqliteDatabase(sqlite));
+
+public sealed class SqliteCallerTransactionTests(SqliteFixture sqlite)
+    : CallerTransactionTests(new SqliteDatabase(sqlite));
