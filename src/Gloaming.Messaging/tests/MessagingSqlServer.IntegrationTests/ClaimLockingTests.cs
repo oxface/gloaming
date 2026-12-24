@@ -184,6 +184,11 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     ) =>
         Harness.Dispatcher(
             publisher,
-            options: new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routeKeys }
+            options: new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = routeKeys,
+            }
         );
 }

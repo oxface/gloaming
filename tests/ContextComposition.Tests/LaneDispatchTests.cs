@@ -116,7 +116,11 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         new(
             LaneOutbox.Table,
             publisher,
-            new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+            new OutboxDispatchOptions
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.FromSeconds(1),
+            }
         );
 
     private static void AssertUnclaimed(StoredRow[] rows)

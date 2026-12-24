@@ -35,10 +35,11 @@ public static class LocalWorkflowComposition
         services.AddStockReservationInbox();
         services.AddStockReservationIntake();
         services.AddStockReservationOutcomeIntake();
-        var options = new OutboxDispatchOptions(
-            leaseDuration ?? TimeSpan.FromSeconds(10),
-            TimeSpan.FromMilliseconds(100)
-        );
+        var options = new OutboxDispatchOptions
+        {
+            LeaseDuration = leaseDuration ?? TimeSpan.FromSeconds(10),
+            RetryDelay = TimeSpan.FromMilliseconds(100),
+        };
         services.AddPostgresOutboxDispatcher<SalesDbContext, ReservationCommandPublisher>(
             SalesDbContext.Outbox,
             options with
@@ -55,10 +56,11 @@ public static class LocalWorkflowComposition
 
     public static IServiceCollection AddLocalReservationWorkers(this IServiceCollection services)
     {
-        var polling = new WorkerPollingOptions(
-            TimeSpan.FromMilliseconds(50),
-            TimeSpan.FromMilliseconds(100)
-        );
+        var polling = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromMilliseconds(50),
+            FailureDelay = TimeSpan.FromMilliseconds(100),
+        };
         services.AddEfOutboxConnectionSource<SalesDbContext>();
         services.AddOutboxWorker<SalesDbContext>(polling);
         services.AddEfOutboxConnectionSource<InventoryDbContext>();

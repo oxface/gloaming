@@ -3,13 +3,12 @@ Gloaming.Messaging.Hosting.InboxServiceCollectionExtensions
 Gloaming.Messaging.Hosting.OutboxServiceCollectionExtensions
 Gloaming.Messaging.Hosting.WorkerPollingOptions
 Gloaming.Messaging.Hosting.WorkerPollingOptions.<Clone>$() -> Gloaming.Messaging.Hosting.WorkerPollingOptions!
-Gloaming.Messaging.Hosting.WorkerPollingOptions.Deconstruct(out System.TimeSpan IdleDelay, out System.TimeSpan FailureDelay) -> void
 Gloaming.Messaging.Hosting.WorkerPollingOptions.Equals(Gloaming.Messaging.Hosting.WorkerPollingOptions? other) -> bool
 Gloaming.Messaging.Hosting.WorkerPollingOptions.FailureDelay.get -> System.TimeSpan
 Gloaming.Messaging.Hosting.WorkerPollingOptions.FailureDelay.init -> void
 Gloaming.Messaging.Hosting.WorkerPollingOptions.IdleDelay.get -> System.TimeSpan
 Gloaming.Messaging.Hosting.WorkerPollingOptions.IdleDelay.init -> void
-Gloaming.Messaging.Hosting.WorkerPollingOptions.WorkerPollingOptions(System.TimeSpan IdleDelay, System.TimeSpan FailureDelay) -> void
+Gloaming.Messaging.Hosting.WorkerPollingOptions.WorkerPollingOptions() -> void
 override Gloaming.Messaging.Hosting.WorkerPollingOptions.Equals(object? obj) -> bool
 override Gloaming.Messaging.Hosting.WorkerPollingOptions.GetHashCode() -> int
 override Gloaming.Messaging.Hosting.WorkerPollingOptions.ToString() -> string!

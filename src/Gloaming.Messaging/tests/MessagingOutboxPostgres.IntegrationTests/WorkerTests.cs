@@ -51,7 +51,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         });
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         Assert.DoesNotContain(services, descriptor =>
             descriptor.ServiceType == typeof(IHostedService)
@@ -61,7 +61,11 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -115,14 +119,18 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         });
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -165,7 +173,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         );
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         // A failure delay longer than the proof's deadline: the lane must not wait for it.
         services.AddScoped<
@@ -173,7 +181,11 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromSeconds(30),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -215,7 +227,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -229,10 +241,10 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         var services = Services(connection);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
@@ -262,10 +274,11 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         bool admitted
     )
     {
-        var options = new WorkerPollingOptions(
-            TimeSpan.FromMilliseconds(idleMilliseconds),
-            TimeSpan.FromMilliseconds(failureMilliseconds)
-        );
+        var options = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromMilliseconds(idleMilliseconds),
+            FailureDelay = TimeSpan.FromMilliseconds(failureMilliseconds),
+        };
         Action<IServiceCollection>[] registrations =
         [
             services => services.AddOutboxWorker<OutboxConsumer>(options),

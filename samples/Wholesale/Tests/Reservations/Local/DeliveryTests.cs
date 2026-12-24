@@ -301,7 +301,11 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         builder.Services.AddLocalReservationWorkers();
         builder.Services.AddInboxWorker<InventoryDbContext>(
             StockReservationAdmission.Subscription,
-            new(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(50),
+                FailureDelay = TimeSpan.FromMilliseconds(100),
+            }
         );
         using var workers = builder.Build();
         await workers.StartAsync(token);

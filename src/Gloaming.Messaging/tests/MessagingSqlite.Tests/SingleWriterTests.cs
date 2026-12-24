@@ -76,7 +76,7 @@ public sealed class SingleWriterTests : IAsyncLifetime
         var dispatch = new SqliteOutboxDispatcher<SingleWriterTests>(
             SqliteBilling.Outbox,
             publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         ).DispatchNextAsync(await OpenAsync(), Token);
         try
         {

@@ -552,7 +552,11 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             .AddSingleton(new RabbitMqExportPublisher(channel, queue))
             .AddPostgresOutboxDispatcher<ExportDbContext, RabbitMqExportPublisher>(
                 ExportDbContext.Outbox,
-                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(30),
+                    RetryDelay = TimeSpan.FromSeconds(1),
+                }
             )
             .BuildServiceProvider();
         return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();

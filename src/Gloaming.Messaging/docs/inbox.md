@@ -25,8 +25,7 @@ services.AddPostgresInboxProcessor<RenderDbContext>(
 
 // Optional, after processor/handler and native logging.
 services.AddScoped<IInboxTransactionSource<RenderDbContext>, EfInboxTransactionSource<RenderDbContext>>();
-services.AddInboxWorker<RenderDbContext>("rendering.jobs",
-    new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1)));
+services.AddInboxWorker<RenderDbContext>("rendering.jobs", new WorkerPollingOptions());
 ```
 
 No marker/base DbContext, context discovery, automatic migrations, transport wiring or global

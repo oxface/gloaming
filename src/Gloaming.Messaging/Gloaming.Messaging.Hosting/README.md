@@ -25,7 +25,7 @@ using Gloaming.Messaging.Hosting;
 // Register the owning context, dispatcher/processor, handler and native logging first.
 services.AddScoped<IOutboxConnectionSource<OrdersDbContext>, EfOutboxConnectionSource<OrdersDbContext>>();
 services.AddScoped<IInboxTransactionSource<OrdersDbContext>, EfInboxTransactionSource<OrdersDbContext>>();
-var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+var polling = new WorkerPollingOptions(); // Waits 100 ms when idle, 1 s after a failed attempt.
 services.AddOutboxWorker<OrdersDbContext>(polling);
 services.AddInboxWorker<OrdersDbContext>("orders.replies", polling);
 ```

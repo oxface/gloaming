@@ -52,7 +52,12 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentException>(() =>
             new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
                 Table,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes }
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(30),
+                    RetryDelay = TimeSpan.Zero,
+                    RouteKeys = routes,
+                }
             )
         );
     }
@@ -68,6 +73,11 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         RegisteredDispatcher.Create(
             database,
             publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes }
+            new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = routes,
+            }
         );
 }

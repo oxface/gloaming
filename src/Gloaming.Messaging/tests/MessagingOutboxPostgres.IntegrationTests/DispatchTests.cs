@@ -223,8 +223,10 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
                     .Create(
                         database,
                         new RecordingPublisher(),
-                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                        new()
                         {
+                            LeaseDuration = TimeSpan.FromSeconds(30),
+                            RetryDelay = TimeSpan.Zero,
                             RouteKeys = routed ? routes : null,
                         }
                     )
@@ -281,7 +283,11 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
                     .Create(
                         database,
                         new RecordingPublisher(),
-                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                        new()
+                        {
+                            LeaseDuration = TimeSpan.FromSeconds(30),
+                            RetryDelay = TimeSpan.Zero,
+                        }
                     )
                     .DispatchNextAsync(Token)
             );

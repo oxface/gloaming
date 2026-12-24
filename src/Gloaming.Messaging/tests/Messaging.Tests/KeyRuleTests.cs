@@ -41,7 +41,12 @@ public sealed class KeyRuleTests
             Assert
                 .Throws<ArgumentException>(() =>
                     MessagingStorageRules.AdmitDispatchOptions(
-                        new(TimeSpan.FromSeconds(1), TimeSpan.Zero) { RouteKeys = ["a", key] }
+                        new()
+                        {
+                            LeaseDuration = TimeSpan.FromSeconds(1),
+                            RetryDelay = TimeSpan.Zero,
+                            RouteKeys = ["a", key],
+                        }
                     )
                 )
                 .ParamName

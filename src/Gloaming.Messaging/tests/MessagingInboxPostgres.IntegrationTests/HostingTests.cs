@@ -34,7 +34,11 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, Message());
@@ -89,7 +93,11 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(30))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromSeconds(30),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, failing);
@@ -143,7 +151,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         >();
         services.AddInboxWorker<InboxConsumer>(
             "not-registered",
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
         );
         await using var provider = services.BuildServiceProvider();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -158,7 +166,7 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         var services = Services(connection);
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1))
+            new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
         );
         await using var provider = services.BuildServiceProvider();
         var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>

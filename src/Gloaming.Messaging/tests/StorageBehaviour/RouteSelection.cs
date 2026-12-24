@@ -12,7 +12,15 @@ public static class RouteSelection
     {
         List<string> routes = ["billing.invoiced"];
         var services = new ServiceCollection();
-        register(services, new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes });
+        register(
+            services,
+            new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = routes,
+            }
+        );
         routes.Add("refused ");
 
         await using var provider = services.BuildServiceProvider();

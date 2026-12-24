@@ -116,7 +116,7 @@ public abstract partial class StorageBehaviour<TStore>
                 charged = failure;
                 return new FailureDecision.RetryAfter(TimeSpan.FromMinutes(5), "slow");
             }),
-            new(TimeSpan.FromMinutes(1), TimeSpan.Zero),
+            new() { LeaseDuration = TimeSpan.FromMinutes(1), RetryDelay = TimeSpan.Zero },
             clock
         );
         var connection = await harness.DispatchConnectionAsync();
@@ -330,6 +330,27 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
+    // A list that came out empty by mistake must not claim every route, as null does.
+    [Fact]
+    public async Task RouteKeys_NullOrEmpty_SelectsEveryRouteOrIsRefused()
+    {
+        await using var harness = await HarnessAsync();
+        await EnqueueCommittedAsync(harness, Message("billing.first"));
+        await EnqueueCommittedAsync(harness, Message("billing.second"));
+        var publisher = new RecordingPublisher();
+        var dispatcher = harness.Dispatcher(publisher, options: new() { RouteKeys = null });
+        var connection = await harness.DispatchConnectionAsync();
+
+        await dispatcher.DispatchNextAsync(connection, Token);
+        await dispatcher.DispatchNextAsync(connection, Token);
+
+        Assert.Equal(
+            (IEnumerable<string>)["billing.first", "billing.second"],
+            publisher.Messages.Select(message => message.RouteKey).Order()
+        );
+        Assert.Throws<ArgumentException>("options", () => Selecting(harness, publisher));
+    }
+
     [Fact]
     public async Task Dispatcher_SelectingAnotherRoute_PublishesWhileTheFirstRoutesPublisherIsBlocked()
     {
@@ -370,7 +391,11 @@ public abstract partial class StorageBehaviour<TStore>
         var publisher = new RecordingPublisher { Failing = true };
         var dispatcher = harness.Dispatcher(
             publisher,
-            options: new(TimeSpan.FromSeconds(30), TimeSpan.FromHours(1))
+            options: new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.FromHours(1),
+            }
         );
         var connection = await harness.DispatchConnectionAsync();
 
@@ -524,7 +549,12 @@ public abstract partial class StorageBehaviour<TStore>
     ) =>
         harness.Dispatcher(
             publisher,
-            options: new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routeKeys }
+            options: new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = routeKeys,
+            }
         );
 
     // The refusal RefuseWritesUnlessAsync installed, by the name each driver reports it with.

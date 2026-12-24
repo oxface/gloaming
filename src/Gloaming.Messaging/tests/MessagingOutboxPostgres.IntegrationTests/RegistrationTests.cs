@@ -101,12 +101,22 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         var services = new ServiceCollection();
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["first"] }
+            new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = ["first"],
+            }
         );
         Assert.Throws<InvalidOperationException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, OtherPublisher>(
                 Table,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = ["second"] }
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(30),
+                    RetryDelay = TimeSpan.Zero,
+                    RouteKeys = ["second"],
+                }
             )
         );
         Assert.Single(services, item =>
@@ -138,25 +148,33 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         services.AddPostgresOutbox<OtherModule>(OtherModule.Table);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         services.AddPostgresOutboxDispatcher<OtherModule, OtherPublisher>(
             OtherModule.Table,
-            new(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(2))
+            new() { LeaseDuration = TimeSpan.FromMinutes(1), RetryDelay = TimeSpan.FromSeconds(2) }
         );
         services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(20))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(20),
+            }
         );
         services.AddScoped<
             IOutboxConnectionSource<OtherModule>,
             EfOutboxConnectionSource<OtherModule>
         >();
         services.AddOutboxWorker<OtherModule>(
-            new(TimeSpan.FromMilliseconds(20), TimeSpan.FromMilliseconds(30))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(20),
+                FailureDelay = TimeSpan.FromMilliseconds(30),
+            }
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
@@ -278,13 +296,13 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
         Assert.Throws<ArgumentException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
                 new StorageTable("messages", new string('q', 64)),
-                new(TimeSpan.FromSeconds(1), TimeSpan.Zero)
+                new() { LeaseDuration = TimeSpan.FromSeconds(1), RetryDelay = TimeSpan.Zero }
             )
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
                 Table,
-                new(TimeSpan.Zero, TimeSpan.Zero)
+                new() { LeaseDuration = TimeSpan.Zero, RetryDelay = TimeSpan.Zero }
             )
         );
         Assert.Empty(services);

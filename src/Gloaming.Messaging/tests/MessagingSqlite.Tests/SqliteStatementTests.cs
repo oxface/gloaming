@@ -74,8 +74,10 @@ public sealed class SqliteStatementTests : IAsyncLifetime
         var dispatcher = new SqliteOutboxDispatcher<SqliteStatementTests>(
             OutboxTable,
             new RecordingPublisher(),
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new()
             {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
                 RouteKeys = selectsRoutes ? ["route.a", "route.b"] : null,
             }
         );
