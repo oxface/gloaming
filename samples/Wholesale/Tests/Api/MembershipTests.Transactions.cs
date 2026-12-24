@@ -19,9 +19,7 @@ public sealed partial class MembershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConcurrentIdenticalOrOpposingIntentsCannotOverwriteAnAcceptedRevision(
-        bool opposing
-    )
+    public async Task ConcurrentChanges_AtTheSameRevision_AcceptOnlyOne(bool opposing)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -66,7 +64,7 @@ public sealed partial class MembershipTests
     }
 
     [Fact]
-    public async Task ConcurrentAdministratorsCannotSuspendEachOtherAndLeaveNoActiveAdministrator()
+    public async Task Administrators_SuspendingEachOtherAtOnce_LeaveOneOfThemActive()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
@@ -115,7 +113,7 @@ public sealed partial class MembershipTests
     }
 
     [Fact]
-    public async Task FailureOfAnyTransactionalParticipantLeavesNeitherTransitionNorAcceptedAudit()
+    public async Task Suspension_WhenItsAuditRecordCannotBeWritten_ChangesNothingAndCanBeRetried()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -134,7 +132,7 @@ public sealed partial class MembershipTests
     }
 
     [Fact]
-    public async Task DirectAdministrationRequiresExplicitSelectedTenantAndHumanActor()
+    public async Task MembershipChange_OutsideHttpWithoutATenantOrHumanActor_IsRejectedWithoutAudit()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -175,7 +173,7 @@ public sealed partial class MembershipTests
     }
 
     [Fact]
-    public async Task UncoordinatedTargetWriteStillLosesThroughNativeRevisionOrOrganizationPredicate()
+    public async Task Change_OvertakenByAWriteThatTakesNoOrganizationLock_IsAConflict()
     {
         var writer = new OutsideMembershipRevision();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>

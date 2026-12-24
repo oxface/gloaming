@@ -15,7 +15,7 @@ public sealed class PersistenceTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ActualMigrationEnforcesAccessIdentityAndMembershipInvariants()
+    public async Task AccessRows_BreakingAUniqueForeignKeyOrCheckConstraint_AreRejectedByTheDatabase()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         foreach (

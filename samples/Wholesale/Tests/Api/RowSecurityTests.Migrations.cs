@@ -11,7 +11,7 @@ public sealed partial class RowSecurityTests
     // The Sales policies are applied from the selected model over the ordinarily migrated tables,
     // and applying them again leaves the same policies.
     [Fact]
-    public async Task SalesPoliciesApplyFromTheSelectedModelOverPolicyFreeMigrations()
+    public async Task SalesPolicies_AppliedOnceOrTwice_ForceOneTenantPolicyOnEachSelectedTable()
     {
         string owner = await postgres.CreateDatabaseAsync(Token);
         var options = new DbContextOptionsBuilder<SalesDbContext>();

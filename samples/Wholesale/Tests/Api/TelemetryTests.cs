@@ -19,7 +19,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NativeHostTelemetryCorrelatesCatalogRequestDatabaseAndFailure(
+    public async Task CatalogRequest_SucceedingOrFailing_TracesItsDatabaseCallUnderTheRequest(
         bool databaseFault
     )
     {

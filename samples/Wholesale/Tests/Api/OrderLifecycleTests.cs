@@ -23,7 +23,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ProductApiCreatesChangesAndSubmitsWithRequiredAllowanceRollback()
+    public async Task Submission_OverTheAllowance_IsAConflictUntilTheDraftIsReduced()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await AssertRestrictedRuntimeLoginsAsync(app);
@@ -137,7 +137,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DraftCreateRejectsClientAssignedIdentityAndLeavesRejectedKeysReusable()
+    public async Task DraftCreation_WithAClientChosenIdOrCodeOrInvalidInput_IsABadRequestAndLeavesTheKeyUsable()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -188,7 +188,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SubmitWithoutAnAllowanceInTheDraftCurrencyReturnsConflictWithoutChanges()
+    public async Task Submission_WithNoAllowanceInTheDraftCurrency_IsAConflictAndChangesNothing()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await app.StageAllowanceAsync(50);
@@ -257,7 +257,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DraftLineMaximumRejectsCreateAndBatchEditsBeforeAnyChange()
+    public async Task DraftLines_AboveTheMaximumOverHttp_AreABadRequestAndChangeNothing()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -346,7 +346,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DraftCreateRetryKeysBelongToTheAdmittedCreatorAndOrganization()
+    public async Task DraftCreationKey_UsedAgain_ReturnsTheSameDraftOnlyForItsCreatorAndOrganization()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await app.ExecuteAsync(
@@ -406,7 +406,7 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DraftCreateReplayStillRequiresAdmissionAntiforgeryAndEditGrant()
+    public async Task DraftCreationReplay_WithAnotherUsersTokenSuspendedMembershipOrNoEditGrant_IsDenied()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await MembershipTests.PrepareMembershipsAsync(app);

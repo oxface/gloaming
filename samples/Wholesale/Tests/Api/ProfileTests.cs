@@ -61,7 +61,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ProtectedEditCommitsBothRowsAndTokenCanBeUsedInAnotherAdmittedOrganization()
+    public async Task Edit_WithOneAntiforgeryToken_CommitsInEachOfTheMembersOrganizations()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -116,7 +116,9 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     [InlineData("token-invalid")]
     [InlineData("cookie-missing")]
     [InlineData("cookie-invalid")]
-    public async Task InvalidNativeAntiforgeryCannotReachSales(string fault)
+    public async Task Edit_WithAMissingOrInvalidAntiforgeryPair_IsABadRequestBeforeSales(
+        string fault
+    )
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -153,7 +155,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task TokenBindsApplicationActorEvenWhenExactNativePrincipalIsUnchanged(
+    public async Task AntiforgeryToken_IssuedToAnotherApplicationUser_IsABadRequest(
         bool reassignProvider
     )
     {
@@ -217,7 +219,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     [InlineData("foreign-customer")]
     [InlineData("foreign-address")]
     [InlineData("other-customer-address")]
-    public async Task SelectedTenantAndCustomerAddressPairAreRequired(string fault)
+    public async Task Edit_NamingAForeignOrMismatchedCustomerAndAddress_IsNotFound(string fault)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -266,7 +268,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     [InlineData("unknown", 403)]
     [InlineData("nonmember", 404)]
     [InlineData("revoked", 404)]
-    public async Task AdmissionRejectsMutationBeforeAntiforgeryOrUnavailableSales(
+    public async Task Edit_ByACallerWhoIsNotAdmitted_IsDeniedBeforeAntiforgeryAndSales(
         string caller,
         int status
     )
@@ -313,7 +315,9 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task StaleOrCompetingEditsCommitExactlyOneVersion(bool concurrent)
+    public async Task Edits_OfOneVersionInTurnOrTogether_CommitOneAndTheOtherIsAConflict(
+        bool concurrent
+    )
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -372,7 +376,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AddressFailureAfterCustomerSaveRollsBackBothRowsAndFreshRequestRecovers()
+    public async Task Edit_WhenTheAddressWriteFails_RollsBackBothRowsAndCanBeRetried()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -398,7 +402,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SalesContractRequiresEstablishedTenantOutsideHttp()
+    public async Task CustomerProfiles_OutsideHttpWithAMissingOrTenantlessContext_AreRejected()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await using var missing = app.Services.CreateAsyncScope();
@@ -434,7 +438,7 @@ public sealed class ProfileTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InvalidProfileInputIsRejectedBeforeSave()
+    public async Task Edit_WithAnInvalidAddressIdVersionOrText_IsABadRequestOverHttpAndRejectedByTheContract()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();

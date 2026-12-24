@@ -27,7 +27,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     private static DateTimeOffset Changed => FixtureHistories.FirstChangeAt;
 
     [Fact]
-    public async Task CreationAndBatchAreInvisibleUntilTheCallerCommits()
+    public async Task StockCommand_InTheCallerTransaction_IsVisibleToOtherScopesOnlyAfterCommit()
     {
         string connection = await DatabaseAsync();
         await using var provider = Provider(connection);
@@ -59,7 +59,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Receive_NewPositionBeforeItsFirstAppend_StoresBothFacts()
+    public async Task StockReceipt_OnANewPositionBeforeItsFirstAppend_IsStoredWithTheOpening()
     {
         string connection = await DatabaseAsync();
         await using var provider = Provider(connection);
@@ -85,7 +85,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task TenantIsolationAndPreflightOutcomesProtectOwnedHistory()
+    public async Task StockCommand_AtAWrongVersionOrOrganization_LeavesTheOwnersHistoryUnchanged()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -121,7 +121,9 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     [InlineData("quantity")]
     [InlineData("negative-version")]
     [InlineData("creation-version")]
-    public async Task InvalidWriteCannotTrackChanges(string fault)
+    public async Task StockCommand_WithAnInvalidContextOrInput_IsRejectedWithoutTracking(
+        string fault
+    )
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -156,7 +158,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task WriteFaultsRollBackTheWholeBatchAndClassificationIsNarrow()
+    public async Task EventBatch_ClaimingAStoredStreamVersion_FailsOnSaveAsAConflictAndStoresNoEvent()
     {
         string connection = await SeedAsync();
         // Every new event claims a stored position.
@@ -201,7 +203,7 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InlineCommandsDoNotCertifyHistoryThatOnlyLiveReadsInspect()
+    public async Task StockHistory_WithAMissingEvent_FailsOnlyTheHistoryRead()
     {
         string connection = await SeedAsync();
         await Sql.ExecuteAsync(

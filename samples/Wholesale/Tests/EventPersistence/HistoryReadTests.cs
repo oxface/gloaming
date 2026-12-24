@@ -21,7 +21,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task InventoryReconstructsSelectedRangesWithinTheCurrentTenant()
+    public async Task PastStock_ReadByVersionOrTime_IsTheCurrentOrganizationsStockAtThatPoint()
     {
         string connection = await SeedAsync();
         var observation = new QueryObservation(Schema);
@@ -93,7 +93,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MissingAndTenantlessContextRejectReadsAndFutureVersionsAreNotClamped()
+    public async Task Read_WithNoTenantOrAVersionOutOfRange_IsRejected()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -117,7 +117,9 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("tail")]
     [InlineData("sequence")]
-    public async Task DamagedSelectedHistoryFailsAtItsOwnBoundary(string fault)
+    public async Task Read_ReachingAMissingOrImpossibleEvent_FailsButAnOlderVersionStillReads(
+        string fault
+    )
     {
         string connection = await SeedAsync();
         await Sql.ExecuteAsync(
@@ -145,7 +147,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MissingCreationWithinTheStreamLifetimeIsNotABeforeFirstResult()
+    public async Task AsOfRead_OfAStreamWhoseEventsAreGone_IsRejectedAsCorrupt()
     {
         string connection = await SeedAsync();
         await Sql.ExecuteAsync(
@@ -162,7 +164,7 @@ public sealed class HistoryReadTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ActualMigrationsEnforceOwnedStreamRelationshipsAndPositivePositions()
+    public async Task StreamRows_WithAForeignOwnerDuplicateOrZeroNumber_AreRejectedByTheDatabase()
     {
         string connection = await SeedAsync();
         string schema = Schema;

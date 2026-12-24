@@ -14,7 +14,7 @@ namespace Gloaming.Samples.Wholesale.Tests.Queries;
 public sealed partial class QueryTests
 {
     [Fact]
-    public async Task ResourceGrantsFilterDetailsTotalsAndPagesBeforeMaterialization()
+    public async Task DraftQueries_WithGrantsOnSomeDrafts_ReturnAndCountOnlyThose()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -61,7 +61,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task ReadGrantCannotEditOrSubmitAndEditGrantIncludesRead()
+    public async Task ReadGrant_WithoutAnEditGrant_AllowsNeitherLineChangeNorSubmit()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -117,7 +117,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task SystemSubjectNeedsItsOwnGrantAndDoesNotInheritTheHumanInitiator()
+    public async Task DraftSearch_BySystemActor_UsesOnlyTheSystemActorsOwnGrants()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -156,7 +156,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task RevocationIsReadAgainWithinTheSameImmutableOperation()
+    public async Task DraftQueries_AfterAGrantIsRevoked_HideTheDraftInTheSameScope()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -187,7 +187,7 @@ public sealed partial class QueryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task GrantRevocationBetweenCountAndPageFollowsTheSelectedNativeSnapshot(
+    public async Task CountAndPage_WithAGrantRevokedBetweenThem_AgreeOnlyUnderRepeatableRead(
         bool repeatable
     )
     {
@@ -228,7 +228,9 @@ public sealed partial class QueryTests
     [Theory]
     [InlineData("missing")]
     [InlineData("anonymous")]
-    public async Task PrivateQueriesRejectMissingOrAnonymousActorBeforeSql(string kind)
+    public async Task DraftSearch_WithAMissingOrAnonymousActor_IsRejectedBeforeAnyCommand(
+        string kind
+    )
     {
         var probe = new QueryProbe();
         await using var provider = SalesComposition.CreateProvider(Unused, probe);
@@ -252,7 +254,7 @@ public sealed partial class QueryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CreatorGrantAndDraftCommitOrRollbackTogether(bool commit)
+    public async Task DraftAndCreatorGrant_InOneTransaction_CommitOrRollBackTogether(bool commit)
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -301,7 +303,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task GrantRelationshipRequiresAnExistingDraftInTheSameOrganization()
+    public async Task DraftGrant_ForAnotherOrganizationsDraft_ViolatesTheForeignKey()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);

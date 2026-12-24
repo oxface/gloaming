@@ -17,7 +17,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     private static Guid Second { get; } = Guid.Parse("d1100000-0000-0000-0000-000000000012");
 
     [Fact]
-    public async Task ProposedGraphRemainsInvisibleThroughSaveUntilTheCallerCommits()
+    public async Task NewDraft_InTheCallerTransaction_IsVisibleToOthersOnlyAfterCommit()
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -58,7 +58,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [InlineData("invalid-later-child")]
     [InlineData("unknown-sku")]
     [InlineData("empty")]
-    public async Task RejectedBatchLeavesTheLoadedGraphAndStorageUntouched(string fault)
+    public async Task LineBatch_RejectedByStaging_LeavesTheDraftUnchangedThroughCommit(string fault)
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -113,7 +113,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("customer")]
     [InlineData("sku")]
-    public async Task MissingReferencesCannotStageCreation(string missing)
+    public async Task DraftCreation_WithAnUnknownCustomerOrSku_StagesNothing(string missing)
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -140,7 +140,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RemovingOneOrdersChildPreservesSameLineIdentityInAnotherOrder()
+    public async Task LineRemoval_FromOneDraft_KeepsTheSameLineIdInAnotherDraft()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -176,7 +176,7 @@ public sealed partial class OrderTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("transaction")]
     [InlineData("actor")]
-    public async Task WriteAdmissionRejectsMissingTransactionOrHumanBeforeTracking(string missing)
+    public async Task DraftStaging_OutsideATransaction_IsRejectedWithoutTracking(string missing)
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);

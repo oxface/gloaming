@@ -10,7 +10,7 @@ namespace Gloaming.Samples.Wholesale.Tests.Reservations.Local;
 public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task LocalSalesPublisherLeavesUnselectedRouteUnclaimedWhileReservationProgresses()
+    public async Task LocalPublisher_WithAnUnselectedRouteQueuedFirst_ClaimsOnlyTheReservationCommand()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);

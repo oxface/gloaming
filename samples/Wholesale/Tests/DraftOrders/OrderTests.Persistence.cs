@@ -11,7 +11,7 @@ namespace Gloaming.Samples.Wholesale.Tests.DraftOrders;
 public sealed partial class OrderTests
 {
     [Fact]
-    public async Task DifferentChildDecisionsStillCompeteOnOneRootVersion()
+    public async Task LineEdits_ToDifferentLinesAtOneVersion_ConflictAfterTheFirstCommit()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -63,7 +63,7 @@ public sealed partial class OrderTests
     [InlineData("root")]
     [InlineData("child")]
     [InlineData("commit")]
-    public async Task RequiredWriteOrCommitFailureRollsBackRootAndAllChildren(string fault)
+    public async Task LineBatch_WhenItsSaveOrCommitFails_ChangesNoRowAndCanBeRetried(string fault)
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -139,7 +139,9 @@ public sealed partial class OrderTests
     [Theory]
     [InlineData("child")]
     [InlineData("customer")]
-    public async Task NativeCompositeForeignKeysRejectCrossTenantReferences(string reference)
+    public async Task CrossOrganizationReference_InsertedByTheTableOwner_ViolatesTheForeignKey(
+        string reference
+    )
     {
         var logins = await SeedAsync();
         string sql =

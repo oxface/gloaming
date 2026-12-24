@@ -19,7 +19,7 @@ public sealed class ProfileAuditTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task AcceptedProfileChangeRetainsTrustedActorTenantAndVersionWithoutPrivateText()
+    public async Task ProfileChange_WhenAccepted_IsAuditedWithActorAndTenantButNoProfileText()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -63,7 +63,7 @@ public sealed class ProfileAuditTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AuditInsertFaultAfterCustomerSaveRollsBackProfileAndFreshRequestRecovers()
+    public async Task ProfileChange_WhenTheAuditInsertFails_RollsBackAndCanBeRetried()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -89,7 +89,7 @@ public sealed class ProfileAuditTests(PostgreSqlFixture postgres)
     [InlineData("missing")]
     [InlineData("anonymous")]
     [InlineData("system")]
-    public async Task ConsumerHumanRequirementRejectsOtherActorsBeforeMutation(string actor)
+    public async Task ProfileChange_WithoutAHumanActor_IsRejectedAndLeavesNoAudit(string actor)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await using var scope = app.Services.CreateAsyncScope();

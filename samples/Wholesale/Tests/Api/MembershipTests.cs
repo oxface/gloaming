@@ -33,7 +33,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     private const string OrdinaryIssuer = "https://ordinary-member.test";
 
     [Fact]
-    public async Task AdministrativeSuspensionBlocksSameCookieBusinessWorkAndReactivationPreservesIdentity()
+    public async Task Suspension_ByAnAdministrator_ClosesOnlyThatOrganizationsProtectedRoutesUntilReactivated()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
@@ -175,7 +175,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RepeatConflictAndAbaOutcomesDoNotDuplicateTransitionsOrAudits()
+    public async Task Change_RepeatedOrStale_AddsNoTransitionOrAuditRecord()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -203,7 +203,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SelfSuspensionAndLastAdministratorLossAreRejected()
+    public async Task SelfSuspension_ByAnAdministrator_IsRejectedAndLeavesNoAuditRecord()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -221,7 +221,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReactivationDoesNotRecreateAGrantRevokedDuringSuspension()
+    public async Task Reactivation_AfterAdminRightsWereRevokedWhileSuspended_DoesNotRestoreThem()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app, targetAdministrator: true);
@@ -240,7 +240,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnauthorizedAndForeignTargetsHaveTheSameNonDisclosingOutcome()
+    public async Task AdminRequest_ByAnOrdinaryMemberOrForAForeignOrUnknownTarget_IsNotFound()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);
@@ -277,7 +277,7 @@ public sealed partial class MembershipTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InvalidAdministrativeHttpRequestsLeaveNoEffects()
+    public async Task AdminRequest_WithoutAntiforgeryASignInOrValidInput_ChangesNothing()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await PrepareMembershipsAsync(app);

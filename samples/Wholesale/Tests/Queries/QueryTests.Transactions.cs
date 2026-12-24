@@ -15,7 +15,9 @@ public sealed partial class QueryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CallerSelectsWhetherCountAndPageShareASnapshot(bool repeatable)
+    public async Task CountAndPage_InTheCallersTransaction_ShareASnapshotOnlyUnderRepeatableRead(
+        bool repeatable
+    )
     {
         var logins = await SeedAsync();
         var probe = new QueryProbe(async () =>
@@ -56,7 +58,7 @@ public sealed partial class QueryTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task QueriesObserveNativeCommitAndRollbackRatherThanTrackedProposals(bool commit)
+    public async Task DraftSearch_OfAStagedLineChange_ShowsTheNewTotalOnlyAfterCommit(bool commit)
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -101,7 +103,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task RejectedAndStaleCommandsDoNotChangeTheReadView()
+    public async Task DraftSearch_AfterRejectedAndStaleChanges_ShowsTheDraftUnchanged()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -139,7 +141,7 @@ public sealed partial class QueryTests
     }
 
     [Fact]
-    public async Task SearchRequiresAnExplicitSelectedTenant()
+    public async Task DraftSearch_WithAMissingOrTenantlessContext_IsRejected()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -168,7 +170,7 @@ public sealed partial class QueryTests
     [InlineData("offset")]
     [InlineData("limit-zero")]
     [InlineData("limit-large")]
-    public async Task InvalidSearchInputFailsBeforeDatabaseExecution(string invalid)
+    public async Task DraftSearch_WithInvalidInput_IsRejectedBeforeAnyCommand(string invalid)
     {
         var probe = new QueryProbe();
         await using var provider = SalesComposition.CreateProvider(Unused, probe);

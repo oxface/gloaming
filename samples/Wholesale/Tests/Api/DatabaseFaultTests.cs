@@ -19,7 +19,10 @@ public sealed class DatabaseFaultTests(PostgreSqlFixture postgres)
     [InlineData("sales.draft_orders", "40001")]
     [InlineData("sales.draft_orders", "40P01")]
     [InlineData("sales.draft_orders", "23514")]
-    public async Task DatabaseFaultsDuringAVersionedEditAreNotConflicts(string table, string state)
+    public async Task VersionedEdit_FailingOnADatabaseError_IsAServerErrorNotAConflict(
+        string table,
+        string state
+    )
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await MembershipTests.PrepareMembershipsAsync(app);

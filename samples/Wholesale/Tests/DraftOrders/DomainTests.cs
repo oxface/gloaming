@@ -11,7 +11,7 @@ public sealed class DomainTests
     private static readonly Guid Second = Guid.Parse("d1100000-0000-0000-0000-000000000012");
 
     [Fact]
-    public void MoneyHasValueEqualityAndRejectsImplicitCurrencyNormalization()
+    public void Money_OnCreation_ComparesByValueAndRejectsNegativeAmountsAndLowercaseCurrency()
     {
         Assert.Equal(Money.Create(12.5m, "EUR"), Money.Create(12.5m, "EUR"));
         Assert.NotEqual(Money.Create(12.5m, "EUR"), Money.Create(12.5m, "USD"));
@@ -20,7 +20,7 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public void ChildAddChangeRemoveProducesOneImmutableRootCandidate()
+    public void LineBatch_ThatAddsChangesAndRemoves_ReturnsANewVersionAndKeepsTheOriginal()
     {
         var observed = Create();
         Guid newId = Guid.NewGuid();
@@ -54,7 +54,7 @@ public sealed class DomainTests
     [InlineData("empty")]
     [InlineData("overflow")]
     [InlineData("reuse")]
-    public void ARejectedLaterChangePreservesAllObservedChildrenAndVersion(string fault)
+    public void LineBatch_InvalidAfterAValidFirstChange_IsRejectedAndChangesNothing(string fault)
     {
         var aggregate = Create();
         var children = aggregate.Lines.ToArray();
@@ -102,7 +102,7 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public void OnlyTheCompleteBatchMustContainChildrenAndFitTheLimit()
+    public void LineBatch_EmptyOrOverTheLimitPartWay_IsAcceptedWhenTheResultIsValid()
     {
         var aggregate = Create();
         var replacement = aggregate.ChangeLines([
@@ -117,7 +117,7 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public void VersionOverflowCannotAcceptAChildEdit()
+    public void LineBatch_AtTheHighestVersion_ThrowsAndChangesNothing()
     {
         var aggregate = Create();
         var max = DraftOrderAggregate.FromState(
@@ -141,7 +141,7 @@ public sealed class DomainTests
     [InlineData("duplicate")]
     [InlineData("currency")]
     [InlineData("limit")]
-    public void CreationRequiresACompleteValidGraph(string fault)
+    public void DraftCreation_WithInvalidLinesCurrencyOrLimit_IsRejected(string fault)
     {
         DraftOrderLine[] lines = fault switch
         {
@@ -164,7 +164,7 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public void CreateAndEditsAreBoundedByTheDraftLineMaximum()
+    public void DraftLines_AboveTheMaximum_AreRejectedOnCreationAndEdit()
     {
         var atLimit = DraftOrderAggregate.Create(
             new(

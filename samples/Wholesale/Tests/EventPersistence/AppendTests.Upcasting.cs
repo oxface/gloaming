@@ -20,7 +20,9 @@ public sealed partial class AppendTests
     [InlineData("none")]
     [InlineData("missing")]
     [InlineData("corrupt")]
-    public async Task MixedSchemasReadAndRebuildWithoutRewritingAnyStoredFact(string damage)
+    public async Task MixedSchemaHistory_WhenReadAndRebuilt_GivesTheSameStockAndRewritesNoEvent(
+        string damage
+    )
     {
         string connection = await SeedMixedSchemasAsync();
         string facts = await StoredFactsAsync(connection);
@@ -84,7 +86,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task IndependentlyAuthoredV2LiteralHasTheSameReceiptMeaning()
+    public async Task ReceivedEvent_WrittenAsAVersion2Literal_AddsTheSameQuantityToStock()
     {
         string connection = await DatabaseAsync();
         string fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures");
@@ -118,7 +120,7 @@ public sealed partial class AppendTests
     [InlineData("{}")]
     [InlineData("{\"quantity\":\"bad\"}")]
     [InlineData("{\"quantity\":null}")]
-    public async Task RejectedOldPayloadLeavesTrackingAndStorageUntouchedThenFreshRepairRecovers(
+    public async Task Rebuild_WithAnInvalidOldPayload_IsRejectedUntilThePayloadIsCorrected(
         string invalid
     )
     {
@@ -165,7 +167,7 @@ public sealed partial class AppendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MixedSchemaRepairRollbackOrSqlFailurePreservesDamageAndFreshRepairRecovers(
+    public async Task Rebuild_RolledBackOrFailingOnSave_LeavesTheCorruptStateForTheNextRebuild(
         bool failSave
     )
     {

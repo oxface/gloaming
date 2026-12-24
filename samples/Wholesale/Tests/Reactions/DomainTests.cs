@@ -8,7 +8,7 @@ namespace Gloaming.Samples.Wholesale.Tests.Reactions;
 public sealed class DomainTests
 {
     [Fact]
-    public void OnlyAcceptedSubmissionProducesThePrivateFactAndHydrationDoesNot()
+    public void Draft_OnSubmission_ReturnsASubmittedEventAndAcceptsNoSecondSubmitOrLineChange()
     {
         var draft = DraftOrderAggregate.Create(SalesStaging.Draft(Guid.NewGuid(), 40));
         var (submitted, fact) = draft.Submit();
@@ -39,7 +39,7 @@ public sealed class DomainTests
     }
 
     [Fact]
-    public void SeparateAllowanceDecidesAgainstItsCompleteReservedAmount()
+    public void AllowanceReservation_WithEarlierOnesCounted_IsAcceptedOnlyUpToTheCeiling()
     {
         var allowance = new OrderAllowanceAggregate(
             Guid.NewGuid(),

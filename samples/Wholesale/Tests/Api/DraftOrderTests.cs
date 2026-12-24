@@ -27,7 +27,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
         $"/organizations/{organization}/draft-orders/{DraftOrderAccessDemoSeed.OrderId:D}";
 
     [Fact]
-    public async Task MembershipAdministrationGrantDoesNotGrantPrivateDraftAccess()
+    public async Task MembershipAdministrator_ReadingAPrivateDraft_IsNotFound()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await MembershipTests.PrepareMembershipsAsync(app);
@@ -38,7 +38,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AdmittedOperationKeepsItsContextWhileFreshAdmissionStopsAfterSuspension()
+    public async Task Suspension_AfterAnOperationIsAdmitted_StopsNewRequestsButNotThatOperation()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await MembershipTests.PrepareMembershipsAsync(app);
@@ -79,7 +79,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ActiveMembershipDoesNotGrantEveryDraftAndTenantCollidingIdsStayPrivate()
+    public async Task ActiveMember_WithoutADraftGrant_NeitherReadsNorListsTheDraft()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -116,7 +116,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LateHttpReadAndEditChecksUseTheSameModuleGrantsAsDirectCalls()
+    public async Task DraftReadGrant_OverHttpAndInADirectCall_AllowsNoLineChange()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await app.ExecuteAsync(
@@ -181,7 +181,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("/organizations/north-supply/draft-orders")]
     [InlineData("/organizations/north-supply/draft-orders/a2000000-0000-0000-0000-000000000001")]
-    public async Task PrivateDraftHttpKeepsNativeChallenge(string path)
+    public async Task PrivateDraftReads_WithoutASignIn_AreUnauthorized(string path)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -190,7 +190,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PrivateDraftMutationRequiresAntiforgeryAndRejectsInvalidQueryInput()
+    public async Task DraftRequest_MissingAntiforgeryOrOverTheListLimit_IsABadRequest()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
@@ -211,7 +211,7 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DraftMutationsAuthorizeInsideTheirOneSalesTransaction()
+    public async Task DraftEditAndSubmit_OverHttp_EachStartOneSalesTransaction()
     {
         var transactions = new TransactionCounter();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>

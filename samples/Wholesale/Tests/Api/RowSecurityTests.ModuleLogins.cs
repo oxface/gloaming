@@ -9,7 +9,7 @@ namespace Gloaming.Samples.Wholesale.Tests.Api;
 public sealed partial class RowSecurityTests
 {
     [Fact]
-    public async Task ModuleLogins_OnAStatementOutsideTheirGrants_AreRefusedByTheDatabase()
+    public async Task StatementOutsideTheGrants_OnTheAccessOrInventoryLogin_IsDeniedByTheDatabase()
     {
         await using var proof = await StartRowSecurityAsync();
         foreach (
@@ -40,7 +40,7 @@ public sealed partial class RowSecurityTests
     [InlineData("GRANT SELECT ON access.memberships TO")]
     [InlineData("GRANT UPDATE ON inventory.stock_availability TO")]
     [InlineData("REVOKE SELECT ON inventory.stock_availability FROM")]
-    public async Task InventoryLogin_WithMoreOrLessThanItsGrants_IsRefusedAtStart(string fault)
+    public async Task InventoryLogin_WithMoreOrLessThanItsGrants_IsRefusedOnStartup(string fault)
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
@@ -62,7 +62,7 @@ public sealed partial class RowSecurityTests
     [InlineData("GRANT DELETE ON access.users TO")]
     [InlineData("GRANT USAGE ON SCHEMA inventory TO")]
     [InlineData("GRANT CREATE ON SCHEMA access TO")]
-    public async Task ApiLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
+    public async Task AccessLogin_WithARightBeyondItsDeclaration_IsRefused(string fault)
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
