@@ -1,3 +1,5 @@
+using System.Data.Common;
+using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,5 +39,92 @@ public sealed class RegistrationTests
             second.ServiceProvider.GetRequiredService<IWorkflow<SetupWorkspace, WorkspaceState>>()
         );
         Assert.Equal(1, builds);
+    }
+
+    [Fact]
+    public void OutboxConnectionSource_Registered_IsTheScopedEfSourceOfTheContext()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEfOutboxConnectionSource<WorkflowDatabase>();
+
+        var registered = Assert.Single(services);
+        Assert.Equal(typeof(IOutboxConnectionSource<WorkflowDatabase>), registered.ServiceType);
+        Assert.Equal(
+            typeof(EfOutboxConnectionSource<WorkflowDatabase>),
+            registered.ImplementationType
+        );
+        Assert.Equal(ServiceLifetime.Scoped, registered.Lifetime);
+    }
+
+    [Fact]
+    public void InboxTransactionSource_Registered_IsTheScopedEfSourceOfTheContext()
+    {
+        var services = new ServiceCollection();
+
+        services.AddEfInboxTransactionSource<WorkflowDatabase>();
+
+        var registered = Assert.Single(services);
+        Assert.Equal(typeof(IInboxTransactionSource<WorkflowDatabase>), registered.ServiceType);
+        Assert.Equal(
+            typeof(EfInboxTransactionSource<WorkflowDatabase>),
+            registered.ImplementationType
+        );
+        Assert.Equal(ServiceLifetime.Scoped, registered.Lifetime);
+    }
+
+    [Fact]
+    public void EfSources_RegisteredTwiceForOneContext_AreRegisteredOnce()
+    {
+        var services = new ServiceCollection();
+        services
+            .AddEfOutboxConnectionSource<WorkflowDatabase>()
+            .AddEfInboxTransactionSource<WorkflowDatabase>();
+        ServiceDescriptor[] registered = [.. services];
+
+        services
+            .AddEfOutboxConnectionSource<WorkflowDatabase>()
+            .AddEfInboxTransactionSource<WorkflowDatabase>();
+
+        Assert.Equal(registered, services);
+    }
+
+    [Fact]
+    public void EfSources_AfterAnotherSourceForTheContext_LeaveItRegistered()
+    {
+        var services = new ServiceCollection()
+            .AddScoped<IOutboxConnectionSource<WorkflowDatabase>, OwnSource>()
+            .AddScoped<IInboxTransactionSource<WorkflowDatabase>, OwnSource>();
+        ServiceDescriptor[] registered = [.. services];
+
+        services
+            .AddEfOutboxConnectionSource<WorkflowDatabase>()
+            .AddEfInboxTransactionSource<WorkflowDatabase>();
+
+        Assert.Equal(registered, services);
+    }
+
+    [Fact]
+    public void EfSources_WithoutAServiceCollection_AreRefused()
+    {
+        IServiceCollection services = null!;
+
+        Assert.Throws<ArgumentNullException>("services", () =>
+            services.AddEfOutboxConnectionSource<WorkflowDatabase>()
+        );
+        Assert.Throws<ArgumentNullException>("services", () =>
+            services.AddEfInboxTransactionSource<WorkflowDatabase>()
+        );
+    }
+
+    private sealed class OwnSource
+        : IOutboxConnectionSource<WorkflowDatabase>,
+            IInboxTransactionSource<WorkflowDatabase>
+    {
+        public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

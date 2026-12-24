@@ -8,8 +8,8 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// Each call opens the context's closed connection with
 /// <see cref="EfMessaging.OpenDispatchConnectionAsync(DbContext, CancellationToken)"/>, so EF's
 /// connection interceptors run; the scope closes the connection when it disposes the context.
-/// Register it scoped for the context:
-/// <c>services.AddScoped&lt;IOutboxConnectionSource&lt;TContext&gt;, EfOutboxConnectionSource&lt;TContext&gt;&gt;()</c>.
+/// Register it with
+/// <see cref="EfMessagingServiceCollectionExtensions.AddEfOutboxConnectionSource{TContext}"/>.
 /// </remarks>
 /// <typeparam name="TContext">The scoped context, which is also the store key.</typeparam>
 public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource<TContext>

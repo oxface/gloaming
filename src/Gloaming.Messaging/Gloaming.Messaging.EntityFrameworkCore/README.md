@@ -47,16 +47,17 @@ The [outbox guide](../docs/outbox.md#dispatch) states the dispatch results.
 
 `EfOutboxConnectionSource<TContext>` and `EfInboxTransactionSource<TContext>` implement the
 `IOutboxConnectionSource<TStore>` and `IInboxTransactionSource<TStore>` the optional workers
-resolve, for a store keyed by its context. Register them scoped. The connection source opens
-the attempt scope's context connection with `OpenDispatchConnectionAsync` as above. The
-transaction source begins a ReadCommitted transaction through the context, so EF's transaction
-interceptors see the begin and the commit; its commit ignores cancellation, and
-disposal without a commit rolls back. EF throws `InvalidOperationException` when the context
-already has a transaction.
+resolve, for a store keyed by its context. Register them scoped, as the two methods below do; the
+long form, `AddScoped<IOutboxConnectionSource<TStore>, …>` and its inbox counterpart, remains for a
+source of your own, with or without EF. The connection source opens the attempt scope's context
+connection with `OpenDispatchConnectionAsync` as above. The transaction source begins a
+ReadCommitted transaction through the context, so EF's transaction interceptors see the begin and
+the commit; its commit ignores cancellation, and disposal without a commit rolls back. EF throws
+`InvalidOperationException` when the context already has a transaction.
 
 ```csharp
-services.AddScoped<IOutboxConnectionSource<ExportDbContext>, EfOutboxConnectionSource<ExportDbContext>>();
-services.AddScoped<IInboxTransactionSource<RenderDbContext>, EfInboxTransactionSource<RenderDbContext>>();
+services.AddEfOutboxConnectionSource<ExportDbContext>();
+services.AddEfInboxTransactionSource<RenderDbContext>();
 services.AddOutboxWorker<ExportDbContext>(polling);
 services.AddInboxWorker<RenderDbContext>("rendering.jobs", polling);
 ```
