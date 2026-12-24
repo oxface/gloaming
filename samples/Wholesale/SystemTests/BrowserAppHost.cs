@@ -22,10 +22,7 @@ public sealed class BrowserAppHost : IAsyncLifetime
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         WriteProgress(Scenario, "creating AppHost");
-        builder = await WholesaleTestHost.CreateAsync(
-            ["LocalDevelopment:UseDataVolume=false"],
-            token
-        );
+        builder = await WholesaleTestHost.CreateAsync(token);
         builder.Configuration["Parameters:postgres-password"] =
             "disposable-browser-database-password";
         builder.Configuration["Parameters:demo-user-password"] = UserPassword;

@@ -5,7 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
-namespace Gloaming.Samples.Wholesale.AppHost.Logto;
+namespace Gloaming.Samples.Wholesale.Orchestration.Logto;
 
 // Creates what the sample needs through Logto's Management API. It runs on every AppHost start and
 // the database outlives the graph, so each step reuses what an earlier start created.

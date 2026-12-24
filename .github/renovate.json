@@ -4,7 +4,7 @@
   "ignorePaths": ["**/node_modules/**"],
   "customManagers": [
     {
-      "description": "Testcontainers builders, the Wholesale AppHost and the repository commands (eng/repository/images.ts) name their image as a tag plus digest literal; updating it with the test images keeps one reference per image name.",
+      "description": "Testcontainers builders, the Wholesale AppHosts and the repository commands (eng/repository/images.ts) name their image as a tag plus digest literal; updating it with the test images keeps one reference per image name.",
       "customType": "regex",
       "managerFilePatterns": ["/\\.cs$/", "/^eng\\/repository\\/images\\.ts$/"],
       "matchStrings": [

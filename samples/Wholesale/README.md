@@ -12,6 +12,8 @@ migrations.
 | [Api](Api/README.md) | HTTP host: OIDC login, Organization admission, public catalog, customer profiles, membership administration and private draft orders. Also runs finite demo setup. |
 | [Worker](Worker/README.md) | Worker and operations executable: the reservation workflow over a broker (default) or a local transport, Inventory operator commands and stock regeneration. |
 | [AppHost](AppHost/README.md) | Aspire local runtime: PostgreSQL, the API, demo setup and a local Logto. |
+| [E2E.AppHost](AppHost/README.md#isolated-run) | The same graph without the data volume, for the system tests. |
+| [Orchestration](Orchestration/WholesaleResourceExtensions.cs) | The resources that both AppHosts add. |
 | [ServiceDefaults](ServiceDefaults/README.md) | Native telemetry and liveness wiring shared by the API and Worker. |
 | [Tests](IntegrationTests/README.md#start-reading-here) | In-process tests on one PostgreSQL container. The three journey tests are the place to start reading. |
 | [IntegrationTests](IntegrationTests/README.md) | Tests that start processes or use RabbitMQ, and the guide to both test projects. |

@@ -10,6 +10,9 @@ from root `global.json`, Docker Engine and an HTTPS development certificate. Roo
 AppHost adds the API by project path and builds it when the graph starts; `api` and `demo-setup`
 wait for that build, and `--no-build` skips only the AppHost's own build.
 
+The system tests start [another AppHost](#isolated-run). Both take their resources from the
+[Orchestration](../Orchestration/WholesaleResourceExtensions.cs) library.
+
 ```bash
 aspire_version="$(DOTNET_NOLOGO=true dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
 dotnet tool install --global Aspire.Cli --version "$aspire_version"
@@ -31,7 +34,6 @@ project's `dotnet user-secrets` there once; later user-secrets edits to a copied
 | Key | Purpose |
 | --- | --- |
 | `Parameters:postgres-password` | Required database password. |
-| `LocalDevelopment:UseDataVolume` | Default true: a named data volume. False uses ephemeral storage. |
 | `LocalDevelopment:LogtoPort` | Default 58081: the port of the [local Logto](#local-identity-provider). |
 | `Parameters:demo-user-password` | Required password of the local Logto's three users. |
 | `Parameters:access-runtime-password`, `Parameters:sales-runtime-password`, `Parameters:inventory-runtime-password` | Required passwords of the API's three restricted logins. Keep them stable with retained storage. |
@@ -66,6 +68,19 @@ returns 42 available units. Readiness
 stops the graph; the named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends
 API telemetry to the dashboard, and `aspire otel traces api` (or `spans`, `logs`) reads it.
 
+## Isolated run
+
+[E2E.AppHost](../E2E.AppHost/Program.cs) runs the same graph without the data volume, so its data
+goes with it. The system tests start it. To start it yourself, with ports that do not collide with a
+local run:
+
+```bash
+DOTNET_ENVIRONMENT=Development aspire start --isolated --apphost samples/Wholesale/E2E.AppHost/Wholesale.E2E.AppHost.csproj
+```
+
+It reads the same stored parameters as the local AppHost. Do not start the local AppHost with
+`--isolated`: that randomizes its ports but keeps the data volume.
+
 ## Local identity provider
 
 The graph runs [Logto](https://docs.logto.io/logto-oss) beside the API, through the Community
@@ -73,8 +88,8 @@ Toolkit's [Logto integration](https://aspire.dev/integrations/security/logto/log
 `logto` database of its own on the same PostgreSQL server.
 
 Sign in through the API's HTTPS `/login` as `alpha`, `beta` or `unmapped`. Nothing needs a click in
-Logto's console. The [`logto-provisioning`](Logto/LogtoProvisioner.cs) resource runs on each start,
-before the API, and creates through Logto's Management API what is missing:
+Logto's console. The [`logto-provisioning`](../Orchestration/Logto/LogtoProvisioner.cs) resource
+runs on each start, before the API, and creates through Logto's Management API what is missing:
 
 - closed registration, which Logto's server enforces;
 - the three users, with fixed IDs that `demo-setup` links to the seeded users. `unmapped` has no
@@ -106,8 +121,6 @@ aspire stop
 docker volume ls --filter name=wholesale.apphost
 docker volume rm <volume>
 ```
-
-`aspire start --isolated` randomizes ports; pair it with `UseDataVolume=false`.
 
 ### Beyond this sample
 

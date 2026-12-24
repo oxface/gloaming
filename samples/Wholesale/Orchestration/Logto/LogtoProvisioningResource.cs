@@ -1,6 +1,6 @@
 using Aspire.Hosting.ApplicationModel;
 
-namespace Gloaming.Samples.Wholesale.AppHost.Logto;
+namespace Gloaming.Samples.Wholesale.Orchestration.Logto;
 
 // A finite resource that runs inside the AppHost. Its output is the client that Logto generated.
 internal sealed class LogtoProvisioningResource(string name)

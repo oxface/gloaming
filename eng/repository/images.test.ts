@@ -19,7 +19,7 @@ test("tests and repository commands pin every container image to a digest", () =
 
   // Testcontainers module builders take the image as their first argument. A generic
   // ContainerBuilder takes it there too, or names it with WithImage after an empty argument list.
-  // The Wholesale AppHost names its images with WithPinnedImage. Arguments must be literals, so
+  // The Wholesale AppHosts name their images with WithPinnedImage. Arguments must be literals, so
   // that this check can read them.
   const violations: string[] = [];
   const sources = execFileSync("git", ["ls-files", "-z", "*.cs"], {

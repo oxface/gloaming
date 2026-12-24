@@ -119,7 +119,7 @@ and run `dotnet restore Gloaming.slnx --force`. If that passes, leave it deleted
 
 One rule covers every container image that the tests and the repository commands start: it keeps
 its readable tag with the image index digest, and the runtime pulls the same image even if the tag
-moves. Testcontainers builder arguments, the Wholesale AppHost's `WithPinnedImage` arguments and
+moves. Testcontainers builder arguments, the Wholesale AppHosts' `WithPinnedImage` arguments and
 the images of the repository commands, in [`images.ts`](images.ts), are written as
 `name:tag@sha256:digest`. The check reads literal arguments only; a resource left on Aspire's
 default image would pass unchecked, so give it a pinned image. They use one reference per image

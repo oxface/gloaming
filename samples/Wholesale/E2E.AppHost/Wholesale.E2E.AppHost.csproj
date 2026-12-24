@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Gloaming.Samples.Wholesale.E2E.AppHost</RootNamespace>
+    <!-- The local AppHost's secrets, so that a developer sets the passwords once. -->
+    <UserSecretsId>gloaming-wholesale-runtime-1e2cd4af</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <ProjectReference Include="../Orchestration/Wholesale.Orchestration.csproj" />
+  </ItemGroup>
+</Project>
