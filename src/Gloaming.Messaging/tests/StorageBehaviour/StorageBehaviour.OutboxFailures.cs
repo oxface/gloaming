@@ -330,9 +330,8 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
-    // A list that came out empty by mistake must not claim every route, as null does.
     [Fact]
-    public async Task RouteKeys_NullOrEmpty_SelectsEveryRouteOrIsRefused()
+    public async Task RouteKeys_LeftNull_SelectEveryRoute()
     {
         await using var harness = await HarnessAsync();
         await EnqueueCommittedAsync(harness, Message("billing.first"));
@@ -348,7 +347,6 @@ public abstract partial class StorageBehaviour<TStore>
             (IEnumerable<string>)["billing.first", "billing.second"],
             publisher.Messages.Select(message => message.RouteKey).Order()
         );
-        Assert.Throws<ArgumentException>("options", () => Selecting(harness, publisher));
     }
 
     [Fact]

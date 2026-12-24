@@ -1,5 +1,6 @@
 using Gloaming.Messaging.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -69,6 +70,49 @@ public sealed class RegistrationTests
             .AddInboxWorker<Billing>(Subscription, polling);
 
         Assert.Equal(4, services.Count);
+    }
+
+    // Both workers take the one options record and apply the same bounds.
+    [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(-1, 1, false)]
+    [InlineData(int.MaxValue + 1L, 1, false)]
+    [InlineData(1, 0, false)]
+    [InlineData(1, -1, false)]
+    [InlineData(1, int.MaxValue + 1L, false)]
+    [InlineData(1, 1, true)]
+    [InlineData(int.MaxValue, int.MaxValue, true)]
+    public void WorkerPollingDelay_OnRegistration_IsAdmittedOnlyIfPositiveAndWithinTaskDelayBounds(
+        long idleMilliseconds,
+        long failureMilliseconds,
+        bool admitted
+    )
+    {
+        var options = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromMilliseconds(idleMilliseconds),
+            FailureDelay = TimeSpan.FromMilliseconds(failureMilliseconds),
+        };
+        Action<IServiceCollection>[] registrations =
+        [
+            services => services.AddOutboxWorker<Billing>(options),
+            services => services.AddInboxWorker<Billing>("render", options),
+        ];
+
+        foreach (var register in registrations)
+        {
+            var services = new ServiceCollection();
+            if (!admitted)
+            {
+                var error = Assert.Throws<ArgumentOutOfRangeException>(() => register(services));
+                Assert.Equal("options", error.ParamName);
+                Assert.Empty(services);
+                continue;
+            }
+
+            register(services);
+            Assert.Equal(typeof(IHostedService), Assert.Single(services).ServiceType);
+        }
     }
 
     // The processor would refuse the same key on every attempt.

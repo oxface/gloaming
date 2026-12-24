@@ -1,0 +1,112 @@
+using System.Data.Common;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Gloaming.Messaging.StorageBehaviour;
+
+// The arguments every store of a database package refuses before it uses the caller's transaction, so
+// a refused call leaves that transaction usable: on PostgreSQL a failed statement would abort it.
+// These cases need no database: nobody opens the harness, and the transaction throws when a store
+// uses it.
+public abstract class ArgumentBehaviour<TStore>(
+    StorageHarness<TStore> unopened,
+    DbTransaction untouchable
+) : StorageSuite<TStore>
+{
+    // Keys and codes outside the shared rule (MessagingStorageRules.AdmitKey and
+    // MessagingFailureRules.AdmitCode), by name, so the theory data stays well-formed text.
+    private static readonly Dictionary<string, (string Key, string Code)> RefusedText = new()
+    {
+        ["trailing space"] = ("orders ", "billing.failed "),
+        ["NUL"] = ("ord\0ers", "billing\0failed"),
+        ["unpaired surrogate"] = ("ord\ud800ers", "billing\udc00failed"),
+        ["too long"] = (new string('k', 257), new string('c', 129)),
+        ["blank"] = ("  ", "  "),
+    };
+
+    [Theory]
+    [InlineData("trailing space")]
+    [InlineData("NUL")]
+    [InlineData("unpaired surrogate")]
+    [InlineData("too long")]
+    [InlineData("blank")]
+    public async Task KeyOrFailureCode_OutsideTheSharedRule_IsRejectedBeforeUsingTheTransaction(
+        string refused
+    )
+    {
+        var (key, code) = RefusedText[refused];
+        var id = Guid.NewGuid();
+        var cutoff = DateTimeOffset.UnixEpoch;
+        var outgoing = unopened.OutboxDeadLetters;
+        var incoming = unopened.InboxDeadLetters;
+        (string Parameter, Func<Task> Call)[] calls =
+        [
+            ("routeKey", () => unopened.PendingAsync(untouchable, key)),
+            ("routeKey", () => unopened.DeleteCompletedAsync(untouchable, key, cutoff)),
+            ("routeKey", () => outgoing.ListAsync(untouchable, key, new(), Token)),
+            ("routeKey", () => outgoing.GetAsync(untouchable, key, id, Token)),
+            ("routeKey", () => outgoing.RetryAsync(untouchable, key, id, 1, Token)),
+            ("failureCode", () =>
+                outgoing.ListAsync(untouchable, Route, new(FailureCode: code), Token)
+            ),
+            ("subscriptionKey", () =>
+                unopened.Inbox.ReceiveAsync(untouchable, key, Incoming(), Token)
+            ),
+            ("subscriptionKey", () =>
+                unopened
+                    .Processor()
+                    .ProcessNextAsync(untouchable, key, new RecordingHandler<TStore>(), Token)
+            ),
+            ("subscriptionKey", () =>
+                unopened.DeleteProcessedAsync(untouchable, key, Producer, cutoff)
+            ),
+            ("producerKey", () =>
+                unopened.DeleteProcessedAsync(untouchable, Subscription, key, cutoff)
+            ),
+            ("subscriptionKey", () => incoming.ListAsync(untouchable, key, Producer, new(), Token)),
+            ("producerKey", () => incoming.GetAsync(untouchable, Subscription, key, id, Token)),
+            ("producerKey", () =>
+                incoming.RetryAsync(untouchable, Subscription, key, id, id, 1, Token)
+            ),
+            ("failureCode", () =>
+                incoming.ListAsync(
+                    untouchable,
+                    Subscription,
+                    Producer,
+                    new(FailureCode: code),
+                    Token
+                )
+            ),
+        ];
+
+        foreach (var (parameter, call) in calls)
+            Assert.Equal(
+                parameter,
+                (await Assert.ThrowsAnyAsync<ArgumentException>(call)).ParamName
+            );
+    }
+
+    [Fact]
+    public void PayloadBudget_OfZero_IsRejectedOnConstructionAndRegistration()
+    {
+        var services = new ServiceCollection();
+        foreach (
+            var call in new Action[]
+            {
+                () => unopened.BudgetedOutbox(0),
+                () => unopened.BudgetedInbox(0),
+                () => unopened.RegisterOutbox(services, 0),
+                () => unopened.RegisterInbox(services, 0),
+            }
+        )
+            Assert.Throws<ArgumentOutOfRangeException>("maximumPayloadBytes", call);
+
+        Assert.Empty(services);
+    }
+
+    // A list that came out empty by mistake must not claim every route, as null does.
+    [Fact]
+    public void RouteSelection_WithNoRoute_IsRejectedForADispatcher() =>
+        Assert.Throws<ArgumentException>("options", () =>
+            unopened.Dispatcher(new RecordingPublisher(), options: new() { RouteKeys = [] })
+        );
+}

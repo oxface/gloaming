@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.Json;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -253,40 +252,14 @@ public abstract partial class StorageBehaviour<TStore>
         }
     }
 
+    // A store measures a payload as written, and PostgreSQL renders every number positionally. So an
+    // envelope refuses a number whose positional form is more than 320 characters longer than written
+    // (Messaging.Tests' MessageTests), and every store keeps the extreme doubles, one of which is at
+    // that bound, in both directions.
     [Fact]
-    public async Task PayloadBudget_OfZero_IsRejectedOnConstructionAndRegistration()
+    public async Task Number_AtTheExpansionBound_IsKeptInBothDirections()
     {
         await using var harness = await HarnessAsync();
-
-        Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedOutbox(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => harness.BudgetedInbox(0));
-        // Registration refuses it before anything resolves the store.
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            harness.RegisterOutbox(new ServiceCollection(), 0)
-        );
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            harness.RegisterInbox(new ServiceCollection(), 0)
-        );
-    }
-
-    // A store measures a payload as written, and PostgreSQL renders every number positionally.
-    // So admission refuses a number whose positional form is more than 320 characters longer
-    // than written (1e131000: 8 bytes that render 131,001 digits) before any store sees it, and
-    // every store keeps the extreme doubles, one of which is at that bound, in both directions.
-    [Fact]
-    public async Task Number_AtTheExpansionBoundOrBeyond_IsAdmittedAndKeptOnlyAtTheBound()
-    {
-        await using var harness = await HarnessAsync();
-        foreach (string heavy in new[] { "[1e131000]", """{"amount":1e325}""", "[-1e-325]" })
-        {
-            Assert.Throws<JsonException>(() =>
-                new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, Json(heavy))
-            );
-            Assert.Throws<JsonException>(() =>
-                new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, Json(heavy))
-            );
-        }
-
         JsonElement bound = JsonSerializer.SerializeToElement(
             new { amount = double.MaxValue, rate = double.Epsilon }
         );

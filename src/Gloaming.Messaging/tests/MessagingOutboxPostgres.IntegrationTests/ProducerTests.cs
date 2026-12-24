@@ -144,15 +144,17 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Enqueue_WithANullEndedOrAmbientTransaction_IsRejected()
+    public Task Enqueue_WithoutATransaction_IsRejected() =>
+        Assert.ThrowsAsync<ArgumentNullException>("transaction", () =>
+            new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(null!, Message(), Token)
+        );
+
+    [Fact]
+    public async Task Enqueue_WithAnEndedOrAmbientTransaction_IsRejected()
     {
         string connection = await DatabaseAsync(postgres);
         await using var writer = Context(connection);
         var outbox = new PostgresOutbox<OutboxConsumer>(Table);
-        await Assert.ThrowsAsync<ArgumentNullException>(() =>
-            outbox.EnqueueAsync(null!, Message(), Token)
-        );
-
         var ended = await writer.Database.BeginTransactionAsync(Token);
         var native = ended.GetDbTransaction();
         await ended.CommitAsync(Token);
@@ -161,6 +163,7 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
         );
         await ended.DisposeAsync();
 
+        var admitted = Message();
         await using (var transaction = await writer.Database.BeginTransactionAsync(Token))
         {
             using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
@@ -169,12 +172,15 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
                 );
 
             // Without the ambient transaction, the same transaction takes the message.
-            await outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token);
-            await transaction.RollbackAsync(Token);
+            await outbox.EnqueueAsync(transaction.GetDbTransaction(), admitted, Token);
+            await transaction.CommitAsync(Token);
         }
 
         await using var fresh = Context(connection);
-        Assert.Empty(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
+        Assert.Equal(
+            admitted.MessageId,
+            Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token)).MessageId
+        );
     }
 
     [Fact]

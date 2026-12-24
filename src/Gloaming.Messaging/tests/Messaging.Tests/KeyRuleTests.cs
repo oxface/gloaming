@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace Gloaming.Messaging.Tests;
 
-// The one key and failure-code rule without a database. The shared storage suite proves that
-// every store applies it before any SQL.
+// The one key and failure-code rule. The shared ArgumentBehaviour proves that every store applies it
+// before it uses the transaction.
 public sealed class KeyRuleTests
 {
     // Cases are named so the theory data itself stays well-formed text.

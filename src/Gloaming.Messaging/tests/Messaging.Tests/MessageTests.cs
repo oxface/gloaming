@@ -95,6 +95,26 @@ public sealed class MessageTests
             Assert.Throws<JsonException>(construct);
     }
 
+    // PostgreSQL renders every number positionally: 1e131000, 8 bytes as written, has 131,001 digits.
+    // So the positional form may be at most 320 characters longer than the number as written.
+    [Theory]
+    [InlineData("[1e131000]")]
+    [InlineData("""{"amount":1e325}""")]
+    [InlineData("[-1e-325]")]
+    public void Number_ExpandingBeyondTheBound_IsRejectedByEveryEnvelopeConstruction(string json)
+    {
+        var payload = JsonElement.Parse(json);
+        Action[] constructions =
+        [
+            () => _ = new IncomingMessage(Guid.NewGuid(), "p", "m", 1, payload),
+            () => _ = new OutgoingMessage(Guid.NewGuid(), "r", "m", 1, payload),
+            () => _ = OutgoingMessage.FromPayload(Guid.NewGuid(), "r", "m", 1, payload, new()),
+        ];
+
+        foreach (var construct in constructions)
+            Assert.Throws<JsonException>(construct);
+    }
+
     [Fact]
     public void ExtensionData_RepeatingADeclaredProperty_IsRejected()
     {
