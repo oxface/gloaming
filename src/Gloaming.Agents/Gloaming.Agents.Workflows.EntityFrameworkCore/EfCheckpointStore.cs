@@ -1,4 +1,4 @@
-using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.Agents.AI.Workflows;
@@ -63,6 +63,11 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             .AsNoTracking()
             .Where(x => x.PartitionKey == partitionKey && x.ConversationKey == conversationKey);
 
+    private IQueryable<AgentCheckpoint> Selected(string sessionId, CheckpointInfo key) =>
+        key.SessionId == sessionId
+            ? Query.Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
+            : throw new KeyNotFoundException("The checkpoint is unavailable in this session.");
+
     /// <inheritdoc />
     public async ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
         string sessionId,
@@ -96,8 +101,9 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
+        // Read the text first: it refuses invalid UTF-8, whatever the payload's size.
         string payload = value.GetRawText();
-        var bytes = Encoding.UTF8.GetByteCount(payload);
+        var bytes = JsonMarshal.GetRawUtf8Value(value).Length;
         if (bytes > maxCheckpointBytes)
             throw new AgentCheckpointTooLargeException(bytes, maxCheckpointBytes);
 
@@ -105,8 +111,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         // configured with a larger serializer depth. Preserve the original text and ordering.
         using var validated = JsonDocument.Parse(payload);
 
-        if (parent is not null)
-            await RetrieveCheckpointAsync(sessionId, parent);
+        if (parent is not null && !await Selected(sessionId, parent).AnyAsync(cancellationToken))
+            throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
 
         var sequence = await Query
             .Where(x => x.SessionId == sessionId)
@@ -155,15 +161,11 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     {
         PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         ArgumentNullException.ThrowIfNull(key);
-        if (key.SessionId != sessionId)
-            throw new KeyNotFoundException("The checkpoint is unavailable in this session.");
 
-        var payload = await Query
-            .Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
+        var payload = await Selected(sessionId, key)
             .Select(x => x.Payload)
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
-        using var document = JsonDocument.Parse(payload);
-        return document.RootElement.Clone();
+        return JsonElement.Parse(payload);
     }
 }
