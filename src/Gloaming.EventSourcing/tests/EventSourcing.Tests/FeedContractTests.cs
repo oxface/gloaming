@@ -202,6 +202,35 @@ public sealed class FeedContractTests
         );
     }
 
+    [Fact]
+    public void SourceSelection_EmptyOverMaxSourcesOrRepeatingANameOrTable_IsRefused() =>
+        Assert.All(
+            new EventFeedSource[][]
+            {
+                [],
+                Selection(EventFeedSource.MaxSources + 1),
+                [Source(table: "events"), Source(table: "reviews")],
+                [Source(name: "orders"), Source(name: "reviews")],
+            },
+            selection =>
+                Assert.Throws<ArgumentException>(() => EventFeedSource.ValidateSelection(selection))
+        );
+
+    [Fact]
+    public void SourceSelection_OfDistinctNamesAndTablesUpToMaxSources_IsAccepted()
+    {
+        EventFeedSource.ValidateSelection(Selection(1));
+        EventFeedSource.ValidateSelection(Selection(EventFeedSource.MaxSources));
+        // One table name in two schemas names two tables.
+        EventFeedSource.ValidateSelection([
+            Source(name: "orders"),
+            Source(name: "reviews", schema: "audit"),
+        ]);
+    }
+
+    private static EventFeedSource[] Selection(int count) =>
+        Enumerable.Range(0, count).Select(i => Source($"source{i}", table: $"events{i}")).ToArray();
+
     private static readonly EventFeedColumn[] Declared =
     [
         new("tenant", EventFeedColumnType.Text),

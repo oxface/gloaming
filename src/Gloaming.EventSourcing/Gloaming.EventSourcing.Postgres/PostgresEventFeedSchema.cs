@@ -6,10 +6,6 @@ namespace Gloaming.EventSourcing.Postgres;
 /// <summary>Produces reviewed, one-time SQL for a consumer-owned migration, never startup DDL.</summary>
 public static class PostgresEventFeedSchema
 {
-    /// <summary>The most sources one feed captures.</summary>
-    /// <remarks>Policy, not a database limit.</remarks>
-    public const int MaxSources = 32;
-
     // Correctness: the entries' indexes hold both keys, and PostgreSQL refuses an index entry above
     // 2,704 bytes.
     private const int MaxKeyBytes = 512;
@@ -33,13 +29,7 @@ public static class PostgresEventFeedSchema
             .OrderBy(x => x.Schema, StringComparer.Ordinal)
             .ThenBy(x => x.Table, StringComparer.Ordinal)
             .ToArray();
-        if (
-            selected.Length is < 1 or > MaxSources
-            || selected.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count()
-                != selected.Length
-            || selected.Select(x => (x.Schema, x.Table)).Distinct().Count() != selected.Length
-        )
-            throw new ArgumentException("Select one to 32 distinct source names and tables.");
+        EventFeedSource.ValidateSelection(selected);
 
         string head = Table(location, "feed_head");
         string entries = Table(location, "feed_entries");

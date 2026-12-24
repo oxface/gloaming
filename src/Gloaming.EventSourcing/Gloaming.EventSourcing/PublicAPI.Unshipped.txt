@@ -137,6 +137,7 @@ static Gloaming.EventSourcing.RetainedFeedPage.operator ==(Gloaming.EventSourcin
 static Gloaming.EventSourcing.RetainedFeedPage.operator !=(Gloaming.EventSourcing.RetainedFeedPage? left, Gloaming.EventSourcing.RetainedFeedPage? right) -> bool
 const Gloaming.EventSourcing.EventFeedSource.MaxColumns = 32 -> int
 const Gloaming.EventSourcing.EventFeedSource.MaxKeyColumns = 8 -> int
+const Gloaming.EventSourcing.EventFeedSource.MaxSources = 32 -> int
 Gloaming.EventSourcing.EventFeedColumn
 Gloaming.EventSourcing.EventFeedColumn.EventFeedColumn(string! name, Gloaming.EventSourcing.EventFeedColumnType type) -> void
 Gloaming.EventSourcing.EventFeedColumn.Name.get -> string!
@@ -160,6 +161,7 @@ Gloaming.EventSourcing.EventFeedSource.Schema.get -> string!
 Gloaming.EventSourcing.EventFeedSource.StreamKeyColumns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Gloaming.EventSourcing.EventFeedSource.Table.get -> string!
 Gloaming.EventSourcing.EventFeedSource.VersionColumn.get -> string!
+static Gloaming.EventSourcing.EventFeedSource.ValidateSelection(System.Collections.Generic.IReadOnlyList<Gloaming.EventSourcing.EventFeedSource!>! sources) -> void
 const Gloaming.EventSourcing.FeedLimits.MaxPageEvents = 4096 -> int
 Gloaming.EventSourcing.FeedCursor
 Gloaming.EventSourcing.FeedCursor.Equals(Gloaming.EventSourcing.FeedCursor? other) -> bool
