@@ -28,7 +28,7 @@ internal static class InventoryHistorySeed
                 )
             )
             .ToArray();
-        var state = StockPositionEvolution.Evolve(null, facts);
+        var state = StockPositionAggregate.FromHistory(id, history.Count, facts).State!;
         var main = StockPositionStateRow.FromState(
             owner,
             id,

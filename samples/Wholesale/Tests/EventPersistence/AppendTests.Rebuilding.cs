@@ -100,6 +100,40 @@ public sealed partial class AppendTests
         Assert.Equal(3, await EventCountAsync(connection));
     }
 
+    [Fact]
+    public async Task Rebuild_HistoryReservesMoreThanWasAvailable_RestoresIt()
+    {
+        string connection = await SeedAsync();
+        // Today's reservation rule refuses 100 of the 2 available, but the fact already happened.
+        await Sql.ExecuteAsync(
+            connection,
+            $$"""UPDATE {{Schema}}.events SET event_name = 'inventory.stock-position.reserved', schema_version = 1, payload = '{"reservationId":"e5220000-0000-0000-0000-000000000002","quantity":100}' WHERE stream_version = 3""",
+            Token
+        );
+        await using var provider = RebuildProvider(connection);
+        await using (var repair = Scope(provider, Alpha))
+        {
+            var database = Context(repair);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Equal(3, Rebuilt(await RebuildAsync(repair)).Version);
+            await transaction.CommitAsync(Token);
+        }
+
+        Assert.Equal(
+            100m,
+            await Sql.ScalarAsync<decimal>(
+                connection,
+                $"SELECT (state->>'reserved')::numeric FROM {Schema}.stock_position_current",
+                Token
+            )
+        );
+        await using var read = Scope(provider, Alpha);
+        var history = await read
+            .ServiceProvider.GetRequiredService<StockPositionHistoryReader>()
+            .ReadCurrentAsync(Id, Token);
+        Assert.Equal((2m, 100m), (history!.OnHand, history.Reserved));
+    }
+
     private static ServiceProvider RebuildProvider(string connection)
     {
         var services = DemoComposition.CreateServices(connection);

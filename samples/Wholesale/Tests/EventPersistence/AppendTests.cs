@@ -1,4 +1,5 @@
 using Gloaming.Events.History;
+using Gloaming.EventSourcing;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
@@ -55,6 +56,32 @@ public sealed partial class AppendTests(PostgreSqlFixture postgres)
 
         await AssertReadAsync(provider, (3, 5m));
         Assert.Equal(3, await EventCountAsync(connection));
+    }
+
+    [Fact]
+    public async Task Receive_NewPositionBeforeItsFirstAppend_StoresBothFacts()
+    {
+        string connection = await DatabaseAsync();
+        await using var provider = Provider(connection);
+        await using (var write = Scope(provider, Alpha))
+        {
+            var database = Context(write);
+            var store = write
+                .ServiceProvider.WithClock(Opened)
+                .GetRequiredService<IEventStore<StockPositionAggregate>>();
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            Assert.Null(await store.GetForWritingAsync(Id, 0, Token));
+            var position = StockPositionAggregate.Create(
+                new OpenStockPosition(Id, Guid.NewGuid(), Guid.NewGuid(), "EA", 0)
+            );
+            position.Receive([new StockReceipt(5)]);
+            await store.AppendAsync(position, Token);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await AssertReadAsync(provider, (2, 5m));
+        Assert.Equal(2, await EventCountAsync(connection));
     }
 
     [Fact]

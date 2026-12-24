@@ -77,12 +77,12 @@ internal sealed class StockPositionHistoryReader(InventoryDbContext database)
                 throw new InvalidDataException("The stock position creation event is missing.");
         }
         var events = await base.ReadAsync(stream, target, cancellationToken);
-        return StockPositionEvolution.Rehydrate(
+        var position = StockPositionAggregate.FromHistory(
             id,
             target,
-            events[^1].RecordedAt,
             events.Select(item => item.Event)
         );
+        return position.State!.ToHistory(id, target, events[^1].RecordedAt);
     }
 
     protected override IStockPositionEvent DecodeEvent(StoredEvent record) =>
