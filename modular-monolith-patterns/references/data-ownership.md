@@ -46,10 +46,10 @@ Use business IDs in another module's data rather than cross-module EF navigation
 foreign keys. To combine data from several modules, for example for one screen:
 
 1. Call the Contracts of each module, and combine the results in the host.
-2. When that is too slow, let the module that needs the data keep its own copy: a table in its own
-   schema with only the columns it needs, filled from the other module's
-   [messages](messaging.md). The copy can be out of date, so a decision that needs the current
-   value asks the owning module.
+2. When that is too slow, let the module that needs the data keep
+   [its own copy](projections.md#keep-a-copy-of-another-modules-data): a table in its own schema
+   with only the columns it needs, filled from the other module's [messages](messaging.md). The copy
+   can be out of date, so a decision that needs the current value asks the owning module.
 
 ## No views across modules
 

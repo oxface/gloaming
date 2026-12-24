@@ -172,9 +172,9 @@ policies. No wrapper here bounds arbitrary user code or supplies a supervisor.
 
 The host also owns source retention and receipt evidence lifetime. Deleting a processed receipt
 ends its deduplication/content evidence; replay may execute old work again. A new group cannot
-recover broker records removed by retention. Separate query projection rebuilds from historical
-email, inference and other external effects. Kafka producer transactions do not atomically commit
-PostgreSQL effects.
+recover broker records removed by retention. To fill or rebuild a copy of another service's data,
+follow [replay](replay.md), which also keeps rebuilds apart from email, inference and other external
+effects. Kafka producer transactions do not atomically commit PostgreSQL effects.
 
 ## Limits
 

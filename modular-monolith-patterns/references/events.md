@@ -6,7 +6,7 @@ An event says that something has happened in the business. Keep two kinds apart:
 | --- | --- | --- |
 | Read by | Its own module | Any module that subscribes |
 | Type | `internal`, in the implementation | Its own versioned type, in the publisher's Contracts |
-| Reaction | In the same transaction; stored ones can also feed a projection later | In the receiver's own transaction, through [outbox and inbox](messaging.md#outbox-and-inbox) |
+| Reaction | In the same transaction; stored ones can also feed a [projection](projections.md) later | In the receiver's own transaction, through [outbox and inbox](messaging.md#outbox-and-inbox) |
 | Change | When the module likes; stored ones must stay readable | Only as described [below](#change-a-public-event) |
 
 An internal event never leaves its module. That includes the facts of an
