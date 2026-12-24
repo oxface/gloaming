@@ -321,6 +321,12 @@ has inserted its ID, or in which a reply or signal for that ID found no workflow
 different workflows don't wait for each other. `lock_timeout`, the command timeout and the
 cancellation token bound every wait in this section.
 
+Just before the workflow's method runs, a turn sets the savepoint `gloaming_workflow_method`; its
+first write releases it. If the method ended the transaction and began another, released this
+savepoint or an earlier one, or rolled back to an earlier one, the turn throws
+`InvalidOperationException` and writes nothing. A turn that throws before that write, as when its
+method throws, leaves the savepoint open: roll back, as after every operation that throws.
+
 The locking read cannot see the row of a start that has not committed. So a start also takes a
 transaction advisory lock, `pg_advisory_xact_lock` on `hashtextextended` of the table, the workflow
 type and the ID, and a reply or signal that finds no row takes the same lock and reads once more. An

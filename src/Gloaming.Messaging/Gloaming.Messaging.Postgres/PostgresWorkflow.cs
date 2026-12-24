@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageAuthoring;
+using Npgsql;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -28,6 +29,9 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
 
     // Held until the transaction ends. A hash collision only makes two transactions wait.
     private const string StartLock = "pg_advisory_xact_lock(hashtextextended(@lock, 0))";
+
+    // Set just before the workflow's method and released with the turn's first write.
+    private const string MethodSavepoint = "gloaming_workflow_method";
 
     private readonly string _table;
 
@@ -110,6 +114,12 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     }
 
     /// <inheritdoc />
+    protected override Task GuardTransactionAsync(
+        DbTransaction transaction,
+        CancellationToken cancellationToken
+    ) => transaction.SaveAsync(MethodSavepoint, cancellationToken);
+
+    /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
         DbTransaction transaction,
         RetainedWorkflow workflow,
@@ -121,6 +131,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         await using var command = PostgresSql.Command(
             transaction,
             $"""
+            RELEASE SAVEPOINT {MethodSavepoint};
             INSERT INTO {_table} ({Columns})
             SELECT @type, @id, @tenant, @definition, @version, @status, @continuation,
                    CAST(@command AS uuid), CAST(@input AS jsonb), CAST(@state AS jsonb),
@@ -134,7 +145,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         StartLockParameter(command, workflow.WorkflowType, workflow.Id);
         PostgresSql.Parameter(command, "definition", workflow.DefinitionVersion);
         PostgresSql.Parameter(command, "input", workflow.InitialInput);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        return await WriteAsync(command, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -147,6 +158,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         await using var command = PostgresSql.Command(
             transaction,
             $"""
+            RELEASE SAVEPOINT {MethodSavepoint};
             UPDATE {_table} SET version = @version, status = @status,
               continuation_name = @continuation, pending_command_id = CAST(@command AS uuid),
               state = CAST(@state AS jsonb), operations = CAST(@operations AS jsonb)
@@ -155,7 +167,29 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         );
         IdentityParameters(command, workflow.WorkflowType, workflow.Id, workflow.TenantKey);
         ProgressParameters(command, workflow);
-        return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        return await WriteAsync(command, cancellationToken);
+    }
+
+    // Npgsql hands out an ended transaction's object again for the next one on its connection, so the
+    // object can't show that the method replaced the transaction. The savepoint is gone with it, and
+    // PostgreSQL then runs nothing after the failed release.
+    private static async Task<bool> WriteAsync(
+        DbCommand command,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await command.ExecuteNonQueryAsync(cancellationToken) == 1;
+        }
+        catch (PostgresException missing)
+            when (missing.SqlState == PostgresErrorCodes.InvalidSavepointSpecification)
+        {
+            throw new InvalidOperationException(
+                "A workflow method must not end the caller's transaction, or release or roll back to a savepoint it did not set.",
+                missing
+            );
+        }
     }
 
     // The table and the primary key. The quoted name ends itself and the ID has a fixed length, so

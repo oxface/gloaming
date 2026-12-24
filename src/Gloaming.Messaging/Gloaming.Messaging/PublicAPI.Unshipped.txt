@@ -850,6 +850,7 @@ static Gloaming.Messaging.WorkflowTurn.WaitForInput<TState>(TState! state, strin
 virtual Gloaming.Messaging.FailureDecision.EqualityContract.get -> System.Type!
 virtual Gloaming.Messaging.FailureDecision.Equals(Gloaming.Messaging.FailureDecision? other) -> bool
 virtual Gloaming.Messaging.FailureDecision.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Gloaming.Messaging.StorageAuthoring.Workflow<TStore, TStart, TState>.GuardTransactionAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.<Clone>$() -> Gloaming.Messaging.WorkflowSnapshot<TState>!
 ~Gloaming.Messaging.WorkflowSnapshot<TState>.Equals(Gloaming.Messaging.WorkflowSnapshot<TState>? other) -> bool
 ~override Gloaming.Messaging.AccountedFailure.Equals(object obj) -> bool
