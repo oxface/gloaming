@@ -12,7 +12,7 @@ namespace Gloaming.Persistence.EntityFrameworkCore.Postgres;
 /// <see cref="TenantRowSecurityInventory"/> deploys and verifies the declared policies.</summary>
 public static class TenantRowSecurityExtensions
 {
-    internal const string Capability = "postgres-tenant-rls";
+    internal const string CapabilityKey = "postgres-tenant-rls";
     internal const string SettingAnnotation = "Gloaming:PostgresTenantRlsSetting";
     internal const string SelectedAnnotation = "Gloaming:PostgresTenantRls";
     internal const string PolicyPropertyAnnotation = "Gloaming:PostgresTenantRlsPolicyProperty";
@@ -237,7 +237,7 @@ public static class TenantRowSecurityExtensions
             entity.HasAnnotation(ExemptRolesAnnotation, exemptRoles);
 
         entity.Metadata.Model.RequireGloamingCapability(
-            Capability,
+            CapabilityKey,
             nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)
         );
     }
