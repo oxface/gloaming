@@ -107,11 +107,12 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             EfInboxTransactionSource<InboxConsumer>
         >();
         var failureDelay = TimeSpan.FromHours(1);
+        var idleDelay = TimeSpan.FromMinutes(1);
         var clock = new TimerSignallingTimeProvider();
         services.AddSingleton<TimeProvider>(clock);
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new() { IdleDelay = TimeSpan.FromMilliseconds(10), FailureDelay = failureDelay }
+            new() { IdleDelay = idleDelay, FailureDelay = failureDelay }
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -125,7 +126,9 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(
                 failureDelay,
-                await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
+                await clock
+                    .TimerStartedAsync([idleDelay, failureDelay], Token)
+                    .WaitAsync(TimeSpan.FromSeconds(10), Token)
             );
             Assert.Single(await logs.CriticalAsync(1, Token));
             clock.Advance(failureDelay);
@@ -545,29 +548,6 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             database
         );
         return (long)(await command.ExecuteScalarAsync(Token))!;
-    }
-
-    // Advancing before the delay's timer exists would leave it waiting.
-    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
-    {
-        private readonly TaskCompletionSource<TimeSpan> started = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-
-        // The due time of the first timer.
-        public Task<TimeSpan> TimerStarted => started.Task;
-
-        public override ITimer CreateTimer(
-            TimerCallback callback,
-            object? state,
-            TimeSpan dueTime,
-            TimeSpan period
-        )
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult(dueTime);
-            return timer;
-        }
     }
 
     // A second module's store, with its own inbox on its own database.

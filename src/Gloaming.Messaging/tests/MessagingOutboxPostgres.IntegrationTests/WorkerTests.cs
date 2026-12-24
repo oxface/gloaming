@@ -175,32 +175,30 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
             Table,
             new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
-        // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        var idleDelay = TimeSpan.FromMinutes(1);
+        var failureDelay = TimeSpan.FromMinutes(5);
+        var clock = new TimerSignallingTimeProvider();
+        services.AddSingleton<TimeProvider>(clock);
         services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new()
-            {
-                IdleDelay = TimeSpan.FromMilliseconds(10),
-                FailureDelay = TimeSpan.FromSeconds(30),
-            }
+            new() { IdleDelay = idleDelay, FailureDelay = failureDelay }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
         await worker.StartAsync(Token);
         try
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            while (
-                (
-                    await OutboxRecoveryProof.ReadAsync(connection, publishable.MessageId)
-                ).DispatchedAt
-                    is null
-            )
-                await Task.Delay(10, deadline.Token);
+            // The worker's first delay is the one after it found no more work. The failure delay
+            // would come first if the recorded failure were followed by it.
+            Assert.Equal(
+                idleDelay,
+                await clock
+                    .TimerStartedAsync([idleDelay, failureDelay], Token)
+                    .WaitAsync(TimeSpan.FromSeconds(30), Token)
+            );
         }
         finally
         {
@@ -215,6 +213,9 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         var row = await OutboxRecoveryProof.ReadAsync(connection, failing.MessageId);
         Assert.Equal(1, row.FailureCount);
         Assert.Equal("withheld", row.LastFailureCode);
+        Assert.NotNull(
+            (await OutboxRecoveryProof.ReadAsync(connection, publishable.MessageId)).DispatchedAt
+        );
     }
 
     [Fact]

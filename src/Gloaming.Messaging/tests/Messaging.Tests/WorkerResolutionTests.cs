@@ -4,7 +4,6 @@ using Gloaming.Messaging.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -40,7 +39,7 @@ public sealed class WorkerResolutionTests
         await worker.StartAsync(Token);
         try
         {
-            var delay = clock.TimerStarted.WaitAsync(Patience, Token);
+            var delay = clock.TimerStartedAsync([Idle, Failure], Token).WaitAsync(Patience, Token);
             // A worker that faults ends here with the scope's exception.
             await await Task.WhenAny(delay, worker.ExecuteTask!);
             Assert.Equal(Failure, await delay);
@@ -74,7 +73,10 @@ public sealed class WorkerResolutionTests
         await worker.StartAsync(Token);
         try
         {
-            Assert.Equal(Failure, await clock.TimerStarted.WaitAsync(Patience, Token));
+            Assert.Equal(
+                Failure,
+                await clock.TimerStartedAsync([Idle, Failure], Token).WaitAsync(Patience, Token)
+            );
         }
         finally
         {
@@ -231,28 +233,5 @@ public sealed class WorkerResolutionTests
     {
         public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
             Task.CompletedTask;
-    }
-
-    // Advancing before the delay's timer exists would leave it waiting.
-    private sealed class TimerSignallingTimeProvider : FakeTimeProvider
-    {
-        private readonly TaskCompletionSource<TimeSpan> started = new(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
-
-        // The due time of the first timer.
-        internal Task<TimeSpan> TimerStarted => started.Task;
-
-        public override ITimer CreateTimer(
-            TimerCallback callback,
-            object? state,
-            TimeSpan dueTime,
-            TimeSpan period
-        )
-        {
-            var timer = base.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult(dueTime);
-            return timer;
-        }
     }
 }

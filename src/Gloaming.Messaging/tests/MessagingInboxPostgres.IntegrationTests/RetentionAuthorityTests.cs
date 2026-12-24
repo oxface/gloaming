@@ -36,7 +36,7 @@ public sealed partial class RetentionTests
         var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        deadline.CancelAfter(Limits.WithoutWaiting);
         await Assert.ThrowsAsync<System.Data.DBConcurrencyException>(() =>
             scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()

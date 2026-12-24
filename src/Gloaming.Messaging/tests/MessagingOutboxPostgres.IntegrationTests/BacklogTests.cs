@@ -103,7 +103,7 @@ public sealed class BacklogTests(PostgreSqlFixture postgres)
         );
         var before = await PostgresOutboxDiagnostics
             .ReadBacklogAsync(readerTransaction.GetDbTransaction(), Table, "exports", Token)
-            .WaitAsync(TimeSpan.FromSeconds(5), Token);
+            .WaitAsync(Limits.WithoutWaiting, Token);
         Assert.Equal(1, before.Pending);
         Assert.Equal(1, before.Eligible);
         Assert.Equal(0, before.Delayed);

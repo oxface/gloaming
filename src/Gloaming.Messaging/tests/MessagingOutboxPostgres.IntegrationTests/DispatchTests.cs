@@ -139,7 +139,7 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             OutboxDispatchResult.NoWork,
             await Dispatcher(context, publisher)
                 .DispatchNextAsync(Token)
-                .WaitAsync(TimeSpan.FromSeconds(5), Token)
+                .WaitAsync(Limits.WithoutWaiting, Token)
         );
         Assert.Empty(publisher.Messages);
         await locked.RollbackAsync(Token);

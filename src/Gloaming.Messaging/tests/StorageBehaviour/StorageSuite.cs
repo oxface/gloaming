@@ -105,8 +105,20 @@ public abstract class StorageSuite<TStore>
     {
         const int workers = 4;
         const int messages = 200;
-        // Each publication waits, so the other workers claim while its lease is held.
-        var publisher = new RecordingPublisher { OnPublish = (_, token) => Task.Delay(10, token) };
+        // The first publications wait for each other. A worker has one open at a time, so all four hold
+        // a claim at once and each publishes at least one message.
+        int open = 0;
+        var together = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = async (_, token) =>
+            {
+                if (Interlocked.Increment(ref open) == workers)
+                    together.SetResult();
+
+                await together.Task.WaitAsync(TimeSpan.FromSeconds(30), token);
+            },
+        };
         await EnqueueCommittedAsync(
             harness,
             [.. Enumerable.Range(0, messages).Select(_ => Message())]
@@ -120,10 +132,7 @@ public abstract class StorageSuite<TStore>
         for (int worker = 0; worker < workers; worker++)
             connections[worker] = await harness.DispatchConnectionAsync();
 
-        // Every worker starts together, so a worker that publishes nothing was starved by the
-        // claim, not by a late start.
         var published = new int[workers];
-        using var start = new Barrier(workers);
         await Task.WhenAll(
             Enumerable
                 .Range(0, workers)
@@ -131,7 +140,6 @@ public abstract class StorageSuite<TStore>
                     Task.Run(
                         async () =>
                         {
-                            start.SignalAndWait(Token);
                             while (
                                 await dispatcher.DispatchNextAsync(connections[worker], Token)
                                 == OutboxDispatchResult.Published
