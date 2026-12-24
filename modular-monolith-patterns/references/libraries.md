@@ -124,16 +124,12 @@ catalogMode: strict
 catalog:
   react: 19.3.1
   typescript: 7.1.2
-
-catalogs:
-  api-types: # For a tool that needs an older compiler.
-    typescript: 5.9.3
 ```
 
-A `package.json` then says `"react": "catalog:"`, or `"typescript": "catalog:api-types"` for a named
-catalog. With `strict`, `pnpm add` refuses another version. A version written into a `package.json`
-by hand still installs, so look for one in review. Renovate
-[reads catalogs](https://docs.renovatebot.com/modules/manager/npm/).
+A `package.json` then says `"react": "catalog:"`. If one tool needs another version, give it a
+[named catalog](https://pnpm.io/catalogs#named-catalogs). With `strict`, `pnpm add` refuses another
+version. A version written into a `package.json` by hand still installs, so look for one in review.
+Renovate [reads catalogs](https://docs.renovatebot.com/modules/manager/npm/).
 
 ## Imports between portals and packages
 
