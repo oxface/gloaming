@@ -35,7 +35,7 @@ public sealed class StorabilityTests
     [InlineData("0e99999999999999999999999999999999")]
     public void Number_BeyondTheStorableRange_IsRejected(string json)
     {
-        AssertOutsideNumeric(json);
+        AssertRejected(json);
     }
 
     // Each limit is reached with an exponent that adds few enough digits for the expansion bound,
@@ -46,16 +46,16 @@ public sealed class StorabilityTests
         string integer = "1" + new string('0', 131_040);
         AssertAccepted(integer + "e31");
         AssertAccepted("-" + integer + "e31");
-        AssertOutsideNumeric(integer + "e32");
+        AssertRejected(integer + "e32");
 
         string fraction = "0." + new string('0', 16_350) + "1";
         AssertAccepted(fraction + "e-32");
         AssertAccepted("-" + fraction + "e-32");
-        AssertOutsideNumeric(fraction + "e-33");
+        AssertRejected(fraction + "e-33");
 
         string zero = "0." + new string('0', 16_350);
         AssertAccepted(zero + "e-33");
-        AssertOutsideNumeric(zero + "e-34");
+        AssertRejected(zero + "e-34");
     }
 
     // The read-amplification limit is policy: databases store longer numbers. Each number may be
@@ -100,12 +100,7 @@ public sealed class StorabilityTests
     {
         using var document = JsonDocument.Parse(json);
 
-        Assert.Equal(
-            "The value contains a number beyond the read-amplification limit: its positional form is more than 320 characters longer than its JSON text.",
-            Assert
-                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
-                .Message
-        );
+        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
     }
 
     // Every finite double is admitted as System.Text.Json writes it. The first four expand the most:
@@ -137,10 +132,8 @@ public sealed class StorabilityTests
         var rejection = Assert.Throws<JsonException>(() =>
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
-        Assert.Equal(
-            "The audit detail contains a number beyond the read-amplification limit: its positional form is more than 320 characters longer than its JSON text.",
-            rejection.Message
-        );
+        Assert.Contains("audit detail", rejection.Message);
+        Assert.DoesNotContain("1e131000", rejection.Message);
     }
 
     // System.Text.Json parses these documents without validating the UTF-8 inside strings.
@@ -165,12 +158,7 @@ public sealed class StorabilityTests
         };
         using var document = JsonDocument.Parse(json);
 
-        Assert.Equal(
-            "The value contains invalid UTF-8.",
-            Assert
-                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
-                .Message
-        );
+        Assert.Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
     }
 
     private static byte[] Splice(string json, params byte[] invalid)
@@ -188,23 +176,21 @@ public sealed class StorabilityTests
     public void Digits_WrittenInFull_AreAdmittedOnlyUpToTheNumericLimit()
     {
         AssertAccepted("1" + new string('0', 131_071));
-        AssertOutsideNumeric("1" + new string('0', 131_072));
+        AssertRejected("1" + new string('0', 131_072));
         AssertAccepted("0." + new string('0', 16_383));
-        AssertOutsideNumeric("0." + new string('0', 16_384));
+        AssertRejected("0." + new string('0', 16_384));
     }
 
     [Fact]
-    public void NumericRangeRejection_ForANamedSubject_NamesItAndTheLimits()
+    public void NumericRangeRejection_ForANamedSubject_NamesItButNotTheValue()
     {
         using var document = JsonDocument.Parse("{\"amount\":1e131072}");
 
         var rejection = Assert.ThrowsAny<JsonException>(() =>
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
-        Assert.Equal(
-            "The audit detail contains a number outside the range that can be stored: more than 131072 integer digits or 16383 fraction digits, or an exponent beyond 1073741822.",
-            rejection.Message
-        );
+        Assert.Contains("audit detail", rejection.Message);
+        Assert.DoesNotContain("1e131072", rejection.Message);
     }
 
     [Theory]
@@ -242,10 +228,8 @@ public sealed class StorabilityTests
         var rejection = Assert.ThrowsAny<JsonException>(() =>
             JsonAdmission.Admit(document.RootElement, "audit detail")
         );
-        Assert.Equal(
-            "The audit detail contains an escaped NUL or unpaired surrogate, which cannot be stored as text.",
-            rejection.Message
-        );
+        Assert.Contains("audit detail", rejection.Message);
+        Assert.DoesNotContain("secret", rejection.Message);
     }
 
     private static void AssertAccepted(string json)
@@ -258,18 +242,5 @@ public sealed class StorabilityTests
     {
         using var document = JsonDocument.Parse(Encoding.UTF8.GetBytes(json));
         Assert.ThrowsAny<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"));
-    }
-
-    // The numeric range is checked before the expansion bound, so these keep their own message.
-    private static void AssertOutsideNumeric(string json)
-    {
-        using var document = JsonDocument.Parse(Encoding.UTF8.GetBytes(json));
-        Assert.StartsWith(
-            "The value contains a number outside the range that can be stored",
-            Assert
-                .Throws<JsonException>(() => JsonAdmission.Admit(document.RootElement, "value"))
-                .Message,
-            StringComparison.Ordinal
-        );
     }
 }

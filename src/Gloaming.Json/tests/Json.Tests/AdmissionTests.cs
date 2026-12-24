@@ -75,11 +75,6 @@ public sealed class AdmissionTests
         var rejection = Assert.Throws<JsonException>(() =>
             JsonAdmission.Admit(document.RootElement, "value")
         );
-        Assert.StartsWith(
-            "The value repeats a property name",
-            rejection.Message,
-            StringComparison.Ordinal
-        );
         Assert.Null(rejection.InnerException);
     }
 

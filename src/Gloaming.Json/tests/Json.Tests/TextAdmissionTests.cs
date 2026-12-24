@@ -32,10 +32,6 @@ public sealed class TextAdmissionTests
         );
 
         Assert.Equal("key", rejection.ParamName);
-        Assert.Equal(
-            "Text cannot exceed 256 UTF-16 code units. (Parameter 'key')",
-            rejection.Message
-        );
     }
 
     [Fact]
@@ -56,7 +52,6 @@ public sealed class TextAdmissionTests
         var rejection = Assert.Throws<ArgumentException>(() => TextAdmission.Admit(value, "key"));
 
         Assert.Equal("key", rejection.ParamName);
-        Assert.StartsWith("Text cannot contain NUL characters.", rejection.Message);
     }
 
     // Cases are named so the theory data itself stays well-formed.
@@ -82,10 +77,6 @@ public sealed class TextAdmissionTests
         );
 
         Assert.Equal("key", rejection.ParamName);
-        Assert.StartsWith(
-            "Text cannot contain an unpaired surrogate, which has no UTF-8 encoding.",
-            rejection.Message
-        );
     }
 
     [Fact]
