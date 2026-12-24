@@ -56,6 +56,12 @@ foreign key, view or transaction across modules; the one exception is the read-o
 | [Messaging](references/messaging.md) | Choosing between a call and a message; a process across modules; command receipts |
 | [Events](references/events.md) | Other modules must learn what happened; designing or changing an event |
 | [Event sourcing](references/event-sourcing.md) | An aggregate is event-sourced |
+| [Projections](references/projections.md) | Reading is too slow or spans many streams; storing derived data |
+| [Replay](references/replay.md) | Filling or rebuilding a copy of another module's or service's data |
+| [Extraction](references/extraction.md) | Moving a module into a service of its own, or judging whether to |
+
+Prefer a live query to stored derived data. Stored derived data can be rebuilt from a named source,
+and filling it sends nothing.
 
 Between modules, call the other module's Contracts by default. Send a durable message when the
 effect must survive the caller, or when the receiver may be slow or absent. Internal events stay in
