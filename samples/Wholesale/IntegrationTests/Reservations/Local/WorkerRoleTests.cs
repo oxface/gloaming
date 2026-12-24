@@ -58,8 +58,9 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
 
     // Each fault gives the login one right that nothing else in the check refuses.
     [Theory(Timeout = 60_000)]
-    [InlineData("GRANT SELECT ON sales.customer_profiles TO {role}")]
+    [InlineData("GRANT DELETE ON sales.customer_profiles TO {role}")]
     [InlineData("CREATE SCHEMA undeclared; GRANT USAGE ON SCHEMA undeclared TO {role}")]
+    [InlineData("GRANT CREATE ON SCHEMA sales TO {role}")]
     [InlineData("GRANT USAGE ON SCHEMA sales TO {role} WITH GRANT OPTION")]
     public async Task WorkerLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
     {
