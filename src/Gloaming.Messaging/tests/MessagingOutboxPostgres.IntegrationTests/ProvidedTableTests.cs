@@ -74,7 +74,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
             await new PostgresOutboxDispatcher<OutboxConsumer>(
                 table,
                 publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
             ).DispatchNextAsync(database, Token)
         );
         Assert.Equal(message.MessageId, Assert.Single(publisher.Messages).MessageId);
@@ -127,7 +127,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
             new PostgresOutboxDispatcher<OutboxConsumer>(
                 table,
                 new RecordingPublisher(),
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
             )
         );
         await Assert.ThrowsAsync<ArgumentException>(() =>

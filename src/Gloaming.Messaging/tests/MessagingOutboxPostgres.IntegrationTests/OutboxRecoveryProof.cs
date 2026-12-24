@@ -58,7 +58,7 @@ internal static class OutboxRecoveryProof
                 .Create(
                     database,
                     publisher,
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                     failurePolicy: policy
                 )
                 .DispatchNextAsync(Token)

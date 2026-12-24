@@ -33,7 +33,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -107,7 +111,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         services.AddSingleton<TimeProvider>(clock);
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), failureDelay)
+            new() { IdleDelay = TimeSpan.FromMilliseconds(10), FailureDelay = failureDelay }
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -199,7 +203,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         var original = Message();
@@ -288,7 +296,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             >();
             services.AddInboxWorker<InboxConsumer>(
                 "render",
-                new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+                new()
+                {
+                    IdleDelay = TimeSpan.FromMilliseconds(10),
+                    FailureDelay = TimeSpan.FromMilliseconds(10),
+                }
             );
         }
         else
@@ -424,10 +436,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         foreach (var service in Services(connection, handler))
             builder.Services.Add(service);
 
-        var polling = new WorkerPollingOptions(
-            TimeSpan.FromMilliseconds(10),
-            TimeSpan.FromMilliseconds(100)
-        );
+        var polling = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromMilliseconds(10),
+            FailureDelay = TimeSpan.FromMilliseconds(100),
+        };
         builder.Services.AddScoped<
             IInboxTransactionSource<InboxConsumer>,
             EfInboxTransactionSource<InboxConsumer>

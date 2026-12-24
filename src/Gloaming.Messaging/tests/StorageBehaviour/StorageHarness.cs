@@ -76,7 +76,15 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
             if (timeProvider is not null)
                 services.AddSingleton(timeProvider);
 
-            RegisterDispatcher(services, options ?? new(TimeSpan.FromSeconds(30), TimeSpan.Zero));
+            RegisterDispatcher(
+                services,
+                options
+                    ?? new()
+                    {
+                        LeaseDuration = TimeSpan.FromSeconds(30),
+                        RetryDelay = TimeSpan.Zero,
+                    }
+            );
         });
 
     // By default a failure retries at once.

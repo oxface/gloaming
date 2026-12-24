@@ -133,7 +133,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .Create(
                 oldContext,
                 old,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
             .DispatchNextAsync(Token);
@@ -188,7 +188,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var dispatcher = RegisteredDispatcher.Create(
             database,
             publisher,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
             failurePolicy: Stop
         );
         if (publicationFails)
@@ -237,7 +237,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var registration = Record.Exception(() =>
             new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
                 Table,
-                new(TimeSpan.FromSeconds(30), delay)
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = delay }
             )
         );
         if (admitted)
@@ -270,7 +270,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                     .Create(
                         database,
                         publisher,
-                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                        new()
+                        {
+                            LeaseDuration = TimeSpan.FromSeconds(30),
+                            RetryDelay = TimeSpan.Zero,
+                        },
                         failurePolicy: policy
                     )
                     .DispatchNextAsync(Token)
@@ -327,7 +331,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .Create(
                 database,
                 publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
             .DispatchNextAsync(Token);

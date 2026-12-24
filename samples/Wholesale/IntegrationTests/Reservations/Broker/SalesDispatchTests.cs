@@ -144,7 +144,7 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         services.AddSingleton(proof.Broker);
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
-            new(TimeSpan.FromSeconds(10), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(10), RetryDelay = TimeSpan.Zero }
         );
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
     }

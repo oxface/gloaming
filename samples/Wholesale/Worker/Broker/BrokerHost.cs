@@ -259,7 +259,11 @@ internal static class BrokerHost
 
     private static void AddMessagingWorkers(IServiceCollection services)
     {
-        var dispatch = new OutboxDispatchOptions(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(1));
+        var dispatch = new OutboxDispatchOptions
+        {
+            LeaseDuration = TimeSpan.FromSeconds(10),
+            RetryDelay = TimeSpan.FromSeconds(1),
+        };
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
             dispatch with
@@ -275,10 +279,7 @@ internal static class BrokerHost
         services.AddEfOutboxConnectionSource<InventoryDbContext>();
         services.AddEfInboxTransactionSource<SalesDbContext>();
         services.AddEfInboxTransactionSource<InventoryDbContext>();
-        var polling = new WorkerPollingOptions(
-            TimeSpan.FromMilliseconds(100),
-            TimeSpan.FromSeconds(1)
-        );
+        var polling = new WorkerPollingOptions();
         services.AddOutboxWorker<SalesDbContext>(polling);
         services.AddOutboxWorker<InventoryDbContext>(polling);
         services.AddInboxWorker<SalesDbContext>(

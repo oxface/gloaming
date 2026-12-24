@@ -92,7 +92,7 @@ internal static class OutboxProof
         RegisteredDispatcher.Create(
             context,
             publisher,
-            new(TimeSpan.FromSeconds(30), retry ?? TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = retry ?? TimeSpan.Zero }
         );
 
     internal static async Task<string> DatabaseAsync(PostgreSqlFixture postgres)

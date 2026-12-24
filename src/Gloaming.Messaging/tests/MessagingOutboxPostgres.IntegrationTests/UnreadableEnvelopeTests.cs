@@ -161,7 +161,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
                 .Create(
                     database,
                     new RecordingPublisher(),
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                     logger: logger
                 )
                 .DispatchNextAsync(Token);
@@ -198,7 +198,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
             .Create(
                 database,
                 publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Forbidden
             )
             .DispatchNextAsync(Token);

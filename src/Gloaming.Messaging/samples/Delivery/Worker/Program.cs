@@ -56,7 +56,7 @@ if (usesBroker)
     builder.Services.AddHostedService<BrokerSupervisor>();
 }
 
-var polling = new WorkerPollingOptions(TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(1));
+var polling = new WorkerPollingOptions();
 switch (role)
 {
     case "dispatch":
@@ -75,10 +75,13 @@ switch (role)
         builder.Services.AddScoped<WorkerPublisher>();
         builder.Services.AddPostgresOutboxDispatcher<ExportDbContext, WorkerPublisher>(
             ExportDbContext.Outbox,
-            new(
-                TimeSpan.FromSeconds(builder.Configuration.GetValue("Worker:LeaseSeconds", 30)),
-                TimeSpan.FromSeconds(1)
-            )
+            new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(
+                    builder.Configuration.GetValue("Worker:LeaseSeconds", 30)
+                ),
+                RetryDelay = TimeSpan.FromSeconds(1),
+            }
         );
         builder.Services.AddEfOutboxConnectionSource<ExportDbContext>();
         builder.Services.AddOutboxWorker<ExportDbContext>(polling);

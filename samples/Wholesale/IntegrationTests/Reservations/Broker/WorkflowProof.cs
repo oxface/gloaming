@@ -82,7 +82,11 @@ internal sealed class WorkflowProof(
         services.AddScoped<StockPositionHistoryReader>();
         services.AddSingleton(broker);
         // A publish fails after three quarters of its lease, and no test waits for a lease to expire.
-        var dispatch = new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.Zero);
+        var dispatch = new OutboxDispatchOptions
+        {
+            LeaseDuration = TimeSpan.FromSeconds(30),
+            RetryDelay = TimeSpan.Zero,
+        };
         services.AddPostgresOutboxDispatcher<SalesDbContext, SalesCommandPublisher>(
             SalesDbContext.Outbox,
             dispatch

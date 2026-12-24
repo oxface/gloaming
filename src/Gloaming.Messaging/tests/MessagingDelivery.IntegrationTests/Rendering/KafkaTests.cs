@@ -448,7 +448,11 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             .AddSingleton(publisher)
             .AddPostgresOutboxDispatcher<ExportDbContext, KafkaExportPublisher>(
                 ExportDbContext.Outbox,
-                new(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1))
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(30),
+                    RetryDelay = TimeSpan.FromSeconds(1),
+                }
             )
             .BuildServiceProvider();
         return services.GetRequiredService<IOutboxDispatcher<ExportDbContext>>();

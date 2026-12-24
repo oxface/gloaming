@@ -5,31 +5,62 @@ namespace Gloaming.Messaging.Tests;
 public sealed class StorageRulesTests
 {
     [Fact]
+    public void DispatchOptions_LeftUnset_LeaseForThirtySecondsRetryAfterFiveAndSelectEveryRoute()
+    {
+        var options = MessagingStorageRules.AdmitDispatchOptions(new());
+
+        Assert.Equal(TimeSpan.FromSeconds(30), options.LeaseDuration);
+        Assert.Equal(TimeSpan.FromSeconds(5), options.RetryDelay);
+        Assert.Null(options.RouteKeys);
+    }
+
+    [Fact]
     public void DispatchOptions_OnAdmission_RejectInvalidValuesAndCopyTheRouteSelection()
     {
         List<string> routes = ["billing.invoiced"];
         var admitted = MessagingStorageRules.AdmitDispatchOptions(
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero) { RouteKeys = routes }
+            new()
+            {
+                LeaseDuration = TimeSpan.FromSeconds(30),
+                RetryDelay = TimeSpan.Zero,
+                RouteKeys = routes,
+            }
         );
         routes.Add("billing.refunded");
         Assert.Equal(["billing.invoiced"], admitted.RouteKeys!);
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            MessagingStorageRules.AdmitDispatchOptions(new(TimeSpan.Zero, TimeSpan.Zero))
+            MessagingStorageRules.AdmitDispatchOptions(
+                new() { LeaseDuration = TimeSpan.Zero, RetryDelay = TimeSpan.Zero }
+            )
         );
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             MessagingStorageRules.AdmitDispatchOptions(
-                new(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(-1))
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(1),
+                    RetryDelay = TimeSpan.FromSeconds(-1),
+                }
             )
         );
         Assert.Throws<ArgumentException>(() =>
             MessagingStorageRules.AdmitDispatchOptions(
-                new(TimeSpan.FromSeconds(1), TimeSpan.Zero) { RouteKeys = [] }
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(1),
+                    RetryDelay = TimeSpan.Zero,
+                    RouteKeys = [],
+                }
             )
         );
         Assert.Throws<ArgumentException>(() =>
             MessagingStorageRules.AdmitDispatchOptions(
-                new(TimeSpan.FromSeconds(1), TimeSpan.Zero) { RouteKeys = [" "] }
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(1),
+                    RetryDelay = TimeSpan.Zero,
+                    RouteKeys = [" "],
+                }
             )
         );
     }

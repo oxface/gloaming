@@ -44,7 +44,11 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
                     .Create(
                         failed,
                         publisher,
-                        new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                        new()
+                        {
+                            LeaseDuration = TimeSpan.FromSeconds(30),
+                            RetryDelay = TimeSpan.Zero,
+                        },
                         logger: logger
                     )
                     .DispatchNextAsync(OutboxProof.Token)

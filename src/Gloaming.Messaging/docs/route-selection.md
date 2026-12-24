@@ -7,7 +7,7 @@ that outbox (PostgreSQL shown; the SQL Server and SQLite dispatchers take the sa
 ```csharp
 services.AddPostgresOutboxDispatcher<SalesDbContext, InventoryPublisher>(
     SalesDbContext.Outbox,
-    new(TimeSpan.FromSeconds(10), TimeSpan.FromMilliseconds(100))
+    new()
     {
         RouteKeys = ["inventory.reserve-stock", "inventory.release-reservation"],
     });
@@ -20,7 +20,8 @@ dispatcher takes the same options.
 
 The options type is in `Gloaming.Messaging`; native claim SQL is in each storage package.
 Neither depends on a transport or sample.
-`IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes.
+`IReadOnlyCollection<string>? RouteKeys` defaults to null, preserving selection of all routes. An
+empty collection is refused: a list that came out empty by mistake must not claim every route.
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules) admits the keys
 during registration or when the dispatcher is resolved, before database I/O. Keys are exact and
 case-sensitive; whitespace is not trimmed, and a key that ends in a space is refused, because

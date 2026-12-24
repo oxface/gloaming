@@ -152,7 +152,7 @@ Dispatch on an open connection the caller owns:
 ```csharp
 var dispatcher = new PostgresOutboxDispatcher<Billing>(
     outboxTable, publisher,
-    new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
+    new OutboxDispatchOptions()); // A 30-second lease and a 5-second retry delay.
 
 await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
 OutboxDispatchResult result = await dispatcher.DispatchNextAsync(connection, cancellationToken);
@@ -227,7 +227,7 @@ Open the dispatcher's connection through a fresh context with
 ```csharp
 var dispatcher = new PostgresOutboxDispatcher<ExportDbContext>(
     ExportDbContext.Outbox, publisher,
-    new OutboxDispatchOptions(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5)));
+    new OutboxDispatchOptions()); // A 30-second lease and a 5-second retry delay.
 var result = await dispatcher.DispatchNextAsync(
     await dispatchDatabase.OpenDispatchConnectionAsync(cancellationToken), cancellationToken);
 ```

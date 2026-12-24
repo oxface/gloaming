@@ -22,7 +22,7 @@ public sealed class RegistrationTests
             (services, table) =>
                 services.AddPostgresOutboxDispatcher<Billing, IMessagePublisher>(
                     table,
-                    new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
                 )
         );
 

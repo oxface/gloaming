@@ -87,6 +87,15 @@ public sealed class WorkerResolutionTests
         );
     }
 
+    [Fact]
+    public void PollingOptions_LeftUnset_WaitAHundredMillisecondsWhenIdleAndOneSecondAfterAFailure()
+    {
+        var polling = new WorkerPollingOptions();
+
+        Assert.Equal(TimeSpan.FromMilliseconds(100), polling.IdleDelay);
+        Assert.Equal(TimeSpan.FromSeconds(1), polling.FailureDelay);
+    }
+
     private static ServiceCollection Services(
         string role,
         FailingScopes scopes,
@@ -102,14 +111,17 @@ public sealed class WorkerResolutionTests
         {
             services.AddScoped<IOutboxDispatcher<Store>>(scope => scope.GetRequiredService<Work>());
             services.AddScoped<IOutboxConnectionSource<Store>, Source>();
-            services.AddOutboxWorker<Store>(new(Idle, Failure));
+            services.AddOutboxWorker<Store>(new() { IdleDelay = Idle, FailureDelay = Failure });
         }
         else
         {
             services.AddScoped<IInboxProcessor<Store>>(scope => scope.GetRequiredService<Work>());
             services.AddKeyedScoped<IInboxHandler<Store>, Handler>("orders");
             services.AddScoped<IInboxTransactionSource<Store>, Source>();
-            services.AddInboxWorker<Store>("orders", new(Idle, Failure));
+            services.AddInboxWorker<Store>(
+                "orders",
+                new() { IdleDelay = Idle, FailureDelay = Failure }
+            );
         }
 
         return services;

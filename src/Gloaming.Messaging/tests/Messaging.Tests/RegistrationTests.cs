@@ -56,7 +56,11 @@ public sealed class RegistrationTests
     [Fact]
     public void Worker_RegisteredTwiceForOneStore_IsAddedBesideTheFirst()
     {
-        var polling = new WorkerPollingOptions(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        var polling = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromSeconds(1),
+            FailureDelay = TimeSpan.FromSeconds(1),
+        };
         var services = new ServiceCollection();
 
         services.AddOutboxWorker<Billing>(polling).AddOutboxWorker<Billing>(polling);
@@ -71,7 +75,11 @@ public sealed class RegistrationTests
     [Fact]
     public void SubscriptionKey_OutsideTheKeyRule_IsRejectedForAWorkerAndAHandler()
     {
-        var polling = new WorkerPollingOptions(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        var polling = new WorkerPollingOptions
+        {
+            IdleDelay = TimeSpan.FromSeconds(1),
+            FailureDelay = TimeSpan.FromSeconds(1),
+        };
         var services = new ServiceCollection();
 
         Assert.Throws<ArgumentException>("subscriptionKey", () =>

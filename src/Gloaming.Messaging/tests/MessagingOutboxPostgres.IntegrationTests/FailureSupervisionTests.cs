@@ -58,14 +58,18 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         );
         builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         builder.Services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         builder.Services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         var logs = new RecordingLogs();
         logs.Install(builder.Services);
@@ -217,7 +221,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             .Create(
                 database,
                 publisher,
-                new(TimeSpan.FromSeconds(30), TimeSpan.Zero),
+                new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero },
                 failurePolicy: Stop
             )
             .DispatchNextAsync(cancellation.Token);
@@ -277,14 +281,18 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         services.AddScoped(_ => publisher);
         services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
-            new(TimeSpan.FromSeconds(30), TimeSpan.Zero)
+            new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
         );
         services.AddScoped<
             IOutboxConnectionSource<OutboxConsumer>,
             EfOutboxConnectionSource<OutboxConsumer>
         >();
         services.AddOutboxWorker<OutboxConsumer>(
-            new(TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(10))
+            new()
+            {
+                IdleDelay = TimeSpan.FromMilliseconds(10),
+                FailureDelay = TimeSpan.FromMilliseconds(10),
+            }
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.IsAssignableFrom<BackgroundService>(
