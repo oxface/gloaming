@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What an inbox processing step retains when its handler fails, is cancelled or ends the
-// transaction, and what either store does with a retained row that no longer forms an envelope.
+// transaction, and what either store does with a retained row that forms no envelope.
 public abstract partial class StorageBehaviour<TStore>
 {
     // Savepoint rollback and accounting ignore the caller's token: the failure already happened,

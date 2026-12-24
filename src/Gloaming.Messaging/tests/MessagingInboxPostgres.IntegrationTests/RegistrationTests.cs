@@ -87,7 +87,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
             scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
                 .ReceiveAsync(
-                    new UnusedTransaction(),
+                    new UntouchableTransaction(),
                     "subscription",
                     new(Guid.NewGuid(), "producer", "name", 1, payload.RootElement),
                     TestContext.Current.CancellationToken

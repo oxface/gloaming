@@ -5,7 +5,7 @@ using Npgsql;
 namespace Gloaming.Messaging.TestSupport;
 
 // Creates provided outbox, inbox and due-intent tables from the storage package's DDL, as a consumer's own
-// migration would. EF models in the proofs no longer map these tables.
+// migration would. EF models in the tests do not map these tables.
 public static class MessagingTables
 {
     public static Task CreateOutboxAsync(

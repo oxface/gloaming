@@ -140,7 +140,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.ListAsync(new UnusableTransaction(), "exports", new(size, code, cursor), Token)
+            store.ListAsync(new UntouchableTransaction(), "exports", new(size, code, cursor), Token)
         );
     }
 
@@ -151,10 +151,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync(new UnusableTransaction(), "exports", Guid.Empty, 0, Token)
+            store.RetryAsync(new UntouchableTransaction(), "exports", Guid.Empty, 0, Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync(new UnusableTransaction(), "exports", Guid.NewGuid(), -1, Token)
+            store.RetryAsync(new UntouchableTransaction(), "exports", Guid.NewGuid(), -1, Token)
         );
     }
 
@@ -166,21 +166,6 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         services.AddPostgresOutboxDeadLetters<OutboxConsumer>(Table);
         return services.BuildServiceProvider();
-    }
-
-    private sealed class UnusableTransaction : System.Data.Common.DbTransaction
-    {
-        private const string Used = "The reader used the transaction.";
-
-        public override System.Data.IsolationLevel IsolationLevel =>
-            throw new InvalidOperationException(Used);
-
-        protected override System.Data.Common.DbConnection DbConnection =>
-            throw new InvalidOperationException(Used);
-
-        public override void Commit() => throw new InvalidOperationException(Used);
-
-        public override void Rollback() => throw new InvalidOperationException(Used);
     }
 
     [Fact]

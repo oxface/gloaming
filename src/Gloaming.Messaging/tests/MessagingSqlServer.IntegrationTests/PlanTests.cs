@@ -31,8 +31,7 @@ public sealed class PlanTests(SqlServerFixture sqlServer) : SqlServerProof(sqlSe
     // Retention keeps dispatched rows, so a backlog read that scanned them would cost the
     // retained history on every poll. The pending and dead-letter counts each read their filtered
     // index, which includes the filter columns: without them SQL Server cannot prove a row meets
-    // the filter and scans the clustered index instead (12,298 against 226 logical reads in the
-    // measurement in the PR).
+    // the filter and scans the clustered index instead, reading every retained row.
     [Fact]
     public async Task BacklogRead_ByItsSqlServerPlan_UsesThePendingAndDeadLetterIndexesOnly()
     {
