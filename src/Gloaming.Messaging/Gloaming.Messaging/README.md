@@ -285,10 +285,13 @@ or publishing it. These recovery paths do not relax admission or migrate retaine
 
 [Durable message observability](../docs/observability.md) states the signals, their names and
 host wiring. `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` instrument each attempt, so
-the PostgreSQL, SQL Server and SQLite packages emit the same signals: a
-`gloaming.outbox.dispatch` or `gloaming.inbox.process` span under the current activity, linked
-to the envelope's retained trace context and tagged with its message, correlation and causation
-IDs (the message ID only when a retained row no longer forms an envelope), and the attempt
-counter and duration histogram, tagged only with `operation` and `result`, even when no listener
-samples the span. Hosts subscribe to `MessagingInstrumentation.ActivitySourceName` and
+the PostgreSQL, SQL Server and SQLite packages emit the same signals. Each attempt has a
+`gloaming.messaging.outbox.dispatch` or `gloaming.messaging.inbox.process` span under the current
+activity, linked to the envelope's retained trace context. The span carries the message,
+correlation and causation IDs as `messaging.message.id`, `messaging.message.conversation_id` and
+`gloaming.messaging.causation_id`, or the message ID only when a retained row no longer forms an
+envelope. The counter `gloaming.messaging.attempts` and the histogram
+`gloaming.messaging.attempt.duration` count each attempt even when no listener samples the span.
+Their only tags are `messaging.operation.name` and `gloaming.messaging.result`, which the span
+carries too. Hosts subscribe to `MessagingInstrumentation.ActivitySourceName` and
 `MessagingInstrumentation.MeterName`; the attempt API itself is internal to this package.

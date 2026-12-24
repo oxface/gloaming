@@ -175,7 +175,7 @@ public sealed class UnreadableEnvelopeTests(PostgreSqlFixture postgres)
         Assert.Equal(ActivityStatusCode.Error, failed.Status);
         Assert.Equal(unreadable.MessageId.ToString(), failed.GetTagItem("messaging.message.id"));
         Assert.Equal("failed", failed.GetTagItem("gloaming.messaging.result"));
-        Assert.Null(failed.GetTagItem("gloaming.messaging.correlation_id"));
+        Assert.Null(failed.GetTagItem("messaging.message.conversation_id"));
         Assert.Null(failed.GetTagItem("gloaming.messaging.causation_id"));
         Assert.Empty(failed.Links);
         var logged = Assert.Single(logger.Errors);
