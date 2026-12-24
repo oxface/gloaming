@@ -8,6 +8,14 @@ namespace Gloaming.Agents.Workflows;
 /// <summary>Bounded native in-process turns; graph, admission, head selection and transaction remain caller-owned.</summary>
 public static class NativeWorkflowExecution
 {
+    private static readonly JsonSerializerOptions DefaultSerializerOptions = new(
+        JsonSerializerDefaults.Web
+    )
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+        AllowOutOfOrderMetadataProperties = true,
+    };
+
     /// <summary>Constructs MAF's JSON checkpoint manager over the selected native store.</summary>
     /// <remarks>
     /// <para>
@@ -44,15 +52,7 @@ public static class NativeWorkflowExecution
     {
         ArgumentNullException.ThrowIfNull(store);
 
-        return CheckpointManager.CreateJson(
-            store,
-            serializerOptions
-                ?? new JsonSerializerOptions(JsonSerializerDefaults.Web)
-                {
-                    TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
-                    AllowOutOfOrderMetadataProperties = true,
-                }
-        );
+        return CheckpointManager.CreateJson(store, serializerOptions ?? DefaultSerializerOptions);
     }
 
     /// <summary>Starts with the declared input type and drains through the native pending-request halt.</summary>
