@@ -251,7 +251,7 @@ Throw the BCL type that fits, so that the same failure has the same type in ever
 | An argument is wrong | `ArgumentException` or a type derived from it |
 | The state is wrong, a row that the operation requires does not exist, or a setting is missing | `InvalidOperationException` |
 | A JSON value that is being admitted breaks the admission rule or its limit, also when it is an argument | `JsonException`, thrown by `Gloaming.Json` |
-| A stored value, JSON included, can no longer be read | `InvalidDataException` |
+| A stored value can no longer be read, or a received value, such as a reply or a delivery, is not valid, JSON included | `InvalidDataException`, or the type declared for it, such as `MessageEnvelopeException` |
 | The caller cancelled, or a time limit passed | `OperationCanceledException`, `TimeoutException` |
 
 Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
