@@ -109,6 +109,13 @@ public sealed partial class RunnerTests
     }
 
     [Fact]
+    public void CaseTags_OmittedOrNull_AreEmpty()
+    {
+        Assert.Empty(new EvaluationCase<int, int>("one", () => 1, 1).Tags);
+        Assert.Empty(new EvaluationCase<int, int>("one", () => 1, 1, null).Tags);
+    }
+
+    [Fact]
     public async Task MutableInput_AcrossAttempts_IsCreatedAfreshForEach()
     {
         var creates = 0;

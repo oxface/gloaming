@@ -1,7 +1,7 @@
 namespace Gloaming.Evaluations;
 
 /// <summary>Explicit bounded matrix selection. No provider clients, retries or application thresholds are selected.</summary>
-public sealed class EvaluationRunOptions
+public sealed record EvaluationRunOptions
 {
     /// <summary>Empty selects all cases; unknown IDs are rejected.</summary>
     public IReadOnlyList<string> CaseIds { get; init; } = [];
