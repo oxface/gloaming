@@ -136,8 +136,9 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
         await using var app = await ApiHost.StartAsync(
             postgres,
             configureHost: builder => ObservePublication(builder, value => published = value),
+            // The builder is the Api's WebApplication, so this middleware runs after the Api's own.
             configureApp: app =>
-                app.Use(
+                ((IApplicationBuilder)app).Use(
                     async (context, next) =>
                     {
                         downstream++;
@@ -186,8 +187,10 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
             );
     }
 
-    private static void ObservePublication(WebApplicationBuilder builder, Action<bool> observe) =>
-        builder.Services.AddSingleton<IStartupFilter>(new PublicationObserver(observe));
+    private static void ObservePublication(IWebHostBuilder builder, Action<bool> observe) =>
+        builder.ConfigureServices(services =>
+            services.AddSingleton<IStartupFilter>(new PublicationObserver(observe))
+        );
 
     // Runs before the host's own middleware, so it sees the tenant after the request has left them.
     private sealed class PublicationObserver(Action<bool> observe) : IStartupFilter

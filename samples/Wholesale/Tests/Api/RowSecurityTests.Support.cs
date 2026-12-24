@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
@@ -7,7 +7,7 @@ public sealed partial class RowSecurityTests
 {
     // Row security proofs keep one pooled Sales backend, so consecutive requests reuse it.
     private async Task<RowSecurityHost> StartRowSecurityAsync(
-        Action<WebApplication>? endpoints = null,
+        Action<IEndpointRouteBuilder>? endpoints = null,
         bool prepareMemberships = false
     )
     {

@@ -7,34 +7,33 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.TestHost;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.TestSupport;
 
-// The real API host on a seeded database of its own. Its two restricted logins are the only ones
-// it holds; Owner is the table owner's connection, for test setup, faults and inspection.
-internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsyncDisposable
+// The Api's own Program on a seeded database of its own. Its two restricted logins are the only
+// ones it holds; Owner is the table owner's connection, for test setup, faults and inspection.
+internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsyncDisposable
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    internal IServiceProvider Services => app.Services;
+    internal IServiceProvider Services => factory.Services;
     internal string Owner => logins.Owner;
 
+    // configureHost runs after the Api's own registrations, configureApp after Program has composed
+    // its pipeline.
     internal static async Task<ApiHost> StartAsync(
         PostgreSqlFixture postgres,
         ApiHostLogins? logins = null,
         bool initialize = true,
         bool provision = true,
-        Action<WebApplicationBuilder>? configureHost = null,
-        Action<WebApplication>? configureApp = null
+        Action<IWebHostBuilder>? configureHost = null,
+        Action<IEndpointRouteBuilder>? configureApp = null
     )
     {
         logins ??= await ApiHostLogins.CreateAsync(postgres);
@@ -47,31 +46,15 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
         if (provision)
             await ApiLogins.CreateAsync(logins.Owner, logins.Access, logins.Sales, Token);
 
-        var builder = WebApplication.CreateBuilder(
-            new WebApplicationOptions { EnvironmentName = "Testing" }
-        );
-        builder.WebHost.UseTestServer();
-        builder.Configuration.AddInMemoryCollection(
-            new Dictionary<string, string?>
-            {
-                ["Oidc:Authority"] = "https://identity.test",
-                ["Oidc:ClientId"] = "configured-demo",
-                ["ConnectionStrings:Access"] = logins.Access,
-                ["ConnectionStrings:Sales"] = logins.Sales,
-            }
-        );
-        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-        configureHost?.Invoke(builder);
-        var app = await DemoComposition.BuildAsync(builder);
+        var factory = new ApiFactory(logins, configureHost, configureApp);
         try
         {
-            configureApp?.Invoke(app);
-            await app.StartAsync(Token);
-            return new(app, logins);
+            factory.StartServer();
+            return new(factory, logins);
         }
         catch
         {
-            await app.DisposeAsync();
+            await factory.DisposeAsync();
             throw;
         }
     }
@@ -109,16 +92,14 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
         );
     }
 
-    public ValueTask DisposeAsync() => app.DisposeAsync();
+    public ValueTask DisposeAsync() => factory.DisposeAsync();
 
-    // Ends the host's work while its services can still be read.
-    internal Task StopAsync() => app.StopAsync(Token);
-
-    internal HttpClient GetTestClient() => app.GetTestClient();
+    // Unlike the factory's CreateClient, follows no redirect and keeps no cookies.
+    internal HttpClient GetTestClient() => factory.Server.CreateClient();
 
     internal HttpClient SecureClient()
     {
-        var client = app.GetTestClient();
+        var client = GetTestClient();
         client.BaseAddress = new Uri("https://localhost");
         return client;
     }
@@ -134,9 +115,7 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
         if (duplicateSubject)
             claims.Add(new Claim("sub", "another-subject"));
         var identity = new ClaimsIdentity(claims, "fixture-cookie");
-        var oidc = app
-            .Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>()
-            .Get("oidc");
+        var oidc = Services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get("oidc");
         using var payload = JsonSerializer.SerializeToDocument(
             new
             {
@@ -148,8 +127,8 @@ internal sealed class ApiHost(WebApplication app, ApiHostLogins logins) : IAsync
         foreach (var action in oidc.ClaimActions)
             action.Run(payload.RootElement, identity, issuer);
         var principal = new ClaimsPrincipal(identity);
-        var options = app
-            .Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+        var options = Services
+            .GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
             .Get(CookieAuthenticationDefaults.AuthenticationScheme);
         var ticket = new AuthenticationTicket(
             principal,
