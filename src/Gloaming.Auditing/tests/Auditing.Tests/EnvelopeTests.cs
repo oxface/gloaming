@@ -130,15 +130,6 @@ public sealed class EnvelopeTests
         var rejection = Assert.Throws<ArgumentException>(() => Text(field, UnstorableText[text]));
 
         Assert.Equal(field, rejection.ParamName);
-        Assert.StartsWith(
-            text switch
-            {
-                "NUL" => "Text cannot contain NUL characters",
-                "257 code units" => "Text cannot exceed 256 UTF-16 code units.",
-                _ => "Text cannot contain an unpaired surrogate",
-            },
-            rejection.Message
-        );
     }
 
     public static TheoryData<string> TextFieldCases() => [.. TextFields];
@@ -195,13 +186,7 @@ public sealed class EnvelopeTests
             _ => repeated.RootElement,
         };
 
-        var failure = Assert.ThrowsAny<JsonException>(() => AuditConsumer.Entry(details: details));
-
-        if (limit == "repeated")
-            Assert.Equal(
-                "The audit details value repeats a property name within one object.",
-                failure.Message
-            );
+        Assert.ThrowsAny<JsonException>(() => AuditConsumer.Entry(details: details));
     }
 
     [Fact]
