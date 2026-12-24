@@ -21,7 +21,7 @@ Supply working editor configuration, manifests, root commands and matching CI ch
 
 | Concern         | Starting behavior                                                                                                                                                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Formatting      | Prettier for frontend/configuration; CSharpier for handwritten C#/project XML. Declare generated API types, EF migrations, lock files and build output policies explicitly.                                                   |
+| Formatting      | Prettier for frontend/configuration; CSharpier for handwritten C#/project XML. Declare the generated API client, EF migrations, lock files and build output policies explicitly.                                              |
 | C# spacing      | Enable IDE2003 through `.editorconfig` and Roslyn style verification. CSharpier preserves logical groups but does not infer them. Agent guidance asks for semantic grouping and keeps `else`, `catch` and `finally` attached. |
 | Type-aware lint | Pin Oxlint and `oxlint-tsgolint`; enable `typescript/no-deprecated` and fail warnings. Cover application and shared workspace source. Use the installed React declarations' supported event types.                            |
 | Git hooks       | Lefthook runs the quick checks on staged content, and commitlint on the message. Hooks preserve the user's index and working tree.                                                                                            |
@@ -113,25 +113,91 @@ for `GetDocument.Insider` to bypass infrastructure startup/runtime secrets only 
 generation. Keep endpoint/service descriptions available. Normal startup still requires its
 real database, identity and key configuration.
 
-Generate reviewed frontend types from the API document and consume them through a typed client.
-Keep application-owned TanStack Query caching and mutation boundaries. Define
-root `generate:api` and non-writing `generate:api:check` commands; CI builds the backend schema,
-checks generated-client drift, then type-checks and builds the frontend. Handwritten API
-wrappers may compose generated types; DTO copies are not an additional contract source.
+Generate a typed client from the API document. Keep application-owned TanStack Query caching and
+mutation boundaries. Define root `generate:api` and non-writing `generate:api:check` commands; CI
+builds the backend schema, checks generated-client drift, then type-checks and builds the frontend.
+Handwritten API wrappers may compose generated types; DTO copies are not an additional contract
+source.
 
-The tools are `openapi-typescript` and `openapi-fetch`, both from one project. Its maintainer
-[publishes no more versions](https://github.com/openapi-ts/openapi-typescript/issues/2874), security
-fixes included, and asks users to move to another generator, without naming one.
-`openapi-typescript` documents OpenAPI 3.0 and 3.1, so emit 3.1 instead of .NET 11's default
+The tool is [Orval](https://orval.dev) with its `fetch` client. It writes the types and one function
+per operation, and adds no package to the browser. Each portal has an `orval.config.ts`:
+
+```ts
+import { defineConfig } from "orval";
+
+export default defineConfig({
+  shop: {
+    input: "../../openapi/shop.json", // written by the build of this portal's host
+    output: {
+      client: "fetch",
+      target: "src/api/generated/shop.ts",
+      schemas: "src/api/generated/model",
+      clean: true, // the check then also reports a generated file that is no longer needed
+      urlEncodeParameters: true,
+      override: { mutator: { path: "./src/api/http.ts", name: "http" } },
+    },
+  },
+});
+```
+
+- **`client: "fetch"`**: do not use the generated TanStack Query helpers. With the fetch function
+  below, a generated query caches a 404 as a success. By default they also build the query key from
+  the URL, without the [account and tenant](#frontend-ownership-and-state).
+- **`urlEncodeParameters: true`**: without it, a route value that contains `/` changes the path.
+- **`mutator`** names the portal's own fetch function, which every generated call goes through:
+
+```ts
+// src/api/http.ts
+import { antiforgeryToken } from "./antiforgery"; // reads the token from the host
+
+export async function http<T>(url: string, init: RequestInit): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.method !== "GET") headers.set("X-CSRF-TOKEN", await antiforgeryToken());
+  const response = await fetch(url, { ...init, headers });
+  if (response.status === 401) location.assign("/auth/login");
+  if (response.status === 401 || response.status >= 500) throw new Error(`HTTP ${response.status}`);
+  const body = await response.text();
+  const data: unknown = body ? JSON.parse(body) : undefined;
+  return { data, status: response.status, headers: response.headers } as T;
+}
+```
+
+The function expects JSON or an empty body; a download or a text answer needs its own call.
+
+A generated function returns the status with the data and does not throw for a 404 or 409. So a
+query or mutation function returns data only for the success status it expects. It throws for every
+other status that it does not turn into a result of its own:
+
+```ts
+export async function submitOrder(order: PlaceOrder) {
+  const result = await placeOrder(order);
+  // ApiError is the application's own class. onError reads the status from it.
+  if (result.status !== 200) throw new ApiError(result.status, result.data);
+  return result.data;
+}
+```
+
+Otherwise TanStack Query treats a refusal as success: it caches the problem details, or runs
+`onSuccess`. Compare with the success status, as here. A function that lists the failures instead
+returns an answer that the document does not name, such as a 403, as if it were the success data.
+Name in the endpoint every status that a feature handles; the fetch function throws for the general
+ones, 401 and those from 500.
+
+In each portal, `generate:api` runs `orval`, and `generate:api:check` runs `orval --outdated`, which
+writes nothing and fails when a file would change. The root commands run them in every portal, for
+example with `pnpm -r run generate:api`.
+
+Pin Orval's exact version. It releases often and an update can change the output, so review the
+generated diff with the update. Most of its
+[security advisories](https://github.com/orval-labs/orval/security/advisories) concern a hostile
+document: generate only from your own API's document. pnpm 12 fails the install until `esbuild`,
+which Orval brings, has an entry under `allowBuilds`; `esbuild: false` is enough.
+
+Orval's documentation describes [OpenAPI 3.1](https://orval.dev/docs/guides/enums) and only
+[parts of 3.2](https://orval.dev/docs/guides/stream-sse), so emit 3.1 instead of .NET 11's default
 3.2: set
 `<OpenApiGenerateDocumentsOptions>--openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>`
 in the API project (`AddOpenApi`'s `OpenApiVersion` does not change the build-time document).
-It declares TypeScript 5 and fails on TypeScript 7. Give it a workspace package of its own,
-`packages/api-types`, with the older compiler from a
-[named catalog](libraries.md#one-version-per-npm-package). That package holds only the generator,
-which writes the types into each portal; they compile there with TypeScript 7. Call the generator
-only from the two commands above, and `openapi-fetch` only in the API client, so that each can be
-replaced in one place.
 
 Done: generation succeeds without live PostgreSQL, cloud services or runtime secrets, and the
 generated client compiles with every selected route parameter and response shape.
@@ -182,22 +248,24 @@ stays application-owned. Treat 403 membership revocation and 409 stale writes ex
 
 ### Share login code from the second portal on
 
-With one portal, nothing is shared: its API client and session code are files in that portal. From
-the second portal on, move them to one small private workspace package, `packages/portal-client`. It
-is the application's own code, not a Gloaming package, and it holds four things:
+With one portal, nothing is shared: its fetch function and session code are files in that portal.
+From the second portal on, move them to one small private workspace package,
+`packages/portal-client`. It is the application's own code, not a Gloaming package, and it holds
+four things:
 
-- the API client;
+- the fetch function that every generated call uses;
 - the [antiforgery header](portals.md#cross-site-requests) on every changing request;
 - the query that reads the session; its result, the account state, stays in the portal;
 - the reaction to a 401 answer, as a callback.
 
-Routing and what a person may see stay in the portal. So do the generated types, because portals can
-have different backend hosts. A portal passes its own:
+Routing and what a person may see stay in the portal. So does the generated client, because portals
+can have different backend hosts. Each portal creates the function that its generated client calls:
 
 ```ts
-import type { paths } from "./schema"; // generated from this portal's API
+// apps/shop/src/api/http.ts, the file that `mutator` names
+import { createPortalFetch } from "@app/portal-client";
 
-export const api = createPortalClient<paths>(() => location.assign("/auth/login"));
+export const http = createPortalFetch(() => location.assign("/auth/login"));
 ```
 
 The package shares code, not a session: which portals share one follows from their
