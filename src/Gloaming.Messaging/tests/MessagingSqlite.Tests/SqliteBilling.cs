@@ -1,9 +1,9 @@
 using System.Data.Common;
-using Gloaming.Messaging.Sqlite;
+using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.StorageBehaviour;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // The SQLite part of a storage harness: one database file per proof, the schema and the stores
 // bound to it. Each path (plain Microsoft.Data.Sqlite, EF context) adds how the caller opens

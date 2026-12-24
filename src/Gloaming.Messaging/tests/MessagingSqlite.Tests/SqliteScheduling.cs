@@ -1,8 +1,8 @@
 using System.Data.Common;
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.StorageAuthoring;
+using Gloaming.Messaging.StorageBehaviour;
 
-namespace Gloaming.Messaging.StorageBehaviour;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // The SQLite part of a scheduling harness: the tables beside SqliteBilling's outbox and the stores
 // bound to them.

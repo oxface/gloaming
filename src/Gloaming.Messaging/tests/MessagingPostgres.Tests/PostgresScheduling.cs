@@ -1,8 +1,8 @@
 using System.Data.Common;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.StorageAuthoring;
+using Gloaming.Messaging.StorageBehaviour;
 
-namespace Gloaming.Messaging.StorageBehaviour;
+namespace Gloaming.Messaging.Postgres.Tests;
 
 // The PostgreSQL part of a scheduling harness: the tables beside PostgresBilling's outbox and the
 // stores bound to them.

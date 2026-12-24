@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The PostgreSQL part of the family's test support: provided tables created from the storage
+       DDL, read-only row views, recorded statements and a lost commit response. Its types share the
+       namespace of Messaging.TestSupport, which stays free of a database driver. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="xunit.v3.assert" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

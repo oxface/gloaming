@@ -11,7 +11,7 @@
     <ProjectReference Include="../../samples/Dapper/Messaging.Dapper.csproj" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
-    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
+    <ProjectReference Include="../PostgresTestSupport/Messaging.PostgresTestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="xunit.v3.mtp-v2" />
