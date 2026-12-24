@@ -101,8 +101,8 @@ bind with 400: malformed or unmapped JSON gets a problem body with `errors`, whi
 and a `null` body get no body.
 The [exception handler](ContextExceptionHandler.cs) maps actor mapping failure to 403, a missing
 Organization selection to 400 and an unknown or inaccessible Organization to 404.
-[DemoComposition](DemoComposition.cs) composes the host that [Program](Program.cs) runs: it shows
-the middleware order and selects the Organization from the route (see
+[Program](Program.cs) composes the host, maps the endpoints and selects the Organization from the
+route; [DemoComposition](DemoComposition.cs) holds the services and the middleware order (see
 [selection utilities](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md#optional-selection-utilities)).
 
 All writes require an authenticated active member and an `X-CSRF-TOKEN` header from
