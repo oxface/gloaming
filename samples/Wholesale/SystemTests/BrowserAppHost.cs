@@ -33,6 +33,8 @@ public sealed class BrowserAppHost : IAsyncLifetime
             "browser access;\"quoted'password";
         builder.Configuration["Parameters:sales-runtime-password"] =
             "browser sales;\"quoted'password";
+        builder.Configuration["Parameters:inventory-runtime-password"] =
+            "browser inventory;\"quoted'password";
 
         var elapsed = Stopwatch.StartNew();
         WriteProgress(Scenario, "building and starting AppHost");

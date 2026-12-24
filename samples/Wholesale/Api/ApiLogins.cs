@@ -4,12 +4,12 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Api;
 
-// The HTTP host's two restricted logins: Access, which also reads the Inventory catalog, and
-// Sales, which works under the Sales HTTP row security policies. Finite setup creates both; every
-// HTTP startup verifies both before it accepts a request.
+// The HTTP host's three restricted logins, one per module: Access, Sales, which works under the
+// Sales HTTP row security policies, and Inventory, which only reads the stock catalog. Finite setup
+// creates them; every HTTP startup verifies them before it accepts a request.
 public static class ApiLogins
 {
-    // Admission, membership administration with its audit, and the stock catalog.
+    // Admission and membership administration with its audit.
     internal static readonly TableGrant[] Access =
     [
         new("access.external_identities", "SELECT"),
@@ -20,7 +20,6 @@ public static class ApiLogins
         new("access.memberships", "UPDATE", "status", "revision"),
         new("access.audit_entries", "SELECT"),
         new("access.audit_entries", "INSERT"),
-        new("inventory.stock_availability", "SELECT"),
     ];
 
     // Profiles and drafts under the tenant policies. Draft grants, audit entries and command
@@ -41,6 +40,12 @@ public static class ApiLogins
         new("sales.command_receipts", "INSERT"),
     ];
 
+    // The stock catalog.
+    internal static readonly TableGrant[] Inventory =
+    [
+        new("inventory.stock_availability", "SELECT"),
+    ];
+
     /// <summary>Applies the Sales HTTP policies and creates each missing login with its grants.
     /// Run it with the table owner's connection, after the module migrations. An existing login is
     /// not altered; the final verification rejects one that differs.</summary>
@@ -48,6 +53,7 @@ public static class ApiLogins
         string ownerConnection,
         string accessConnection,
         string salesConnection,
+        string inventoryConnection,
         CancellationToken cancellationToken
     )
     {
@@ -61,6 +67,7 @@ public static class ApiLogins
                 {
                     (accessConnection, Access),
                     (salesConnection, Sales),
+                    (inventoryConnection, Inventory),
                 }
             )
             {
@@ -78,10 +85,11 @@ public static class ApiLogins
         }
 
         await VerifyAsync(accessConnection, salesConnection, cancellationToken);
+        await VerifyInventoryAsync(inventoryConnection, cancellationToken);
     }
 
-    /// <summary>Certifies the Sales HTTP policies and both logins: neither may hold more or less
-    /// than its declared grants.</summary>
+    /// <summary>Certifies the Sales HTTP policies and the Access and Sales logins: neither may
+    /// hold more or less than its declared grants.</summary>
     public static async Task VerifyAsync(
         string accessConnection,
         string salesConnection,
@@ -92,6 +100,13 @@ public static class ApiLogins
         await RuntimeLogin.VerifyAsync(salesConnection, Sales, cancellationToken);
         await RuntimeLogin.VerifyAsync(accessConnection, Access, cancellationToken);
     }
+
+    /// <summary>Refuses an Inventory connection whose login holds more or less than its declared
+    /// grants, including a superuser.</summary>
+    public static Task VerifyInventoryAsync(
+        string inventoryConnection,
+        CancellationToken cancellationToken
+    ) => RuntimeLogin.VerifyAsync(inventoryConnection, Inventory, cancellationToken);
 
     private static async Task<bool> ExistsAsync(
         NpgsqlConnection owner,

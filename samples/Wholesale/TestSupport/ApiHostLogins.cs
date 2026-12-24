@@ -4,8 +4,8 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.TestSupport;
 
 // The table owner sets up and inspects each disposable database; the host itself runs only on
-// the two restricted logins that ApiLogins creates, as the product setup does.
-internal sealed record ApiHostLogins(string Owner, string Access, string Sales)
+// the three restricted logins that ApiLogins creates, as the product setup does.
+internal sealed record ApiHostLogins(string Owner, string Access, string Sales, string Inventory)
 {
     internal static async Task<ApiHostLogins> CreateAsync(
         PostgreSqlFixture postgres,
@@ -31,6 +31,11 @@ internal sealed record ApiHostLogins(string Owner, string Access, string Sales)
                 Password = password,
                 Pooling = pooledSales,
                 MaxPoolSize = 1,
+            }.ConnectionString,
+            new NpgsqlConnectionStringBuilder(settings.ConnectionString)
+            {
+                Username = "http_inventory_" + suffix,
+                Password = password,
             }.ConnectionString
         );
     }

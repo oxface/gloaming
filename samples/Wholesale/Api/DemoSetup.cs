@@ -10,9 +10,9 @@ using Npgsql;
 namespace Gloaming.Samples.Wholesale.Api;
 
 // Finite disposable-demo setup with the table owner's credential, ConnectionStrings:Setup. It
-// migrates and seeds the modules, then creates the HTTP host's two restricted logins. A later run
-// adds only what is missing: it changes no stored row and no existing login. Ordinary API startup
-// never calls it. Native saves and transactions are visible here.
+// migrates and seeds the modules, then creates the HTTP host's three restricted logins. A later
+// run adds only what is missing: it changes no stored row and no existing login. Ordinary API
+// startup never calls it. Native saves and transactions are visible here.
 public static class DemoSetup
 {
     internal static async Task InitializeAsync(
@@ -27,10 +27,11 @@ public static class DemoSetup
             );
         string access = RequireLogin(configuration, "Access");
         string sales = RequireLogin(configuration, "Sales");
+        string inventory = RequireLogin(configuration, "Inventory");
 
         await MigrateAsync(owner, cancellationToken);
         await SeedAsync(owner, cancellationToken, identities);
-        await ApiLogins.CreateAsync(owner, access, sales, cancellationToken);
+        await ApiLogins.CreateAsync(owner, access, sales, inventory, cancellationToken);
     }
 
     public static async Task MigrateAsync(string owner, CancellationToken cancellationToken)
@@ -121,7 +122,7 @@ public static class DemoSetup
         }
     }
 
-    // Check both logins before any schema exists, so a bad input changes nothing.
+    // Check every login before any schema exists, so a bad input changes nothing.
     private static string RequireLogin(IConfiguration configuration, string name)
     {
         string connection = configuration.GetConnectionString(name)

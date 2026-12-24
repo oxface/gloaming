@@ -222,6 +222,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     [InlineData("DELETE ON access.\"__EFMigrationsHistory\"")]
     [InlineData("MAINTAIN ON access.\"__EFMigrationsHistory\"")]
     [InlineData("SELECT ON sales.customer_profiles")]
+    [InlineData("SELECT ON inventory.stock_availability")]
     public async Task SalesHttpRlsRejectsAccessAuditMutationAndMigrationHistoryGrants(string grant)
     {
         await using var proof = await StartRowSecurityAsync();

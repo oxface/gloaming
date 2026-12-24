@@ -57,7 +57,7 @@ dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-
 
 `--initialize-demo` applies the Access, Sales and Inventory migrations and seeds users,
 Organizations, catalog stock, customers, a private draft per Organization and an EUR 1000
-allowance per customer, then creates the API's two restricted logins. A later run adds only what
+allowance per customer, then creates the API's three restricted logins. A later run adds only what
 is missing. The API's HTTP startup never migrates or seeds. The [API guide](Api/README.md) lists the configuration
 and the seeded data.
 

@@ -45,11 +45,16 @@ public static class DemoComposition
             : throw new InvalidOperationException(
                 "Configure ConnectionStrings:Sales with the restricted Sales login."
             );
+        string inventory = configuration.GetConnectionString("Inventory") is { Length: > 0 } stock
+            ? stock
+            : throw new InvalidOperationException(
+                "Configure ConnectionStrings:Inventory with the restricted Inventory login."
+            );
         services.AddAccessDatabase(connection);
         services.AddAccessQueries();
         services.AddMembershipAdministration();
         services.AddHttpActorContext<ApplicationActorResolver>();
-        services.AddInventoryDatabase(connection);
+        services.AddInventoryDatabase(inventory);
         services.AddInventoryQueries();
         services.AddSalesHttpDatabase(sales);
         services.AddCustomerProfiles();

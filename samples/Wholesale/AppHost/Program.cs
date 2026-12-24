@@ -14,10 +14,11 @@ if (builder.Configuration.GetValue("LocalDevelopment:UseDataVolume", true))
     postgres.WithDataVolume();
 var database = postgres.AddDatabase("wholesale", "wholesale");
 
-// The API runs only on two restricted logins. Their passwords are separate secret parameters;
+// The API runs only on three restricted logins. Their passwords are separate secret parameters;
 // the API escapes them with Npgsql's builder. Only the finite setup holds the owner credential.
 var accessPassword = builder.AddParameter("access-runtime-password", secret: true);
 var salesPassword = builder.AddParameter("sales-runtime-password", secret: true);
+var inventoryPassword = builder.AddParameter("inventory-runtime-password", secret: true);
 var endpoint = postgres.Resource.PrimaryEndpoint;
 var access = builder.AddConnectionString(
     "access-runtime",
@@ -31,16 +32,24 @@ var sales = builder.AddConnectionString(
         $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_sales"
     )
 );
+var inventory = builder.AddConnectionString(
+    "inventory-runtime",
+    ReferenceExpression.Create(
+        $"Host={endpoint.Property(EndpointProperty.Host)};Port={endpoint.Property(EndpointProperty.Port)};Database=wholesale;Username=wholesale_inventory"
+    )
+);
 
-// Startup verifies both logins and the Sales policies, so the API waits for the setup below.
+// Startup verifies the logins and the Sales policies, so the API waits for the setup below.
 var api = builder
     .AddDotnetProject("api", "../Api/Wholesale.Api.csproj", options =>
         options.ExcludeLaunchProfile = true
     )
     .WithReference(access, connectionName: "Access")
     .WithReference(sales, connectionName: "Sales")
+    .WithReference(inventory, connectionName: "Inventory")
     .WithEnvironment("RuntimePasswords__Access", accessPassword)
     .WithEnvironment("RuntimePasswords__Sales", salesPassword)
+    .WithEnvironment("RuntimePasswords__Inventory", inventoryPassword)
     .WithHttpEndpoint(name: "http")
     .WithHttpsEndpoint(name: "https")
     .WithHttpHealthCheck("/health/ready")
@@ -55,8 +64,10 @@ var setup = builder
     .WithReference(database, connectionName: "Setup")
     .WithReference(access, connectionName: "Access")
     .WithReference(sales, connectionName: "Sales")
+    .WithReference(inventory, connectionName: "Inventory")
     .WithEnvironment("RuntimePasswords__Access", accessPassword)
     .WithEnvironment("RuntimePasswords__Sales", salesPassword)
+    .WithEnvironment("RuntimePasswords__Inventory", inventoryPassword)
     .WithArgs("--initialize-demo")
     .WaitFor(database);
 api.WaitForCompletion(setup);

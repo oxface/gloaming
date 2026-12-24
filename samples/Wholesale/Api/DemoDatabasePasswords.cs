@@ -8,7 +8,7 @@ internal static class DemoDatabasePasswords
 {
     internal static void Apply(IConfiguration configuration)
     {
-        foreach (string name in new[] { "Access", "Sales" })
+        foreach (string name in new[] { "Access", "Sales", "Inventory" })
         {
             if (configuration[$"RuntimePasswords:{name}"] is not { } password)
                 continue;

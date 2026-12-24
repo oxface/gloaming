@@ -1,3 +1,4 @@
+using Gloaming.Tests.Infrastructure;
 using Microsoft.AspNetCore.Routing;
 using Npgsql;
 
@@ -33,9 +34,16 @@ public sealed partial class RowSecurityTests
         internal ApiHost App { get; set; } = null!;
         internal string SalesConnection => logins.Sales;
         internal string AccessConnection => logins.Access;
+        internal string InventoryConnection => logins.Inventory;
         internal string OwnerConnection => logins.Owner;
         internal string SalesRole => new NpgsqlConnectionStringBuilder(logins.Sales).Username!;
         internal string AccessRole => new NpgsqlConnectionStringBuilder(logins.Access).Username!;
+        internal string InventoryRole =>
+            new NpgsqlConnectionStringBuilder(logins.Inventory).Username!;
+
+        // Another start of the Api on the database and logins of this one.
+        internal Task<ApiHost> RestartAsync(PostgreSqlFixture postgres) =>
+            ApiHost.StartAsync(postgres, logins: logins, initialize: false, provision: false);
 
         public async ValueTask DisposeAsync()
         {
@@ -55,6 +63,7 @@ public sealed partial class RowSecurityTests
                 DROP DATABASE {identifiers.QuoteIdentifier(database)} WITH (FORCE);
                 DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(SalesRole)};
                 DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(AccessRole)};
+                DROP ROLE IF EXISTS {identifiers.QuoteIdentifier(InventoryRole)};
                 """,
                 connection
             );

@@ -64,13 +64,14 @@ cases. Every other class belongs in `Wholesale.Tests`.
 Each project shares its containers between all its classes. Every test creates its own databases,
 logins and queues in them, so classes run in parallel. `ApiHost` runs the Api's `Program`
 through `WebApplicationFactory`. A test of the Sales module without HTTP uses `SalesComposition`:
-the Api's registration on its two restricted logins, under row security. The table owner seeds,
+the Api's registration on its restricted logins, under row security. The table owner seeds,
 injects faults and inspects. A class that inspects process-wide telemetry joins the
 `Native telemetry` collection, which runs alone.
 
 `TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They hold the logins in
-`ConnectionStrings__Access` and `ConnectionStrings__Sales` and have a 60-second deadline. Other
+`ConnectionStrings__Access`, `ConnectionStrings__Sales` and `ConnectionStrings__Inventory` and have
+a 60-second deadline. Other
 process tests launch the real Api and Worker. Startup refusal tests that must show no connection was
 attempted point the host at a `ConnectionListener` that never answers; a paired control row with
 valid input reaches it. Other refusal tests assert the exit status and unchanged state. The
