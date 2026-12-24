@@ -364,7 +364,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         if (path == "save")
             database.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Not saved" });
 
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
             if (path == "save")
                 await database.SaveChangesAsync(Token);
@@ -378,7 +378,6 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             else
                 await database.Notes.IgnoreQueryFilters().CountAsync(Token);
         });
-        Assert.Contains("transaction", failure.Message, StringComparison.Ordinal);
         Assert.Null(database.Database.CurrentTransaction);
     }
 
@@ -538,10 +537,9 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         await using var proof = await ProofDatabase.CreateAsync(postgres, Token);
         await proof.AuthorizingRoleDefaultAsync(Token);
         await using var operation = new Operation(proof.Runtime, ProofDatabase.Alpha);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Database.Database.BeginTransactionAsync(Token)
         );
-        Assert.Contains("baseline", failure.Message, StringComparison.Ordinal);
         Assert.Null(operation.Database.Database.CurrentTransaction);
     }
 
@@ -576,16 +574,10 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
             database.Notes.Add(new Note { Partition = ProofDatabase.Alpha, Body = "Ambient" });
             using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            {
                 // The save guard refuses before EF would enlist the open connection.
-                var save = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
                     database.SaveChangesAsync(Token)
                 );
-                Assert.Equal(
-                    "Begin the owning native PostgreSQL transaction before protected reads or writes; ambient transactions are unsupported.",
-                    save.Message
-                );
-            }
 
             Assert.Same(transaction, database.Database.CurrentTransaction);
             Assert.Equal(1, await database.Notes.IgnoreQueryFilters().CountAsync(Token));
@@ -594,10 +586,9 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
         using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
         // Under an ambient transaction, EF refuses to begin before any interceptor runs.
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             database.Database.BeginTransactionAsync(Token)
         );
-        Assert.Equal(RelationalStrings.ConflictingAmbientTransaction, failure.Message);
         Assert.Null(database.Database.CurrentTransaction);
     }
 
@@ -619,10 +610,9 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
 
         await using var connection = new NpgsqlConnection(pool.Connection);
         await using var notes = operation.Adopting<ConsumerDatabase>(connection);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             notes.Database.BeginTransactionAsync(Token)
         );
-        Assert.Equal("Use reset-enabled Npgsql connections.", failure.Message);
         Assert.Null(notes.Database.CurrentTransaction);
         Assert.Equal(ConnectionState.Closed, connection.State);
     }

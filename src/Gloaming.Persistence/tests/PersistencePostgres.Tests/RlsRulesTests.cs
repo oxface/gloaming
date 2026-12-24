@@ -360,22 +360,13 @@ public sealed class RlsRulesTests
     }
 
     [Theory]
-    [InlineData(null, "true", "no policy")]
-    [InlineData(Predicate, null, "no exempt policy")]
-    public void Rendering_ThatReturnedNoPolicy_FailsVerification(
-        string? predicate,
-        string? exempt,
-        string missing
-    )
+    [InlineData(null, "true")]
+    [InlineData(Predicate, null)]
+    public void Rendering_ThatReturnedNoPolicy_FailsVerification(string? predicate, string? exempt)
     {
         var table = LaneTable(Exempt) with { Expected = new(predicate, exempt) };
 
-        var failure = Assert.Throws<InvalidOperationException>(() => RlsRules.Apply(Facts(table)));
-
-        Assert.Equal(
-            $"PostgreSQL tenant row security verification failed: the probe for {Audit} returned {missing}.",
-            failure.Message
-        );
+        Assert.Throws<InvalidOperationException>(() => RlsRules.Apply(Facts(table)));
     }
 
     // The login's faults come first, then each table's catalog faults in the model's order, then

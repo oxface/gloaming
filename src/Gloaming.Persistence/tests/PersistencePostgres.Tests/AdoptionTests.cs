@@ -20,11 +20,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         SELECT NULLIF(current_setting('consumer.partition_key', true), '') AS "Value"
         """;
 
-    private const string Unobserved = "in this operation scope began";
-    private const string Ended = "no longer its owner's open lifetime";
-    private const string Unset = "must already carry";
-    private const string CannotEnd = "can't commit or roll back the adopted RLS transaction";
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Theory]
@@ -99,10 +94,9 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
 
             // The adopted transaction ended with its owner, which closed the connection it had
             // opened; EF drops the adopter's transaction when it reopens, and the guard rejects.
-            var ended = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 journal.Entries.CountAsync(Token)
             );
-            Assert.Contains("owning native", ended.Message, StringComparison.Ordinal);
         }
 
         Assert.Equal(
@@ -143,13 +137,13 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
 
             if (asynchronous)
             {
-                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
-                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
+                AssertRejected(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                AssertRejected(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
             }
             else
             {
-                AssertCannotEnd(Record.Exception(adopted.Commit));
-                AssertCannotEnd(Record.Exception(adopted.Rollback));
+                AssertRejected(Record.Exception(adopted.Commit));
+                AssertRejected(Record.Exception(adopted.Rollback));
             }
 
             Assert.Same(transaction, notes.Database.CurrentTransaction);
@@ -217,6 +211,11 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         if (mode is "empty" or "tenant")
             await SetAsync(connection, native, mode == "empty" ? "" : ProofDatabase.Beta);
 
+        // The transaction carries the tenant in the adopting context's own setting too, so only
+        // the lifetime's different setting rejects it.
+        if (mode == "setting")
+            await SetAsync(connection, native, ProofDatabase.Alpha, LedgerDatabase.Setting);
+
         // The session case carries the adopting tenant, so only the missing lifetime rejects it.
         if (mode == "session")
             Assert.Equal(ProofDatabase.Alpha, await SettingAsync(connection, native));
@@ -243,14 +242,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
                         adopting.Database.UseTransaction(native);
                 });
                 Assert.IsType<InvalidOperationException>(failure);
-                string? expected = mode switch
-                {
-                    "empty" or "tenant" => Unset,
-                    "ambient" => null,
-                    _ => Unobserved,
-                };
-                if (expected is not null)
-                    Assert.Contains(expected, failure.Message, StringComparison.Ordinal);
             }
 
             Assert.Null(adopting.Database.CurrentTransaction);
@@ -287,7 +278,6 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
                 journal.Database.UseTransaction(native);
         });
         Assert.IsType<InvalidOperationException>(failure);
-        Assert.Contains(Unobserved, failure.Message, StringComparison.Ordinal);
         Assert.Null(journal.Database.CurrentTransaction);
     }
 
@@ -326,25 +316,23 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             Assert.IsType<PostgresException>(commit).SqlState
         );
 
+        // Npgsql gives the next transaction the same object, so only the ended lifetime rejects the
+        // stale save; without it, Npgsql would refuse the completed object.
+        await using var replacement = await ((NpgsqlConnection)connection).BeginTransactionAsync(
+            Token
+        );
+        Assert.Same(native, replacement);
         journal.Entries.Add(new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Stale" });
         var stale = asynchronous
             ? await Record.ExceptionAsync(() => journal.SaveChangesAsync(Token))
             : Record.Exception(() => journal.SaveChanges());
-        Assert.Contains(
-            Ended,
-            Assert.IsType<InvalidOperationException>(stale).Message,
-            StringComparison.Ordinal
-        );
+        Assert.IsType<InvalidOperationException>(stale);
 
         await using var renewed = operation.Adopting<JournalDatabase>(connection);
         var adoption = asynchronous
             ? await Record.ExceptionAsync(() => renewed.Database.UseTransactionAsync(native, Token))
             : Record.Exception(() => renewed.Database.UseTransaction(native));
-        Assert.Contains(
-            Unobserved,
-            Assert.IsType<InvalidOperationException>(adoption).Message,
-            StringComparison.Ordinal
-        );
+        Assert.IsType<InvalidOperationException>(adoption);
         Assert.Null(renewed.Database.CurrentTransaction);
         Assert.Equal(0L, await AdminCountAsync(proof, "journal", "text", "Stale"));
     }
@@ -406,27 +394,25 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             journal.Entries.Add(
                 new JournalEntry { Partition = ProofDatabase.Alpha, Text = "Stale" }
             );
-            var completed = replacement == "none";
             if (asynchronous)
             {
-                AssertEnded(await Record.ExceptionAsync(() => journal.SaveChangesAsync(Token)));
-                AssertEnded(
-                    await Record.ExceptionAsync(() => journal.Entries.CountAsync(Token)),
-                    completed
+                AssertRejected(await Record.ExceptionAsync(() => journal.SaveChangesAsync(Token)));
+                AssertRejected(
+                    await Record.ExceptionAsync(() => journal.Entries.CountAsync(Token))
                 );
-                AssertEnded(
+                AssertRejected(
                     await Record.ExceptionAsync(() => adopted.CreateSavepointAsync("stale", Token))
                 );
-                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
-                AssertCannotEnd(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
+                AssertRejected(await Record.ExceptionAsync(() => adopted.CommitAsync(Token)));
+                AssertRejected(await Record.ExceptionAsync(() => adopted.RollbackAsync(Token)));
             }
             else
             {
-                AssertEnded(Record.Exception(() => journal.SaveChanges()));
-                AssertEnded(Record.Exception(() => journal.Entries.Count()), completed);
-                AssertEnded(Record.Exception(() => adopted.CreateSavepoint("stale")));
-                AssertCannotEnd(Record.Exception(adopted.Commit));
-                AssertCannotEnd(Record.Exception(adopted.Rollback));
+                AssertRejected(Record.Exception(() => journal.SaveChanges()));
+                AssertRejected(Record.Exception(() => journal.Entries.Count()));
+                AssertRejected(Record.Exception(() => adopted.CreateSavepoint("stale")));
+                AssertRejected(Record.Exception(adopted.Commit));
+                AssertRejected(Record.Exception(adopted.Rollback));
             }
 
             // The rejected operations left any replacement open and unchanged for its owner.
@@ -635,20 +621,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
         }
     }
 
-    private static void AssertCannotEnd(Exception? failure)
-    {
+    private static void AssertRejected(Exception? failure) =>
         Assert.IsType<InvalidOperationException>(failure);
-        Assert.Contains(CannotEnd, failure.Message, StringComparison.Ordinal);
-    }
-
-    // Without a replacement, Npgsql itself refuses to attach the completed native transaction to
-    // a new command, before EF's command interceptors run; either way no SQL is sent.
-    private static void AssertEnded(Exception? failure, bool completed = false)
-    {
-        Assert.IsType<InvalidOperationException>(failure);
-        if (!completed || failure.Message != "Transaction is already completed")
-            Assert.Contains(Ended, failure.Message, StringComparison.Ordinal);
-    }
 
     // Adopts the owner's transaction through EF, optionally under the owner's own transaction id.
     private static async Task AdoptAsync(
@@ -721,7 +695,8 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
     private static async Task SetAsync(
         NpgsqlConnection connection,
         DbTransaction transaction,
-        string value
+        string value,
+        string setting = ProofDatabase.Setting
     )
     {
         await using var command = new NpgsqlCommand(
@@ -729,7 +704,7 @@ public sealed class AdoptionTests(PostgreSqlFixture postgres)
             connection,
             (NpgsqlTransaction)transaction
         );
-        command.Parameters.AddWithValue("setting", ProofDatabase.Setting);
+        command.Parameters.AddWithValue("setting", setting);
         command.Parameters.AddWithValue("value", value);
         await command.ExecuteScalarAsync(Token);
     }

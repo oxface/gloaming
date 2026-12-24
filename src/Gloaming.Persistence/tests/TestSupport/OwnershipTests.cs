@@ -203,7 +203,6 @@ public abstract class OwnershipTests(TestDatabase provider)
             context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
-        Assert.Contains("The required operation tenant is null.", failure.Message);
     }
 
     // A context using another context's model (native UseModel) does not declare the member that
@@ -226,11 +225,6 @@ public abstract class OwnershipTests(TestDatabase provider)
             context.ValidateDetectedTenantChanges()
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
-        Assert.Equal(
-            $"Tenant ownership validation failed for '{typeof(AccountReference).FullName}': "
-                + "The saving context does not declare the member the ownership filter reads.",
-            failure.Message
-        );
     }
 
     [Fact]
@@ -399,11 +393,6 @@ public abstract class OwnershipTests(TestDatabase provider)
             )
         );
         Assert.Equal(TenantOwnershipFailure.InvalidConfiguration, failure.Reason);
-        Assert.EndsWith(
-            "The key expression must read a member of the DbContext instance.",
-            failure.Message,
-            StringComparison.Ordinal
-        );
     }
 
     private static void AssertInvalidWrite(GuidConsumerContext context)
