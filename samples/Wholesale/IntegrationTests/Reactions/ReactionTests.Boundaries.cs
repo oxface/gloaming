@@ -8,7 +8,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 public sealed partial class ReactionTests
 {
     [Fact]
-    public async Task AnotherOrganizationCannotLoadTheProducerOrReserveItsAllowance()
+    public async Task Submission_OfAnotherOrganizationsDraft_IsNotFoundAndReservesNothing()
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);

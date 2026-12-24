@@ -14,7 +14,7 @@ public sealed partial class ReactionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConcurrentReceiptAttemptsWaitForTheOwnerThenReplayOrRejectChangedInput(
+    public async Task ConcurrentSubmission_UnderOneOperationId_WaitsAndReplaysOnlyTheSameInput(
         bool differentInput
     )
     {
@@ -49,7 +49,7 @@ public sealed partial class ReactionTests
     [Theory(Timeout = 60_000)]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AbruptProcessDeathReleasesTheLockAndRecoversTheCommittedOrRolledBackAttempt(
+    public async Task SubmittingProcess_KilledBeforeOrAfterItsCommit_ReservesOnceWhenRepeated(
         bool committed
     )
     {
@@ -94,7 +94,7 @@ public sealed partial class ReactionTests
     }
 
     [Fact]
-    public async Task FailedRequiredReactionDoesNotRetainAnAcceptedCommandResult()
+    public async Task Submission_OverTheAllowance_KeepsNoReceiptAndLeavesTheKeyUsable()
     {
         var logins = await SetupAsync(ceiling: 20);
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -114,7 +114,7 @@ public sealed partial class ReactionTests
     }
 
     [Fact]
-    public async Task ReplayingAReceiptStillRequiresCurrentResourcePermission()
+    public async Task SubmissionReplay_AfterTheGrantIsRevoked_IsNotFound()
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -130,7 +130,7 @@ public sealed partial class ReactionTests
     }
 
     [Fact]
-    public async Task TheSameOperationIdentityCanBelongToIndependentOrganizations()
+    public async Task OperationId_SharedByTwoOrganizations_SubmitsEachOrganizationsOwnDraft()
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -167,7 +167,7 @@ public sealed partial class ReactionTests
     [Theory]
     [InlineData("format_version = 2", false)]
     [InlineData("result = '{}'", true)]
-    public async Task IncompatibleReceiptReadersFailWithoutRepeatingBusinessWork(
+    public async Task StoredReceipt_InAnUnreadableFormatOrResult_FailsTheReplayAndReservesNothingMore(
         string corruption,
         bool jsonFailure
     )

@@ -26,7 +26,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
     [InlineData(true, "event")]
     [InlineData(true, "outcome")]
     [InlineData(true, "completion")]
-    public async Task InventoryFailureRollsBackReservationEventOutcomeAndCompletionThenFreshRetryRecovers(
+    public async Task ReserveOrRelease_WhenAnInventoryWriteFails_CommitsNothingAndCanBeRetried(
         bool release,
         string fault
     )

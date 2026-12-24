@@ -29,7 +29,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     ) => new(Guid.NewGuid(), new(first, 2, 2), new(second, secondVersion, secondQuantity));
 
     [Fact]
-    public async Task BothLinesReserveWithoutChangingPhysicalStockAndNativeFiltersUseAvailability()
+    public async Task ReservationOrder_WithBothLinesReserved_KeepsStockOnHandAndLimitsIssuesToAvailable()
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);
@@ -69,7 +69,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     [InlineData(6, 2, false, "InsufficientStock")]
     [InlineData(2, 1, false, "Conflict")]
     [InlineData(2, 2, true, "NotFound")]
-    public async Task SecondRefusalRequiresAcknowledgedReleaseBeforeCompensationCompletes(
+    public async Task Compensation_AfterTheSecondLineIsRefused_CompletesOnlyOnTheReleaseReply(
         int quantity,
         long version,
         bool missing,
@@ -105,7 +105,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task FirstRefusalDoesNotRequestSecondLineOrCompensation()
+    public async Task ReservationOrder_WhenTheFirstLineIsRefused_IsDeclinedAndSendsNothingMore()
     {
         await using var proof = await ProofAsync();
         var request = Request(Guid.NewGuid(), Guid.NewGuid());
@@ -134,7 +134,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task DuplicateRepliesDoNotEnqueueMoreStepsAndConflictingRepliesRollBack()
+    public async Task RepeatedOrContradictingReplies_AfterCompensation_DoNotAdvanceTheOrder()
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);
@@ -195,7 +195,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task ReserveAndReleaseBusinessRetriesAcrossDeliveryIdsCannotResurrectReleasedStock()
+    public async Task ReserveAndReleaseCommands_ResentAfterRelease_DoNotChangeStock()
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);
@@ -258,7 +258,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task CompensationUsesCurrentStockAndPreservesUnrelatedReceiptAndIssue()
+    public async Task Compensation_AfterALaterReceiptAndIssue_ReleasesTheReservationAndKeepsBoth()
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);
@@ -310,7 +310,7 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Fact]
-    public async Task RefusedReleaseIsVisibleAndExplicitRetryIgnoresOldReplyAfterSuccess()
+    public async Task RefusedRelease_AfterAnExplicitRetry_CompensatesAndIgnoresTheOldRefusal()
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);
@@ -379,7 +379,9 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     [InlineData("producer")]
     [InlineData("reservation")]
     [InlineData("quantity")]
-    public async Task UnrelatedOrInvalidReplyCannotAdvanceAnotherOrder(string mismatch)
+    public async Task Reply_WithTheWrongOrganizationProducerReservationOrQuantity_IsRejected(
+        string mismatch
+    )
     {
         await using var proof = await ProofAsync();
         Guid first = await proof.Workflow.SeedAsync(Token);

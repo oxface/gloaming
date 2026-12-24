@@ -11,7 +11,7 @@ public sealed class SetupRerunTests(PostgreSqlFixture postgres)
 
     // The owner is no superuser, so the second run works under the policies the first one forced.
     [Fact]
-    public async Task DemoSetup_RunAgain_SucceedsAndKeepsTheStoredRows()
+    public async Task DemoSetup_RunAgain_ExitsWithZeroAndKeepsTheStoredRows()
     {
         var logins = await ApiHostLogins.CreateAsync(postgres);
         string name = "setup_owner_" + Guid.NewGuid().ToString("N");

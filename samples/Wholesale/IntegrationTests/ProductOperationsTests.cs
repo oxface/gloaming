@@ -12,7 +12,7 @@ namespace Gloaming.Samples.Wholesale.IntegrationTests;
 public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
 {
     [Fact]
-    public async Task CanonicalProductSetupAndWorkerOperationsPersistInventoryStateWithoutRepliesAndRejectStaleCommands()
+    public async Task InventoryOperations_AfterProductSetup_StoreStockWithoutRepliesAndRejectAStaleReceipt()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -130,7 +130,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
     // In-process: the Inventory operations entry point refuses the owner's superuser login
     // before it reads input or writes, so no stream is created.
     [Fact]
-    public async Task InventoryOperationsRefuseTheSetupLoginBeforeBusinessWork()
+    public async Task InventoryOpenOperation_OnTheSetupLogin_IsRefusedWithoutCreatingAStream()
     {
         var token = TestContext.Current.CancellationToken;
         var connection = await postgres.CreateDatabaseAsync(token);

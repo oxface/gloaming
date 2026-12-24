@@ -31,7 +31,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("sync")]
     [InlineData("async")]
-    public async Task AllSaveOverloadsCommitSubmissionAndReactionTogetherWithoutRepeating(
+    public async Task Submission_UnderSyncOrAsyncSave_ReservesOnceAndCommitsWithItsReservation(
         string save
     )
     {
@@ -57,7 +57,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task LaterRequiredRejectionDiscardsTheWholeBatchAndRequiresFreshRecovery()
+    public async Task TwoSubmissions_TogetherOverTheAllowance_SaveNeitherAndRejectASecondSave()
     {
         var logins = await SetupAsync(secondAmount: 70);
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -89,7 +89,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ReadsHydrationStaleRequestsAndAlreadySubmittedDecisionsProduceNoFacts()
+    public async Task SubmittedDraft_LoadedOrCommandedAgain_RaisesNoEvent()
     {
         var logins = await SetupAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -123,7 +123,7 @@ public sealed partial class ReactionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task MissingAllowanceFailsRequiredHandlingInsteadOfSilentlySkippingIt()
+    public async Task Submission_WithNoAllowance_FailsOnSaveAndLeavesTheDraftUnsubmitted()
     {
         var logins = await SetupAsync(openAllowance: false);
         await using var provider = SalesComposition.CreateProvider(logins);

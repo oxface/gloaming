@@ -16,7 +16,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task StartupRequiresFiniteSetupAndNeverCreatesOrSeedsBusinessStorage()
+    public async Task LocalRunRole_OnRestrictedLogins_StartsOnlyAfterTheSetupRoleHasRun()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -128,7 +128,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task RuntimeRolesRefuseTheSetupLoginBeforeBusinessWork()
+    public async Task LocalRunRole_OnTheSetupLogin_ExitsWithAnError()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -220,7 +220,10 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("2", true)]
     [InlineData("soon", false)]
-    public async Task LeaseSeconds_BeforeAConnection_MustBeANumber(string lease, bool accepted)
+    public async Task LeaseSeconds_OnStartup_AllowsAConnectionOnlyWhenTheValueIsANumber(
+        string lease,
+        bool accepted
+    )
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -256,7 +259,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
     [InlineData(CrashCut.BeforeInventoryIntakeCommit)]
     [InlineData(CrashCut.AfterInventoryEffectBeforeCommandAcknowledgment)]
     [InlineData(CrashCut.AfterSalesReplyIntakeBeforeReplyAcknowledgment)]
-    public async Task KilledMonolithRecoversRetainedWorkWithoutRepeatingBusinessEffects(
+    public async Task DeliveryWork_WhenTheLocalWorkerIsKilled_IsCompletedOnceByItsReplacement(
         CrashCut cut
     )
     {

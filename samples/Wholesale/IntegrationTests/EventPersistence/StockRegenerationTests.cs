@@ -26,7 +26,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task MaintenanceOnlyCompositionRepairsAndCanBeRepeatedWithoutChangingFacts(
+    public async Task StateRow_MissingOrUnreadable_IsRegeneratedTwiceWithoutChangingAnyEvent(
         bool missing
     )
     {
@@ -75,7 +75,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     // The executor's NotFound outcome is proven by the library's RegenerationTests; this case
     // proves that the sample's Organization filter hides another Organization's stream.
     [Fact]
-    public async Task ForeignTargetReportsNotFoundWithoutChangingData()
+    public async Task Stream_OfAnotherOrganization_IsReportedNotFoundAndLeftUnchanged()
     {
         string connection = await SeedAsync();
         string facts = await FactsAsync(connection);
@@ -111,7 +111,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task NonretryableHistoryAndSqlFailuresReportOnceThenAllowExplicitRestart(
+    public async Task UnreadableHistoryOrFailedSave_InARun_IsReportedAsFailedUntilTheCauseIsRemoved(
         bool sqlFault
     )
     {
@@ -160,7 +160,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task RealWritersCauseFreshReplayOrBoundedExhaustion(bool exhaust)
+    public async Task ConcurrentWrites_DuringARun_AreReplayedForAtMostThreeAttempts(bool exhaust)
     {
         string connection = await SeedAsync();
         int writes = 0;
@@ -203,7 +203,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [InlineData("commit-io", 4, "indeterminate", "IOException")]
     [InlineData("commit-cancelled", 4, "indeterminate", "cancellation")]
     [InlineData("save-cancelled", 130, "cancelled", "cancellation")]
-    public async Task UnconfirmedCommitIsReportedApartFromCancellationBeforeIt(
+    public async Task Interruption_OfARun_IsReportedAsCancelledOnlyBeforeTheCommit(
         string interruption,
         int exit,
         string outcome,
@@ -248,7 +248,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory(Timeout = 120_000)]
     [InlineData("interrupt")]
     [InlineData("kill")]
-    public async Task InterruptedExecutableRollsBackAndTheSameCommandRestartsInANewProcess(
+    public async Task Run_InterruptedOrKilled_ChangesNothingAndCompletesWhenRunAgain(
         string interruption
     )
     {
@@ -327,7 +327,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     }
 
     [Fact(Timeout = 60_000)]
-    public async Task RegenerationRefusesTheSetupLoginBeforeReadingHistory()
+    public async Task RegenerationCommand_OnTheSetupLogin_ExitsAndLeavesTheStateRowUnrepaired()
     {
         var token = TestContext.Current.CancellationToken;
         string connection = await SeedAsync();
@@ -361,7 +361,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ConsumerScopeFactoryDisposesAfterInitializationFailureAndRetainsCleanupErrors(
+    public async Task FailedTenantInitialization_InARun_IsReportedAsFailedAndDisposesTheInitializer(
         bool cleanupFails
     )
     {

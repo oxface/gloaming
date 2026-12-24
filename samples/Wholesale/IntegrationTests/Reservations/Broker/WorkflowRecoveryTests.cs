@@ -19,7 +19,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
     // After the finite setup role, stock from the restricted `seed` role lets the broker `run` role
     // reserve a first line and compensate it, on the restricted logins.
     [Fact]
-    public async Task FiniteSetupProvisionsTheRestrictedRunHostForBothWorkflows()
+    public async Task BrokerWorker_AfterSetup_ReservesAndCompensatesOnItsRestrictedLogins()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(120));
@@ -111,7 +111,7 @@ public sealed class WorkflowRecoveryTests(PostgreSqlFixture postgres, RabbitMqFi
     }
 
     [Fact]
-    public async Task BlockedCommandIntakeDoesNotHoldUpRepliesAndShutdownRequeuesUncommittedWork()
+    public async Task BlockedCommandIntake_InTheRunRole_LetsRepliesThroughAndIsRequeuedOnStop()
     {
         using var bounded = CancellationTokenSource.CreateLinkedTokenSource(Token);
         bounded.CancelAfter(TimeSpan.FromSeconds(40));
