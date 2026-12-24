@@ -6,21 +6,30 @@ using Microsoft.AspNetCore.Http;
 namespace Gloaming.ActorIdentity.AspNetCore;
 
 /// <summary>Establishes actor context after native policy authentication and before authorization.</summary>
-/// <param name="inner">The native policy evaluator this evaluator delegates to.</param>
-/// <param name="resolver">Maps an authenticated principal to its actor context.</param>
-/// <param name="initializer">Publishes the established actor context, resolved or anonymous, for the request's operation.</param>
-public sealed class ActorContextPolicyEvaluator(
-    IPolicyEvaluator inner,
-    IHttpActorContextResolver resolver,
-    IActorContextInitializer initializer
-) : IPolicyEvaluator
+public sealed class ActorContextPolicyEvaluator : IPolicyEvaluator
 {
-    private readonly IPolicyEvaluator _inner = inner
-        ?? throw new ArgumentNullException(nameof(inner));
-    private readonly IHttpActorContextResolver _resolver = resolver
-        ?? throw new ArgumentNullException(nameof(resolver));
-    private readonly IActorContextInitializer _initializer = initializer
-        ?? throw new ArgumentNullException(nameof(initializer));
+    private readonly IPolicyEvaluator _inner;
+    private readonly IHttpActorContextResolver _resolver;
+    private readonly IActorContextInitializer _initializer;
+
+    /// <summary>Wraps the native evaluator.</summary>
+    /// <param name="inner">The native policy evaluator this evaluator delegates to.</param>
+    /// <param name="resolver">Maps an authenticated principal to its actor context.</param>
+    /// <param name="initializer">Publishes the established actor context, resolved or anonymous, for the request's operation.</param>
+    public ActorContextPolicyEvaluator(
+        IPolicyEvaluator inner,
+        IHttpActorContextResolver resolver,
+        IActorContextInitializer initializer
+    )
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        ArgumentNullException.ThrowIfNull(resolver);
+        ArgumentNullException.ThrowIfNull(initializer);
+
+        _inner = inner;
+        _resolver = resolver;
+        _initializer = initializer;
+    }
 
     /// <summary>Delegates native authentication and establishes the canonical actor before authorization handlers run.</summary>
     public async Task<AuthenticateResult> AuthenticateAsync(
