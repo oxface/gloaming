@@ -64,6 +64,7 @@ public sealed partial class ReactionTests
                 {
                     ["ConnectionStrings__Access"] = logins.Access,
                     ["ConnectionStrings__Sales"] = logins.Sales,
+                    ["ConnectionStrings__Inventory"] = logins.Inventory,
                     ["WHOLESALE_RECEIPT_OPERATION_ID"] = operationId.ToString("D"),
                 },
                 "--scenario",

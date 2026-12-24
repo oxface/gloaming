@@ -84,4 +84,3 @@ points:
 | A finite Migrator applies migrations and creates roles; each module declares its own grants | No Migrator. A setup mode of the API and one of the Worker do this, and the grants are listed in the hosts: [`ApiLogins`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/ApiLogins.cs) and [`WorkerLogins`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Worker/WorkerLogins.cs) |
 | One `IEntityTypeConfiguration<T>` per mapped type, in its feature folder | No such class. Three styles: in the context, in a static mapping class, or in a static method on the mapped type |
 | Feature folders, with the context and migrations under `Persistence/` | Feature folders in part. Only Access has `Persistence/`; Sales and Inventory keep the context and `Migrations/` in the project root |
-| A restricted role per module in every host | The Worker has one per module. The API reads Inventory with the Access login |

@@ -9,8 +9,13 @@ internal static class TestEntryPoint
     {
         if (args is ["--scenario", var scenario])
         {
-            // The child holds only the Api's two restricted logins.
-            var logins = new ApiHostLogins("", Connection("Access"), Connection("Sales"));
+            // The child holds only the Api's three restricted logins.
+            var logins = new ApiHostLogins(
+                "",
+                Connection("Access"),
+                Connection("Sales"),
+                Connection("Inventory")
+            );
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
             if (scenario is not ("receipt-before-commit" or "receipt-after-commit"))
                 throw new ArgumentException("Unknown test-owned scenario.");

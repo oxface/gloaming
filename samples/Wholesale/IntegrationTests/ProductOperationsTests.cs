@@ -184,7 +184,7 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
     }
 
     // The canonical product setup: the API's finite setup migrates every module and creates its
-    // two logins; the worker's finite local setup then creates the worker's logins. Returns the
+    // three logins; the worker's finite local setup then creates the worker's logins. Returns the
     // Inventory login the operator commands run on.
     private static async Task<string> SetUpAsync(string connection, CancellationToken token)
     {
@@ -199,6 +199,10 @@ public sealed class ProductOperationsTests(PostgreSqlFixture postgres)
                         "operations_access_"
                     ),
                     ["ConnectionStrings__Sales"] = TestLogins.New(connection, "operations_sales_"),
+                    ["ConnectionStrings__Inventory"] = TestLogins.New(
+                        connection,
+                        "operations_catalog_"
+                    ),
                 },
                 "--initialize-demo"
             )

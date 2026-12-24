@@ -17,6 +17,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     private static readonly ApiHostLogins Unused = new(
         "Host=localhost;Database=unused",
         "Host=localhost;Database=unused",
+        "Host=localhost;Database=unused",
         "Host=localhost;Database=unused"
     );
     private static Guid OtherCustomer => Guid.Parse("c1000000-0000-0000-0000-000000000200");

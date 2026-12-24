@@ -13,8 +13,8 @@ if (initializeDemo)
     return;
 }
 
-// The HTTP host runs only on its two restricted logins; provisioning credentials stay out.
-HostCredentials.RequireOnly(builder.Configuration, "HTTP", "Access", "Sales");
+// The HTTP host runs only on its three restricted logins; provisioning credentials stay out.
+HostCredentials.RequireOnly(builder.Configuration, "HTTP", "Access", "Sales", "Inventory");
 builder.AddServiceDefaults();
 DemoComposition.AddServices(builder.Services, builder.Configuration);
 builder.Services.AddOrganizationTenancyFromRoute("organization");
@@ -22,6 +22,10 @@ var app = builder.Build();
 await ApiLogins.VerifyAsync(
     builder.Configuration.GetConnectionString("Access")!,
     builder.Configuration.GetConnectionString("Sales")!,
+    CancellationToken.None
+);
+await ApiLogins.VerifyInventoryAsync(
+    builder.Configuration.GetConnectionString("Inventory")!,
     CancellationToken.None
 );
 

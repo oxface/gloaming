@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
-// Composes: Persistence RLS with the Api's restricted Access and Sales logins in the AppHost graph.
+// Composes: Persistence RLS with the Api's three restricted logins in the AppHost graph.
 // Protects: a separate finite setup that provisions those logins without giving the Api owner
 // credentials, the start order on an empty database, and the Api's liveness and readiness during a
 // database outage.
@@ -17,6 +17,7 @@ public sealed class RuntimeTests
 {
     private const string AccessPassword = "access runtime;\"quotes'and\\slashes";
     private const string SalesPassword = "sales runtime;\"quotes'and\\slashes";
+    private const string InventoryPassword = "inventory runtime;\"quotes'and\\slashes";
 
     [Fact(Timeout = 180_000)]
     public async Task ExplicitSetupProvisionsRestrictedLoginsAndDatabaseOutageLeavesApiAlive()
@@ -29,6 +30,7 @@ public sealed class RuntimeTests
         builder.Configuration["Parameters:postgres-password"] = "disposable-topology-password";
         builder.Configuration["Parameters:access-runtime-password"] = AccessPassword;
         builder.Configuration["Parameters:sales-runtime-password"] = SalesPassword;
+        builder.Configuration["Parameters:inventory-runtime-password"] = InventoryPassword;
         builder.Configuration["Parameters:demo-user-password"] =
             "disposable-topology-user-password";
         await using var app = await builder.BuildAsync(cancellation);
@@ -46,7 +48,7 @@ public sealed class RuntimeTests
             var policies = new NpgsqlCommand(
                 """
                 SELECT ARRAY(SELECT rolname::text FROM pg_roles
-                        WHERE rolname IN ('wholesale_access', 'wholesale_sales')
+                        WHERE rolname IN ('wholesale_access', 'wholesale_inventory', 'wholesale_sales')
                             AND NOT rolsuper AND NOT rolbypassrls ORDER BY rolname),
                     ARRAY(SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
                         WHERE n.nspname = 'sales' AND c.relrowsecurity AND c.relforcerowsecurity
@@ -59,7 +61,7 @@ public sealed class RuntimeTests
             await using var reader = await policies.ExecuteReaderAsync(cancellation);
             Assert.True(await reader.ReadAsync(cancellation));
             Assert.Equal<string>(
-                ["wholesale_access", "wholesale_sales"],
+                ["wholesale_access", "wholesale_inventory", "wholesale_sales"],
                 reader.GetFieldValue<string[]>(0)
             );
             Assert.Equal<string>(
@@ -97,7 +99,7 @@ public sealed class RuntimeTests
         );
         Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
 
-        // The API's two logins and the Sales policies are exactly what setup declared.
+        // The API's logins and the Sales policies are exactly what setup declared.
         var salesSettings = new NpgsqlConnectionStringBuilder(
             (await app.GetConnectionStringAsync("sales-runtime", cancellation))!
         )
@@ -115,6 +117,13 @@ public sealed class RuntimeTests
             salesSettings.ConnectionString,
             cancellation
         );
+        var inventorySettings = new NpgsqlConnectionStringBuilder(
+            (await app.GetConnectionStringAsync("inventory-runtime", cancellation))!
+        )
+        {
+            Password = InventoryPassword,
+        };
+        await ApiLogins.VerifyInventoryAsync(inventorySettings.ConnectionString, cancellation);
 
         // A database outage makes the API unready without stopping it.
         var commands = app.Services.GetRequiredService<ResourceCommandService>();

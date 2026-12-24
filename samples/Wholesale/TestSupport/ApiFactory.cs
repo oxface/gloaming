@@ -26,7 +26,8 @@ internal sealed class ApiFactory(
             .UseSetting("Oidc:Authority", "https://identity.test")
             .UseSetting("Oidc:ClientId", "configured-demo")
             .UseSetting("ConnectionStrings:Access", logins.Access)
-            .UseSetting("ConnectionStrings:Sales", logins.Sales);
+            .UseSetting("ConnectionStrings:Sales", logins.Sales)
+            .UseSetting("ConnectionStrings:Inventory", logins.Inventory);
         configureHost?.Invoke(builder);
         builder.ConfigureServices(services =>
         {

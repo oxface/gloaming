@@ -34,17 +34,17 @@ project's `dotnet user-secrets` there once; later user-secrets edits to a copied
 | `LocalDevelopment:UseDataVolume` | Default true: a named data volume. False uses ephemeral storage. |
 | `LocalDevelopment:LogtoPort` | Default 58081: the port of the [local Logto](#local-identity-provider). |
 | `Parameters:demo-user-password` | Required password of the local Logto's three users. |
-| `Parameters:access-runtime-password`, `Parameters:sales-runtime-password` | Required passwords of the API's two restricted logins. Keep them stable with retained storage. |
+| `Parameters:access-runtime-password`, `Parameters:sales-runtime-password`, `Parameters:inventory-runtime-password` | Required passwords of the API's three restricted logins. Keep them stable with retained storage. |
 
 Only `demo-setup` receives the PostgreSQL administrator's connection, as `ConnectionStrings:Setup`;
-the API receives only its two restricted logins.
+the API receives only its three restricted logins.
 
 ## Start and initialize
 
-The API runs only on two [restricted logins](../Api/README.md#restricted-logins-and-sales-row-security):
-`wholesale_access` for Access and Inventory, and `wholesale_sales` for Sales under its row
-security policies. Starting the graph runs `demo-setup` and, once it exits with 0, the API. The
-AppHost reads the parameters that `aspire secret set` stored only in the `Development` environment,
+The API runs only on three [restricted logins](../Api/README.md#restricted-logins-and-sales-row-security):
+`wholesale_access` for Access, `wholesale_sales` for Sales under its row security policies, and
+`wholesale_inventory` for the Inventory stock catalog. Starting the graph runs `demo-setup` and,
+once it exits with 0, the API. The AppHost reads the parameters that `aspire secret set` stored only in the `Development` environment,
 and `aspire start` selects `Production`, where the API waits for them:
 
 ```bash
@@ -55,7 +55,7 @@ aspire describe
 
 `describe` lists the `demo-setup` exit code and the API and dashboard addresses. `demo-setup` runs
 the API's `--initialize-demo` as the administrator: it migrates and seeds, applies the Sales
-policies and creates both logins. On retained storage it adds only what is missing, so it changes
+policies and creates the three logins. On retained storage it adds only what is missing, so it changes
 no stored row and completes what a failed run left. It never alters an existing role: a changed
 password or a login whose grants differ from the declared ones fails the run and the API does not
 start, so keep the passwords unchanged or start again from a fresh volume. The API also refuses a

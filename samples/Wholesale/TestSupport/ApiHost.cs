@@ -16,7 +16,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.TestSupport;
 
-// The Api's own Program on a seeded database of its own. Its two restricted logins are the only
+// The Api's own Program on a seeded database of its own. Its three restricted logins are the only
 // ones it holds; Owner is the table owner's connection, for test setup, faults and inspection.
 internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsyncDisposable
 {
@@ -44,7 +44,13 @@ internal sealed class ApiHost(ApiFactory factory, ApiHostLogins logins) : IAsync
         }
 
         if (provision)
-            await ApiLogins.CreateAsync(logins.Owner, logins.Access, logins.Sales, Token);
+            await ApiLogins.CreateAsync(
+                logins.Owner,
+                logins.Access,
+                logins.Sales,
+                logins.Inventory,
+                Token
+            );
 
         var factory = new ApiFactory(logins, configureHost, configureApp);
         try

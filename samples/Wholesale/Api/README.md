@@ -2,7 +2,7 @@
 
 This is the single HTTP host of the [Wholesale product](../README.md). It composes native
 cookie/OIDC authentication with the Access, Inventory and Sales modules through their
-Contracts, and runs only on [two restricted logins](#restricted-logins-and-sales-row-security).
+Contracts, and runs only on [three restricted logins](#restricted-logins-and-sales-row-security).
 For local orchestration use the [AppHost](../AppHost/README.md); the commands below run the host
 on its own. [ServiceDefaults](../ServiceDefaults/README.md) adds telemetry and the liveness check.
 
@@ -22,18 +22,20 @@ Use normal .NET configuration and secret providers; environment variables use `_
 
 | Key | Meaning |
 | --- | --- |
-| `ConnectionStrings:Access` | Restricted Access login; it also reads the Inventory catalog. |
+| `ConnectionStrings:Access` | Restricted Access login. |
 | `ConnectionStrings:Sales` | Restricted Sales login, under the Sales HTTP row security policies. |
+| `ConnectionStrings:Inventory` | Restricted Inventory login; it only reads the stock catalog. |
 | `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), read only by `--initialize-demo`. The HTTP host refuses to start with it. |
-| `RuntimePasswords:Access`, `RuntimePasswords:Sales` | Optional passwords added to the matching connection string through Npgsql. |
+| `RuntimePasswords:Access`, `RuntimePasswords:Sales`, `RuntimePasswords:Inventory` | Optional passwords added to the matching connection string through Npgsql. |
 | `Oidc:Authority`, `Oidc:ClientId`, `Oidc:ClientSecret` | OIDC authority and authorization-code client, required for every HTTP start; the client secret is optional. |
 | `Authentication:Schemes:oidc:Scope:0`, `:1`, … | Optional scopes to request, read by ASP.NET Core itself. They replace the default, `openid` and `profile`. |
 | `DemoIdentity:Issuer`, `DemoIdentity:AlphaSubject`, `DemoIdentity:BetaSubject` | Optional finite-setup identity links. Supply all three, with an HTTPS issuer and distinct subjects. |
 | `DataProtection:KeysDirectory` | Optional directory for the keys that protect the identity and antiforgery cookies. Without it the framework keeps them in the user's profile, which suits one developer machine. A container needs a persistent directory and replicas need a shared one, or a restart or another replica rejects the cookies. The sample doesn't encrypt the keys at rest. |
 
-Point `ConnectionStrings__Setup` at a fresh, disposable database, give `ConnectionStrings__Access`
-and `ConnectionStrings__Sales` the names and passwords of the two logins to create, and run the
-finite setup. Login names are server-wide, so pick names no other database on that server uses:
+Point `ConnectionStrings__Setup` at a fresh, disposable database, give `ConnectionStrings__Access`,
+`ConnectionStrings__Sales` and `ConnectionStrings__Inventory` the names and passwords of the three
+logins to create, and run the finite setup. Login names are server-wide, so pick names no other
+database on that server uses:
 
 ```bash
 dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-demo
@@ -41,7 +43,7 @@ dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-
 
 This mode needs no OIDC configuration. It applies the Access, Inventory and Sales migrations,
 seeds demonstration rows, then applies the Sales HTTP policies and
-[creates and verifies the two logins](#restricted-logins-and-sales-row-security). It exits
+[creates and verifies the three logins](#restricted-logins-and-sales-row-security). It exits
 without starting HTTP. Normal HTTP startup neither migrates nor seeds, and refuses an
 unprovisioned database. Running setup again adds only what is missing: it changes no stored row,
 including identity links made from other `DemoIdentity` input, and alters no existing login. A
@@ -175,9 +177,9 @@ draft currency." Both roll back. Grants, queries and limits are described in the
 
 ## Restricted logins and Sales row security
 
-The HTTP host runs only on the Access and Sales logins. Neither is a superuser, has BYPASSRLS,
-CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; neither owns a table, a schema
-or the database, or holds `CREATE` on the database or its schemas. Both keep `PUBLIC`'s
+The HTTP host runs only on the Access, Sales and Inventory logins. None is a superuser, has
+BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; none owns a table, a
+schema or the database, or holds `CREATE` on the database or its schemas. All keep `PUBLIC`'s
 `TEMPORARY`; the Sales login needs it for the deployment verifier's probe. Sales is registered
 with [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
 which supplies the admitted tenant before the first protected statement; its eight tables below
@@ -190,7 +192,7 @@ each have a tenant-equality policy.
 | Sales: `customer_order_allowances` | SELECT, UPDATE |
 | Sales: other tables, including inbox, outbox and workflows | None; the workers use their own logins |
 | Access: `external_identities`, `organizations`, `memberships`, `audit_entries` | SELECT; UPDATE on `organizations (id)` and `memberships (status, revision)`; INSERT on `audit_entries` |
-| Access: `inventory.stock_availability` | SELECT; no row security |
+| Inventory: `stock_availability` | SELECT; no row security |
 
 `--initialize-demo` migrates and seeds as the table owner, applies the Sales HTTP policies with
 [`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
@@ -199,9 +201,9 @@ through the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurit
 A failed grant leaves the policies applied and no new login. An existing role is never altered, and
 passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
-Every HTTP start refuses any connection string other than `Access` and `Sales`, and the database
-administrator's password in `Parameters:postgres-password`; other secret names are not detected.
-It then runs the library's
+Every HTTP start refuses any connection string other than `Access`, `Sales` and `Inventory`, and
+the database administrator's password in `Parameters:postgres-password`; other secret names are
+not detected. It then runs the library's
 [deployment verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 with the Sales login and checks that each login holds exactly its declared privileges; a failed
 check stops startup. Row security enforces tenant equality only; Sales grants still decide which
@@ -211,6 +213,6 @@ none; a caller begins one only to read several things from one snapshot.
 ## Proofs
 
 [In-process tests](../Tests/Api) run this `Program` through `WebApplicationFactory` on PostgreSQL
-Testcontainers, on the two restricted logins and without an OIDC provider. The
+Testcontainers, on the three restricted logins and without an OIDC provider. The
 [runtime](../SystemTests/RuntimeTests.cs) and [browser](../SystemTests/BrowserTests.cs) tests run it
 under the AppHost with the local Logto. See [development commands](../../../docs/development.md).

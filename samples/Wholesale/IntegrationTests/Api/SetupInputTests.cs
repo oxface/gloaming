@@ -11,12 +11,12 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    // Both runtime databases are a listener, so each refusal shows that startup stopped before a
+    // Every runtime database is a listener, so each refusal shows that startup stopped before a
     // connection; the "none" row is the paired control that reaches it.
     [Theory]
     [InlineData("none")]
     [InlineData("ConnectionStrings__Setup")]
-    [InlineData("ConnectionStrings__Inventory")]
+    [InlineData("ConnectionStrings__RabbitMq")]
     [InlineData("Parameters__postgres-password")]
     public async Task HttpHostRejectsOtherCredentialsBeforeOpeningRuntimeConnections(string key)
     {
@@ -25,6 +25,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
         {
             ["ConnectionStrings__Access"] = database.Postgres,
             ["ConnectionStrings__Sales"] = database.Postgres,
+            ["ConnectionStrings__Inventory"] = database.Postgres,
             ["ConnectionStrings__Setup"] = "",
             ["Parameters__postgres-password"] = "",
             ["Oidc__Authority"] = "https://identity.test",
@@ -74,7 +75,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
             """
             SELECT to_regclass('access.users') IS NULL AND to_regclass('inventory.stock_availability') IS NULL
                 AND to_regclass('sales.customer_profiles') IS NULL
-                AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (@access, @sales))
+                AND NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN (@access, @sales, @inventory))
             """,
             database
         );
@@ -86,11 +87,15 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
             "sales",
             new NpgsqlConnectionStringBuilder(logins.Sales).Username!
         );
+        command.Parameters.AddWithValue(
+            "inventory",
+            new NpgsqlConnectionStringBuilder(logins.Inventory).Username!
+        );
         Assert.Equal(true, await command.ExecuteScalarAsync(Token));
     }
 
     // The paired control for the invalid inputs above, and the documented handoff: the finite
-    // setup needs no OIDC, and the HTTP host serves the rows it seeded on the two logins it created.
+    // setup needs no OIDC, and the HTTP host serves the rows it seeded on the logins it created.
     [Fact]
     public async Task FiniteSetupSeedsTheRowsTheHttpHostServesOnItsLogins()
     {
@@ -154,6 +159,7 @@ public sealed class SetupInputTests(PostgreSqlFixture postgres)
                         Password = null,
                     }.ConnectionString
                     : logins.Sales,
+            ["ConnectionStrings__Inventory"] = logins.Inventory,
             ["Oidc__Authority"] = "",
             ["Oidc__ClientId"] = "",
             ["Oidc__ClientSecret"] = "",

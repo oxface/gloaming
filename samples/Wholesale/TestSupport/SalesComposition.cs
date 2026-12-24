@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.TestSupport;
 
-// The Sales module as the Api registers it: its contexts hold the Api's two restricted logins and
+// The Sales module as the Api registers it: its contexts hold the Api's restricted logins and
 // run under the HTTP row security policies. Tests seed, inject faults and inspect as the table
 // owner, through OwnerContext or with SQL on the owner's connection.
 internal static class SalesComposition
@@ -42,7 +42,13 @@ internal static class SalesComposition
             """,
             token
         );
-        await ApiLogins.CreateAsync(logins.Owner, logins.Access, logins.Sales, token);
+        await ApiLogins.CreateAsync(
+            logins.Owner,
+            logins.Access,
+            logins.Sales,
+            logins.Inventory,
+            token
+        );
         return logins;
     }
 
@@ -54,7 +60,7 @@ internal static class SalesComposition
         var services = new ServiceCollection();
         services.AddTenantContext();
         services.AddActorContext();
-        services.AddInventoryDatabase(logins.Access);
+        services.AddInventoryDatabase(logins.Inventory);
         services.AddInventoryQueries();
         services.AddSalesHttpDatabase(logins.Sales);
         services.AddCustomerProfiles();
