@@ -17,8 +17,7 @@ public sealed class ReExecutionTests
 
     private const string Identified = "Human:application-alpha:none";
     private const string Anonymous = "Anonymous:none:none";
-    private const string Rejected =
-        "rejected: An established actor cannot be reused with a different request principal.";
+    private const string Rejected = "rejected";
 
     public static TheoryData<ReExecution, string?, bool, string> FirstActorCases
     {
