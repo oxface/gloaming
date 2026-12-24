@@ -199,6 +199,13 @@ Orval's documentation describes [OpenAPI 3.1](https://orval.dev/docs/guides/enum
 `<OpenApiGenerateDocumentsOptions>--openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>`
 in the API project (`AddOpenApi`'s `OpenApiVersion` does not change the build-time document).
 
+By default, the document types a number as a number or a string, and the generated client as
+`number | string`, because ASP.NET Core's
+[web defaults](https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/configure-options#web-defaults-for-jsonserializeroptions)
+accept a number written as a string. In `ConfigureHttpJsonOptions`, set
+`SerializerOptions.NumberHandling = JsonNumberHandling.Strict`. The document and the client then
+type a number as a number, and the API answers 400 to a JSON body that sends a number as a string.
+
 Done: generation succeeds without live PostgreSQL, cloud services or runtime secrets, and the
 generated client compiles with every selected route parameter and response shape.
 
