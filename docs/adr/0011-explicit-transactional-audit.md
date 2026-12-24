@@ -76,10 +76,11 @@ the consumer's own code in its own transaction could cause either.
   stored columns as well would turn a legal column type, such as `datetimeoffset(3)` or a rounded
   `numeric`, into a failure of every later save in the transaction.
 - **A public API for capabilities that stage rows,** in `Gloaming.EntityFrameworkCore`, with a pinned
-  transaction, a failure latch and stored reads. Every other capability that would stage rows writes
-  them with SQL on the caller's transaction instead ([0050](0050-messaging-storage-seam.md)). Audit
-  needs only the check of the current transaction, so its own package holds that check
-  ([0049](0049-package-boundaries-without-friend-access.md)).
+  transaction, a failure latch and stored reads. No other capability needs it: Messaging and command
+  receipts write their rows with SQL on the caller's transaction ([0051](0051-persistence-model.md)),
+  the event store registers no save guard, and the agent and conversation stores save their row at once
+  on a context of their own. Audit needs only the check of the current transaction, so its own package
+  holds that check ([0049](0049-package-boundaries-without-friend-access.md)).
 
 The [package README](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
 states the supported composition, errors and limits.

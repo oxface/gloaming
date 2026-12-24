@@ -161,9 +161,8 @@ an unsupported result must fail without making the business decision again; rest
 compatible reader recovers the same result. A changed operation name, scope or table reopens
 identities, and a changed lock protocol stops old and new writers from coordinating. The storage
 and lock protocols are V1 on each database. Before 1.0 a release may change them without reading
-receipts stored by an earlier Gloaming version; the changelog's breaking changes then state the
-required drain or migration. The result is a business DTO or reference, not an HTTP response
-replay cache.
+receipts stored by an earlier Gloaming version; you decide whether to migrate, drain or discard those
+receipts. The result is a business DTO or reference, not an HTTP response replay cache.
 
 ## Executable proofs
 
