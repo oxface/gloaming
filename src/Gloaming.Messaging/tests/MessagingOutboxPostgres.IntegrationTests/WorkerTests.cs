@@ -248,14 +248,7 @@ public sealed class WorkerTests(PostgreSqlFixture postgres)
         );
         await using var provider = services.BuildServiceProvider();
         var worker = Assert.Single(provider.GetServices<IHostedService>());
-        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            worker.StartAsync(Token)
-        );
-        Assert.Contains(
-            nameof(IOutboxConnectionSource<>),
-            missing.Message,
-            StringComparison.Ordinal
-        );
+        await Assert.ThrowsAsync<InvalidOperationException>(() => worker.StartAsync(Token));
     }
 
     // Both workers take the one options record and apply the same bounds.

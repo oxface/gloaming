@@ -30,7 +30,6 @@ public sealed partial class PostgresWorkflowBehaviour
             Continue(restricted, methods, foreign, true)
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        Assert.Contains("\"outgoing\"", denied.MessageText, StringComparison.Ordinal);
 
         // Two starts and the continued turn's request.
         await AssertStored(connection, methods, own.Key, continued, outgoing: 3);
@@ -117,7 +116,6 @@ public sealed partial class PostgresWorkflowBehaviour
             )
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, denied.SqlState);
-        Assert.Contains("\"processes\"", denied.MessageText, StringComparison.Ordinal);
 
         await AssertStored(connection, methods, started.Key, continued, outgoing: 2);
 

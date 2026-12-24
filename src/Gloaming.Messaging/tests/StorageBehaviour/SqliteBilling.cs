@@ -81,6 +81,10 @@ public static class SqliteBilling
         public override Task AllowWritesAsync(string table) =>
             ExecuteAsync("DROP TRIGGER refused_writes");
 
+        // SQLITE_CONSTRAINT_TRIGGER.
+        public override bool IsRefusedWrite(DbException failure) =>
+            failure is SqliteException { SqliteExtendedErrorCode: 1811 };
+
         public override IOutbox<TStore> Outbox { get; } =
             new SqliteOutbox<TStore>(SqliteBilling.Outbox);
 

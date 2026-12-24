@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.Messaging.Postgres;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Gloaming.Messaging.StorageBehaviour;
 
@@ -24,6 +25,14 @@ public static class PostgresBilling
     {
         protected override string BlockedSessionsSql =>
             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+
+        public override bool IsRefusedWrite(DbException failure) =>
+            failure
+                is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.CheckViolation,
+                    ConstraintName: "refused_writes"
+                };
 
         public override string OutboxTable => "billing.outbox";
         public override string InboxTable => "billing.inbox";

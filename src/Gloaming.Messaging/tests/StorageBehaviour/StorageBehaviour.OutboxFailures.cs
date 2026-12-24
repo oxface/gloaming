@@ -170,7 +170,7 @@ public abstract partial class StorageBehaviour<TStore>
         );
 
         Assert.Equal(message.MessageId, failure.MessageId);
-        AssertRefusedWrite(failure.InnerException);
+        AssertRefusedWrite(harness, failure.InnerException);
         await harness.AllowWritesAsync(harness.OutboxTable);
         await harness.ExpireOutboxLeaseAsync(message.MessageId);
         Assert.Equal(
@@ -208,7 +208,7 @@ public abstract partial class StorageBehaviour<TStore>
 
         Assert.Same(publication, failure.InnerException);
         Assert.Same(publication, failure.PublicationFailure);
-        AssertRefusedWrite(failure.AccountingFailure);
+        AssertRefusedWrite(harness, failure.AccountingFailure);
     }
 
     // The claim returns both counts, and only a redrive makes them differ.
@@ -557,11 +557,7 @@ public abstract partial class StorageBehaviour<TStore>
             }
         );
 
-    // The refusal RefuseWritesUnlessAsync installed, by the name each driver reports it with.
-    private static void AssertRefusedWrite(Exception? failure) =>
-        Assert.Contains(
-            "refused_writes",
-            Assert.IsAssignableFrom<DbException>(failure).Message,
-            StringComparison.Ordinal
-        );
+    // The refusal RefuseWritesUnlessAsync installed.
+    private static void AssertRefusedWrite(StorageHarness<TStore> harness, Exception? failure) =>
+        Assert.True(harness.IsRefusedWrite(Assert.IsAssignableFrom<DbException>(failure)));
 }

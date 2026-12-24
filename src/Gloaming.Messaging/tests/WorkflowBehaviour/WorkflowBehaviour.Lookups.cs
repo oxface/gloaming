@@ -56,10 +56,8 @@ public abstract partial class WorkflowBehaviour
                     Reply(variant, true),
                     Token
                 );
-            Assert.Equal(
-                "No workflow exists for this admitted key.",
-                (await Assert.ThrowsAsync<InvalidDataException>(reply)).Message
-            );
+            Assert.Null(await runner.ReadAsync(tx.GetDbTransaction(), variant.Key, Token));
+            await Assert.ThrowsAsync<InvalidDataException>(reply);
 
             var start = () =>
                 runner.StartAsync(tx.GetDbTransaction(), variant.Key, new("workspace"), Token);

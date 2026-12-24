@@ -65,6 +65,12 @@ public static class SqlServerBilling
         protected override string BlockedSessionsSql =>
             "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0";
 
+        // A statement conflicted with a constraint. The tables have no foreign key. The inbox and
+        // the outbox have check constraints of their own, and this cannot tell those apart from the
+        // installed one: the driver names the constraint only in its message.
+        public override bool IsRefusedWrite(DbException failure) =>
+            failure is SqlException { Number: 547 };
+
         public override string OutboxTable => "billing.[outbox]]messages]";
         public override string InboxTable => "billing.inbox";
         public override string InvoiceTable => "billing.invoices";

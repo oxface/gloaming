@@ -37,6 +37,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         builder.Services.AddDbContext<OutboxConsumer>(options => options.UseNpgsql(connection));
         int entries = 0;
         var publication = new IOException("publisher unavailable");
+        var policy = new InvalidOperationException("policy unavailable");
         var publisher = new RecordingPublisher
         {
             OnPublish = (published, _) =>
@@ -50,11 +51,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         };
         builder.Services.AddSingleton(publisher);
         builder.Services.AddSingleton<IOutboxFailurePolicy<OutboxConsumer>>(
-            new Policy(_ =>
-                sqlFails
-                    ? new FailureDecision.DeadLetter("review")
-                    : throw new InvalidOperationException("policy unavailable")
-            )
+            new Policy(_ => sqlFails ? new FailureDecision.DeadLetter("review") : throw policy)
         );
         builder.Services.AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
             Table,
@@ -111,10 +108,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
                 Assert.IsType<PostgresException>(error.AccountingFailure).SqlState
             );
         else
-            Assert.Equal(
-                "policy unavailable",
-                Assert.IsType<InvalidOperationException>(error.AccountingFailure).Message
-            );
+            Assert.Same(policy, error.AccountingFailure);
 
         Assert.Equal(1, entries);
         var row = await ReadAsync(connection, message.MessageId);

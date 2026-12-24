@@ -163,14 +163,14 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
 
         await using (var transaction = await writer.Database.BeginTransactionAsync(Token))
         {
-            using var ambient = new TransactionScope(TransactionScopeAsyncFlowOption.Enabled);
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token)
-            );
-            Assert.Equal(
-                "Enqueue requires the caller's open transaction without an ambient transaction.",
-                refused.Message
-            );
+            using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+                await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                    outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token)
+                );
+
+            // Without the ambient transaction, the same transaction takes the message.
+            await outbox.EnqueueAsync(transaction.GetDbTransaction(), Message(), Token);
+            await transaction.RollbackAsync(Token);
         }
 
         await using var fresh = Context(connection);

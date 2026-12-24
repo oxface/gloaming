@@ -199,6 +199,9 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
 
     public abstract Task AllowWritesAsync(string table);
 
+    // Whether the driver reports that refusal, by the code of the check that raises it.
+    public abstract bool IsRefusedWrite(DbException failure);
+
     protected async Task ExecuteAsync(string sql)
     {
         await using var command = Reads.CreateCommand();
