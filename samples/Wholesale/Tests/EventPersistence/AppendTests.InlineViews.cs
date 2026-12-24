@@ -197,7 +197,85 @@ public sealed partial class AppendTests
         await Assert.ThrowsAnyAsync<InvalidOperationException>(() => CurrentAsync(scope));
     }
 
+    [Fact]
+    public async Task StockPositionLoad_NegativeAvailableInStoredState_IsShownByTheCurrentQuery()
+    {
+        string connection = await OverReservedAsync();
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        var current = await scope
+            .ServiceProvider.GetRequiredService<IStockPositionQueries>()
+            .ReadCurrentAsync(Id, Token);
+        Assert.NotNull(current);
+        Assert.Equal((3, 5m, 8m), (current.Version, current.OnHand, current.Reserved));
+    }
+
+    [Fact]
+    public async Task StockPositionLoad_NegativeAvailableInStoredState_AcceptsADecisionThatEndsAtZero()
+    {
+        string connection = await OverReservedAsync();
+        await using var provider = Provider(connection);
+        await CommitBatchAsync(provider, 3, [3m]);
+        await using var scope = Scope(provider, Alpha);
+        Assert.Equal((4, 8m), await CurrentAsync(scope));
+    }
+
+    [Fact]
+    public async Task StockPositionLoad_NegativeAvailableInStoredState_RefusesADecisionThatEndsBelowZero()
+    {
+        string connection = await OverReservedAsync();
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        var database = Context(scope);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => AppendAsync(scope, 3, [2m]));
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("stock-item")]
+    [InlineData("stocking-location")]
+    [InlineData("base-unit")]
+    public async Task StockPositionLoad_RowThatIsNoStockPosition_ThrowsInvalidData(string damage)
+    {
+        string connection = await SeedAsync();
+        const string emptyId = "'\"00000000-0000-0000-0000-000000000000\"'";
+        string state = damage switch
+        {
+            "null" => "'null'::jsonb",
+            "stock-item" => $"jsonb_set(state, '{{stockItemId}}', {emptyId})",
+            "stocking-location" => $"jsonb_set(state, '{{stockingLocationId}}', {emptyId})",
+            "base-unit" => "jsonb_set(state, '{baseUnitCode}', '\"\"')",
+            _ => throw new ArgumentOutOfRangeException(nameof(damage)),
+        };
+        await Sql.ExecuteAsync(
+            connection,
+            $"UPDATE {Schema}.{CurrentTable} SET state = {state}",
+            Token
+        );
+        await using var provider = Provider(connection);
+        await using var scope = Scope(provider, Alpha);
+        await Assert.ThrowsAsync<InvalidDataException>(() => CurrentAsync(scope));
+        var database = Context(scope);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => AppendAsync(scope, 3, WinningBatch));
+        Assert.Empty(database.ChangeTracker.Entries());
+    }
+
     private const string CurrentTable = "stock_position_current";
+
+    // An earlier rule let more be reserved than was on hand: the stored state has -3 available.
+    private async Task<string> OverReservedAsync()
+    {
+        string connection = await SeedAsync(); // Version 3, on-hand 5.
+        await Sql.ExecuteAsync(
+            connection,
+            $"UPDATE {Schema}.{CurrentTable} SET state = jsonb_set(state, '{{reserved}}', '8')",
+            Token
+        );
+        return connection;
+    }
 
     private static async Task<(long Version, decimal Amount)?> CurrentAsync(
         AsyncServiceScope scope,
