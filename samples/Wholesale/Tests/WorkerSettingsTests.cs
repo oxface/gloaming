@@ -43,7 +43,7 @@ public sealed class WorkerSettingsTests
     [InlineData("SecondQuantity", " ")]
     [InlineData("FirstQuantity", "1,5")]
     [InlineData("SecondQuantity", "1,5")]
-    public async Task Setting_WhenBlankOrMalformed_IsRefusedByItsOwnKey(string key, string value)
+    public async Task Setting_WhenBlankOrMalformed_IsRejectedNamingItsKey(string key, string value)
     {
         var settings = Settings();
         settings[key] = value;

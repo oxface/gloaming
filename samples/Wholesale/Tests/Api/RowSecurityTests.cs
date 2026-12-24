@@ -22,7 +22,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task SalesHttpRlsUsesAdmittedTenantAcrossPooledRequestsAndKeepsResourcePermissions()
+    public async Task PooledSalesConnection_AcrossOrganizations_ShowsOnlyTheAdmittedOrganizationsRows()
     {
         await using var proof = await StartRowSecurityAsync(app =>
             app.MapGet("/organizations/{organization}/rls-probe", ProbeRowSecurityAsync)
@@ -124,7 +124,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SalesHttpRls_OutsideATransactionOrItsTablePrivileges_RejectsTheStatement()
+    public async Task SalesStatement_OutsideATransactionOrTheLoginsGrants_IsRejectedOrDenied()
     {
         await using var proof = await StartRowSecurityAsync();
         await using var scope = proof.App.Services.CreateAsyncScope();
@@ -153,7 +153,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     [InlineData("outbox-grant", false)]
     [InlineData("receipt-write", false)]
     [InlineData("missing-audit-insert", false)]
-    public async Task SalesHttpRlsCatalogCheckRejectsMissingPoliciesOrBroaderPrivileges(
+    public async Task SalesLogin_WithAChangedPolicyOrPrivilege_IsRefused(
         string fault,
         bool refusedByPolicies
     )
@@ -210,7 +210,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("access")]
     [InlineData("sales")]
-    public async Task SalesHttpRlsRejectsTheOwnerCredentialAsEitherRuntimeLogin(string login)
+    public async Task AccessOrSalesLogin_GivenTheOwnerCredential_IsRefused(string login)
     {
         await using var proof = await StartRowSecurityAsync();
         await (
@@ -248,7 +248,9 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     [InlineData("MAINTAIN ON access.\"__EFMigrationsHistory\"")]
     [InlineData("SELECT ON sales.customer_profiles")]
     [InlineData("SELECT ON inventory.stock_availability")]
-    public async Task SalesHttpRlsRejectsAccessAuditMutationAndMigrationHistoryGrants(string grant)
+    public async Task AccessLogin_GrantedAuditChangesMigrationHistoryOrAnotherModule_IsRefused(
+        string grant
+    )
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
@@ -273,7 +275,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("access")]
     [InlineData("sales")]
-    public async Task SalesHttpRlsRejectsAReplicationRuntimeLogin(string login)
+    public async Task AccessOrSalesLogin_WithReplication_IsRefused(string login)
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
@@ -294,7 +296,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SalesHttpRlsReplaysOnlyTheAdmittedTenantsRetainedSubmission()
+    public async Task SubmissionReplay_OfAnOperationIdUsedInTwoOrganizations_ReturnsOnlyTheAdmittedOnesResult()
     {
         Guid operationId = Guid.NewGuid();
         await using var proof = await StartRowSecurityAsync();

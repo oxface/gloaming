@@ -22,7 +22,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public async Task SameStartIsStableAndChangedInputsOrCrossOrganizationDoNotReuseProgress()
+    public async Task OrderStart_RepeatedWithTheSameOrChangedInput_QueuesOnlyTheFirstCommand()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var request = LocalWorkflowProof.Request(Guid.NewGuid(), Guid.NewGuid());
@@ -44,7 +44,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(2, StockReservationOrderStatus.Reserved, 2)]
     [InlineData(6, StockReservationOrderStatus.Compensated, 3)]
-    public async Task ExistingReservationWorkflowCompletesThroughPublicDurableIntake(
+    public async Task ReservationOrder_OverLocalDelivery_IsCompensatedOnlyWhenLineTwoExceedsStock(
         int secondQuantity,
         StockReservationOrderStatus expected,
         int turns
@@ -69,7 +69,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AcceptanceIsCommittedReceiptAndDoesNotExecuteTheReceiverOrReuseSenderContext()
+    public async Task Command_PublishedFromAnotherOrganizationsScope_ReservesStockOnlyWhenProcessed()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         Guid first = await proof.SeedAsync(Token),
@@ -118,7 +118,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task ConcurrentIntakeDeduplicatesAndSemanticRedeliveryReturnsTheOriginalDecision()
+    public async Task Command_DeliveredAgain_ReservesOnceAndRepeatsTheOriginalDecision()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         Guid first = await proof.SeedAsync(Token),
@@ -188,7 +188,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task FailedIntakeCommitLeavesNoReceiptAndTheProducerCanRetryTheSameDelivery()
+    public async Task LocalDelivery_WhenTheIntakeCommitFails_StoresNothingAndPublishesOnRetry()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         Guid first = await proof.SeedAsync(Token),
@@ -252,7 +252,9 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     [InlineData("tenant")]
     [InlineData("order")]
     [InlineData("payload")]
-    public async Task PublicIntakeRejectsInvalidBusinessAdmissionBeforeRetainingWork(string fault)
+    public async Task Intake_WithAnInvalidOrganizationOrderOrQuantity_IsRejectedAndStoresNothing(
+        string fault
+    )
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         var delivery = new ReservationDelivery(
@@ -285,7 +287,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task CompetingWorkersPreserveStockAndResolveConflictingPlacementAsBusinessRefusal()
+    public async Task CompetingOrders_AtTheSameStockVersion_EndOneReservedAndOneDeclined()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
@@ -337,7 +339,7 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AdmittedCompensationRefusalRequiresExplicitOperatorAttention()
+    public async Task Compensation_WhenInventoryRefusesTheRelease_LeavesTheOrderNeedingAttention()
     {
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
         Guid first = await proof.SeedAsync(Token),

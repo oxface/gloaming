@@ -14,7 +14,7 @@ namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task InlineEditWorksWithHistoryReadsDeniedWhileLiveReplayFails()
+    public async Task StockReceipt_ByARoleThatCannotReadEvents_CommitsWhileHistoryReadIsDenied()
     {
         string connection = await SeedAsync();
         string schema = Schema;
@@ -66,7 +66,7 @@ public sealed partial class AppendTests
     [InlineData("missing", null)]
     [InlineData("behind", 2L)]
     [InlineData("timestamp", 3L)]
-    public async Task StateRow_DamagedOutsideTheStore_IsRefusedByACommandAndShownByTheCurrentQuery(
+    public async Task StateRow_MissingOrMismatched_IsRejectedByAReceiptAndShownByTheCurrentQuery(
         string damage,
         long? shown
     )
@@ -126,7 +126,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task CommitBeforeTheViewReadIsConcurrencyRatherThanCorruption()
+    public async Task StockReceipt_WithAnAppendCommittedJustBeforeItsStateRead_ReturnsAConflict()
     {
         string connection = await SeedAsync();
         await using var winner = Provider(connection);
@@ -159,7 +159,7 @@ public sealed partial class AppendTests
         };
 
     [Fact]
-    public async Task InvalidLaterInputCannotLeaveAnAcceptedPartialBatch()
+    public async Task ReceiptBatch_WithAnInvalidSecondQuantity_IsRejectedWithoutTracking()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -179,7 +179,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task UnrepresentableCandidateRejectsTheWholeBatchBeforeTracking()
+    public async Task ReceiptBatch_OverflowingTheOnHandQuantity_IsRejectedWithoutTracking()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -201,7 +201,7 @@ public sealed partial class AppendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CommittedViewQueriesRequireAnEstablishedSelectedTenant(bool tenantless)
+    public async Task CurrentQuery_WithAMissingOrTenantlessContext_IsRejected(bool tenantless)
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -214,7 +214,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task StockPositionLoad_NegativeAvailableInStoredState_IsShownByTheCurrentQuery()
+    public async Task NegativeAvailable_InStoredState_IsShownByTheCurrentQuery()
     {
         string connection = await OverReservedAsync();
         await using var provider = Provider(connection);
@@ -227,7 +227,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task StockPositionLoad_NegativeAvailableInStoredState_AcceptsADecisionThatEndsAtZero()
+    public async Task StockReceipt_OnNegativeAvailable_IsAcceptedWhenItEndsAtZero()
     {
         string connection = await OverReservedAsync();
         await using var provider = Provider(connection);
@@ -237,7 +237,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task StockPositionLoad_NegativeAvailableInStoredState_RefusesADecisionThatEndsBelowZero()
+    public async Task StockReceipt_OnNegativeAvailable_IsRejectedWhenItEndsBelowZero()
     {
         string connection = await OverReservedAsync();
         await using var provider = Provider(connection);
@@ -253,7 +253,7 @@ public sealed partial class AppendTests
     [InlineData("stock-item")]
     [InlineData("stocking-location")]
     [InlineData("base-unit")]
-    public async Task StockPositionLoad_RowThatIsNoStockPosition_ThrowsInvalidData(string damage)
+    public async Task StateRow_HoldingNoValidStockPosition_IsRejectedAsCorrupt(string damage)
     {
         string connection = await SeedAsync();
         const string emptyId = "'\"00000000-0000-0000-0000-000000000000\"'";
@@ -285,7 +285,7 @@ public sealed partial class AppendTests
     [InlineData("jsonb_set(state, '{definition}', '0')")]
     [InlineData("state - 'definition'")]
     [InlineData("""'{"definition":0,"state":{}}'::jsonb""")]
-    public async Task StateDefinition_NotTheCurrentNumberOnALoadForADecision_IsRefusedUntilRegenerated(
+    public async Task StateDefinition_OtherThanTheCurrentNumber_IsRejectedByAReceiptUntilRegenerated(
         string body
     )
     {
@@ -331,7 +331,9 @@ public sealed partial class AppendTests
     [InlineData("jsonb_set(state, '{definition}', '0')")]
     [InlineData("state - 'definition'")]
     [InlineData("""'{"definition":0,"state":{}}'::jsonb""")]
-    public async Task StateDefinition_NotTheCurrentNumberOnTheCurrentQuery_IsRefused(string body)
+    public async Task StateDefinition_OtherThanTheCurrentNumber_IsRejectedByTheCurrentQuery(
+        string body
+    )
     {
         string connection = await SeedAsync();
         await Sql.ExecuteAsync(

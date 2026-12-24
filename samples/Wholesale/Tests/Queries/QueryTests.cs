@@ -28,7 +28,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     private static SearchDraftOrders Filter => new("Alpha", "EUR", 30, Limit: 1);
 
     [Fact]
-    public async Task JoinedFiltersPrecedeCountAndDeterministicPaginationWithoutTracking()
+    public async Task DraftSearch_PageByPage_ReturnsAStableOrderAndTheFilteredTotal()
     {
         var logins = await SeedAsync();
         var sql = new QueryProbe();
@@ -75,7 +75,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NameFilterUsesCurrentJoinedCustomerAndLiteralCaseSensitiveSubstring()
+    public async Task NameFilter_AfterACustomerRename_MatchesTheNewNameLiterallyAndCaseSensitively()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(logins);
@@ -123,7 +123,7 @@ public sealed partial class QueryTests(PostgreSqlFixture postgres)
     // Organizations apart. Under row security, a query that lost its scope would pass every other
     // case here.
     [Fact]
-    public async Task SameDraftIdentityAndCodeInAnotherTenantRemainIsolated()
+    public async Task DraftSearch_WithoutRowSecurity_ReturnsOnlyTheSelectedOrganizationsDraft()
     {
         var logins = await SeedAsync();
         await using var provider = SalesComposition.CreateProvider(

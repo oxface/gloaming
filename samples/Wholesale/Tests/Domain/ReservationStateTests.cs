@@ -10,7 +10,7 @@ public sealed class ReservationStateTests
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     [Fact]
-    public void DefinedPersistedStatusesKeepTheirNumericRepresentation()
+    public void StoredStatus_Compensated_IsWrittenAsFiveAndReadBack()
     {
         var state = ReservationState.Create(
             new(Guid.NewGuid(), new(Guid.NewGuid(), 1, 2), new(Guid.NewGuid(), 1, 3))
@@ -28,7 +28,7 @@ public sealed class ReservationStateTests
     [InlineData("{\"status\":0}")]
     [InlineData("{\"status\":999}")]
     [InlineData("{}")]
-    public void UndefinedOrMissingPersistedStatusFailsBeforeReturningState(string json) =>
+    public void StoredStatus_UndefinedOrMissing_IsRejectedOnRead(string json) =>
         Assert.Throws<JsonException>(() =>
             JsonSerializer.Deserialize<ReservationState>(json, Json)
         );

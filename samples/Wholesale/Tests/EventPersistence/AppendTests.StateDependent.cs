@@ -10,7 +10,7 @@ namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task IssueEligibilityUsesLoadedStockAndRejectsTheCompleteBatch()
+    public async Task StockIssue_OfMoreThanIsAvailableInTotal_IsDeclinedAsAWholeBatch()
     {
         string connection = await SeedAsync(); // Version 3, on-hand 5.
         await using var provider = Provider(connection);
@@ -59,7 +59,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task CompetingEligibleIssuesRequireAFreshDecisionAfterTheLosingSave()
+    public async Task CompetingStockIssues_AtOneVersion_ConflictOnTheSecondSave()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -107,7 +107,7 @@ public sealed partial class AppendTests
     [InlineData("missing")]
     [InlineData("behind")]
     [InlineData("timestamp")]
-    public async Task IssueCannotDecideFromADamagedRequiredView(string damage)
+    public async Task StockIssue_WithAMissingOrMismatchedStateRow_IsRejectedAsCorrupt(string damage)
     {
         string connection = await SeedAsync();
         await Sql.ExecuteAsync(
@@ -131,7 +131,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task IssueAgainstAStreamAdvancedJustBeforeItsReadIsAConflict()
+    public async Task StockIssue_WithAnIssueCommittedJustBeforeItsStateRead_ReturnsAConflict()
     {
         string connection = await SeedAsync();
         await using var winner = Provider(connection);
@@ -161,7 +161,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task IssuePreservesTenantIsolationAndStaleVersionOutcomes()
+    public async Task StockIssue_FromAnotherOrganizationOrAtAStaleVersion_LeavesStockUnchanged()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -209,7 +209,9 @@ public sealed partial class AppendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InvalidIssueBatchCannotLeaveAPartiallyAcceptedProposal(bool overflow)
+    public async Task IssueBatch_WithAZeroOrOverflowingQuantity_IsRejectedWithoutTracking(
+        bool overflow
+    )
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);

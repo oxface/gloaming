@@ -13,7 +13,7 @@ namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task DirectIssueCommitsTheWholeBatchWithoutAWorkflowReplyAndRejectionCommitsNothing()
+    public async Task DirectStockIssue_WithinOrBeyondStock_CommitsAllOrNothingAndQueuesNoReply()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);
@@ -48,7 +48,7 @@ public sealed partial class AppendTests
     [InlineData("current")]
     [InlineData("header")]
     [InlineData("later-event")]
-    public async Task FailureInAnyParticipantRollsBackEventsAndStateThenFreshIssueRecovers(
+    public async Task StockIssue_WhenASaveWriteFails_ChangesNeitherHistoryNorStateAndCanBeRetried(
         string fault
     )
     {
@@ -95,7 +95,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task RollbackAndCompetingDirectIssuesStageNoReplyAndRebuildHasNoExternalEffects()
+    public async Task StockIssueAndRebuild_OutsideAWorkflow_PutNothingInTheOutbox()
     {
         string connection = await SeedAsync();
         await using var provider = RebuildProvider(connection);

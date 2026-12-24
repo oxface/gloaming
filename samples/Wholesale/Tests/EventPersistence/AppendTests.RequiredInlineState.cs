@@ -8,7 +8,7 @@ namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task AlreadyTrackedInlineStateRejectsTheEntireProposalBeforeStaging()
+    public async Task StockReceipt_WithTheStateRowAlreadyTracked_IsRejectedAndStagesNothing()
     {
         string connection = await SeedAsync();
         await using var provider = Provider(connection);

@@ -12,7 +12,7 @@ namespace Gloaming.Samples.Wholesale.Tests.EventPersistence;
 public sealed partial class AppendTests
 {
     [Fact]
-    public async Task RepairRollbackAndForeignTenantLeaveHistoryAndServingStateAlone()
+    public async Task Rebuild_OfHealthyStock_KeepsHistoryAndFindsNothingFromAnotherOrganization()
     {
         string connection = await SeedAsync();
         await using var provider = RebuildProvider(connection);
@@ -44,7 +44,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task AnotherAdmittedOwnerCanWriteSameIdDuringUncommittedRepair()
+    public async Task Rebuild_BeforeItsCommit_DoesNotBlockTheSameIdInAnotherOrganization()
     {
         string connection = await SeedAsync();
         await using var provider = RebuildProvider(connection);
@@ -72,7 +72,7 @@ public sealed partial class AppendTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ReplayRetainsConsumerSchemaAndDomainSequenceFailuresBeforeTracking(
+    public async Task Rebuild_OfAnUnreadableOrImpossibleHistory_IsRejectedWithoutTracking(
         bool invalidSequence
     )
     {
@@ -101,7 +101,7 @@ public sealed partial class AppendTests
     }
 
     [Fact]
-    public async Task Rebuild_HistoryReservesMoreThanWasAvailable_RestoresIt()
+    public async Task Rebuild_OfAHistoryThatReservesMoreThanWasAvailable_RestoresThatReservation()
     {
         string connection = await SeedAsync();
         // Today's reservation rule refuses 100 of the 2 available, but the fact already happened.

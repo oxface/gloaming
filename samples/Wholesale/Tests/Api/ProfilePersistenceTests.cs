@@ -20,7 +20,7 @@ public sealed class ProfilePersistenceTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task SalesMigrationPreservesExistingAccessInventoryRowsAndHistories()
+    public async Task SalesMigration_AfterAccessAndInventory_KeepsTheirRowsAndMigrationHistories()
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         // Apply/seed the prior modules before Sales exists; applying it cannot replace their histories.
@@ -85,7 +85,7 @@ public sealed class ProfilePersistenceTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SalesMigrationEnforcesTenantParentVersionAndCodeRules()
+    public async Task SalesRows_WithAForeignParentZeroVersionOrUsedCode_AreRejectedByTheDatabase()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         foreach (

@@ -7,7 +7,7 @@ namespace Gloaming.Samples.Wholesale.Tests.Domain;
 public sealed class DomainDecisionTests
 {
     [Fact]
-    public void ProfileValuesCompareByContentsWithoutNormalizingAcceptedText()
+    public void ProfileText_WithSurroundingSpaces_IsKeptAndCountsInEquality()
     {
         var details = CustomerProfileDetails.Create(" Customer ", " Street ");
         Assert.Equal(details, CustomerProfileDetails.Create(" Customer ", " Street "));
@@ -27,7 +27,10 @@ public sealed class DomainDecisionTests
     [InlineData(false, " ")]
     [InlineData(true, null)]
     [InlineData(false, null)]
-    public void InvalidProfileFieldCannotPartiallyReplaceAcceptedState(bool name, string? invalid)
+    public void ProfileChange_WithOneBlankOrNullField_IsRejectedAndReplacesNothing(
+        bool name,
+        string? invalid
+    )
     {
         var aggregate = CreateProfile();
         var before = aggregate.ToProfile();
@@ -45,7 +48,7 @@ public sealed class DomainDecisionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ProfileFieldLengthLimitsRejectBeforeAcceptingAnyChange(bool name)
+    public void ProfileChange_WithOneFieldOverItsLength_IsRejectedAndReplacesNothing(bool name)
     {
         var aggregate = CreateProfile();
         Assert.Throws<ArgumentOutOfRangeException>(() =>
@@ -62,7 +65,7 @@ public sealed class DomainDecisionTests
     }
 
     [Fact]
-    public void AcceptedStateStoredCandidatePreservesIdentityAndLeavesObservedStateUnchanged()
+    public void ProfileChange_WithValidDetails_ReturnsACopyAndLeavesTheOriginalUnchanged()
     {
         var aggregate = CreateProfile();
         var changed = aggregate.Change(CustomerProfileDetails.Create("New name", "New street"));
@@ -83,7 +86,7 @@ public sealed class DomainDecisionTests
     }
 
     [Fact]
-    public void StateStoredVersionOverflowPreservesTheObservedAggregate()
+    public void ProfileChange_AtTheHighestVersion_ThrowsAndLeavesTheProfileUnchanged()
     {
         var profile = CreateProfile().ToProfile() with { Version = long.MaxValue };
         var aggregate = CustomerProfileAggregate.FromState(profile);
@@ -97,7 +100,7 @@ public sealed class DomainDecisionTests
     [InlineData("customer")]
     [InlineData("address")]
     [InlineData("code")]
-    public void CreationRejectsIncompleteProfileIdentity(string field)
+    public void ProfileCreation_WithAnEmptyIdOrBlankCode_IsRejected(string field)
     {
         Assert.ThrowsAny<ArgumentException>(() =>
             CustomerProfileAggregate.Create(

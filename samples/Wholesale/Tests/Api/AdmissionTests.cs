@@ -20,7 +20,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task PrelinkedExternalAccountRetainsTheGlobalUser()
+    public async Task LinkedIdentity_FromASecondIssuer_MapsToTheSameApplicationUser()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -36,7 +36,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("https://IDENTITY.test")]
     [InlineData("https://identity.test/")]
-    public async Task IssuerKeyIsExactRatherThanHostnameCanonicalized(string issuer)
+    public async Task ExternalIssuer_DifferingOnlyInCaseOrTrailingSlash_IsForbidden(string issuer)
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -46,7 +46,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AuthenticatedNonMemberCanReadPublicCatalogButCannotEnterProtectedOrganization()
+    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotTheOrganizationIdentity()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -85,7 +85,9 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    public async Task MissingSuspendedAndRemovedMembershipDenyWithoutPublishingTenant(int status)
+    public async Task Membership_AbsentOrSuspended_AnswersAsAnUnknownOrganizationAndSetsNoTenant(
+        int status
+    )
     {
         bool published = true;
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
@@ -114,7 +116,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task AllowAnonymousAloneDoesNotMakeOrganizationAccessPublic()
+    public async Task OrganizationRoute_WithOnlyAllowAnonymous_IsNotFoundForAnonymousCallers()
     {
         await using var app = await ApiHost.StartAsync(postgres, configureApp: app =>
             app.MapGet("/organizations/{organization}/member-without-auth", () => Results.Ok())
@@ -129,7 +131,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task DatabaseFaultDoesNotBecomeAdmissionDenialAndFreshRequestRecovers()
+    public async Task MembershipReadFailure_OnAProtectedRoute_IsAServerErrorRatherThanADenial()
     {
         bool published = true;
         int downstream = 0;
@@ -171,7 +173,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     [InlineData("NORTH-SUPPLY", 200)]
     [InlineData("north_supply", 404)]
     [InlineData("north%20supply", 404)]
-    public async Task SlugLookupAcceptsAsciiCaseButDoesNotRewriteSeparators(
+    public async Task OrganizationSlug_InAnotherSpelling_MatchesOnlyWhenJustTheCaseDiffers(
         string candidate,
         int status
     )

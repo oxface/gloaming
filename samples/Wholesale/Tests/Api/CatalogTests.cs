@@ -15,7 +15,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task AdmittedStockReadsUsePersistedTenantRowsAndObserveFreshChanges()
+    public async Task StockRead_ByAMember_ReturnsTheSelectedOrganizationsCurrentQuantity()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -55,7 +55,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PublicAndProtectedReadsCannotFindAnotherOrganizationsSku()
+    public async Task Sku_OfAnotherOrganization_IsNotFoundByPublicAndProtectedReads()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -90,7 +90,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task PublicNonMemberSeesIsolatedRowsButCannotReadProtectedStock()
+    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotProtectedStock()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -113,7 +113,7 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InventoryFaultIsNotADataFallbackAndFreshReadRecovers()
+    public async Task PublicRead_WhenTheStockTableIsUnavailable_IsAServerErrorUntilItReturns()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();

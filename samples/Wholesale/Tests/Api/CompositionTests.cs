@@ -22,7 +22,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("https://identity.test", "application-alpha")]
     [InlineData("https://other-identity.test", "application-beta")]
-    public async Task ValidatedExternalPairMapsToApplicationUserWithoutUsingEmail(
+    public async Task ExternalSubjectAndEmail_SharedByTwoIssuers_MapToASeparateUserPerIssuer(
         string issuer,
         string user
     )
@@ -42,7 +42,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     [InlineData("/identity", false)]
     [InlineData("/identity", true)]
     [InlineData("/organizations/north-supply/catalog", false)]
-    public async Task UnknownOrAmbiguousExternalIdentityUsesConsumerMappingRejection(
+    public async Task ExternalIdentity_UnknownOrAmbiguous_IsForbiddenAsAnActorMappingFailure(
         string path,
         bool duplicateSubject
     )
@@ -63,7 +63,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task SameActorSelectsDifferentOrganizationsInSeparateRequests()
+    public async Task Member_OfTwoOrganizations_IsAdmittedToTheOneEachRequestSelects()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -91,7 +91,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData("north-supply", "wholesale-alpha", 42)]
     [InlineData("south-supply", "wholesale-beta", 7)]
-    public async Task AnonymousCatalogReadsUseSelectedTenantAndInventoryContract(
+    public async Task AnonymousCatalogRead_ForEitherOrganization_ReturnsThatOrganizationsStock(
         string organization,
         string tenant,
         int quantity
@@ -113,7 +113,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task UnknownOrganizationGetsConsumerFailureWhileProtectedReadKeepsNativeChallenge()
+    public async Task AnonymousRequest_ForUnknownOrProtectedOrganizationData_IsNotFoundOrUnauthorized()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -133,7 +133,7 @@ public sealed class CompositionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InventoryContractRequiresTenantForCallsOutsideHttp()
+    public async Task StockCatalog_OutsideHttpWithAMissingOrTenantlessContext_IsRejected()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         await using var missing = app.Services.CreateAsyncScope();
