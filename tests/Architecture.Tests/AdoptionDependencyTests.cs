@@ -144,9 +144,20 @@ public sealed class AdoptionDependencyTests
 
         // The shared provider harness and container fixtures bring no Gloaming family with them.
         Assert.Equal(
-            ["TestSupport.PostgreSql", "TestSupport.SqlServer"],
+            [
+                "TestSupport.EntityFrameworkCoreSqlite",
+                "TestSupport.PostgreSql",
+                "TestSupport.SqlServer",
+            ],
             RepositoryProjects
                 .Load("tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj")
+                .Projects
+        );
+        Assert.Empty(
+            RepositoryProjects
+                .Load(
+                    "tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj"
+                )
                 .Projects
         );
         Assert.Empty(
@@ -157,6 +168,48 @@ public sealed class AdoptionDependencyTests
         Assert.Empty(
             RepositoryProjects.Load("tests/Support/SqlServer/TestSupport.SqlServer.csproj").Projects
         );
+    }
+
+    // These suites need no server. Shared test support must not bring them a server's driver, so the
+    // walk covers every project they reference.
+    [Theory]
+    [InlineData("Messaging.Tests")]
+    [InlineData("MessagingSqlite.Tests")]
+    public void MessagingSuiteWithoutAServer_InItsProjectClosure_HasNoServerStoreDriverOrContainer(
+        string suite
+    )
+    {
+        string[] forbidden =
+        [
+            "Gloaming.Messaging.Postgres",
+            "Gloaming.Messaging.SqlServer",
+            "Microsoft.Data.SqlClient",
+            "Microsoft.EntityFrameworkCore.SqlServer",
+            "Npgsql",
+            "Testcontainers",
+        ];
+        List<string> found = [];
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([RepositoryProjects.TestProjects[suite]]);
+        while (pending.TryPop(out string? path))
+        {
+            if (!visited.Add(path))
+                continue;
+
+            var project = ProjectDeclaration.Load(path);
+            found.AddRange(
+                project
+                    .Projects.Concat(project.Packages)
+                    .Where(name =>
+                        forbidden.Any(prefix => name.StartsWith(prefix, StringComparison.Ordinal))
+                    )
+                    .Select(name => $"{project.Name} references {name}")
+            );
+            foreach (string reference in project.ProjectPaths)
+                pending.Push(reference);
+        }
+
+        Assert.Empty(found);
     }
 
     private static void Check(string project, string[] projects, string[] packages)

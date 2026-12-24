@@ -21,5 +21,6 @@
   <!-- The workflow behaviour suite on the same container. -->
   <ItemGroup>
     <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
   </ItemGroup>
 </Project>

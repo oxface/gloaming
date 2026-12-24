@@ -1,9 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The workflow behaviour suite that each database derives once with its EF provider from
-       TestSupport.EntityFrameworkCore and that database's Messaging storage. -->
+  <!-- The workflow behaviour suite that each database derives once with its EF provider harness
+       and that database's Messaging storage. It brings no server database's driver. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
     <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.assert" />

@@ -13,7 +13,8 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 
 | Project | Contents | Consumers |
 | --- | --- | --- |
-| [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabase.cs) | `TestDatabase` and its PostgreSQL, SQL Server and SQLite implementations: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. | Shared behaviour suites and the database suites that derive them. |
+| [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabases.cs) | The PostgreSQL and SQL Server implementations of `TestDatabase`; it references the SQLite project below. | Shared behaviour suites and the database suites that derive them. |
+| [`TestSupport.EntityFrameworkCoreSqlite`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs) | `TestDatabase` and its SQLite implementation: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. It brings no server database's driver or container. | The Messaging workflow behaviour suite; every other suite through `TestSupport.EntityFrameworkCore`. |
 | [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18 container with a fresh database per call. | PostgreSQL provider suites. |
 | [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites. |
 | [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
