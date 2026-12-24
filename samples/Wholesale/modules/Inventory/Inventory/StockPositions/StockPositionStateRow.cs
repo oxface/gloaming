@@ -17,11 +17,20 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
     public DateTimeOffset RecordedAt { get; set; }
     public JsonElement State { get; set; }
 
-    // Refuses only what is not a stock position. Stored quantities are not judged by today's rules.
+    // Refuses another definition's row and what is not a stock position. Stored quantities are not
+    // judged by today's rules.
     internal StockPositionState ReadState()
     {
-        var state = State.Deserialize<StockPositionState>(StateJson)
-            ?? throw new InvalidDataException("The stock-position write view is unreadable.");
+        // The number first: another definition's state need not have today's shape.
+        if (
+            State.Deserialize<BodyDefinition>(StateJson)?.Definition
+            != StockPositionAggregate.StateDefinition
+        )
+            throw new InvalidDataException(
+                "The stock-position write view has another definition; regenerate it."
+            );
+
+        var state = State.Deserialize<Body>(StateJson)!.State;
         if (
             state.StockItemId == Guid.Empty
             || state.StockingLocationId == Guid.Empty
@@ -32,7 +41,7 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
     }
 
     internal static StockPositionStateRow FromState(StockPositionState state) =>
-        new() { State = JsonSerializer.SerializeToElement(state, StateJson) };
+        new() { State = Write(state) };
 
     internal static StockPositionStateRow FromState(
         string owner,
@@ -47,6 +56,16 @@ internal sealed class StockPositionStateRow : IInlineStateRecord
             StreamId = id,
             Version = version,
             RecordedAt = recordedAt,
-            State = JsonSerializer.SerializeToElement(state, StateJson),
+            State = Write(state),
         };
+
+    private static JsonElement Write(StockPositionState state) =>
+        JsonSerializer.SerializeToElement(
+            new Body(StockPositionAggregate.StateDefinition, state),
+            StateJson
+        );
+
+    private sealed record BodyDefinition(int Definition = 0);
+
+    private sealed record Body(int Definition, StockPositionState State);
 }

@@ -123,7 +123,7 @@ public sealed partial class AppendTests
             100m,
             await Sql.ScalarAsync<decimal>(
                 connection,
-                $"SELECT (state->>'reserved')::numeric FROM {Schema}.stock_position_current",
+                $"SELECT (state->'state'->>'reserved')::numeric FROM {Schema}.stock_position_current",
                 Token
             )
         );
