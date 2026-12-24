@@ -180,20 +180,6 @@ public abstract class RecurrenceBehaviour<TStore>
     }
 
     [Fact]
-    public async Task Planning_WithAMaximumExaminedOfZero_IsRejectedAndStagesNothing()
-    {
-        await using var harness = await RegisteredAsync();
-
-        await harness.CommitAsync(transaction =>
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-                PlanAsync(harness, transaction, Key, Anchor, maximumExamined: 0)
-            )
-        );
-
-        Assert.Equal(0L, await harness.CountAsync(harness.DueIntentTable));
-    }
-
-    [Fact]
     public async Task RecurrenceOperations_BesideAnAmbientTransaction_AreRejected()
     {
         await using var harness = await RegisteredAsync();

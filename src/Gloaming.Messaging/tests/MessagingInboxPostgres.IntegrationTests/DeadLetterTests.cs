@@ -153,7 +153,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task InboxDeadLetterRead_WithACancelledTokenOrEmptyMessageId_Throws()
+    public async Task InboxDeadLetterRead_WithACancelledToken_IsCancelled()
     {
         string connection = await DatabaseAsync(postgres);
         await using var provider = DeadLetterProvider(connection);
@@ -170,8 +170,25 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             letters.GetAsync(transaction, "render", "exports", Guid.NewGuid(), cancelled.Token)
         );
-        await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+    }
+
+    [Fact]
+    public async Task InboxDeadLetterCall_WithAnInvalidArgument_IsRejectedBeforeUsingTheTransaction()
+    {
+        var letters = new PostgresInboxDeadLetters<InboxConsumer>(Inbox);
+        var transaction = new UntouchableTransaction();
+        var id = Guid.NewGuid();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("messageId", () =>
             letters.GetAsync(transaction, "render", "exports", Guid.Empty, Token)
+        );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("messageId", () =>
+            letters.RetryAsync(transaction, "render", "exports", Guid.Empty, id, 0, Token)
+        );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedReceiptId", () =>
+            letters.RetryAsync(transaction, "render", "exports", id, Guid.Empty, 0, Token)
+        );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedRevision", () =>
+            letters.RetryAsync(transaction, "render", "exports", id, id, -1, Token)
         );
     }
 

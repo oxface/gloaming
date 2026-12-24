@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Messaging.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -216,6 +217,20 @@ public sealed class SqliteSchedulingTests : SchedulingBehaviour<SqliteScheduling
 
         Assert.Empty(services);
     }
+
+    [Fact]
+    public Task ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction() =>
+        ClosedIntentRetention.RefusesInvalidArgumentsAsync(
+            (scope, batchSize) =>
+                SqliteDueIntentRetention.DeleteClosedBatchAsync(
+                    new UntouchableTransaction(),
+                    SqliteScheduling.DueIntents,
+                    scope,
+                    Due,
+                    batchSize,
+                    Token
+                )
+        );
 
     [Fact]
     public void Registration_OfDueIntentsAndContributionSets_ResolvesBothForTheirStore()

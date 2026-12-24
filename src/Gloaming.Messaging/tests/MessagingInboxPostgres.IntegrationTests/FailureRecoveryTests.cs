@@ -352,56 +352,6 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(handlerFails ? 0 : 1, await read.Set<HandledItem>().CountAsync(Token));
     }
 
-    [Fact]
-    public async Task InboxRedriveArgumentOrFailurePolicy_InvalidOrRegisteredTwice_IsRejected()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var services = Services(connection);
-        services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>();
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddInboxFailurePolicy<InboxConsumer, ScenarioPolicy>()
-        );
-        await using var provider = RecoveryProvider(connection, new HandlerScenario());
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        var recovery = scope.ServiceProvider.GetRequiredService<IInboxDeadLetters<InboxConsumer>>();
-        await using var owned = await database.Database.BeginTransactionAsync(Token);
-        var transaction = owned.GetDbTransaction();
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync(
-                transaction,
-                "render",
-                "exports",
-                Guid.Empty,
-                Guid.NewGuid(),
-                0,
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync(
-                transaction,
-                "render",
-                "exports",
-                Guid.NewGuid(),
-                Guid.NewGuid(),
-                -1,
-                Token
-            )
-        );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            recovery.RetryAsync(
-                transaction,
-                "render",
-                "exports",
-                Guid.NewGuid(),
-                Guid.Empty,
-                0,
-                Token
-            )
-        );
-    }
-
     // Terminating the old attempt's backend releases the delivery's row lock; the successor
     // then completes or dead-letters it, and the old attempt, released afterwards, can change
     // neither outcome.

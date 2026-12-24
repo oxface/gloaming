@@ -346,6 +346,20 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
         Assert.Empty(services);
     }
 
+    [Fact]
+    public Task ClosedIntentRetention_WithAnInvalidScopeOrBatchSize_IsRejectedBeforeUsingTheTransaction() =>
+        ClosedIntentRetention.RefusesInvalidArgumentsAsync(
+            (scope, batchSize) =>
+                PostgresDueIntentRetention.DeleteClosedBatchAsync(
+                    new UntouchableTransaction(),
+                    PostgresScheduling.DueIntents,
+                    scope,
+                    Due,
+                    batchSize,
+                    Token
+                )
+        );
+
     private static Task<int> DeleteClosedAsync(
         DbTransaction transaction,
         DateTimeOffset closedBefore,

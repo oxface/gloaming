@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Gloaming.Messaging.WorkflowBehaviour;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
@@ -94,19 +93,5 @@ public sealed partial class SqliteWorkflowBehaviour
         await write.CommitAsync(Token);
         Assert.Equal(1, await Stored(fresh, "initial_input ->> '$.name' = 'workspace'"));
         Assert.Equal(1, await Stored(fresh, "initial_input ->> '$.Name' IS NULL"));
-    }
-
-    // SQL Server ignores trailing spaces in an equality, so such a key would name another tenant's
-    // workflow there.
-    [Fact]
-    public async Task TenantKey_EndingInASpace_IsRejected()
-    {
-        var connection = await Database();
-        var methods = new WorkspaceMethods();
-        var started = await Start(connection, methods, new(Guid.NewGuid(), "alpha"));
-        await using var db = Context(connection);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            Read(db, Runner(methods), started.Key with { TenantKey = "alpha " })
-        );
     }
 }

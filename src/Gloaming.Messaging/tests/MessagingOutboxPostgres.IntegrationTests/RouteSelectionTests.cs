@@ -1,9 +1,4 @@
-using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.Postgres;
-using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 
 namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
@@ -32,33 +27,6 @@ public sealed class RouteSelectionTests(PostgreSqlFixture postgres)
         Assert.Equal(
             (IEnumerable<string>)["original", "replacement"],
             publisher.Messages.Select(message => message.RouteKey)
-        );
-    }
-
-    [Theory]
-    [InlineData("empty")]
-    [InlineData("blank")]
-    [InlineData("null-entry")]
-    public void RouteSelection_EmptyBlankOrNull_IsRejectedOnConstructionAndRegistration(string kind)
-    {
-        IReadOnlyCollection<string> routes = kind switch
-        {
-            "empty" => [],
-            "blank" => ["accepted", "  "],
-            _ => [null!],
-        };
-        using var database = Context("Host=not-opened;Database=unused;Username=unused");
-        Assert.Throws<ArgumentException>(() => Select(database, new RecordingPublisher(), routes));
-        Assert.Throws<ArgumentException>(() =>
-            new ServiceCollection().AddPostgresOutboxDispatcher<OutboxConsumer, RecordingPublisher>(
-                Table,
-                new()
-                {
-                    LeaseDuration = TimeSpan.FromSeconds(30),
-                    RetryDelay = TimeSpan.Zero,
-                    RouteKeys = routes,
-                }
-            )
         );
     }
 

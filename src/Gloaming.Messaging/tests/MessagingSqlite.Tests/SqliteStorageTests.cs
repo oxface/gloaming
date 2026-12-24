@@ -106,6 +106,10 @@ internal static class SqliteCaller
         return new Harness<TStore>(connection, reads, deferred);
     }
 
+    // For the calls that must be refused before they reach a database: no file is created.
+    internal static StorageHarness<TStore> Unopened<TStore>() =>
+        new Harness<TStore>(SqliteBilling.NewDatabase(), new SqliteConnection(), deferred: true);
+
     private sealed class Harness<TStore>(string connection, SqliteConnection reads, bool deferred)
         : SqliteBilling.Harness<TStore>(connection, reads)
     {

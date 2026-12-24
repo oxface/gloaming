@@ -63,6 +63,27 @@ public sealed class StorageRulesTests
                 }
             )
         );
+        Assert.Throws<ArgumentException>(() =>
+            MessagingStorageRules.AdmitDispatchOptions(
+                new()
+                {
+                    LeaseDuration = TimeSpan.FromSeconds(1),
+                    RetryDelay = TimeSpan.Zero,
+                    RouteKeys = [null!],
+                }
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("in\0box")]
+    public void TableIdentity_WithANullBlankOrNulName_IsRejected(string? name)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => new StorageTable(name!, "inbox"));
+        Assert.ThrowsAny<ArgumentException>(() => new StorageTable("fixed", name!));
     }
 
     [Theory]

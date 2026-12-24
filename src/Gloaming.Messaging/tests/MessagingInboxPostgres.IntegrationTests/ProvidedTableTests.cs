@@ -9,20 +9,9 @@ using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
 // The provided inbox table is identified by a StorageTable and created from the package DDL;
-// no EF model maps it. These proofs cover the identity rules and the DDL's shape.
+// no EF model maps it. These proofs cover the identifier limit and the DDL's shape.
 public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
 {
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData(" ")]
-    [InlineData("in\0box")]
-    public void TableIdentity_WithANullBlankOrNulName_IsRejected(string? name)
-    {
-        Assert.ThrowsAny<ArgumentException>(() => new StorageTable(name!, "inbox"));
-        Assert.ThrowsAny<ArgumentException>(() => new StorageTable("fixed", name!));
-    }
-
     // PostgreSQL truncates longer identifiers, which would silently alias two configured
     // tables. The limit counts UTF-8 bytes, not characters.
     [Fact]

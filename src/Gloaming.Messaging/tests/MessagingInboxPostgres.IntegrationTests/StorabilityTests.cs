@@ -3,7 +3,6 @@ using System.Text.Json;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
@@ -47,12 +46,12 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
     }
 
-    // Each value below is one the server or the driver itself refuses, so a retained receipt
-    // could never hold it; the envelope refuses it at construction, before intake. Which field
-    // and which shape the text rule rejects is proven in Messaging.Tests' EnvelopeTextTests and
+    // Each value below is one the server or the driver itself refuses, so a retained receipt could
+    // never hold it. The envelope refuses the JSON values here at construction, before intake; that it
+    // refuses the text values is proven in Messaging.Tests' EnvelopeTextTests, and each rule in
     // Gloaming.Json's TextAdmissionTests and StorabilityTests.
     [Fact]
-    public async Task Value_PostgresOrNpgsqlRefuses_IsAlsoRejectedOnEnvelopeConstruction()
+    public async Task Value_TheEnvelopeRefuses_IsAlsoRefusedByPostgresOrNpgsql()
     {
         string connection = await DatabaseAsync(fixture);
         await using var database = new NpgsqlConnection(connection);
@@ -79,10 +78,6 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
         }
 
         await Assert.ThrowsAsync<PostgresException>(() => CastAsync(database, "text", "a\0b"));
-        Assert.Equal(
-            "tenantKey",
-            Assert.Throws<ArgumentException>(() => Envelope(tenant: "al\0pha")).ParamName
-        );
 
         // Npgsql writes text parameters as strict UTF-8, which cannot encode an unpaired
         // surrogate; Npgsql 11 wraps the encoder failure in its parameter-binding exception.
@@ -92,10 +87,6 @@ public sealed class StorabilityTests(PostgreSqlFixture fixture)
                 CastAsync(database, "text", unpaired)
             );
             Assert.IsType<EncoderFallbackException>(unsendable.InnerException);
-            Assert.Equal(
-                "tenantKey",
-                Assert.Throws<ArgumentException>(() => Envelope(tenant: unpaired)).ParamName
-            );
         }
     }
 

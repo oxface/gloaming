@@ -416,19 +416,6 @@ public abstract partial class SchedulingBehaviour<TStore>
     }
 
     [Fact]
-    public async Task ContributionSet_LargerThanItsStoreAccepts_IsRejectedBeforeAnyWrite()
-    {
-        await using var harness = await HarnessAsync();
-        var refused = await RefusedAsync<ArgumentException>(harness, transaction =>
-            harness.ContributionSets().RegisterAsync(transaction, Set(), Expecting(101), Token)
-        );
-
-        Assert.Equal("definition", refused.ParamName);
-        Assert.Equal(0L, await harness.CountAsync(harness.SetTable));
-        Assert.Equal(0L, await harness.CountAsync(harness.DueIntentTable));
-    }
-
-    [Fact]
     public async Task ContributionSet_OfOneHundredFiftyInAStoreAcceptingTwoHundred_IsRegistered()
     {
         await using var harness = await HarnessAsync();

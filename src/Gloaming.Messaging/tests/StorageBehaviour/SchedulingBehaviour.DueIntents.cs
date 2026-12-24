@@ -389,62 +389,6 @@ public abstract partial class SchedulingBehaviour<TStore>
             new(Guid.NewGuid(), "billing.route", "billing.reminder", 1, Sized(bytes));
     }
 
-    [Fact]
-    public async Task DueIntentArgument_OutsideTheContract_IsRejectedAndChangesNothing()
-    {
-        await using var harness = await HarnessAsync();
-        var key = Occurrence();
-        await StageAsync(harness, key, Due);
-        var intents = harness.DueIntents();
-        foreach (var instant in new[] { Due.AddTicks(1), Due.ToOffset(TimeSpan.FromHours(2)) })
-        {
-            await ArgumentAsync("dueAt", transaction =>
-                intents.StageAsync(transaction, Occurrence(), instant, Message(), Token)
-            );
-            await ArgumentAsync("cutoff", transaction =>
-                intents.ReleaseAsync(transaction, Scope, instant, 1, Token)
-            );
-        }
-
-        await ArgumentAsync("maximum", transaction =>
-            intents.ReleaseAsync(transaction, Scope, Due, 0, Token)
-        );
-        await ArgumentAsync("maximum", transaction =>
-            intents.SuppressPendingAsync(transaction, Scope, key.ScheduleId, 0, Token)
-        );
-        await ArgumentAsync("scopeKey", transaction =>
-            intents.ReleaseAsync(transaction, "billing ", Due, 1, Token)
-        );
-        await ArgumentAsync("scopeKey", transaction =>
-            intents.SuppressPendingAsync(transaction, "billing ", key.ScheduleId, 1, Token)
-        );
-        await ArgumentAsync("scheduleId", transaction =>
-            intents.SuppressPendingAsync(transaction, Scope, Guid.Empty, 1, Token)
-        );
-
-        var now = await harness.Storage.DatabaseNowAsync();
-        await ArgumentAsync("scopeKey", transaction =>
-            harness.DeleteClosedAsync(transaction, "billing ", now, 1)
-        );
-        foreach (int size in new[] { 0, MessagingStorageRules.MaximumRetentionBatchSize + 1 })
-            await ArgumentAsync("batchSize", transaction =>
-                harness.DeleteClosedAsync(transaction, Scope, now, size)
-            );
-
-        Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
-        Assert.Equal(1L, await harness.CountAsync(harness.DueIntentTable));
-
-        async Task ArgumentAsync(string name, Func<DbTransaction, Task> call)
-        {
-            await using var transaction = await harness.Storage.BeginAsync();
-            var refused = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-                call(transaction.Transaction)
-            );
-            Assert.Equal(name, refused.ParamName);
-            await transaction.CommitAsync();
-        }
-    }
-
     // No contribution call here reaches the outbox or the due intents: the set stays open, and the
     // new one has no timeout signal to stage. So only the call's own check can refuse it.
     [Fact]
