@@ -4,7 +4,7 @@ These rules apply to the C# in this repository; a rule about public types covers
 packages. Cite a rule by its name. **Check** says what enforces it: a named build diagnostic or
 test, or review. Some older code predates a rule; new and changed code follows it.
 
-Rules for packages, dependencies, registration and SQL are in the
+Rules for packages, dependencies, registration, SQL and transactions are in the
 [library design conventions](library-design.md). Rules for tests are in the
 [test guide](../../tests/README.md#test-rules).
 
@@ -26,7 +26,9 @@ the whole repository. **Check:** review.
 ### One type per file
 
 A file holds one top-level type and has its name, so a type can be found by its file. An
-implementation class is not nested in a static extension class. **Check:** review.
+implementation class is not nested in a static extension class. The one exception is the
+`Behaviour.cs` of a test suite, which holds all classes that derive the
+[shared test bodies](../../tests/README.md#shared-test-bodies). **Check:** review.
 
 ### Private fields
 
@@ -156,8 +158,8 @@ The verb of an extension method tells the reader what it extends:
 - `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
 - `Configure*` extends `ModelBuilder` and maps one Gloaming table.
 
-Each returns the builder it received, never `void`. **Check:** review of the public API file's
-diff.
+Each returns the receiver it extends, never `void`, so calls can be chained. **Check:** review of
+the public API file's diff.
 
 Some existing `Configure*` methods differ. `ConfigureEventReactions` maps no table,
 `ConfigureEventSourcingStorage` maps two, and the methods for audit, agent and conversation tables
@@ -194,7 +196,8 @@ type. **Check:** review of the public API file's diff.
 
 IntelliSense shows the summary first, so `<summary>` is one sentence that says what the member
 does. Limits, ordering and caveats go in `<remarks>`. Every parameter has a `<param>` tag and
-every returned value a `<returns>` tag. Don't mention pull requests, issues or reviews.
+every returned value a `<returns>` tag. Every exception that a caller can act on has an
+`<exception>` tag. Don't mention pull requests, issues or reviews.
 **Check:** CS1591 for a missing comment; review for the rest.
 
 ### Positional parameters
@@ -241,16 +244,30 @@ attribute-shaped, such as ASP.NET Core endpoint metadata. **Check:** `PublicApiS
 
 ### Exception types
 
-Throw a BCL type where one fits: `ArgumentException`, `InvalidOperationException`,
-`OperationCanceledException`, `TimeoutException`. Declare an exception type only when a caller
-catches it to act differently or reads its properties. The type:
+Throw the BCL type that fits, so that the same failure has the same type in every package:
+
+| Situation | Type |
+| --- | --- |
+| An argument is wrong | `ArgumentException` or a type derived from it |
+| The state is wrong, a row that the operation requires does not exist, or a setting is missing | `InvalidOperationException` |
+| A JSON value that is being admitted breaks the admission rule or its limit, also when it is an argument | `JsonException`, thrown by `Gloaming.Json` |
+| A stored value, JSON included, can no longer be read | `InvalidDataException` |
+| The caller cancelled, or a time limit passed | `OperationCanceledException`, `TimeoutException` |
+
+Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
+locked row that changed. A member that implements a framework's interface throws what the framework
+documents.
+
+Declare an exception type only when a caller catches it to act differently or reads its properties.
+Give a size limit its own type only where the caller never passed the value, as with an agent
+history snapshot or a feed event. The type:
 
 1. is `sealed`, and its constructors are ordinary public constructors that take exactly what the
    library passes, so a consumer's test can construct it;
 2. derives from the BCL type it refines: `InvalidOperationException` for a conflict with current
    state, or for a state the operation requires and lacks. It derives from `Exception` when no
-   BCL type fits: input or stored data that is not valid, a wrapped failure of delegated work, or
-   an outcome that was not confirmed;
+   BCL type fits or the fitting one is sealed, as `InvalidDataException` is: input or stored data
+   that is not valid, a wrapped failure of delegated work, or an outcome that was not confirmed;
 3. never derives from `AggregateException`: `Flatten` returns, and `Handle` throws for what its
    predicate leaves unhandled, a plain `AggregateException` without the type's own properties.
    Pass the original failure as the inner exception, expose a second one as a property and
@@ -274,6 +291,31 @@ enum in its `Reason` property, not a string. The message is for people: neither 
 [test](../../tests/README.md#assert-the-type-and-the-state) reads it to tell conditions apart.
 A name that the message gives its reader, such as the service registered twice, is part of the
 contract. The sentence around it is not. **Check:** review.
+
+### Expected outcomes
+
+An outcome that the caller must expect, such as no work, a lost claim or a recorded failure, is a
+returned value. A broken assumption is an exception. **Check:** review.
+
+### Quoted data
+
+An error from parsing stored or received data can quote a fragment of it. When an exception carries
+such an error as its inner exception, say so in its documentation. In library code, log the identity
+and the exception type instead of such an error, also when another exception carries it. **Check:**
+review.
+
+### Catching
+
+Catch `Exception` only around consumer code, for cleanup, to record the failure on an activity and
+rethrow it, to wrap a failure whose outcome the caller must know is uncertain, or at the top of a
+worker. Let the caller's cancellation through, unless the operation's documented result reports it.
+**Check:** review.
+
+### Log or throw
+
+Log a failure or throw it, not both, so that one failure is one log entry. A worker is the place that
+logs what was thrown. Another operation logs a failure only when it returns an outcome instead of
+throwing. **Check:** review.
 
 ## Telemetry
 

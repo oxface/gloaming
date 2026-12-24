@@ -1,7 +1,32 @@
 # Development and verification
 
-Library packages, contracts and adoption tests live under src/Gloaming.{Family}/.
-[Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales
+## Repository layout
+
+New and moved files follow this layout; some older ones predate it.
+
+- Each family has one folder. What proves one family lives in that folder, and what crosses families
+  lives at the root.
+- A package's folder, project and root namespace have the package ID as their name. The folder is
+  flat; only an [`*Authoring` namespace](conventions/library-design.md#authoring-namespaces) gets a
+  subfolder.
+
+~~~text
+src/Gloaming.<Family>/
+  README.md                      what the family is and which package to choose
+  docs/<topic>.md                guides that span packages
+  Gloaming.<Id>/                 one package; its README.md has the ID as its title
+  samples/<Name>/                namespaces that start with Gloaming.Samples
+  tests/<Suite>/                 one project for each suite
+  tests/Behaviour[/<Area>]/      shared tests that each database's suite derives
+  tests/TestSupport/             helpers, no tests
+  tests/Fixtures/<Name>/         small consumer programs that tests use
+samples/<Application>/           applications that combine families
+tests/<Suite>/                   suites that cross families, and the package smoke
+tests/Support/<Name>/            database, broker and process support for every suite
+~~~
+
+The [test rules](../tests/README.md#test-rules) say how suites are named and what each test folder
+holds. [Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales
 and Inventory plus native API, worker, migration/setup and Aspire composition.
 
 ## Build

@@ -33,7 +33,8 @@ ordering, cancellation, failure disposal and deployment obligations. Show consum
 using the public API. A fixed technical table or provider-specific mechanism is acceptable
 when its supported model and constraints are explicit.
 
-A deliberately invoked operation may own a bounded transaction or call consumer code.
+A deliberately invoked operation may own a bounded transaction
+([Transactions and connections](#transactions-and-connections)) or call consumer code.
 Document exactly what is delegated; every other decision stays with the consumer.
 
 ## Verify the contract
@@ -62,12 +63,37 @@ Document supported limitations beside the owning package.
 These rules have names; cite them by name. **Check** says what enforces each one: a named test, or
 review. Some older code predates a rule; new and changed code follows it.
 
+### Package layers
+
+Give each package one of four layers, so that a consumer can tell from the ID what it brings.
+[ADR 0049](../adr/0049-package-boundaries-without-friend-access.md#package-layers) has the reasons.
+
+- **Core**, such as `Gloaming.Messaging`: the contracts and the neutral code of a family, or of one
+  part of it, together in one package. Its ID has no `.Core` or `.Abstractions` suffix. A family
+  whose rows all belong to the consumer's EF model needs no core.
+- **Utility**, such as `Gloaming.Json`: code that several families share.
+- **Adapter**, such as `Gloaming.Messaging.Hosting`: connects a family to a framework that the
+  application already has, which is EF Core, ASP.NET Core or the generic host.
+- **Vendor**, such as `Gloaming.Messaging.Postgres`: one package for each product that a consumer
+  picks out of several for the same job, such as a database, a broker or a cron library. The product
+  is the last word of the ID.
+
+A library that a family is about, such as Microsoft Agent Framework for Agents, is not a vendor
+there. **Check:** review.
+
+### No package for registration
+
+A registration method lives in the package whose service it registers. Add no package that only
+registers other packages
+([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md#package-layers)). The packages
+feel like one product because each does the same thing in the same way. **Check:** review.
+
 ### Package IDs
 
-A package ID is `Gloaming.<Capability>[.<Sub>][.EntityFrameworkCore][.<Vendor>]`, so the ID tells
-what the package needs. The `EntityFrameworkCore` segment is present exactly when the package
-references EF Core. The vendor comes last and is spelled `Postgres`, `SqlServer`, `Sqlite`,
-`RabbitMQ` or `Kafka`. **Check:** review.
+A package ID is `Gloaming.<Family>[.<Sub>][.<Adapter>][.<Vendor>]`, so the ID tells what the package
+needs. The adapter is `EntityFrameworkCore`, `AspNetCore` or `Hosting`, and `EntityFrameworkCore` is
+present exactly when the package references EF Core. A database or broker is spelled `Postgres`,
+`SqlServer`, `Sqlite`, `RabbitMQ` or `Kafka`. **Check:** review.
 
 ### Namespaces
 
@@ -110,6 +136,13 @@ name. The message names the service with its type arguments. A `TryAdd…` regis
 exception: it ignores an equal repeat and throws when the arguments differ. A registration without
 arguments can be repeated without effect. **Check:** review, and one test per registration family.
 
+### Table names
+
+Name a table in one form across a family, in every constructor, registration and DDL function, so
+that what a consumer learned for one table works for the next. Messaging takes a `StorageTable`, and
+the command receipts take the schema and the table name as two strings. Two families need not share
+a form, because that would make one depend on the other. **Check:** review.
+
 ## Raw SQL
 
 A package that issues its own SQL follows these rules, so that every database package behaves the
@@ -130,7 +163,42 @@ gives the reasons and the details per database. **Check:** review.
   retention cutoff, is used as given. On SQLite the database's clock is the
   host's clock, and the SQLite packages support a single host.
 - **Type mapping.** How a value is stored on one database is decided in that database's package.
-- **Isolation.** Where correctness depends on the isolation level, the package checks it.
+
+## Transactions and connections
+
+Write every operation that uses a database, with SQL or through EF, to these rules.
+[ADR 0051](../adr/0051-persistence-model.md) has the model behind them. Some older code predates a
+rule; new and changed code follows it. **Check:** review.
+
+- **The caller owns both.** Work in the caller's transaction and on its connection. Never end that
+  transaction, and never open or close a connection that was passed in.
+- **Owned transactions.** Begin a transaction only in an operation that needs several, or that is
+  itself the whole operation. The first kind takes an open connection. Only the verification of row
+  security opens its own, because it must connect as the runtime login. The second kind takes a scope
+  factory when it runs consumer code. Say in the name or the summary that the operation commits, and
+  add it to the [list of owners](../adr/0051-persistence-model.md#operations-that-own-a-transaction).
+- **Refusals.** Check the caller's transaction before the first statement. A write refuses a missing
+  one; only the agent stores may write without it
+  ([ADR 0031](../adr/0031-native-agent-persistence.md)). Every operation, reads included, refuses an
+  ended one, one of another connection and an isolation level that its SQL cannot use. A write with
+  SQL also refuses an ambient `System.Transactions` transaction: the caller's explicit transaction is
+  not part of it, so the row would stay when the ambient one rolls back. Throw
+  `InvalidOperationException`, and name the operation and what it needs.
+- **One check for EF.** Use one shared check in every EF package to decide whether the context's
+  transaction is open. A `CurrentTransaction` that is not null does not prove it, because EF keeps its
+  object when the native transaction ends underneath it.
+- **Consumer code.** When an operation that writes with SQL runs consumer code inside the caller's
+  transaction, detect that the code ended or replaced that transaction. On PostgreSQL, guard the call
+  with a savepoint, because Npgsql can return the same transaction object for the next transaction.
+  A function that only returns a value, such as a calendar, an envelope factory or a failure policy,
+  needs no guard.
+- **Owned commits.** Don't pass the caller's token to a commit that the library owns, because a commit
+  cancelled in flight leaves its outcome unknown. A commit that fails leaves it unknown too: report it
+  as not confirmed, and don't repeat it unless a repeat leaves the same state. The commit of a lease
+  claim is the exception to both. It may take the token and let the driver's exception through,
+  because an unconfirmed claim expires by itself.
+- **Saves.** Save the consumer's context only where the caller asked for that save
+  ([ADR 0051](../adr/0051-persistence-model.md#sql-leads)).
 
 ## Standing decisions
 

@@ -22,11 +22,10 @@ do not start with `Gloaming.`, the prefix that makes a project under `src/` a pa
 | [`Wholesale.TestSupport`](../samples/Wholesale/TestSupport/Wholesale.TestSupport.csproj) | The sample's hosts, logins and seeds for tests, and its SQL and wait helpers. | `Wholesale.Tests` and `Wholesale.IntegrationTests`. |
 
 A family fixture that several of its suites use is its own project under the family's
-`tests/Fixtures` (consumer code the tests use) or `tests/TestSupport` (test helpers, or the
-family's shared behaviour suite that each database suite derives). A data fixture
-belongs to one project, which copies it to its output. A suite reads its own data fixtures
-from its output; a suite that references a fixture project receives that project's copied
-data in its output too.
+`tests/Fixtures` (consumer code the tests use) or `tests/TestSupport`
+([helpers](#test-support)). A data fixture belongs to one project, which copies it to its output. A
+suite reads its own data fixtures from its output; a suite that references a fixture project
+receives that project's copied data in its output too.
 
 A suite that starts an executable through `ChildHost` imports
 [`ChildHost.targets`](Support/Processes/ChildHost.targets) and marks that project's
@@ -42,11 +41,12 @@ A test project's name selects its suite. Nx selects the projects by name pattern
 their dependencies and runs each with xUnit on Microsoft Testing Platform. See
 [test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) for the decision.
 
-A family's suite is named `<Family>[Area].<Suite>`, for example `PersistencePostgres.Tests` in
-`src/Gloaming.Persistence/tests`, and its namespaces start with
-`Gloaming.<Family>[.<Area>].<Suite>`. A Wholesale suite uses `Wholesale.<Suite>` and
-`Gloaming.Samples.Wholesale.<Suite>`. The [suite tests](../eng/repository/test-suites.test.ts)
-check both; root suites in this directory name no family. They also reject a Fast suite that
+A family's suite is named by the rule
+[One suite per package and database](#one-suite-per-package-and-database), for example
+`PersistencePostgres.Tests` in `src/Gloaming.Persistence/tests`. Its namespaces start with
+`Gloaming.<Family>[.<Area>].<Suite>`, where the area includes the database. A Wholesale
+suite uses `Wholesale.<Suite>` and `Gloaming.Samples.Wholesale.<Suite>`. The
+[suite tests](../eng/repository/test-suites.test.ts) check both; root suites in this directory name no family. They also reject a Fast suite that
 declares a fixture type more than once: xUnit creates one instance per assembly, class or
 collection fixture declaration, so a class fixture of the assembly fixture's type starts a
 second container.
@@ -54,7 +54,7 @@ second container.
 | Suffix | Suite | Contents | Command | Runs in CI |
 | --- | --- | --- | --- | --- |
 | `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Ready PRs when affected; every `main` push and the release PR. |
-| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
+| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, Kafka, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
 | `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:app` | Same as Fast. |
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
@@ -99,7 +99,15 @@ local/container prerequisites.
 
 ## Test rules
 
-Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
+Cite a rule by its name. Review enforces each one unless its **Check** says otherwise. Some older
+suites predate a rule; new and moved ones follow it.
+
+### One suite per package and database
+
+Write one suite for each package, or area of a package, and database, named
+`<Family>[<Area>][<Database>].<Suite>`. A suite that starts a database names it, so that the name
+shows what the suite needs to run. Suites that prove processes or cross families are named for what
+they prove instead. The [suites table](#suites) says which suffix a suite gets.
 
 ### One proof per guarantee
 
@@ -115,7 +123,24 @@ because a body that branches proves a different contract on each one; asking for
 the same question. Where databases differ, the harness supplies a value or a step that every run
 uses, or the case belongs to that database's own suite.
 
+Write the body as an abstract `<Subject>Behaviour` class in the family's `tests/Behaviour`. In each
+database's suite, derive these classes in one file, `Behaviour.cs`, which is an exception to
+[one type per file](../docs/conventions/dotnet.md#one-type-per-file).
+
 Some guarantees still have a copy per database.
+
+### Test support
+
+Keep a family's helpers in its `tests/TestSupport`, and no tests, so that the name has one meaning.
+Put the container fixture of a database or broker in [`tests/Support`](Support/), where every family
+can use it.
+
+### Fixtures and harnesses
+
+Declare the container fixture that a suite's tests share in `AssemblyInfo.cs`, so that a reader finds
+in one place what the suite starts. Where the package under test writes through EF, take the
+databases from [`TestDatabase`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs). Where it writes
+with SQL, write one harness for each database, named `<Database>Harness`.
 
 ### Assert the type and the state
 
