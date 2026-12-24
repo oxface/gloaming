@@ -28,7 +28,8 @@ public sealed class SampleModuleBoundaryTests
         typeof(ICustomerProfiles).Assembly,
     ];
 
-    // The module map: which other modules a module's projects may reference.
+    // The module map: which other modules a module's projects may reference. A module without a
+    // row, Access today, may use none.
     private static readonly (string Module, string Uses)[] ModuleMap =
     [
         ("Inventory", "Access"),
@@ -279,6 +280,21 @@ public sealed class SampleModuleBoundaryTests
     [Fact]
     public void ModuleMapEntries_InWholesale_AreEachUsedByAReference() =>
         Assert.Empty(ModuleMap.Except(ModuleReferences));
+
+    // The compiled rules above cannot see an unused project reference.
+    [Fact]
+    public void ModuleProjectReferences_ToAnotherModule_NameOnlyItsContracts() =>
+        Assert.Empty(
+            ModuleProjects.SelectMany(project =>
+                project
+                    .Projects.Intersect(ModuleProjects.Select(other => other.Name))
+                    .Where(name =>
+                        !name.EndsWith(".Contracts", StringComparison.Ordinal)
+                        && name.Split('.')[0] != project.Name.Split('.')[0]
+                    )
+                    .Select(name => (project.Name, name))
+            )
+        );
 
     [Fact]
     public void ModuleDependencies_InWholesale_HaveNoCycle()
