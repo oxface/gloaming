@@ -1,8 +1,8 @@
 using System.Data.Common;
-using System.Text;
 using System.Text.Json;
 using Confluent.Kafka;
 using Gloaming.Messaging;
+using Gloaming.Messaging.Kafka;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Samples.Messaging.Exports;
@@ -223,9 +223,7 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         string topic = await kafka.TopicAsync();
         using (var producer = Producer())
         {
-            var foreign = Record(Render());
-            Replace(foreign.Headers, "producer-module", Encoding.UTF8.GetBytes("billing"));
-            await producer.ProduceAsync(topic, foreign, Token);
+            await producer.ProduceAsync(topic, Record(Render(), "billing"), Token);
             await new KafkaExportPublisher(producer, topic).PublishAsync(Render(), Token);
         }
 
@@ -268,84 +266,30 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
         Assert.Equal("config", failure.ParamName);
     }
 
-    public static TheoryData<string> Defects =>
-        [
-            "missing-id",
-            "repeated-id",
-            "foreign-producer",
-            "non-text-producer",
-            "signed-schema",
-            "tombstone",
-            "malformed-json",
-            "unsupported-schema",
-        ];
-
-    [Theory]
-    [MemberData(nameof(Defects))]
-    public void KafkaRecord_WithOneInvalidPart_IsRejected(string defect)
+    // The envelope is valid; the sample's own admission refuses its version.
+    [Fact]
+    public void KafkaRecord_WithAnUnsupportedSchemaVersion_IsRejected()
     {
-        var record = Delivered(Record(Render()));
-        var headers = record.Message.Headers;
-        switch (defect)
+        var record = new ConsumeResult<byte[], byte[]>
         {
-            case "missing-id":
-                headers.Remove("message-id");
-                break;
-            case "repeated-id":
-                headers.Add("message-id", Encoding.UTF8.GetBytes(Guid.NewGuid().ToString()));
-                break;
-            case "foreign-producer":
-                Replace(headers, "producer-module", Encoding.UTF8.GetBytes("billing"));
-                break;
-            case "non-text-producer":
-                Replace(headers, "producer-module", [0x65, 0xFF]);
-                break;
-            case "signed-schema":
-                Replace(headers, "schema-version", Encoding.UTF8.GetBytes("+1"));
-                break;
-            case "tombstone":
-                record.Message.Value = null!;
-                break;
-            case "malformed-json":
-                record.Message.Value = Encoding.UTF8.GetBytes("{not json");
-                break;
-            default:
-                Replace(headers, "schema-version", Encoding.UTF8.GetBytes("3"));
-                break;
-        }
+            Message = Record(Render(schemaVersion: 3), "exports"),
+        };
 
         Assert.Throws<InvalidDataException>(() => KafkaRenderReceiver.Parse(record));
-    }
-
-    [Theory]
-    [InlineData("malformed-parent")]
-    [InlineData("non-text-state")]
-    public void KafkaRecord_WithAMalformedTraceHeader_IsAdmitted(string defect)
-    {
-        var outgoing = Render(
-            traceParent: "00-12345678901234567890123456789012-1234567890123456-01",
-            traceState: "proof=x"
-        );
-        var record = Delivered(Record(outgoing));
-        if (defect == "malformed-parent")
-            Replace(record.Message.Headers, "traceparent", Encoding.UTF8.GetBytes("not-a-parent"));
-        else
-            Replace(record.Message.Headers, "tracestate", [0x70, 0xFF]);
-
-        Assert.Equal(outgoing.MessageId, KafkaRenderReceiver.Parse(record).MessageId);
     }
 
     private static OutgoingMessage Render(
         string? correlationId = null,
         string? causationId = null,
         string? traceParent = null,
-        string? traceState = null
+        string? traceState = null,
+        int schemaVersion = 1
     ) =>
         OutgoingMessage.FromPayload(
             Guid.NewGuid(),
             "exports.render",
             "exports.render",
-            1,
+            schemaVersion,
             new RenderExportV1(Guid.NewGuid(), 3),
             new JsonSerializerOptions(),
             correlationId: correlationId,
@@ -354,36 +298,8 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
             traceState: traceState
         );
 
-    // The literal wire contract: metadata in headers, the payload as the record value.
-    private static Message<byte[], byte[]> Record(OutgoingMessage message)
-    {
-        var headers = new Headers
-        {
-            { "message-id", Encoding.UTF8.GetBytes(message.MessageId.ToString()) },
-            { "message-name", Encoding.UTF8.GetBytes(message.MessageName) },
-            { "producer-module", Encoding.UTF8.GetBytes("exports") },
-            { "schema-version", Encoding.UTF8.GetBytes("1") },
-        };
-        if (message.TraceParent is not null)
-            headers.Add("traceparent", Encoding.UTF8.GetBytes(message.TraceParent));
-        if (message.TraceState is not null)
-            headers.Add("tracestate", Encoding.UTF8.GetBytes(message.TraceState));
-        return new Message<byte[], byte[]>
-        {
-            Key = Encoding.UTF8.GetBytes(message.MessageId.ToString()),
-            Value = Encoding.UTF8.GetBytes(message.Payload.GetRawText()),
-            Headers = headers,
-        };
-    }
-
-    private static ConsumeResult<byte[], byte[]> Delivered(Message<byte[], byte[]> message) =>
-        new() { Message = message };
-
-    private static void Replace(Headers headers, string key, byte[] value)
-    {
-        headers.Remove(key);
-        headers.Add(key, value);
-    }
+    private static Message<byte[], byte[]> Record(OutgoingMessage message, string producerKey) =>
+        KafkaEnvelope.ToMessage(message, producerKey, recordKey: null, activity: null);
 
     private IProducer<byte[], byte[]> Producer() =>
         KafkaExportPublisher.CreateProducer(

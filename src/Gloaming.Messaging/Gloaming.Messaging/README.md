@@ -62,6 +62,13 @@ constructing an envelope authenticates a producer or admits a tenant.
 payload or tenant details in its error text; [inbox intake](../docs/inbox.md#intake-before-acceptance)
 states when it is thrown.
 
+`MessageEnvelopeException` says that a received delivery is not a valid envelope, and its `Reason`, a
+`MessageEnvelopeFailure`, names the invalid part. The mappings of the
+[RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md#envelope-mapping) and
+[Kafka](../Gloaming.Messaging.Kafka/README.md#what-is-refused) packages throw it. Its message carries
+no value of the delivery. The inner exception is the parser's own and can quote a fragment, so log the
+`Reason` where payloads are sensitive.
+
 ## Role contracts
 
 The storage roles are storage-neutral interfaces in the `Gloaming.Messaging` namespace. A storage

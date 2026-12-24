@@ -103,7 +103,7 @@ SQL Server, SQLite and RabbitMQ have proofs on the real provider; the
 database. Those results do not certify another provider or transport. The
 [native Kafka application recipe](../modular-monolith-patterns/references/kafka.md) links the Delivery
 sample's compiled Kafka adapters over the same inbox/outbox interfaces, proven against a real
-broker; it adds no Kafka runtime/package or general transport matrix.
+broker; it adds no Kafka runtime or general transport matrix.
 
 Callable messaging persistence/delivery remains usable without Hosting abstractions. The
 explicit [hosting package](../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md)

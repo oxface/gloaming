@@ -78,9 +78,9 @@ public static class RabbitMqEnvelope
 
     /// <summary>Reads a delivery's envelope and copies its payload.</summary>
     /// <remarks>
-    /// Trace context that is not text or not in W3C form is omitted instead of rejected. The result
-    /// states what the delivery says; whether this receiver accepts the message name, version and
-    /// tenant is the caller's decision.
+    /// A null header counts as absent; an empty one does not. Trace context that is not text or not
+    /// in W3C form is omitted instead of rejected. The result states what the delivery says; whether
+    /// this receiver accepts the message name, version and tenant is the caller's decision.
     /// </remarks>
     /// <param name="properties">The delivery's native properties.</param>
     /// <param name="body">The delivery's body, which is not used after the call.</param>
@@ -89,8 +89,8 @@ public static class RabbitMqEnvelope
     /// header is not exactly this text is refused.
     /// </param>
     /// <returns>The envelope, under <paramref name="producerKey"/>.</returns>
-    /// <exception cref="RabbitMqEnvelopeException">
-    /// The delivery is not a valid envelope; <see cref="RabbitMqEnvelopeException.Reason"/> says
+    /// <exception cref="MessageEnvelopeException">
+    /// The delivery is not a valid envelope; <see cref="MessageEnvelopeException.Reason"/> says
     /// which part.
     /// </exception>
     /// <exception cref="ArgumentException">
@@ -106,13 +106,13 @@ public static class RabbitMqEnvelope
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
 
         if (!Guid.TryParse(properties.MessageId, out Guid messageId) || messageId == Guid.Empty)
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidMessageId);
+            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidMessageId);
 
-        if (Text(properties, Producer, RabbitMqEnvelopeFailure.UnexpectedProducer) != producerKey)
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.UnexpectedProducer);
+        if (Text(properties, Producer, MessageEnvelopeFailure.UnexpectedProducer) != producerKey)
+            throw new MessageEnvelopeException(MessageEnvelopeFailure.UnexpectedProducer);
 
         if (Header(properties, SchemaVersion) is not int schemaVersion || schemaVersion <= 0)
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidSchemaVersion);
+            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidSchemaVersion);
 
         try
         {
@@ -135,11 +135,11 @@ public static class RabbitMqEnvelope
         }
         catch (JsonException failure)
         {
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidPayload, failure);
+            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidPayload, failure);
         }
         catch (ArgumentException failure)
         {
-            throw new RabbitMqEnvelopeException(RabbitMqEnvelopeFailure.InvalidText, failure);
+            throw new MessageEnvelopeException(MessageEnvelopeFailure.InvalidText, failure);
         }
     }
 
@@ -148,7 +148,7 @@ public static class RabbitMqEnvelope
     private static string? Text(
         IReadOnlyBasicProperties properties,
         string name,
-        RabbitMqEnvelopeFailure reason = RabbitMqEnvelopeFailure.InvalidText
+        MessageEnvelopeFailure reason = MessageEnvelopeFailure.InvalidText
     )
     {
         try
@@ -158,12 +158,12 @@ public static class RabbitMqEnvelope
                 null => null,
                 byte[] bytes => StrictUtf8.GetString(bytes),
                 string text => text,
-                _ => throw new RabbitMqEnvelopeException(reason),
+                _ => throw new MessageEnvelopeException(reason),
             };
         }
         catch (DecoderFallbackException failure)
         {
-            throw new RabbitMqEnvelopeException(reason, failure);
+            throw new MessageEnvelopeException(reason, failure);
         }
     }
 

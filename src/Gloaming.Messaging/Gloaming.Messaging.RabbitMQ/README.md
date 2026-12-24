@@ -77,7 +77,7 @@ try
 {
     message = RabbitMqEnvelope.Read(delivery.BasicProperties, delivery.Body, "exports");
 }
-catch (RabbitMqEnvelopeException invalid)
+catch (MessageEnvelopeException invalid)
 {
     logger.LogWarning("Delivery refused: {Reason}.", invalid.Reason);
     await channel.BasicRejectAsync(delivery.DeliveryTag, requeue: false, token);
@@ -105,9 +105,20 @@ RabbitMQ.Client's own instrumentation, when a listener is attached, then replace
 span. AMQP limits the `Type` and `CorrelationId` properties to 255 bytes of UTF-8, slightly less
 than an envelope admits, and the client refuses a longer value on publish.
 
-`Read` throws `RabbitMqEnvelopeException` for a delivery that is not a valid envelope. Receiving
-it again cannot succeed. Its `Reason` names the invalid part: the message ID, the producer, the
-schema version, a text value or the payload. Trace context that is not valid is dropped instead.
+`Read` throws `MessageEnvelopeException`, which [Gloaming.Messaging](../Gloaming.Messaging/README.md)
+declares for every transport, for a delivery that is not a valid envelope. Receiving it again cannot
+succeed. Its `Reason` names the invalid part:
+
+| Reason | The delivery |
+| --- | --- |
+| `InvalidMessageId` | has no `MessageId` property, or one that is not a GUID or is empty |
+| `UnexpectedProducer` | has no `producer-module` header, one that is not UTF-8 text, or another producer's |
+| `InvalidSchemaVersion` | has no `schema-version` header, or one that is not a positive AMQP 32-bit integer |
+| `InvalidText` | has no `Type` property; or its name, tenant key, correlation ID or causation ID is not text that `IncomingMessage` admits, or one of those headers is not UTF-8 text |
+| `InvalidPayload` | has a body that is not JSON that `IncomingMessage` admits |
+
+A null header counts as absent; an empty one does not. Trace context that is not valid is dropped
+instead.
 Whether the message's name, version and tenant are acceptable here is your admission, after `Read`.
 The producer header is a claim, not authentication: broker permissions decide who can publish.
 

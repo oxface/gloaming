@@ -19,6 +19,7 @@ public sealed class VendorNeutralityTests
         "SqlServer",
         "Sqlite",
         "RabbitMq",
+        "Kafka",
     ];
 
     public static TheoryData<string> NeutralPackages =>

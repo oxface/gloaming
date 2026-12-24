@@ -70,6 +70,7 @@ public sealed class AdoptionDependencyTests
         string[] forbidden =
         [
             "Gloaming.Messaging.Hosting/",
+            "Gloaming.Messaging.Kafka/",
             "Gloaming.Messaging.RabbitMQ/",
             "Confluent.Kafka/",
             "Messaging.Rendering/",

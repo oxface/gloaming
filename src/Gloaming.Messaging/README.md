@@ -13,6 +13,7 @@ selected sequential workers. Transport configuration and business contracts belo
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-registered connection and transaction sources, polling options, fresh scopes and native host supervision; no EF dependency. |
 | [Gloaming.Messaging.Recurrence](Gloaming.Messaging.Recurrence/README.md) | Optional cron calendars for recurring intents, and the guide to recurrence. References Cronos; no worker. |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | Optional native connection/channel ownership, a connection close window, terminal-shutdown waits and cleanup, and the mapping between message envelopes and AMQP properties; independent of EF/Generic Host. |
+| [Gloaming.Messaging.Kafka](Gloaming.Messaging.Kafka/README.md) | Optional mapping between message envelopes and Kafka records for the Confluent.Kafka client; no connection, loop or offset handling. |
 
 Each module owns its context or connection, schema/tables, publisher and registrations. The family
 does not supply a global bus, shared DbContext or cross-module transaction. Core publisher code does
@@ -54,7 +55,7 @@ executable [deployment fixtures](tests/Fixtures/README.md) belong to the tests. 
   parallel or batch dispatch or processing within one worker; FIFO or per-stream ordering;
   exactly-once external effects.
 - Databases other than PostgreSQL, SQL Server and SQLite; transports as packages, other than the
-  optional RabbitMQ session and envelope mapping; a generic local-handoff runtime.
+  optional RabbitMQ session and the RabbitMQ and Kafka envelope mappings; a generic local-handoff runtime.
 - A safe replay cursor or snapshot boundary from dispatch order or retained delivery rows; the
   separately selected
   [EventSourcing committed feed](../Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract)
@@ -70,6 +71,7 @@ Tests run from the repository root:
 
 ```bash
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/MessagingEnvelope.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
@@ -97,6 +99,7 @@ container of each kind. Architecture tests remain repository-owned.
 The [application recipe](../../modular-monolith-patterns/references/kafka.md) describes native Kafka
 publication and sequential durable intake over the outbox and inbox interfaces. Its adapters are
 compiled code in the [Delivery sample](samples/Delivery/README.md), proven against a real
-broker. This adds no Gloaming Kafka package, runtime or serializer dependency. Consumer
+broker. The adapters map envelopes with the optional
+[Kafka package](Gloaming.Messaging.Kafka/README.md), which adds no runtime or serializer. Consumer
 groups, trust, wire contracts, quarantine, retention and production topology stay with the
 application.

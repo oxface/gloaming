@@ -109,6 +109,7 @@
   <Folder Name="/Libraries/Messaging/">
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/Gloaming.Messaging.Recurrence.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
+    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
@@ -120,6 +121,7 @@
     <Project Path="src/Gloaming.Messaging/tests/MessagingRabbitMQ.IntegrationTests/MessagingRabbitMQ.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/MessagingInboxPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/MessagingEnvelope.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />

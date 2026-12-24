@@ -1,0 +1,4 @@
+#nullable enable
+Gloaming.Messaging.Kafka.KafkaEnvelope
+static Gloaming.Messaging.Kafka.KafkaEnvelope.Read(Confluent.Kafka.Message<byte[]!, byte[]!>! record, string! producerKey) -> Gloaming.Messaging.IncomingMessage!
+static Gloaming.Messaging.Kafka.KafkaEnvelope.ToMessage(Gloaming.Messaging.OutgoingMessage! message, string! producerKey, byte[]? recordKey, System.Diagnostics.Activity? activity) -> Confluent.Kafka.Message<byte[]!, byte[]!>!

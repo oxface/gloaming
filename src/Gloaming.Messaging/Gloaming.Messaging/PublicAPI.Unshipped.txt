@@ -325,6 +325,15 @@ Gloaming.Messaging.IWorkflow<TStart, TState>.HandleReplyAsync(System.Data.Common
 Gloaming.Messaging.IWorkflow<TStart, TState>.ReadAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>?>!
 Gloaming.Messaging.IWorkflow<TStart, TState>.SignalAsync<TSignal>(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, TSignal! signal, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>!>!
 Gloaming.Messaging.IWorkflow<TStart, TState>.StartAsync(System.Data.Common.DbTransaction! transaction, Gloaming.Messaging.WorkflowKey! key, TStart! input, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.Messaging.WorkflowSnapshot<TState!>!>!
+Gloaming.Messaging.MessageEnvelopeException
+Gloaming.Messaging.MessageEnvelopeException.MessageEnvelopeException(Gloaming.Messaging.MessageEnvelopeFailure reason, System.Exception? innerException = null) -> void
+Gloaming.Messaging.MessageEnvelopeException.Reason.get -> Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure.InvalidMessageId = 1 -> Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure.InvalidPayload = 5 -> Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure.InvalidSchemaVersion = 3 -> Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure.InvalidText = 4 -> Gloaming.Messaging.MessageEnvelopeFailure
+Gloaming.Messaging.MessageEnvelopeFailure.UnexpectedProducer = 2 -> Gloaming.Messaging.MessageEnvelopeFailure
 Gloaming.Messaging.MessagingFailureCodes
 Gloaming.Messaging.MessagingFailureRules
 Gloaming.Messaging.MessagingInstrumentation

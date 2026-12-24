@@ -23,7 +23,7 @@ public sealed class RabbitMqRenderReceiver(IChannel channel, IServiceScopeFactor
         {
             message = RabbitMqEnvelope.Read(delivery.BasicProperties, delivery.Body, "exports");
         }
-        catch (RabbitMqEnvelopeException failure)
+        catch (MessageEnvelopeException failure)
         {
             throw new InvalidDataException("The export delivery envelope is malformed.", failure);
         }
