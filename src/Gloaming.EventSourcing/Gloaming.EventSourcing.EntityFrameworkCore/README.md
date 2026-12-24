@@ -44,6 +44,16 @@ except state ahead of its header. Body semantics remain consumer-owned.
 DbSet properties and context markers are unnecessary; native Set<T>() and Entry(instance) work.
 Use ordinary independent single-table rows with mapped unconverted CLR keys.
 
+### Do not hide a stream from its store
+
+A query filter on the header also applies to the store. A stream that the filter hides, such as an
+archived one, loads as missing. Creating it then violates the header's key,
+`IsStreamConflict` returns true, and "reload and decide again"
+[repeats without end](../tests/EventSourcingPostgres.Tests/HiddenStreamTests.cs).
+Filter archived streams in your read queries instead, and let the aggregate refuse the command. An
+inline state store gives the aggregate only its state row, so record the archiving as an event. A raw
+store can also pass a header column to the aggregate in `LoadAggregateAsync`.
+
 ## Writing
 
 Derive a typed module store from one of two base classes. Both implement the core's
@@ -149,6 +159,16 @@ can't carry a time before 1970-01-01 UTC. Only the recorded time counts: creatin
 a clock before the epoch throws ArgumentOutOfRangeException before anything is tracked, while an
 append to an existing stream records its later UpdatedAt and succeeds.
 
+### Reading current state
+
+To show current state, query the state row alone, as
+[StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
+does: it is one statement, and the row carries its own version and recorded time. A query that reads
+the header first and then calls `InlineStateReader.ReadAsync` throws `StreamVersionMismatchException`
+when an append [commits between the two](../tests/TestSupport/StoreTests.cs). The row alone does not
+reveal that a stream's row is missing or behind its header; a load for writing
+[refuses both](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.InlineViews.cs).
+
 InlineStateReader<TStreamRecord,TInlineStateRecord>.ReadAsync supports filtered state lookup; Validate checks an
 already fetched row without another query. Consumers build Queries/Filters with native LINQ,
 including mapped predicates and joins. Read queries never repair stored state.
@@ -156,6 +176,67 @@ including mapped predicates and joins. Read queries never repair stored state.
 Inline and history readers bind complete mapped key values as SQL parameters, as in native
 captured-variable predicates. This lets EF reuse a query shape as key values change. Both
 readers retain native query filters and no-tracking behavior.
+
+### Changing the inline state or Evolve
+
+A state row records its version and time, not the code that wrote it. After you change what the
+state means or how `Evolve` computes it, a row written by the older code still matches its header and
+is [accepted](../tests/EventSourcingSqlite.Tests/StateDefinitionTests.cs): a row you have not
+regenerated, and one that an older node overwrites during a rolling deployment.
+
+Keep a definition number inside the state body. Write it in `ToRow`, throw in `ToAggregate` for any
+other number, and raise it with every such change. It protects only readers that check it, so put it
+in the first version of a state, and check it as well in a query that
+[reads the row alone](#reading-current-state). Do not give it a column of its own: an older writer
+replaces the whole body, but leaves a column it does not map as it was.
+
+A refused stream stays refused until it is [regenerated](#complete-regeneration-operations), which
+does not read the old body. Older nodes that check the number refuse the regenerated rows, so stop
+them first or accept those failures.
+
+### Deciding from a stream you only read
+
+This section describes read committed, the only isolation level its tests run at, on PostgreSQL and
+SQL Server. An append checks the streams it writes. A stream that the transaction only loaded can
+change before the commit, and the append
+[still commits](../tests/TestSupport/CompetingWriterTests.cs). When a decision depends on such a
+stream, update its header before you save the append, because with the PostgreSQL feed the statement
+[can deadlock](../tests/EventSourcingPostgres.Tests/PostgresCompetingWriterTests.cs) with that
+stream's writer after the save:
+
+~~~csharp
+Guid stamp = Guid.NewGuid();
+int unchanged = await database.Set<LedgerStream>()
+    .Where(row => row.Id == read.Id && row.Version == read.Version) // the complete stream key
+    .ExecuteUpdateAsync(set => set.SetProperty(row => row.ConcurrencyStamp, stamp), token);
+~~~
+
+Zero rows: the stream changed, so roll back and decide again. One row: its other writers wait for
+your commit and then lose as a stream conflict. Two transactions that check each other's streams can
+deadlock, and only one commits.
+
+### Several streams in one transaction
+
+Append every stream first and call `SaveChangesAsync` once. EF then updates the streams' rows in
+[one order](../tests/TestSupport/CompetingWriterTests.cs), however you appended them. Several saves
+in one transaction lock the streams in your order, and two transactions with opposite orders deadlock.
+With the [PostgreSQL feed](../Gloaming.EventSourcing.Postgres/README.md#installation-and-write-cost)
+a fixed order does not help: the first save holds the feed's head until commit, so a second save can
+deadlock with a writer of just one of the streams.
+
+A deadlock is not a stream conflict: `IsStreamConflict` returns false. Roll back and retry the whole
+command. A handler for `DbUpdateException` alone misses some of them. Without a retry strategy, the
+victim throws, from the outermost exception to the innermost:
+
+| Deadlock victim | Exceptions |
+| --- | --- |
+| A save on [PostgreSQL](../tests/EventSourcingPostgres.Tests/PostgresCompetingWriterTests.cs) | `DbUpdateException`, `PostgresException` `40P01` |
+| The header statement above on PostgreSQL | `PostgresException` `40P01` |
+| A save on [SQL Server](../tests/EventSourcingSqlServer.IntegrationTests/SqlServerCompetingWriterTests.cs) | `InvalidOperationException`, `DbUpdateException`, `SqlException` 1205 |
+| The header statement above on SQL Server | `InvalidOperationException`, `SqlException` 1205 |
+
+On SQL Server, `EnableRetryOnFailure` removes the `InvalidOperationException` inside the strategy's
+delegate. Look for the `SqlException` anywhere in the chain instead of testing the outermost type.
 
 ## Bounded event history
 
@@ -254,7 +335,7 @@ Consumers still bound their own collection sizes and decoder limits. See
   supply explicit transactions, save/commit and rollback.
 - Required inline aggregate: [StockPositionStateMapping](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionStateMapping.cs)
   converts domain/persistence state; [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
-  reads that stored state through `InlineStateReader`. This is the single required aggregate,
+  reads that stored state in one statement. This is the single required aggregate,
   not an additional persisted read projection.
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.Rebuilding.cs)
@@ -471,7 +552,8 @@ chain (a wrapping `DbException` without a `SqlState` doesn't hide it), so its an
 depend on the provider version.
 The optional executor throws it after that attempt instead of retrying. Retrying a
 database-level transient failure is the caller's policy: check the inner `DbException.SqlState`
-in your own `catch`.
+in your own `catch`. A deadlock does not always arrive as a `DbUpdateException`; see
+[what each database throws](#several-streams-in-one-transaction).
 
 ```csharp
 catch (DbUpdateException failure) when (EventStreamConflicts.IsStreamConflict(failure))

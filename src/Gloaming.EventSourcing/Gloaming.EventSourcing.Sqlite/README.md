@@ -37,9 +37,13 @@ cases is one event key, though a text primary key compares the two spellings as 
 The capture trigger applies the same value and key checks to each new row and aborts the writer's
 statement under the `ABORT`, `FAIL`, `IGNORE` and `ROLLBACK` conflict policies alike: an
 `INSERT OR IGNORE` or `INSERT OR FAIL` keeps neither the refused row nor a feed position.
-Source UPDATE and DELETE are refused by installed triggers. Do not write sources with
-`INSERT OR REPLACE` or `REPLACE`: SQLite fires no delete trigger for the row a replace removes
-unless `PRAGMA recursive_triggers` is on.
+Source UPDATE and DELETE are [refused](../tests/FeedBehaviour/FeedReadTests.cs) by installed
+triggers. Do not write sources with `INSERT OR REPLACE` or `REPLACE`: SQLite fires no delete trigger
+for the row a replace removes unless `PRAGMA recursive_triggers` is on.
+
+The feed also holds a second copy of every declared column. Settle how you
+[erase personal data](../Gloaming.EventSourcing/README.md#personal-data-in-events) before you install
+it.
 
 Existing history becomes a synthetic baseline: each retained row gets its own position, from 1, in
 source, stream-key, version and event-key order. An empty baseline leaves position 1 empty.

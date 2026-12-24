@@ -42,8 +42,10 @@ transaction reuse its position. A competing writer waits; rollback/savepoint rol
 associated counter and copies together. Transaction identity groups work and never orders it. **A
 slow or prepared transaction stalls every writer selected into this feed.** Measure that cost under
 actual load. Native deadlocks, serialization errors, cancellation and statement timeouts remain
-producer failures requiring fresh consumer decisions. No sequence/timestamp completeness watermark
-is used.
+producer failures requiring fresh consumer decisions. A transaction that saves several streams one by
+one can deadlock with a writer of just one of them, so
+[append them all and save once](../Gloaming.EventSourcing.EntityFrameworkCore/README.md#several-streams-in-one-transaction).
+No sequence/timestamp completeness watermark is used.
 
 Stream/event keys are copied as JSONB arrays; their rendered JSON text uses `C` collation for
 ordering and uniqueness, independently of database locale. Within a position, order is source,
@@ -71,6 +73,12 @@ Retain source facts, feed copies, feed identity and source bindings for feed lif
 bindings/key encodings or PostgreSQL major upgrades require a reviewed compatibility migration or
 a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0, a release may
 change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
+
+This makes the feed final for personal data: the triggers refuse to
+[change](../tests/FeedBehaviour/FeedReadTests.cs) or
+[truncate](../tests/EventSourcingPostgres.Tests/FeedTests.cs) the source rows, and the feed holds a
+second copy of every declared column, which must be kept as well. Settle
+[erasure](../Gloaming.EventSourcing/README.md#personal-data-in-events) before you install it.
 
 Capture groups a transaction's rows by the native transaction ID it stores in
 `feed_head.last_transaction`. A logical restore into another cluster, such as `pg_dump` and
