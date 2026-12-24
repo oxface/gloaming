@@ -42,15 +42,12 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         MessagingStorageRules.AdmitKey(producerKey, nameof(producerKey));
-        ArgumentNullException.ThrowIfNull(query);
 
         var request = DeadLetterPageRequest.Admit(
             "inbox",
             identity,
             [subscriptionKey, producerKey],
-            query.PageSize,
-            query.FailureCode,
-            query.After
+            query
         );
         SqliteSql.RequireTransaction(transaction, Operation);
 

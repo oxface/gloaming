@@ -40,16 +40,8 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(routeKey, nameof(routeKey));
-        ArgumentNullException.ThrowIfNull(query);
 
-        var request = DeadLetterPageRequest.Admit(
-            "outbox",
-            identity,
-            [routeKey],
-            query.PageSize,
-            query.FailureCode,
-            query.After
-        );
+        var request = DeadLetterPageRequest.Admit("outbox", identity, [routeKey], query);
         SqliteSql.RequireTransaction(transaction, Operation);
 
         await using var command = DeadLetters(transaction, routeKey);
