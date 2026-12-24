@@ -90,9 +90,9 @@ SqlClient or Microsoft.Data.Sqlite) and through an EF context. The [scheduling
 suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for due intents and contribution
 sets, and the [recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on
 plain Npgsql and plain Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one
-PostgreSQL container, with separate databases and bounded parallelism. Broker tests also require
-RabbitMQ, and the Delivery suite's Kafka proofs start a Kafka broker; that suite shares one
-container of each kind. Architecture tests remain repository-owned.
+PostgreSQL container, with separate databases. Broker tests also require RabbitMQ, and the Delivery
+suite's Kafka proofs start a Kafka broker; that suite shares one container of each kind.
+Architecture tests remain repository-owned.
 
 ## Native Kafka adoption
 

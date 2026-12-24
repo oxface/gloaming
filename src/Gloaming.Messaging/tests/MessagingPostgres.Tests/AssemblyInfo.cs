@@ -4,4 +4,4 @@ using Xunit.v3;
 
 // Share the container, while each test creates its own database.
 [assembly: AssemblyFixture(typeof(PostgreSqlFixture))]
-[assembly: Parallelization(Mode = ParallelMode.All, MaxThreads = 2)]
+[assembly: Parallelization(Mode = ParallelMode.All)]

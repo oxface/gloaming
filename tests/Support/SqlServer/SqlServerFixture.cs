@@ -12,9 +12,8 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     // Each CREATE DATABASE locks the server's model database, and one that waits too long for that
     // lock fails with error 1807. A fixture owns its server, so its own gate covers that server.
-    // Two, not more: on four processors six suites create at most four at once and Messaging two,
-    // so a gate of four or more holds nothing back. With two, one creation can still wait for the
-    // other's lock.
+    // Two, not more: on four processors a suite creates at most four at once, so a gate of four or
+    // more holds nothing back. With two, one creation can still wait for the other's lock.
     private readonly SemaphoreSlim _createDatabaseGate = new(2, 2);
 
     public async ValueTask InitializeAsync() => await _sqlServer.StartAsync();
