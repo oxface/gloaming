@@ -50,8 +50,10 @@ See [ADR 0001](adr/0001-opaque-operation-identities.md) and the
 Most operations stage or write work for caller-owned save/commit. The outbox and inbox roles
 take the caller's transaction, including the inbox processing step, which locks one delivery,
 runs its handler after a savepoint and records completion or failure for the caller to commit.
-The outbox dispatcher begins its own short transactions on a connection the caller opened;
-the optional aggregate regenerator owns fresh attempt scopes and native transactions.
+A few operations own their transaction: the outbox dispatcher, on a connection the caller opened;
+the inbox worker, the EF projection runner and the aggregate regenerator, each in fresh scopes; and
+the deployment and verification of row security.
+[ADR 0051](adr/0051-persistence-model.md#operations-that-own-a-transaction) lists them.
 These selected protocols do not introduce a universal unit of work. Follow their exact
 rollback, cancellation, uncertain-commit and cleanup contracts:
 [inbox](../src/Gloaming.Messaging/docs/inbox.md),

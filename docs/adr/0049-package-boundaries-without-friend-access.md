@@ -57,6 +57,22 @@ The architecture test `InternalsVisibleTo_InEveryShippingPackage_NamesOnlyItsFam
 grant from each package's project file and from its compiled assembly, which also carries
 source attributes and grants added by imports. It accepts no other grant.
 
+### Package layers
+
+A package is a core, a utility, an adapter or a vendor package. The
+[library design conventions](../conventions/library-design.md#package-layers) define the four.
+
+- **Contracts and neutral code share one core package.** A separate `.Abstractions` package pays off
+  when somebody implements the contracts without wanting the core. Gloaming's cores bring no driver,
+  EF Core or host, so the split would save a consumer no such dependency, and the storage bases are
+  [not a supported extension point](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface).
+  It would add a second package ID to each family that has a core.
+- **EF Core, ASP.NET Core and the generic host are adapters, not vendors.** They are frameworks that
+  the application already has. EF Core is independent of the database: one EF package can serve several
+  databases, and a database package can work without EF.
+- **No package exists only to register others.** One call for everything would have to reference every
+  family or decide which workers a host runs. Both would make Gloaming a framework.
+
 ### Current uses
 
 | Shared code | Public owner |

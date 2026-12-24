@@ -18,18 +18,11 @@ is needed to who writes, who owns the tables and how a database is added.
 
 Gloaming writes its own rows with SQL, at once, on the transaction the caller passes. An EF
 application passes its context's transaction, and a Dapper application its own. No row written with
-SQL waits for a later save. There are three variations:
+SQL waits for a later save. There are two variations:
 
-- The outbox dispatcher needs several short transactions, so it begins them itself, on a connection
-  the caller opened
-  ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)).
 - Database triggers capture each new entry of the committed feed, in the transaction that appends the
   event ([0028](0028-committed-feed-and-projection-generations.md)).
-- The optional parts that run a whole operation in a fresh scope begin and commit its transaction
-  themselves: the inbox worker, through a source that the consumer registers, the EF projection runner
-  and the aggregate regenerator, which writes its rows through EF
-  ([0005](0005-aggregate-writes-and-rebuilding.md),
-  [0028](0028-committed-feed-and-projection-generations.md)).
+- A few operations [own their transaction](#operations-that-own-a-transaction).
 
 A capability writes through EF only when its rows are part of the consumer's EF model, so that the
 consumer defines, maps or queries them as entities, and EF can express every statement it needs. These
@@ -42,6 +35,23 @@ agent stores commit each write by itself ([0031](0031-native-agent-persistence.m
 One operation never uses both writers for Gloaming's rows. A library operation saves a consumer's
 context only where that save is what the caller asked for: a rebuild, a projection turn of the EF
 runner, or an inbox handler derived from the EF base class.
+
+### Operations that own a transaction
+
+An operation begins a transaction itself only when it needs several, or when it is the whole
+operation. The list is complete, and a new owner is a decision that changes it:
+
+| Operation | Connection | Transaction |
+| --- | --- | --- |
+| Outbox dispatch, `DispatchNextAsync` ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)) | An open one that the caller passes | Commits short ones: the claim and, for a claimed message, its completion or recorded failure. |
+| The inbox worker of `Gloaming.Messaging.Hosting` | From the transaction source that the consumer registers | One for each attempt, begun and committed through that source. |
+| The EF projection runner, `ProjectNextAsync` and `ActivateAsync` ([0028](0028-committed-feed-and-projection-generations.md)) | Of the context in a fresh scope | One for each call. It commits only an applied turn or a completed activation. |
+| Aggregate regeneration, `RegenerateAsync` ([0005](0005-aggregate-writes-and-rebuilding.md#regeneration-execution)) | Of the context in a fresh scope | One for each attempt. It commits only a completed rebuild, which writes its rows through EF. |
+| Row security deployment, `TenantRowSecurityInventory.ApplyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | Of the context that the caller passes | The context's current one, which the caller commits, or else one of its own. |
+| Row security verification, `TenantRowSecurityInventory.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | One it opens and closes as the runtime login, from a connection string or data source | At most two, always rolled back. |
+
+A write of the agent stores without a current transaction is not in the list: EF commits that one row
+with its save.
 
 ### The consumer owns the schema
 
