@@ -10,8 +10,8 @@ namespace Gloaming.Messaging.SqlServer;
 /// handler and commits when a result returns. A handler error that SQL Server ends the whole
 /// transaction for (a deadlock, or any error under <c>XACT_ABORT ON</c>) leaves no savepoint to
 /// roll back to, so it is never charged and the step throws
-/// <see cref="InboxFailureAccountingException"/>. The object holds the table identity, options and
-/// failure policy and opens no connection, so it can be constructed directly or registered with
+/// <see cref="InboxFailureAccountingException"/>. The object holds the table identity, retry delay
+/// and failure policy and opens no connection, so it can be constructed directly or registered with
 /// <see cref="SqlServerInboxServiceCollectionExtensions.AddSqlServerInboxProcessor{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
@@ -22,21 +22,23 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
     /// <summary>Binds processing to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqlServerMessagingSchema.CreateInboxTableSql"/>.</param>
-    /// <param name="options">The default retry delay when there is no failure policy.</param>
+    /// <param name="retryDelay">Nonnegative delay before a failed delivery is eligible again when
+    /// there is no failure policy; zero makes it eligible at once. Other eligible work may proceed
+    /// while the delivery waits.</param>
     /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
-    /// completion failures, or null to retry after <see cref="InboxProcessingOptions.RetryDelay"/>.
+    /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
     /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
     /// <exception cref="ArgumentException">A table name is longer than 128 characters.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     public SqlServerInboxProcessor(
         StorageTable table,
-        InboxProcessingOptions options,
+        TimeSpan retryDelay,
         IInboxFailurePolicy<TStore>? failurePolicy = null,
         ILogger? logger = null
     )
-        : base(options, failurePolicy, logger)
+        : base(retryDelay, failurePolicy, logger)
     {
         this.table = SqlServerSql.Quote(table);
     }

@@ -21,7 +21,7 @@ The sample's `RenderDbContext.Inbox` is `new StorageTable("rendering", "incoming
 services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox); // Intake only is independently usable.
 services.AddInboxHandler<RenderDbContext, RenderExportHandler>("rendering.jobs");
 services.AddPostgresInboxProcessor<RenderDbContext>(
-    RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    RenderDbContext.Inbox, retryDelay: TimeSpan.FromSeconds(1));
 
 // Optional, after processor/handler and native logging.
 services.AddScoped<IInboxTransactionSource<RenderDbContext>, EfInboxTransactionSource<RenderDbContext>>();

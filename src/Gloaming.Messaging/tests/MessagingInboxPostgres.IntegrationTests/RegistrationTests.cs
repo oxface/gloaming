@@ -22,7 +22,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         services.AddPostgresInbox<InboxOnlyConsumer>(InboxOnlyConsumer.Inbox);
         services.AddPostgresInboxProcessor<InboxOnlyConsumer>(
             InboxOnlyConsumer.Inbox,
-            new(TimeSpan.FromSeconds(1))
+            TimeSpan.FromSeconds(1)
         );
         services.AddInboxHandler<InboxOnlyConsumer, OtherHandler>("render");
         await using var provider = services.BuildServiceProvider(
@@ -125,13 +125,12 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         );
     }
 
-    // The registration applies the shared retry-delay rule (StorageRulesTests) to its default.
     [Fact]
     public void ProcessorRetryDelay_Negative_IsRejectedOnRegistration() =>
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
             new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
                 Inbox,
-                new(TimeSpan.FromTicks(-1))
+                TimeSpan.FromTicks(-1)
             )
         );
 
@@ -139,9 +138,9 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     public void SecondProcessor_ForOneContext_IsRejectedOnRegistration()
     {
         var services = new ServiceCollection();
-        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(1)));
+        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(1));
         Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(2)))
+            services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(2))
         );
         Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
     }

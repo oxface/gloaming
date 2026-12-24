@@ -1,4 +1,5 @@
 using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
@@ -10,9 +11,19 @@ public sealed class RegistrationTests
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddSqlServerInbox<Billing>(table),
             (services, table) => services.AddSqlServerInboxDeadLetters<Billing>(table),
-            (services, table) =>
-                services.AddSqlServerInboxProcessor<Billing>(table, new(TimeSpan.Zero))
+            (services, table) => services.AddSqlServerInboxProcessor<Billing>(table, TimeSpan.Zero)
         );
+
+    [Fact]
+    public void ProcessorRetryDelay_Negative_IsRejectedOnRegistration()
+    {
+        var table = new StorageTable("billing", "inbox");
+        var negative = TimeSpan.FromTicks(-1);
+
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
+            new ServiceCollection().AddSqlServerInboxProcessor<Billing>(table, negative)
+        );
+    }
 
     [Fact]
     public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>

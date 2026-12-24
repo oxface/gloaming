@@ -32,7 +32,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
         var admitted = new StorageTable(longest, longest);
         _ = new PostgresInbox<InboxConsumer>(admitted);
         _ = new PostgresInboxDeadLetters<InboxConsumer>(admitted);
-        _ = new PostgresInboxProcessor<InboxConsumer>(admitted, new(TimeSpan.FromSeconds(1)));
+        _ = new PostgresInboxProcessor<InboxConsumer>(admitted, TimeSpan.FromSeconds(1));
         _ = PostgresMessagingSchema.CreateInboxTableSql(admitted);
 
         string tooLong = new('é', 32);
@@ -43,7 +43,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
                 new PostgresInboxDeadLetters<InboxConsumer>(table)
             );
             Assert.Throws<ArgumentException>(() =>
-                new PostgresInboxProcessor<InboxConsumer>(table, new(TimeSpan.FromSeconds(1)))
+                new PostgresInboxProcessor<InboxConsumer>(table, TimeSpan.FromSeconds(1))
             );
             Assert.Throws<ArgumentException>(() =>
                 PostgresMessagingSchema.CreateInboxTableSql(table)
@@ -57,7 +57,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
             Assert.Throws<ArgumentException>(() =>
                 new ServiceCollection().AddPostgresInboxProcessor<InboxConsumer>(
                     table,
-                    new(TimeSpan.FromSeconds(1))
+                    TimeSpan.FromSeconds(1)
                 )
             );
             await Assert.ThrowsAsync<ArgumentException>(() =>
@@ -180,7 +180,7 @@ public sealed class ProvidedTableTests(PostgreSqlFixture postgres)
                 InboxProcessingResult.Processed,
                 await new PostgresInboxProcessor<InboxConsumer>(
                     table,
-                    new(TimeSpan.FromSeconds(1))
+                    TimeSpan.FromSeconds(1)
                 ).ProcessNextAsync(processing, "render", handler, Token)
             );
             await processing.CommitAsync(Token);

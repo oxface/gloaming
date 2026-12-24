@@ -24,7 +24,7 @@ public static class InventoryRegistration
         services.AddPostgresInbox<InventoryDbContext>(InventoryDbContext.Inbox);
         services.AddPostgresInboxProcessor<InventoryDbContext>(
             InventoryDbContext.Inbox,
-            new(TimeSpan.FromSeconds(1))
+            TimeSpan.FromSeconds(1)
         );
         return services.AddInboxHandler<InventoryDbContext, Reservations.StockReservationHandler>(
             StockReservationAdmission.Subscription

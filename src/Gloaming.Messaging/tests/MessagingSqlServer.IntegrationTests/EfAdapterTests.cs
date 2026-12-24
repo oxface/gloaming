@@ -25,7 +25,7 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         var handler = new InvoiceHandler(scope.ServiceProvider.GetRequiredService<Invoicing>());
         var processor = new SqlServerInboxProcessor<Invoicing>(
             SqlServerBilling.Inbox,
-            new(TimeSpan.Zero)
+            TimeSpan.Zero
         );
 
         await using var transaction = await new EfInboxTransactionSource<Invoicing>(
@@ -115,7 +115,7 @@ public sealed class EfAdapterTests(SqlServerFixture sqlServer)
         };
         var processor = new SqlServerInboxProcessor<Invoicing>(
             SqlServerBilling.Inbox,
-            new(TimeSpan.Zero)
+            TimeSpan.Zero
         );
 
         await using (

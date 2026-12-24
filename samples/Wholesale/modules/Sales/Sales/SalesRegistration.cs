@@ -51,7 +51,7 @@ public static class SalesRegistration
         services.AddPostgresInbox<SalesDbContext>(SalesDbContext.Inbox);
         services.AddPostgresInboxProcessor<SalesDbContext>(
             SalesDbContext.Inbox,
-            new(TimeSpan.FromSeconds(1))
+            TimeSpan.FromSeconds(1)
         );
         services.AddPostgresWorkflow<
             SalesDbContext,

@@ -316,7 +316,7 @@ runs the shared behaviour suite through a SQL Server context, and the
 | `AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
 | `AddSqlServerInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
-| `AddSqlServerInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 
 They resolve their dependencies as the

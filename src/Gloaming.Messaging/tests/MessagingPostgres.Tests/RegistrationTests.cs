@@ -10,8 +10,7 @@ public sealed class RegistrationTests
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddPostgresInbox<Billing>(table),
             (services, table) => services.AddPostgresInboxDeadLetters<Billing>(table),
-            (services, table) =>
-                services.AddPostgresInboxProcessor<Billing>(table, new(TimeSpan.Zero))
+            (services, table) => services.AddPostgresInboxProcessor<Billing>(table, TimeSpan.Zero)
         );
 
     [Fact]

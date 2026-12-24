@@ -10,7 +10,7 @@ A dead letter is the original retained row in a stopped state, not a second phys
 
 ```csharp
 services.AddPostgresInboxProcessor<RenderDbContext>(
-    RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    RenderDbContext.Inbox, retryDelay: TimeSpan.FromSeconds(1));
 services.AddInboxFailurePolicy<RenderDbContext, RenderInboxFailurePolicy>();
 ```
 
@@ -31,8 +31,8 @@ without I/O or business mutation, and return codes that follow the
 policy exceptions abort accounting, preserving both errors in `InboxFailureAccountingException`.
 These are trusted application-code obligations, not a sandbox against context misuse.
 
-Without a policy, handler and completion failures retry indefinitely after the nonnegative
-`InboxProcessingOptions.RetryDelay`, with technical code `processing-failed`
+Without a policy, handler and completion failures retry indefinitely after the processor's
+nonnegative `retryDelay`, with technical code `processing-failed`
 (`MessagingFailureCodes.ProcessingFailed`). A failed save in an `EfInboxHandler` is a handler
 failure.
 

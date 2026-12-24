@@ -58,7 +58,7 @@ public static class Application
             services.AddPostgresInbox<DeploymentDatabase>(InboxTable);
             services.AddPostgresInboxProcessor<DeploymentDatabase>(
                 InboxTable,
-                new(TimeSpan.FromMilliseconds(1))
+                TimeSpan.FromMilliseconds(1)
             );
             services.AddPostgresWorkflow<DeploymentDatabase, ExportInput, ExportState>(
                 WorkflowTable,

@@ -1,4 +1,5 @@
 using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
@@ -10,9 +11,22 @@ public sealed class RegistrationTests
         RepeatedRegistration.IsRefusedNaming<Billing>(
             (services, table) => services.AddSqliteInbox<Billing>(table),
             (services, table) => services.AddSqliteInboxDeadLetters<Billing>(table),
-            (services, table) =>
-                services.AddSqliteInboxProcessor<Billing>(table, new(TimeSpan.Zero))
+            (services, table) => services.AddSqliteInboxProcessor<Billing>(table, TimeSpan.Zero)
         );
+
+    [Fact]
+    public void ProcessorRetryDelay_Negative_IsRejectedOnConstructionAndRegistration()
+    {
+        var table = new StorageTable("billing", "inbox");
+        var negative = TimeSpan.FromTicks(-1);
+
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
+            new SqliteInboxProcessor<Billing>(table, negative)
+        );
+        Assert.Throws<ArgumentOutOfRangeException>("retryDelay", () =>
+            new ServiceCollection().AddSqliteInboxProcessor<Billing>(table, negative)
+        );
+    }
 
     [Fact]
     public void Outbox_RegisteredTwiceForOneStore_IsRefusedNamingTheStore() =>

@@ -275,7 +275,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             services.AddPostgresInbox<RenderDbContext>(RenderDbContext.Inbox);
             services.AddPostgresInboxProcessor<RenderDbContext>(
                 RenderDbContext.Inbox,
-                new(TimeSpan.FromSeconds(1))
+                TimeSpan.FromSeconds(1)
             );
             services.AddInboxHandler<RenderDbContext, LegacyV1Handler>(
                 RenderExportHandler.Subscription

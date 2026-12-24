@@ -14,8 +14,8 @@ namespace Gloaming.Messaging;
 /// The caller begins the transaction, passes it with the subscription's handler and commits when a
 /// result returns. The step locks one delivery, sets a savepoint, calls the handler, then either
 /// marks the delivery processed and releases the savepoint (on SQL Server the release does
-/// nothing), or rolls back to the savepoint and records the failure. The object holds the options
-/// and failure policy and opens no connection.
+/// nothing), or rolls back to the savepoint and records the failure. The object holds the retry
+/// delay and failure policy and opens no connection.
 /// </para>
 /// <para>
 /// Gloaming's database packages derive this class; it is not a supported extension point, and its
@@ -27,27 +27,29 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
 {
     private const string Savepoint = "gloaming_inbox_work";
 
-    private readonly InboxProcessingOptions options;
+    private readonly TimeSpan retryDelay;
     private readonly IInboxFailurePolicy<TStore>? failurePolicy;
     private readonly ILogger logger;
 
     /// <summary>Called by a database package's processor; see the class remarks.</summary>
-    /// <param name="options">The default retry delay when there is no failure policy.</param>
+    /// <param name="retryDelay">Nonnegative delay before a failed delivery is eligible again when
+    /// there is no failure policy; zero makes it eligible at once. Other eligible work may proceed
+    /// while the delivery waits.</param>
     /// <param name="failurePolicy">The consumer's policy for every subscription's handler and
-    /// completion failures, or null to retry after <see cref="InboxProcessingOptions.RetryDelay"/>.
+    /// completion failures, or null to retry after <paramref name="retryDelay"/>.
     /// It is called after successful rollback to the savepoint, with the subscription key in
     /// <see cref="InboxFailure.SubscriptionKey"/>; unreadable retained envelopes bypass it.</param>
     /// <param name="logger">Records each failed attempt while its activity is current, or null.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The default retry delay is negative.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryDelay"/> is negative.</exception>
     protected InboxProcessor(
-        InboxProcessingOptions options,
+        TimeSpan retryDelay,
         IInboxFailurePolicy<TStore>? failurePolicy,
         ILogger? logger
     )
     {
-        MessagingStorageRules.AdmitProcessingOptions(options);
+        ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
 
-        this.options = options;
+        this.retryDelay = retryDelay;
         this.failurePolicy = failurePolicy;
         this.logger = logger ?? NullLogger.Instance;
     }
@@ -303,10 +305,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             return new FailureDecision.DeadLetter(MessagingFailureCodes.MaterializationFailed);
 
         return failurePolicy is null
-            ? new FailureDecision.RetryAfter(
-                options.RetryDelay,
-                MessagingFailureCodes.ProcessingFailed
-            )
+            ? new FailureDecision.RetryAfter(retryDelay, MessagingFailureCodes.ProcessingFailed)
             : failurePolicy.Decide(
                 new InboxFailure(
                     subscriptionKey,

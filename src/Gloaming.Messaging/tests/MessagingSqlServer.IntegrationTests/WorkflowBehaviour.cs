@@ -30,7 +30,7 @@ public sealed class SqlServerWorkflowBehaviour(SqlServerFixture sqlServer)
         services
             .AddSqlServerOutbox<TStore>(Outbox)
             .AddSqlServerInbox<TStore>(Inbox)
-            .AddSqlServerInboxProcessor<TStore>(Inbox, new(TimeSpan.FromMilliseconds(1)));
+            .AddSqlServerInboxProcessor<TStore>(Inbox, TimeSpan.FromMilliseconds(1));
 
     protected override IServiceCollection AddWorkflow<TStore, TStart, TState>(
         IServiceCollection services,

@@ -135,7 +135,7 @@ internal static class InboxProof
         services.AddDbContext<InboxConsumer>(options => options.UseNpgsql(connection));
         services.AddPostgresInbox<InboxConsumer>(Inbox);
         services.AddPostgresOutbox<InboxConsumer>(Outbox);
-        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, new(TimeSpan.FromSeconds(10)));
+        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(10));
         services.AddInboxHandler<InboxConsumer, LocalHandler>("render");
         return services;
     }

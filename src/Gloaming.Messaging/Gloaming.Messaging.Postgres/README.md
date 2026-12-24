@@ -172,7 +172,7 @@ await using (var connection = await dataSource.OpenConnectionAsync(cancellationT
 // Only now acknowledge the transport.
 
 var processor = new PostgresInboxProcessor<Billing>(
-    inboxTable, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    inboxTable, retryDelay: TimeSpan.FromSeconds(1));
 await using var session = await dataSource.OpenConnectionAsync(cancellationToken);
 await using var step = await session.BeginTransactionAsync(cancellationToken);
 InboxProcessingResult processed = await processor.ProcessNextAsync(
@@ -238,7 +238,7 @@ For inbox processing, begin a ReadCommitted transaction on the same context that
 
 ```csharp
 var processor = new PostgresInboxProcessor<RenderDbContext>(
-    RenderDbContext.Inbox, new InboxProcessingOptions(TimeSpan.FromSeconds(1)));
+    RenderDbContext.Inbox, retryDelay: TimeSpan.FromSeconds(1));
 await using var transaction = await renderDatabase.Database.BeginTransactionAsync(
     System.Data.IsolationLevel.ReadCommitted, cancellationToken);
 var result = await processor.ProcessNextAsync(
@@ -260,7 +260,7 @@ runs the same behaviour suite through a context.
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
 | `AddPostgresInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
-| `AddPostgresInboxProcessor<TStore>(table, options)` | `IInboxProcessor<TStore>` | Scoped |
+| `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddPostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
 | `AddPostgresContributionSets<TStore>(sets, contributions, maximumPayloadBytes, maximumExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddPostgresRecurrence<TStore>(table)` | `PostgresRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
