@@ -1,6 +1,6 @@
 using Aspire.Hosting.ApplicationModel;
 
-namespace Gloaming.Samples.Wholesale.AppHost.Logto;
+namespace Gloaming.Samples.Wholesale.Orchestration.Logto;
 
 internal static class LogtoExtensions
 {

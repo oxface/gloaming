@@ -2,7 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Aspire.Hosting.ApplicationModel;
 using Aspire.Hosting.Testing;
-using Gloaming.Samples.Wholesale.AppHost.Logto;
+using Gloaming.Samples.Wholesale.Orchestration.Logto;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;

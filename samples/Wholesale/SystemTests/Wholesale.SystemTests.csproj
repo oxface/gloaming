@@ -8,7 +8,7 @@
     <PackageReference Include="Aspire.Hosting.Testing" />
     <PackageReference Include="Microsoft.Playwright.Xunit.v3" />
     <PackageReference Include="xunit.v3.mtp-v2" />
-    <ProjectReference Include="../AppHost/Wholesale.AppHost.csproj" />
+    <ProjectReference Include="../E2E.AppHost/Wholesale.E2E.AppHost.csproj" />
     <ProjectReference Include="../Api/Wholesale.Api.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>

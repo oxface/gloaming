@@ -23,10 +23,7 @@ public sealed class RuntimeTests
     public async Task ExplicitSetupProvisionsRestrictedLoginsAndDatabaseOutageLeavesApiAlive()
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
-        await using var builder = await WholesaleTestHost.CreateAsync(
-            ["LocalDevelopment:UseDataVolume=false"],
-            cancellation
-        );
+        await using var builder = await WholesaleTestHost.CreateAsync(cancellation);
         builder.Configuration["Parameters:postgres-password"] = "disposable-topology-password";
         builder.Configuration["Parameters:access-runtime-password"] = AccessPassword;
         builder.Configuration["Parameters:sales-runtime-password"] = SalesPassword;

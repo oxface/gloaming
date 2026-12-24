@@ -178,6 +178,8 @@
     <Project Path="samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj" />
     <Project Path="samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj" />
     <Project Path="samples/Wholesale/AppHost/Wholesale.AppHost.csproj" />
+    <Project Path="samples/Wholesale/E2E.AppHost/Wholesale.E2E.AppHost.csproj" />
+    <Project Path="samples/Wholesale/Orchestration/Wholesale.Orchestration.csproj" />
     <Project Path="samples/Wholesale/ServiceDefaults/Wholesale.ServiceDefaults.csproj" />
     <Project Path="samples/Wholesale/Api/Wholesale.Api.csproj" />
     <Project Path="src/Gloaming.Persistence/samples/PersistenceDemo/PersistenceDemo.csproj" />

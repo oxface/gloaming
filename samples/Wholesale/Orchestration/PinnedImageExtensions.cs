@@ -1,6 +1,6 @@
 using Aspire.Hosting.ApplicationModel;
 
-namespace Gloaming.Samples.Wholesale.AppHost;
+namespace Gloaming.Samples.Wholesale.Orchestration;
 
 internal static class PinnedImageExtensions
 {
