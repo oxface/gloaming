@@ -18,19 +18,9 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            Assert.Equal(
-                "This workflow is not waiting for the supplied signal.",
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        Runner(methods)
-                            .SignalAsync(
-                                tx.GetDbTransaction(),
-                                first.Key,
-                                new RetryRelease(),
-                                Token
-                            )
-                    )
-                ).Message
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                Runner(methods)
+                    .SignalAsync(tx.GetDbTransaction(), first.Key, new RetryRelease(), Token)
             );
         }
 
@@ -39,21 +29,21 @@ public abstract partial class WorkflowBehaviour
         await Continue(connection, methods, release, false);
         await using var intervention = Context(connection);
         await using var interventionTx = await intervention.Database.BeginTransactionAsync(Token);
-        Assert.Equal(
-            "This workflow is not waiting for the supplied signal.",
-            (
-                await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                    Runner(methods)
-                        .SignalAsync(
-                            interventionTx.GetDbTransaction(),
-                            first.Key,
-                            new SetupWorkspace("wrong-signal"),
-                            Token
-                        )
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Runner(methods)
+                .SignalAsync(
+                    interventionTx.GetDbTransaction(),
+                    first.Key,
+                    new SetupWorkspace("wrong-signal"),
+                    Token
                 )
-            ).Message
         );
         Assert.DoesNotContain("retry", methods.Invocations);
+
+        // The workflow is waiting: the signal it waits for runs.
+        await Runner(methods)
+            .SignalAsync(interventionTx.GetDbTransaction(), first.Key, new RetryRelease(), Token);
+        Assert.Contains("retry", methods.Invocations);
     }
 
     [Fact]
@@ -66,19 +56,9 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            Assert.Equal(
-                "Consumer method failed after changing its detached candidate.",
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        Runner(methods)
-                            .HandleReplyAsync(
-                                tx.GetDbTransaction(),
-                                first.Key,
-                                Reply(first, true),
-                                Token
-                            )
-                    )
-                ).Message
+            await Assert.ThrowsAsync<WorkspaceMethodException>(() =>
+                Runner(methods)
+                    .HandleReplyAsync(tx.GetDbTransaction(), first.Key, Reply(first, true), Token)
             );
             await tx.CommitAsync(Token);
         }

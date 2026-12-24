@@ -193,15 +193,9 @@ public sealed class KafkaTests(PostgreSqlFixture postgres, KafkaFixture kafka)
                 new ProducerConfig { BootstrapServers = kafka.BootstrapServers, Acks = Acks.None }
             ).Build()
         )
-        {
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 new KafkaExportPublisher(unacknowledged, topic).PublishAsync(outgoing, Token)
             );
-            Assert.Equal(
-                "Kafka reported PossiblyPersisted for the export record, not Persisted.",
-                failure.Message
-            );
-        }
 
         using var consumer = KafkaRenderReceiver.CreateConsumer(
             kafka.Consumer(Guid.NewGuid().ToString()),

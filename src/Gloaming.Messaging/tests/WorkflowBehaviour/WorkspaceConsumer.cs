@@ -25,6 +25,9 @@ public sealed record ResourceReply(
 
 public sealed record RetryRelease;
 
+// A consumer method's own failure, which no library exception can stand in for.
+public sealed class WorkspaceMethodException : Exception;
+
 public sealed class WorkspaceMethods
 {
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -79,9 +82,7 @@ public sealed class WorkspaceMethods
         if (ThrowAfterCandidateMutation)
         {
             state.Marker = "changed";
-            throw new InvalidOperationException(
-                "Consumer method failed after changing its detached candidate."
-            );
+            throw new WorkspaceMethodException();
         }
 
         return reply.Succeeded

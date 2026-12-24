@@ -265,7 +265,7 @@ public abstract partial class StorageBehaviour<TStore>
             Assert.Same(processing, failure.ProcessingFailure);
             Assert.Same(processing, failure.InnerException);
             if (fault == "database")
-                AssertRefusedWrite(failure.AccountingFailure);
+                AssertRefusedWrite(harness, failure.AccountingFailure);
             else if (fault == "throw")
                 Assert.Same(classification, failure.AccountingFailure);
             else

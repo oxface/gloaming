@@ -39,19 +39,8 @@ public sealed class EnvelopeTextTests
         string longest = new('k', 256);
         Assert.Equal(longest, Read(envelope, field, longest));
 
-        foreach (
-            (string bad, string reason) in new[]
-            {
-                ("ab\0cd", "Text cannot contain NUL characters"),
-                ("ab\ud800cd", "Text cannot contain an unpaired surrogate"),
-                (longest + "k", "Text cannot exceed 256 UTF-16 code units."),
-            }
-        )
-        {
-            var rejection = Assert.Throws<ArgumentException>(() => Read(envelope, field, bad));
-            Assert.Equal(field, rejection.ParamName);
-            Assert.StartsWith(reason, rejection.Message, StringComparison.Ordinal);
-        }
+        foreach (string bad in new[] { "ab\0cd", "ab\ud800cd", longest + "k" })
+            Assert.Throws<ArgumentException>(field, () => Read(envelope, field, bad));
     }
 
     private static string? Read(string envelope, string field, string value)

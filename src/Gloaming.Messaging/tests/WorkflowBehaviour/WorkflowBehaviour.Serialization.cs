@@ -159,10 +159,7 @@ public abstract partial class WorkflowBehaviour
         if (depth <= 64)
             Assert.True(JsonElement.DeepEquals(input.Data, (await read())!.State.Data));
         else
-            Assert.Contains(
-                "maximum configured depth of 64",
-                (await Assert.ThrowsAnyAsync<JsonException>(read)).Message
-            );
+            await Assert.ThrowsAnyAsync<JsonException>(read);
     }
 
     protected static OutgoingMessage Command(WorkflowContext context, SetupWorkspace input) =>

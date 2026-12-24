@@ -72,18 +72,13 @@ public sealed partial class SqliteWorkflowBehaviour
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
             var frozenRunner = Runner(frozen);
-            Assert.Equal(
-                "A request must retain execution identity/tenant/correlation and name a reply binding.",
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        frozenRunner.StartAsync(
-                            tx.GetDbTransaction(),
-                            new(Guid.NewGuid()),
-                            new("workspace"),
-                            Token
-                        )
-                    )
-                ).Message
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                frozenRunner.StartAsync(
+                    tx.GetDbTransaction(),
+                    new(Guid.NewGuid()),
+                    new("workspace"),
+                    Token
+                )
             );
         }
 

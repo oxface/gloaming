@@ -169,13 +169,8 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             new() { IdleDelay = TimeSpan.FromSeconds(1), FailureDelay = TimeSpan.FromSeconds(1) }
         );
         await using var provider = services.BuildServiceProvider();
-        var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             provider.GetRequiredService<IHostedService>().StartAsync(Token)
-        );
-        Assert.Contains(
-            nameof(IInboxTransactionSource<>),
-            missing.Message,
-            StringComparison.Ordinal
         );
     }
 

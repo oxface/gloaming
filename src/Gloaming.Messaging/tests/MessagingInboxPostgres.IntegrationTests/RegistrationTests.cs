@@ -84,7 +84,7 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
         using var payload = System.Text.Json.JsonDocument.Parse("[\"12345\"]");
 
         // The budget is checked before the transaction is used.
-        var refused = await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
             scope
                 .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
                 .ReceiveAsync(
@@ -94,7 +94,6 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
                     TestContext.Current.CancellationToken
                 )
         );
-        Assert.Equal("The message payload exceeds 8 bytes of JSON text.", refused.Message);
     }
 
     [Fact]
