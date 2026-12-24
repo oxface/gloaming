@@ -63,8 +63,11 @@ data.
    [one statement after a logical restore](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#runtime-grants-and-retention),
    or projections can miss events.
 
-7. **Change the delivery.** Add a broker when a second process needs the messages; it changes the
-   publisher and the intake adapter, not the module.
+7. **Change the delivery.** [Add a broker](messaging.md#add-a-broker) in place of the Worker's
+   direct delivery; it changes the publisher and the intake adapter, not the module. The
+   [RabbitMQ](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) and
+   [Kafka](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md)
+   packages carry the message ID and the producer.
    *Breaks:* recognizing repeats, if an identity changes. A message can arrive both ways, and the
    [inbox](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox.md#intake-before-acceptance)
    recognizes it only with the same message ID, producer and subscription.

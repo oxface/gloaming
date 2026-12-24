@@ -33,6 +33,11 @@ The
 gives a module its own stored events across all streams. Your worker runs one turn after another. A
 turn passes a page of events to your reducer; its rows and the checkpoint commit together.
 
+**Tables.** The projection's rows are in tables of your module, like
+[its other rows](data-ownership.md#tables-and-migrations). The feed's own tables and triggers come
+from a script that its package returns for your event tables. Review it, and run all of it in one
+migration transaction.
+
 **Rebuild.** Every output row carries the name of a generation. Fill a new generation from the
 beginning while the old one keeps running, then activate it; activation refuses one that is behind.
 Readers join the active generation in the same statement:

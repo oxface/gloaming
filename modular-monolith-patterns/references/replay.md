@@ -15,6 +15,11 @@ services.
   [completed rows can be deleted](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/outbox-retention.md),
   and the library does not publish a completed message again.
 
+A compacted Kafka topic whose record key is the entity's ID is not a source for a rebuild either.
+Compaction keeps the last record of each key, and because
+[the outbox does not keep order](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/outbox.md#dispatch),
+that record [can hold an older state](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md#record-key).
+
 So the producer offers its current state, and the receiver combines it with the changes that arrive
 meanwhile.
 
