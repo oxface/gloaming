@@ -88,6 +88,23 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
         }
     }
 
+    // What the verifier finds on the runtime login's session, before it refuses with one message.
+    internal static async Task<IReadOnlyList<string>> ViolationsAsync(
+        DbContext model,
+        string runtime,
+        CancellationToken token
+    )
+    {
+        await using var connection = new NpgsqlConnection(runtime);
+        await connection.OpenAsync(token);
+        var (violations, _) = await TenantRowSecurityInventory.CheckSessionAsync(
+            connection,
+            TenantRowSecurityExtensions.Targets(model.Model),
+            token
+        );
+        return violations;
+    }
+
     internal static async Task ProvisionNotesAsync(ProofDatabase proof, CancellationToken token)
     {
         using var tenancy = new TenantContextAccessor();

@@ -137,21 +137,26 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             """,
             Token
         );
+        Assert.Equal(
+            [
+                "workspace.accounts: policy gloaming_tenant_exempt is missing.",
+                "workspace.history: FORCE ROW LEVEL SECURITY is not set.",
+                "workspace.history: extra permissive policy gloaming_tenant_exempt widens access.",
+                "public.plain_notes: ROW LEVEL SECURITY is not enabled.",
+                "public.plain_notes: policy gloaming_tenant is missing.",
+                "workspace.\"Deployed {Notes}\": policy gloaming_tenant USING true is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
+                "workspace.\"Deployed {Notes}\": policy gloaming_tenant WITH CHECK true is not the text predicate on column \"Tenant Key\" for setting 'consumer.tenant_id'.",
+            ],
+            await ProofDatabase.ViolationsAsync(deployment, proof.Runtime, Token)
+        );
+
+        // The refusal names every table to repair, not only the first.
         var drifted = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)
         );
-        Assert.Equal(
-            """
-            PostgreSQL tenant row security verification failed:
-            - workspace.accounts: policy gloaming_tenant_exempt is missing.
-            - workspace.history: FORCE ROW LEVEL SECURITY is not set.
-            - workspace.history: extra permissive policy gloaming_tenant_exempt widens access.
-            - public.plain_notes: ROW LEVEL SECURITY is not enabled.
-            - public.plain_notes: policy gloaming_tenant is missing.
-            - workspace."Deployed {Notes}": policy gloaming_tenant USING true is not the text predicate on column "Tenant Key" for setting 'consumer.tenant_id'.
-            - workspace."Deployed {Notes}": policy gloaming_tenant WITH CHECK true is not the text predicate on column "Tenant Key" for setting 'consumer.tenant_id'.
-            """.ReplaceLineEndings("\n"),
-            drifted.Message
+        Assert.All(
+            ["workspace.accounts", "workspace.history", "public.plain_notes", Notes],
+            table => Assert.Contains(table, drifted.Message, StringComparison.Ordinal)
         );
 
         await TenantRowSecurityInventory.ApplyAsync(deployment, Token);

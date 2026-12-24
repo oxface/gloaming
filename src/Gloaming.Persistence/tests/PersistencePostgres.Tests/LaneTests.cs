@@ -155,13 +155,9 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = Model(proof);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
-        Assert.Contains(
-            $"role {proof.Role}: is a member of exempt role {AccountsDatabase.LaneRole}.",
-            failure.Message,
-            StringComparison.Ordinal
+        Assert.Equal(
+            [$"role {proof.Role}: is a member of exempt role {AccountsDatabase.LaneRole}."],
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
 
         // The direct grant is the leak the check guards against: SET ROLE now succeeds.
@@ -224,20 +220,13 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = Model(proof);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
         Assert.Equal(
-            "PostgreSQL tenant row security verification failed:"
-                + string.Concat(
-                    expected.Select(violation =>
-                        "\n- "
-                        + violation
-                            .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
-                            .Replace("{role}", proof.Role, StringComparison.Ordinal)
-                    )
-                ),
-            failure.Message
+            expected.Select(violation =>
+                violation
+                    .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                    .Replace("{role}", proof.Role, StringComparison.Ordinal)
+            ),
+            await ProofDatabase.ViolationsAsync(model, proof.Runtime, Token)
         );
     }
 
@@ -283,18 +272,13 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
                 .Replace("{login}", $"\"{proof.LaneLogin}\"", StringComparison.Ordinal),
             Token
         );
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
-        );
         Assert.Equal(
-            LaneFailure([
-                .. expected.Select(violation =>
-                    violation
-                        .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
-                        .Replace("{login}", proof.LaneLogin, StringComparison.Ordinal)
-                ),
-            ]),
-            failure.Message
+            expected.Select(violation =>
+                violation
+                    .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
+                    .Replace("{login}", proof.LaneLogin, StringComparison.Ordinal)
+            ),
+            await LaneViolationsAsync(proof.Lane, AccountsDatabase.LaneRole)
         );
     }
 
@@ -306,20 +290,13 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     public async Task RuntimeLogin_VerifiedAsTheLaneLogin_IsRejected()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(
-                proof.Runtime,
-                AccountsDatabase.LaneRole,
-                Token
-            )
-        );
         Assert.Equal(
-            LaneFailure(
+            [
                 NotHeld
                     .Replace("{lane}", AccountsDatabase.LaneRole, StringComparison.Ordinal)
-                    .Replace("{login}", proof.Role, StringComparison.Ordinal)
-            ),
-            failure.Message
+                    .Replace("{login}", proof.Role, StringComparison.Ordinal),
+            ],
+            await LaneViolationsAsync(proof.Runtime, AccountsDatabase.LaneRole)
         );
 
         await using var lane = new LaneOperation(proof.Runtime);
@@ -346,10 +323,19 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     public async Task ExemptRole_ThatDoesNotExist_FailsLaneVerification()
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
+        Assert.Equal(
+            ["exempt role missing_lane does not exist."],
+            await LaneViolationsAsync(proof.Lane, "missing_lane")
+        );
+
+        // The refusal names what every violation is about, not only the first: the login, then
+        // the role.
+        await proof.Database.AdminSqlAsync($"ALTER ROLE \"{proof.LaneLogin}\" BYPASSRLS", Token);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
         );
-        Assert.Equal(LaneFailure("exempt role missing_lane does not exist."), failure.Message);
+        Assert.Contains(proof.LaneLogin, failure.Message, StringComparison.Ordinal);
+        Assert.Contains("missing_lane", failure.Message, StringComparison.Ordinal);
     }
 
     // The lane string pools one connection: the second check needs the first one's closed and
@@ -365,17 +351,23 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             Token
         );
 
+        // Two violations, so a report that lost one would differ.
         await proof.Database.AdminSqlAsync(
-            $"REVOKE {AccountsDatabase.LaneRole} FROM \"{proof.LaneLogin}\"",
+            $"""
+            REVOKE {AccountsDatabase.LaneRole} FROM "{proof.LaneLogin}";
+            ALTER ROLE "{proof.LaneLogin}" BYPASSRLS;
+            """,
             Token
         );
-        var expected = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
         );
-        var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             TenantRowSecurityInventory.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
         );
-        Assert.Equal(expected.Message, actual.Message);
+        Assert.Contains(proof.LaneLogin, byString.Message, StringComparison.Ordinal);
+        Assert.Contains(proof.LaneLogin, byDataSource.Message, StringComparison.Ordinal);
+        Assert.Equal(byString.Message, byDataSource.Message);
     }
 
     // A pool that doesn't reset a returned connection hands it on as earlier code left it. The
@@ -446,9 +438,19 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             new TenantContextAccessor()
         );
 
-    private static string LaneFailure(params string[] violations) =>
-        "PostgreSQL row security lane verification failed:"
-        + string.Concat(violations.Select(violation => "\n- " + violation));
+    private static async Task<IReadOnlyList<string>> LaneViolationsAsync(
+        string login,
+        string exemptRole
+    )
+    {
+        await using var connection = new NpgsqlConnection(login);
+        await connection.OpenAsync(Token);
+        return await TenantRowSecurityInventory.CheckLaneSessionAsync(
+            connection,
+            exemptRole,
+            Token
+        );
+    }
 
     private static string Exempt(string definition) => $"""
         DROP POLICY gloaming_tenant_exempt ON {Accounts};
