@@ -80,7 +80,10 @@ That policy covers every command, so only the grants keep the role to reading.
 ## No transaction across modules
 
 One transaction never spans two modules, also when their schemas share a database. Same-process
-calls that commit independently do not create atomicity.
+calls that commit independently do not create atomicity. Gloaming's
+[same-tenant adoption](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#same-tenant-adoption)
+joins two contexts in one transaction. It is meant for contexts of one module and is not the way to
+write across modules.
 
 - If both changes must happen or neither, the two modules are one: merge them.
 - If the second change may follow later, hand it over [durably](messaging.md).

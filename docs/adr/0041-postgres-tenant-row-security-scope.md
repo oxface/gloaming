@@ -5,7 +5,7 @@ Date: 2026-12-09. Status: Implemented.
 ## Context
 
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` supplies optional tenant row-level security
-(RLS) for consumer-owned tables. A consumer adopting RLS across several tenant-owned module
+(RLS) for consumer-owned tables. A consumer adopting RLS across several tenant-owned
 contexts needs `uuid` ownership, reads outside a transaction, atomic writes across contexts,
 policies on tables that other Gloaming packages configure, policies derived from the model and
 deliberate tenantless work. This record states the decisions, their reasons and the rejected
@@ -176,7 +176,7 @@ Rejected alternatives:
 Connection scope, adoption, policy-only selection and lanes are optional modes over the
 unchanged transaction-local default, and policies come from the model. Tenancy and
 base Persistence keep their interfaces. A consumer can adopt RLS without wrapping every read in
-a transaction, while keeping atomic cross-module writes and model-derived policies. Deliberate
+a transaction, while keeping atomic writes across contexts and model-derived policies. Deliberate
 cross-tenant work gets a lane whose authority is visible in deployed policies and checked by the
 verifier, and whose login is certified at deployment. The consumer obligations are in the
 [contract](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#limits-and-consumer-obligations).
