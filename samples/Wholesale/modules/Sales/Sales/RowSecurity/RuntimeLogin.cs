@@ -90,9 +90,10 @@ public static class RuntimeLogin
     }
 
     /// <summary>Checks that the connection's login is restricted and holds exactly its declared
-    /// table and column privileges, with no grant option, no sequence privileges, no ownership
-    /// and no CREATE right anywhere in the database. Row security policies are verified
-    /// separately.</summary>
+    /// table and column privileges, with USAGE on the schemas of those tables and on no other but
+    /// <c>public</c>, which PostgreSQL grants to every role. It refuses a grant option, a sequence
+    /// privilege, ownership and a CREATE right anywhere in the database. Row security policies are
+    /// verified separately.</summary>
     public static async Task VerifyAsync(
         string runtimeConnection,
         IReadOnlyCollection<TableGrant> grants,
@@ -197,6 +198,12 @@ public static class RuntimeLogin
                 FROM login, pg_namespace n
                 WHERE n.oid IN (SELECT r.relnamespace FROM relations r JOIN declared d ON d.relid = r.oid)
                     AND NOT has_schema_privilege(login.oid, n.oid, 'USAGE')
+            -- PostgreSQL grants every role USAGE on public and on its own catalog schemas.
+            UNION ALL SELECT format('holds USAGE on schema %I', n.nspname)
+                FROM login, pg_namespace n
+                WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname !~ '^pg_'
+                    AND n.oid NOT IN (SELECT r.relnamespace FROM relations r JOIN declared d ON d.relid = r.oid)
+                    AND has_schema_privilege(login.oid, n.oid, 'USAGE')
             UNION ALL SELECT 'owns ' || r.name
                 FROM login, relations r WHERE pg_has_role(login.oid, r.relowner, 'MEMBER')
             UNION ALL SELECT 'holds privileges on sequence ' || r.name

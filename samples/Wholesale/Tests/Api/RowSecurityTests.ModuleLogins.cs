@@ -1,10 +1,11 @@
+using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
 
 // Composes: the Api's one restricted login per module.
-// Protects: the schema boundary between those logins and the Inventory login's check at start.
+// Protects: the schema boundary between those logins and their check at start.
 public sealed partial class RowSecurityTests
 {
     [Fact]
@@ -54,5 +55,30 @@ public sealed partial class RowSecurityTests
             await using var restarted = await proof.RestartAsync(postgres);
         });
         Assert.Contains(proof.InventoryRole, failure.Message, StringComparison.Ordinal);
+    }
+
+    // Each fault gives Access one right that nothing else in the check refuses.
+    [Theory]
+    [InlineData("GRANT SELECT ON access.users TO")]
+    [InlineData("GRANT USAGE ON SCHEMA inventory TO")]
+    public async Task ApiLogins_WithARightBeyondTheirDeclaration_AreRefused(string fault)
+    {
+        await using var proof = await StartRowSecurityAsync();
+        using var identifiers = new NpgsqlCommandBuilder();
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
+            $"{fault} {identifiers.QuoteIdentifier(proof.AccessRole)}",
+            Token
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ApiLogins.VerifyAsync(
+                proof.AccessConnection,
+                proof.SalesConnection,
+                proof.InventoryConnection,
+                Token
+            )
+        );
+        Assert.Contains(proof.AccessRole, failure.Message, StringComparison.Ordinal);
     }
 }
