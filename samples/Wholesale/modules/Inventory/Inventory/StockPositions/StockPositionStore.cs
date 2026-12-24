@@ -3,15 +3,25 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;
 
 internal sealed class StockPositionStore
-    : EventStore<StockPositionAggregate, IStockPositionEvent, EventStream, StoredEvent>
+    : InlineStateEventStore<
+        StockPositionAggregate,
+        IStockPositionEvent,
+        EventStream,
+        StoredEvent,
+        StockPositionStateRow
+    >
 {
     private readonly InventoryDbContext database;
 
     public StockPositionStore(InventoryDbContext database, TimeProvider timeProvider)
-        : base(database, new StockPositionEventRecordMapping(), timeProvider)
+        : base(
+            database,
+            new StockPositionEventRecordMapping(),
+            new StockPositionStateMapping(),
+            timeProvider
+        )
     {
         this.database = database;
-        ConfigureInlineState(new StockPositionStateMapping());
     }
 
     protected override EventStream CreateStream(Guid id) =>

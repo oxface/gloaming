@@ -3,7 +3,12 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Native stream lookup, version checks, batch encoding and inline aggregate writes.</summary>
+/// <summary>An event store with native stream lookup, version checks and batch encoding.</summary>
+/// <remarks>
+/// Derive from it directly for a raw stream, whose aggregate is loaded from the stream's events. A
+/// store that keeps the aggregate's current state in one row per stream derives from
+/// <see cref="InlineStateEventStore{TAggregate, TEvent, TStreamRecord, TStoredEventRecord, TInlineStateRecord}"/>.
+/// </remarks>
 public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEventRecord>
     : IEventStore<TAggregate>
     where TAggregate : class, IEventSourcedAggregate<TEvent>
@@ -15,7 +20,6 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     private readonly EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecord> encoder;
     private readonly string streamType;
     private readonly Dictionary<Guid, StreamWriteObservation> loadedStreams = [];
-    private InlineAggregatePersistence<TAggregate, TStreamRecord>? inlineStatePersistence;
 
     /// <summary>Binds the native context, event envelope mapping and application append clock; caller transaction/save/commit remain explicit.</summary>
     protected EventStore(
@@ -32,30 +36,39 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <summary>Supplies trusted ownership and extra fields only. The store assigns stream metadata.</summary>
     protected abstract TStreamRecord CreateStream(Guid id);
 
-    /// <summary>A raw stream may reuse its existing history reader. Inline stores configure a mapping instead.</summary>
-    protected virtual Task<TAggregate> LoadAggregateAsync(
+    /// <summary>Loads the aggregate of an existing stream at the version its header has.</summary>
+    /// <remarks>
+    /// <see cref="GetForWritingAsync"/> calls it once it has validated the header, in the caller's
+    /// transaction. A raw stream can read its events through an
+    /// <see cref="IEventHistoryReader{TEvent, TStreamRecord}"/> and fold them.
+    /// </remarks>
+    /// <param name="stream">The untracked header of the stream to load.</param>
+    /// <param name="cancellationToken">Cancels the load.</param>
+    /// <returns>The aggregate, at the header's version and without pending events.</returns>
+    protected abstract Task<TAggregate> LoadAggregateAsync(
         TStreamRecord stream,
         CancellationToken cancellationToken
-    ) =>
-        throw new InvalidOperationException("Configure aggregate state or a raw aggregate reader.");
+    );
 
-    /// <summary>Selects the consumer mapping for the required transactionally current inline aggregate.</summary>
-    protected void ConfigureInlineState<TInlineStateRecord>(
-        AggregateStateMapping<TAggregate, TInlineStateRecord> mapping
-    )
-        where TInlineStateRecord : class, IInlineStateRecord
-    {
-        ArgumentNullException.ThrowIfNull(mapping);
-        if (inlineStatePersistence is not null || loadedStreams.Count != 0)
-            throw new InvalidOperationException(
-                "Configure one aggregate state before using the store."
-            );
-        inlineStatePersistence = new InlineAggregatePersistence<
-            TAggregate,
-            TStreamRecord,
-            TInlineStateRecord
-        >(database, mapping);
-    }
+    // Reads the filtered header without tracking it. An inline state store reads its state row in
+    // the same statement.
+    private protected virtual Task<TStreamRecord?> FindStreamAsync(
+        Guid id,
+        CancellationToken cancellationToken
+    ) =>
+        database
+            .Set<TStreamRecord>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+
+    // Encodes what an inline state store writes beside the events, without tracking anything, and
+    // returns the step that tracks it.
+    private protected virtual Action? EncodeInlineState(
+        TStreamRecord stream,
+        TAggregate aggregate,
+        long version,
+        DateTimeOffset recordedAt
+    ) => null;
 
     /// <summary>Loads an aggregate and its consistent observed stream version in the owning write transaction; optional expected version rejects stale callers.</summary>
     public async Task<TAggregate?> GetForWritingAsync(
@@ -74,16 +87,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 "Use one terminal append per stream in a fresh context."
             );
         loadedStreams.Remove(id);
-        // Inline stores read the header and its state together until the observation repeats.
-        TStreamRecord? stream;
-        IInlineStateRecord? state = null;
-        if (inlineStatePersistence is null)
-            stream = await database
-                .Set<TStreamRecord>()
-                .AsNoTracking()
-                .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
-        else
-            (stream, state) = await inlineStatePersistence.FindAsync(id, cancellationToken);
+        var stream = await FindStreamAsync(id, cancellationToken);
         if (stream is null)
         {
             stream = CreateStream(id);
@@ -96,20 +100,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 throw new InvalidOperationException(
                     "The native transaction changed during loading."
                 );
-            loadedStreams[id] = new(stream, null, transaction, expectedVersion, null);
+            loadedStreams[id] = new(stream, null, transaction, expectedVersion);
             return null;
         }
         EventStreamValidation.ValidateExistingStream(stream, streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
             throw new StreamVersionMismatchException(expectation, stream.Version);
-        TAggregate aggregate;
-        if (inlineStatePersistence is null)
-            aggregate = await LoadAggregateAsync(stream, cancellationToken);
-        else
-        {
-            inlineStatePersistence.Validate(stream, state);
-            aggregate = inlineStatePersistence.ToAggregate(state!);
-        }
+        var aggregate = await LoadAggregateAsync(stream, cancellationToken);
         if (
             aggregate.Id != id
             || aggregate.ExpectedVersion != stream.Version
@@ -121,11 +118,11 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             );
         if (!ReferenceEquals(transaction, database.Database.CurrentTransaction))
             throw new InvalidOperationException("The native transaction changed during loading.");
-        loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion, state);
+        loadedStreams[id] = new(stream, aggregate, transaction, expectedVersion);
         return aggregate;
     }
 
-    /// <summary>Proposes the aggregate accepted pending batch, stream metadata and required inline state against its observed version; does not save or commit.</summary>
+    /// <summary>Proposes the aggregate accepted pending batch, stream metadata and, in an inline state store, the state against its observed version; does not save or commit.</summary>
     /// <exception cref="System.Text.Json.JsonException">
     /// An encoded payload fails <c>Gloaming.Json</c> admission or is longer than the events
     /// table's <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/>; nothing is tracked.
@@ -166,9 +163,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
                 "Append requires accepted facts; an empty decision needs no append."
             );
         var append = encoder.Encode(loaded.ObservedStream, aggregate, cancellationToken);
-        var state = inlineStatePersistence?.Encode(
+        var trackInlineState = EncodeInlineState(
             loaded.ObservedStream,
-            loaded.PersistedStateRow,
             aggregate,
             append.NextVersion,
             append.RecordedAt
@@ -188,8 +184,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         // Detect only the header this append changed; the consumer's own edits stay as they are.
         database.Entry(loaded.ObservedStream).DetectChanges();
         database.Set<TStoredEventRecord>().AddRange(append.Rows);
-        if (state is not null)
-            inlineStatePersistence!.AddOrUpdate(loaded.PersistedStateRow, state);
+        trackInlineState?.Invoke();
 
         // Pending facts remain on the aggregate; this observation must not append them twice.
         loaded.HasAppended = true;
@@ -206,15 +201,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         TStreamRecord stream,
         TAggregate? aggregate,
         IDbContextTransaction transaction,
-        long? expectation,
-        IInlineStateRecord? state
+        long? expectation
     )
     {
         internal TStreamRecord ObservedStream { get; } = stream;
         internal TAggregate? Aggregate { get; } = aggregate;
         internal IDbContextTransaction Transaction { get; } = transaction;
         internal long? Expectation { get; } = expectation;
-        internal IInlineStateRecord? PersistedStateRow { get; } = state;
         internal bool HasAppended { get; set; }
     }
 }

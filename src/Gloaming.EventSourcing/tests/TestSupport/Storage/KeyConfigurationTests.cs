@@ -291,6 +291,12 @@ public abstract class KeyConfigurationTests(TestDatabase provider)
         )
     {
         protected override LinkedStream CreateStream(Guid id) => new();
+
+        // This store only starts streams; its aggregate cannot represent an existing one.
+        protected override Task<LinkedFact> LoadAggregateAsync(
+            LinkedStream stream,
+            CancellationToken cancellationToken
+        ) => throw new NotSupportedException();
     }
 
     private sealed class LinkedMapping : EventRecordMapping<object, LinkedStream, LinkedEvent>

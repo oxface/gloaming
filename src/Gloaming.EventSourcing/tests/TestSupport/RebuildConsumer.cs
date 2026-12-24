@@ -99,17 +99,20 @@ public sealed class Ledger(Guid id, long version, Balance? state)
     }
 }
 
-public sealed class LedgerStore : EventStore<Ledger, Movement, LedgerStream, StoredEventRecord>
+public sealed class LedgerStore
+    : InlineStateEventStore<Ledger, Movement, LedgerStream, StoredEventRecord, BalanceRow>
 {
     public LedgerStore(
         LedgerDatabase database,
-        bool failCandidate = false,
+        AggregateStateMapping<Ledger, BalanceRow>? mapping = null,
         TimeProvider? clock = null
     )
-        : base(database, new Records(), clock ?? new FrozenClock())
-    {
-        ConfigureInlineState(new LedgerStateMapping(failCandidate));
-    }
+        : base(
+            database,
+            new Records(),
+            mapping ?? new LedgerStateMapping(),
+            clock ?? new FrozenClock()
+        ) { }
 
     protected override LedgerStream CreateStream(Guid id) => new();
 
