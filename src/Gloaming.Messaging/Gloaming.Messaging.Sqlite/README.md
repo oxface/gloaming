@@ -88,8 +88,9 @@ readers don't wait for a committing writer. The proofs run in WAL mode.
 | `SqliteOutboxRetention.DeleteCompletedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
 
 SQLite transactions are serializable, so there is no isolation level to require. Every operation
-rejects an ended transaction, whose connection Microsoft.Data.Sqlite clears, with
-`InvalidOperationException` before any SQL.
+rejects a transaction ended through the driver, whose connection Microsoft.Data.Sqlite clears, with
+`InvalidOperationException` before any SQL. The driver does not learn of a `COMMIT` sent as SQL
+text, so an operation called after one still runs.
 Every operation that reads before it writes takes the write lock first, so it reads the last
 writer's commit and never has to upgrade a read.
 
@@ -234,6 +235,12 @@ input.
 A turn takes the write lock before it reads its row, so while a turn's transaction is open no other
 writer proceeds: it waits up to its connection's default timeout, then fails with `SQLITE_BUSY`. The
 driver waits synchronously, so cancelling the token doesn't end the wait.
+
+Microsoft.Data.Sqlite does not learn of a `COMMIT` sent as SQL text: when a workflow method sends
+one, the turn returns and is written outside the caller's transaction. If the method begins no other
+transaction, the turn stays stored although the caller's commit or rollback then throws
+`SqliteException`. The turn does not refuse it, so keep to the
+[rule that a method does not commit](../docs/workflows.md#guaranteed-protocol-and-integration-obligations).
 
 ## Dead letters, retention and diagnostics
 

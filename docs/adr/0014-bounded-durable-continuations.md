@@ -43,11 +43,11 @@ row take one [advisory lock](0050-messaging-storage-seam.md#postgresql-workflow-
 connection's command timeout ([0050](0050-messaging-storage-seam.md#adonet-convention), rule 2) and
 any lock timeout of the database's own bound a wait; PostgreSQL sets no lock timeout by default.
 
-When an operation throws, the caller rolls the transaction back; the library sets no savepoint. The
-row is written before the request, because for a start only the insert tells whether it won, and
-the outbox can still refuse the request for its size. A commit after that refusal would store a
-workflow that waits for a request that was never sent. The inbox processing step rolls a failed
-handler back to its own savepoint.
+When an operation throws, the caller rolls the transaction back; the library sets no savepoint to
+undo a turn's writes. The row is written before the request, because for a start only the insert
+tells whether it won, and the outbox can still refuse the request for its size. A commit after that
+refusal would store a workflow that waits for a request that was never sent. The inbox processing
+step rolls a failed handler back to its own savepoint.
 
 ## Rejected alternatives
 
