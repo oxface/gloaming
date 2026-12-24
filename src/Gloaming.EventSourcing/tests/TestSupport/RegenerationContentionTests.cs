@@ -13,6 +13,10 @@ namespace Gloaming.EventSourcing.TestSupport;
 public abstract class RegenerationContentionTests(TestDatabase provider)
     : RegenerationProof(provider)
 {
+    // A wait that reaches this bound is reported as a hang. Below it, no result depends on how
+    // fast the server is.
+    private static readonly TimeSpan HangBound = TimeSpan.FromMinutes(2);
+
     [Fact]
     public async Task ScopeInitialization_OnEveryAttempt_RunsInAFreshScopeBeforeTheContextIsResolved()
     {
@@ -112,23 +116,31 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         {
             BeforeSave = () => MoveAsync(connection, id),
         };
-        await using var container = Services(connection, native).BuildServiceProvider();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         var clock = new TimerSignallingTimeProvider();
-        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
+        var starts = new List<DateTimeOffset>();
+        var services = Services(connection, native);
+        // Runs when an attempt resolves its context, which is before it loads anything.
+        services.AddDbContext<LedgerDatabase>((_, _) => starts.Add(clock.GetUtcNow()));
+        await using var container = services.BuildServiceProvider();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var regenerator = new AggregateRegenerator<Ledger, LedgerDatabase>(
             container.GetRequiredService<IServiceScopeFactory>(),
             clock
-        ).RegenerateAsync(
-            id,
-            new() { MaxAttempts = 3, RetryDelay = TimeSpan.FromMinutes(1) },
-            cancellation.Token
+        );
+        var operation = clock.Run(() =>
+            regenerator.RegenerateAsync(
+                id,
+                new() { MaxAttempts = 3, RetryDelay = TimeSpan.FromMinutes(1) },
+                cancellation.Token
+            )
         );
         // The delay's timer exists, and the clock never reaches it.
-        await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        await RetryDelayAsync(clock, operation);
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            operation.WaitAsync(TimeSpan.FromSeconds(5), Token)
+            BoundedAsync(operation, "the operation's end after the cancellation")
         );
+        Assert.Single(starts);
         Assert.Single(native.Contexts);
         AssertDisposed(native.Contexts);
         await AssertCommittedAsync(Provider, connection, id, 16, 3);
@@ -142,24 +154,34 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         {
             BeforeSave = () => MoveAsync(connection, id),
         };
-        await using var container = Services(connection, native).BuildServiceProvider();
         var clock = new TimerSignallingTimeProvider();
+        var starts = new List<DateTimeOffset>();
+        var services = Services(connection, native);
+        services.AddDbContext<LedgerDatabase>((_, _) => starts.Add(clock.GetUtcNow()));
+        await using var container = services.BuildServiceProvider();
+        var began = clock.GetUtcNow();
         var retryDelay = TimeSpan.FromHours(1);
-        var operation = new AggregateRegenerator<Ledger, LedgerDatabase>(
+        var regenerator = new AggregateRegenerator<Ledger, LedgerDatabase>(
             container.GetRequiredService<IServiceScopeFactory>(),
             clock
-        ).RegenerateAsync(id, new() { MaxAttempts = 2, RetryDelay = retryDelay }, Token);
-        Assert.Equal(
-            retryDelay,
-            await clock.TimerStarted.WaitAsync(TimeSpan.FromSeconds(10), Token)
         );
+        var operation = clock.Run(() =>
+            regenerator.RegenerateAsync(
+                id,
+                new() { MaxAttempts = 2, RetryDelay = retryDelay },
+                Token
+            )
+        );
+        Assert.Equal(retryDelay, await RetryDelayAsync(clock, operation));
         Assert.Single(native.Contexts);
 
         clock.Advance(retryDelay);
 
-        var result = await operation.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        var result = await BoundedAsync(operation, "the operation's end after the delay");
         Assert.Equal(AggregateRegenerationStatus.Conflict, result.Status);
         Assert.Equal(2, result.Attempts);
+        // The second attempt started when the delay was over, not before.
+        Assert.Equal([began, began + retryDelay], starts);
     }
 
     // The same lost race with and without a cleanup failure: only a clean attempt is retried.
@@ -295,15 +317,49 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         await AssertCommittedAsync(Provider, connection, id);
     }
 
+    // The delay the operation waits for, once its timer exists. An operation that ends first
+    // ends the wait too: with its own failure, or here because it never delayed.
+    private static async Task<TimeSpan> RetryDelayAsync(
+        TimerSignallingTimeProvider clock,
+        Task operation
+    )
+    {
+        await await BoundedAsync(
+            Task.WhenAny(clock.TimerStarted, operation),
+            "the retry delay's timer, or the operation's end"
+        );
+        Assert.True(clock.TimerStarted.IsCompleted, "The operation ended without a retry delay.");
+        return await clock.TimerStarted;
+    }
+
+    private static async Task<T> BoundedAsync<T>(Task<T> task, string waitedFor)
+    {
+        try
+        {
+            return await task.WaitAsync(HangBound, Token);
+        }
+        // A task that completed reports its own failure, a timeout included.
+        catch (TimeoutException failure) when (!task.IsCompleted)
+        {
+            throw new TimeoutException($"Not reached within {HangBound}: {waitedFor}", failure);
+        }
+    }
+
     // Advancing before the delay's timer exists would leave it waiting.
     private sealed class TimerSignallingTimeProvider : FakeTimeProvider
     {
+        // Runs one piece of work at a time, in the order queued.
+        private readonly TaskScheduler turns =
+            new ConcurrentExclusiveSchedulerPair().ExclusiveScheduler;
         private readonly TaskCompletionSource<TimeSpan> started = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         // The due time of the first timer.
         public Task<TimeSpan> TimerStarted => started.Task;
+
+        // Each stretch of the operation between two awaits that wait is then one turn.
+        public Task<T> Run<T>(Func<Task<T>> operation) => Queue(operation).Unwrap();
 
         public override ITimer CreateTimer(
             TimerCallback callback,
@@ -313,9 +369,15 @@ public abstract class RegenerationContentionTests(TestDatabase provider)
         )
         {
             var timer = base.CreateTimer(callback, state, dueTime, period);
-            started.TrySetResult(dueTime);
+            // Queued behind the turn that created the timer, so the test goes on only after the
+            // operation yields. An attempt that turn starts without waiting has resolved its
+            // context by then.
+            _ = Queue(() => started.TrySetResult(dueTime));
             return timer;
         }
+
+        private Task<T> Queue<T>(Func<T> work) =>
+            Task.Factory.StartNew(work, Token, TaskCreationOptions.DenyChildAttach, turns);
     }
 
     private async Task MoveAsync(string connection, Guid id)
