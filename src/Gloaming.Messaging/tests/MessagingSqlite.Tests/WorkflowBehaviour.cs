@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
@@ -10,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 // The workflow suite's database files; the storage suite creates its own.
 [assembly: AssemblyFixture(typeof(SqliteFixture))]
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // The provided tables live in the connection's main database.
 public sealed partial class SqliteWorkflowBehaviour(SqliteFixture sqlite)

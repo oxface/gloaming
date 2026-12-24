@@ -11,7 +11,7 @@ The adapter references no database provider. The shared
 [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) runs through a context
 on PostgreSQL ([outbox suite](../tests/MessagingOutboxPostgres.IntegrationTests/EfContextStorageTests.cs)),
 SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/EfContextStorageTests.cs))
-and SQLite ([EF suite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextStorageTests.cs));
+and SQLite ([EF suite](../tests/MessagingSqlite.Tests/EfContextStorageTests.cs));
 see [database support](../../../docs/compatibility.md#database-support).
 
 ## Transactions from the context

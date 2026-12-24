@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Tests;
 
 public sealed class DefinitionTests
 {
