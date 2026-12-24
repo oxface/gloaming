@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -175,6 +176,157 @@ public abstract class CompetingWriterTests(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id, 16, 3);
     }
 
+    // The limit, not the wish: the save checks the streams it appends to, not the ones it read.
+    [Fact]
+    public async Task Decision_FromAStreamItOnlyRead_CommitsAfterThatStreamChanged()
+    {
+        var (connection, read) = await SeedAsync(provider);
+        Guid written = await OpenLedgerAsync(connection);
+        await using var deciding = Open(provider, connection);
+        await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
+        var store = new LedgerStore(deciding);
+        var observed = (await store.GetForWritingAsync(read, cancellationToken: Token))!;
+        Assert.Equal(15, observed.State!.Amount); // The decision: move only while it is positive.
+
+        await MoveAsync(connection, read, -15);
+        await StageMoveAsync(store, written, 1);
+        await deciding.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+
+        await AssertCommittedAsync(provider, connection, read, 0, 3);
+        await AssertCommittedAsync(provider, connection, written, 11, 2);
+    }
+
+    // The README's statement, run after the other stream changed: it updates no row.
+    [Fact]
+    public async Task ReadStreamCheck_AfterThatStreamChanged_UpdatesNoRow()
+    {
+        var (connection, read) = await SeedAsync(provider);
+        await using var deciding = Open(provider, connection);
+        await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
+        var observed = (
+            await new LedgerStore(deciding).GetForWritingAsync(read, cancellationToken: Token)
+        )!;
+
+        await MoveAsync(connection, read, -15);
+
+        Assert.Equal(0, await ConfirmReadAsync(deciding, observed));
+    }
+
+    // Run first, the statement holds the header until commit: the other writer's save waits and
+    // then loses its stamp check, which is an ordinary stream conflict.
+    [Fact]
+    public async Task ReadStreamCheck_BeforeAnotherWriterSaves_MakesThatWriterAStreamConflict()
+    {
+        var (connection, read) = await SeedAsync(provider);
+        Guid written = await OpenLedgerAsync(connection);
+        await using var deciding = Open(provider, connection);
+        await using var other = Open(provider, connection);
+        await using var transaction = await deciding.Database.BeginTransactionAsync(Token);
+        await using var otherTransaction = await other.Database.BeginTransactionAsync(Token);
+        var store = new LedgerStore(deciding);
+        var observed = (await store.GetForWritingAsync(read, cancellationToken: Token))!;
+        await StageMoveAsync(new LedgerStore(other), read, -15);
+
+        Assert.Equal(1, await ConfirmReadAsync(deciding, observed));
+        var losing = other.SaveChangesAsync(Token);
+        await provider.WaitForBlockedSessionAsync(connection, Token);
+        await StageMoveAsync(store, written, 1);
+        await deciding.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+
+        var failure = await Assert.ThrowsAnyAsync<DbUpdateException>(() => losing);
+        Assert.True(EventStreamConflicts.IsStreamConflict(failure), Chain(failure));
+        await otherTransaction.RollbackAsync(Token);
+        await AssertCommittedAsync(provider, connection, read);
+        await AssertCommittedAsync(provider, connection, written, 11, 2);
+    }
+
+    // What EF does inside one save: the state rows, then the headers, both in one stream order that
+    // does not follow the appends, and the events last. Writers of the same streams therefore take
+    // the row locks in one order.
+    [Fact]
+    public async Task OneSave_OfSeveralStreams_UpdatesTheirRowsInOneOrderHoweverTheyWereAppended()
+    {
+        var (connection, first) = await SeedAsync(provider);
+        Guid second = await OpenLedgerAsync(connection);
+
+        var appended = await SaveAsync(first, second);
+        var reversed = await SaveAsync(second, first);
+
+        Assert.Equal(
+            ["balances", "balances", "event_streams", "event_streams"],
+            appended.Take(4).Select(row => row.Table)
+        );
+        Assert.All(appended.Skip(4), row => Assert.Equal("events", row.Table));
+        Assert.Equal(2, appended.Take(2).Distinct().Count());
+        Assert.Equal(
+            appended.Take(2).Select(row => row.Stream),
+            appended.Skip(2).Take(2).Select(row => row.Stream)
+        );
+        Assert.Equal(appended.Take(4), reversed.Take(4));
+        await AssertCommittedAsync(provider, connection, first, 17, 4);
+        await AssertCommittedAsync(provider, connection, second, 12, 3);
+
+        async Task<List<(string Table, Guid? Stream)>> SaveAsync(params Guid[] streams)
+        {
+            var trace = new SaveTrace(streams);
+            await using var database = Open(provider, connection, trace);
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var store = new LedgerStore(database);
+            foreach (Guid id in streams)
+                await StageMoveAsync(store, id, 1);
+
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+            return trace.Rows;
+        }
+    }
+
+    // The consumer's statement: true to the version that was read, it takes a new stamp.
+    protected static Task<int> ConfirmReadAsync(LedgerDatabase database, Ledger observed)
+    {
+        Guid stamp = Guid.NewGuid();
+        return database
+            .Set<LedgerStream>()
+            .Where(row => row.Id == observed.Id && row.Version == observed.Version)
+            .ExecuteUpdateAsync(
+                update => update.SetProperty(row => row.ConcurrencyStamp, stamp),
+                Token
+            );
+    }
+
+    protected static async Task StageMoveAsync(LedgerStore store, Guid id, int amount)
+    {
+        var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+        ledger.Move(amount);
+        await store.AppendAsync(ledger, Token);
+    }
+
+    // Another writer's whole transaction.
+    protected async Task MoveAsync(string connection, Guid id, int amount)
+    {
+        await using var database = Open(provider, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await StageMoveAsync(new LedgerStore(database), id, amount);
+        await database.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+    }
+
+    // A second stream, at version 1 with 10.
+    protected async Task<Guid> OpenLedgerAsync(string connection)
+    {
+        Guid id = Guid.NewGuid();
+        await using var database = Open(provider, connection);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        var store = new LedgerStore(database);
+        Assert.Null(await store.GetForWritingAsync(id, cancellationToken: Token));
+        await store.AppendAsync(Ledger.Create(id), Token);
+        await database.SaveChangesAsync(Token);
+        await transaction.CommitAsync(Token);
+        return id;
+    }
+
     // Two writers observe one stream as absent and create it; returns the second one's failure,
     // whose header INSERT meets the winner's committed primary key.
     protected async Task<DbUpdateException> LoseCreationAsync()
@@ -223,5 +375,44 @@ public abstract class CompetingWriterTests(TestDatabase provider)
 
             return ValueTask.FromResult(result);
         }
+    }
+
+    // The statements of a save, in order: the table each writes and, for an update, its stream.
+    // A provider can insert the events of several streams in one statement.
+    private sealed class SaveTrace(Guid[] streams) : DbCommandInterceptor
+    {
+        internal List<(string Table, Guid? Stream)> Rows { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            foreach (string statement in command.CommandText.Split(';'))
+            {
+                var write = Regex.Match(statement, @"(UPDATE|INSERT INTO) \S*?(\w+)[\]""]?\s");
+                if (write.Success)
+                    Rows.Add(
+                        (
+                            write.Groups[2].Value,
+                            write.Groups[1].Value == "UPDATE" ? Stream(command, statement) : null
+                        )
+                    );
+            }
+
+            return ValueTask.FromResult(result);
+        }
+
+        private Guid Stream(DbCommand command, string statement) =>
+            command
+                .Parameters.Cast<DbParameter>()
+                .Where(parameter =>
+                    Regex.IsMatch(statement, $@"@{parameter.ParameterName.TrimStart('@')}\b")
+                )
+                .Select(parameter => parameter.Value)
+                .OfType<Guid>()
+                .Single(streams.Contains);
     }
 }
