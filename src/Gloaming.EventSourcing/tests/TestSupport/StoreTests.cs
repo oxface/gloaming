@@ -119,6 +119,38 @@ public abstract class StoreTests(TestDatabase provider)
         await AssertCommittedAsync(provider, connection, id, 18, 4);
     }
 
+    // The limit, not the wish: an append that commits between the header and the state row makes a
+    // healthy read fail. The row alone is one statement and carries its own version and time.
+    [Fact]
+    public async Task StateRow_ReadAfterAnAppendOvertookItsHeader_IsRefusedByTheReaderButCompleteAlone()
+    {
+        var (connection, id) = await SeedAsync(provider);
+        await using var query = Open(provider, connection);
+        var header = await query.Set<LedgerStream>().AsNoTracking().SingleAsync(Token);
+        await using (var writer = Open(provider, connection))
+        {
+            await using var transaction = await writer.Database.BeginTransactionAsync(Token);
+            var store = new LedgerStore(writer);
+            var ledger = (await store.GetForWritingAsync(id, cancellationToken: Token))!;
+            ledger.Move(1);
+            await store.AppendAsync(ledger, Token);
+            await writer.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        var refused = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
+            new InlineStateReader<LedgerStream, BalanceRow>(query).ReadAsync(header, Token)
+        );
+        Assert.Equal((2L, 3L), (refused.Expected, refused.Actual));
+
+        var current = await query
+            .Set<BalanceRow>()
+            .AsNoTracking()
+            .SingleAsync(row => row.LedgerId == id, Token);
+        Assert.Equal(3, current.Version);
+        Assert.Equal(16, current.State.Deserialize<Balance>()!.Amount);
+    }
+
     [Fact]
     public async Task AppendTime_WithAWriterClockAheadOfTheLastAppend_IsTheClocksTime()
     {
