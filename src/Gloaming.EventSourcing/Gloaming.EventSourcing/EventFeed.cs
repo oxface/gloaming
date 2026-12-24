@@ -522,7 +522,13 @@ public sealed record RetainedFeedEntry(
     string EventKey,
     string? Envelope,
     long EnvelopeBytes
-);
+)
+{
+    /// <summary>Names the entry without its keys or envelope.</summary>
+    /// <returns>The feed position, source name, stream version and envelope size.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedFeedEntry)} {{ {nameof(Position)} = {Position}, {nameof(Source)} = {Source}, {nameof(Version)} = {Version}, {nameof(EnvelopeBytes)} = {EnvelopeBytes} }}";
+}
 
 /// <summary>A read step's head and entries. Exchanged between <see cref="EventFeed"/> and its
 /// database packages' steps.</summary>
