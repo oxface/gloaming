@@ -102,8 +102,8 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
         );
     }
 
-    // A volatile clock can't bound an index scan, so an idle claim over delayed work used to read
-    // every pending index entry. The statement clock bounds the scan at the first delayed entry.
+    // A volatile clock cannot bound the scan: the claim would read every delayed entry. The
+    // statement clock bounds it at the first delayed entry.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

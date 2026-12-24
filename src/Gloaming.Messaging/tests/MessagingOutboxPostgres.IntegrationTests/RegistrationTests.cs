@@ -68,7 +68,7 @@ public sealed class RegistrationTests(PostgreSqlFixture postgres)
             scope
                 .ServiceProvider.GetRequiredService<IOutbox<OutboxConsumer>>()
                 .EnqueueAsync(
-                    new UnusedTransaction(),
+                    new UntouchableTransaction(),
                     new(Guid.NewGuid(), "route", "name", 1, payload.RootElement),
                     TestContext.Current.CancellationToken
                 )

@@ -234,8 +234,8 @@ public sealed class ProcessingTests(PostgreSqlFixture fixture)
         Assert.Equal(commit ? 1 : 0, await observer.Set<HandledItem>().CountAsync(Token));
     }
 
-    // A volatile clock can't bound an index scan, so an idle selection over delayed deliveries
-    // used to read every pending entry of the subscription. The statement clock bounds it.
+    // A volatile clock cannot bound the scan: the selection would read every delayed entry of the
+    // subscription. The statement clock bounds it at the first delayed entry.
     [Fact]
     public async Task IdleSelection_OverADelayedBacklog_ReadsNoDelayedIndexEntries()
     {

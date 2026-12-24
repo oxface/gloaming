@@ -383,7 +383,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             {
                 database.Add(new HandledItem { Id = message.MessageId, Value = 7 });
                 // The handler's effects are saved in the step's transaction before the
-                // token cancels; completion and commit no longer observe it.
+                // token cancels; completion and commit do not observe it.
                 database.SavedChanges += (_, _) => cancellation.Cancel();
                 return Task.CompletedTask;
             },

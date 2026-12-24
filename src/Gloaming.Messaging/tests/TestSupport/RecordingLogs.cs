@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -87,9 +86,6 @@ public sealed record LogEntry(
     Exception? Exception
 )
 {
-    // When the entry was logged, for measuring the delay between two attempts.
-    public long Timestamp { get; } = Stopwatch.GetTimestamp();
-
     public bool Names(Guid messageId) =>
         Values.TryGetValue("MessageId", out var value) && Equals(value, messageId);
 }

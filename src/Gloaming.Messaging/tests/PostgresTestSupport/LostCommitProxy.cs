@@ -5,12 +5,11 @@ using System.Text;
 
 namespace Gloaming.Messaging.TestSupport;
 
-/// <summary>A TCP proxy in front of PostgreSQL that forwards the chosen <c>COMMIT</c> of each
-/// connection, lets the server commit it, then drops the server's response and closes the
-/// connection, so the client sees a lost response after an actual commit.</summary>
-/// <remarks>Code that begins its transactions with ADO.NET bypasses EF's transaction
-/// interceptors, so a lost response is injected on the wire instead. Connect through
-/// <see cref="ConnectionString"/>, which disables TLS and GSS encryption and pooling.</remarks>
+// A TCP proxy in front of PostgreSQL that forwards the chosen COMMIT of each connection, lets the
+// server commit it, then drops the server's response and closes the connection, so the client sees
+// a lost response after an actual commit. Code that begins its transactions with ADO.NET bypasses
+// EF's transaction interceptors, so a lost response is injected on the wire instead. Connect
+// through ConnectionString, which disables TLS and GSS encryption and pooling.
 public sealed class LostCommitProxy : IAsyncDisposable
 {
     private const int ProtocolVersion3 = 196608;
@@ -43,20 +42,14 @@ public sealed class LostCommitProxy : IAsyncDisposable
         accepting = AcceptAsync();
     }
 
-    /// <summary>The connection string to use through the proxy.</summary>
     public string ConnectionString { get; }
 
-    /// <summary>How many commit responses the proxy has dropped.</summary>
     public int Dropped => Volatile.Read(ref dropped);
 
-    /// <summary>Starts a proxy for the server in <paramref name="connection"/> that drops the
-    /// response to the <paramref name="commitNumber"/>th <c>COMMIT</c> of each connection.</summary>
-    /// <param name="connection">An Npgsql connection string with <c>Host</c> and <c>Port</c>.</param>
-    /// <param name="commitNumber">The one-based commit whose response is lost.</param>
+    // Drops the response to the COMMIT with the given number, counted from one on each connection.
     public static LostCommitProxy Start(string connection, int commitNumber) =>
         new(connection, commitNumber);
 
-    /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await stopping.CancelAsync();
