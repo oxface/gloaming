@@ -23,17 +23,14 @@ public sealed class RuntimeTests
     {
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         await using var builder = await WholesaleTestHost.CreateAsync(
-            [
-                "LocalDevelopment:UseDataVolume=false",
-                "LocalDevelopment:UseLocalIdentityProvider=false",
-            ],
+            ["LocalDevelopment:UseDataVolume=false"],
             cancellation
         );
         builder.Configuration["Parameters:postgres-password"] = "disposable-topology-password";
         builder.Configuration["Parameters:access-runtime-password"] = AccessPassword;
         builder.Configuration["Parameters:sales-runtime-password"] = SalesPassword;
-        builder.Configuration["Parameters:oidc-authority"] = "https://identity.test";
-        builder.Configuration["Parameters:oidc-client-id"] = "inert-topology-client";
+        builder.Configuration["Parameters:demo-user-password"] =
+            "disposable-topology-user-password";
         await using var app = await builder.BuildAsync(cancellation);
         await using var evidence = new RuntimeEvidence(app, "restricted-runtime");
         await app.StartAsync(cancellation);

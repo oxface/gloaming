@@ -1,13 +1,14 @@
 # Wholesale local runtime
 
-This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](../Api/README.md)
-and a `demo-setup` resource that runs the API's finite setup once per AppHost start, before the
-API. It needs the Aspire CLI version of the AppHost's `Aspire.Hosting.AppHost` package (the CLI's
-bundle supplies the dashboard and orchestrator), .NET from root `global.json`, Docker Engine and
-an HTTPS development certificate. Root `aspire.config.json` selects this AppHost, so run the
-commands below from the repository root. The AppHost adds the API by project path and builds it
-when the graph starts; `api` and `demo-setup` wait for that build, and `--no-build` skips only
-the AppHost's own build.
+This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](../Api/README.md),
+a local [Logto](#local-identity-provider) and a `demo-setup` resource that runs the API's finite
+setup once per AppHost start, before the API. It is for local runs only and cannot be published; a
+deployment needs an AppHost of its own. It needs the Aspire CLI version of the AppHost's
+`Aspire.Hosting.AppHost` package (the CLI's bundle supplies the dashboard and orchestrator), .NET
+from root `global.json`, Docker Engine and an HTTPS development certificate. Root
+`aspire.config.json` selects this AppHost, so run the commands below from the repository root. The
+AppHost adds the API by project path and builds it when the graph starts; `api` and `demo-setup`
+wait for that build, and `--no-build` skips only the AppHost's own build.
 
 ```bash
 aspire_version="$(DOTNET_NOLOGO=true dotnet msbuild samples/Wholesale/AppHost/Wholesale.AppHost.csproj -getProperty:AspireHostingSDKVersion -nologo)"
@@ -30,10 +31,9 @@ project's `dotnet user-secrets` there once; later user-secrets edits to a copied
 | Key | Purpose |
 | --- | --- |
 | `Parameters:postgres-password` | Required database password. |
-| `Parameters:oidc-authority`, `Parameters:oidc-client-id` | External OIDC authority and client, passed to the API. Required unless `UseLocalIdentityProvider=true`. Any HTTPS authority serves the public endpoints; a real login also needs an identity link (see the [API guide](../Api/README.md)). |
 | `LocalDevelopment:UseDataVolume` | Default true: a named data volume. False uses ephemeral storage. |
-| `LocalDevelopment:UseLocalIdentityProvider` | Default false. True adds a [local Logto](#optional-local-identity-provider) on `LocalDevelopment:LogtoPort` (default 58081) when the AppHost runs; publishing ignores it and asks for the external parameters. |
-| `Parameters:demo-user-password` | Password of the local Logto's three users. Required with `UseLocalIdentityProvider=true`, instead of the external OIDC parameters. |
+| `LocalDevelopment:LogtoPort` | Default 58081: the port of the [local Logto](#local-identity-provider). |
+| `Parameters:demo-user-password` | Required password of the local Logto's three users. |
 | `Parameters:access-runtime-password`, `Parameters:sales-runtime-password` | Required passwords of the API's two restricted logins. Keep them stable with retained storage. |
 
 Only `demo-setup` receives the PostgreSQL administrator's connection, as `ConnectionStrings:Setup`;
@@ -66,19 +66,11 @@ returns 42 available units. Readiness
 stops the graph; the named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends
 API telemetry to the dashboard, and `aspire otel traces api` (or `spans`, `logs`) reads it.
 
-## Optional local identity provider
+## Local identity provider
 
-With `UseLocalIdentityProvider=true` the graph runs [Logto](https://docs.logto.io/logto-oss)
-beside the API, through the Community Toolkit's
-[Logto integration](https://aspire.dev/integrations/security/logto/logto-host/), in a `logto`
-database of its own on the same PostgreSQL server:
-
-```bash
-aspire secret set LocalDevelopment:UseLocalIdentityProvider true
-aspire secret set Parameters:demo-user-password <password>
-DOTNET_ENVIRONMENT=Development aspire start --no-build
-aspire wait api
-```
+The graph runs [Logto](https://docs.logto.io/logto-oss) beside the API, through the Community
+Toolkit's [Logto integration](https://aspire.dev/integrations/security/logto/logto-host/), in a
+`logto` database of its own on the same PostgreSQL server.
 
 Sign in through the API's HTTPS `/login` as `alpha`, `beta` or `unmapped`. Nothing needs a click in
 Logto's console. The [`logto-provisioning`](Logto/LogtoProvisioner.cs) resource runs on each start,
@@ -105,9 +97,9 @@ sample needs none.
 Setup stores the issuer, `https://localhost:<LogtoPort>/oidc`, in Access links, so keep the port
 stable for retained data. Setup skips Access once an organization is stored, so on a kept volume it
 does not update the links from a provider's issuer and subject to a user. A volume that was seeded
-with another provider or port therefore answers every login with 403. After an update of the
-Logto image, Logto can refuse to start on the older tables of a kept volume. In both cases stop the
-graph and delete the volume, `wholesale.apphost-<hash>-postgres-data`:
+with another provider or port, or with none, therefore answers every login with 403. After an
+update of the Logto image, Logto can refuse to start on the older tables of a kept volume. In both
+cases stop the graph and delete the volume, `wholesale.apphost-<hash>-postgres-data`:
 
 ```bash
 aspire stop

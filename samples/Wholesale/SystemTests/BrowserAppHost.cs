@@ -5,16 +5,11 @@ using Aspire.Hosting.Testing;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
-// The AppHost graph with the real identity provider, started once for the browser tests.
+// The AppHost graph, started once for the browser tests.
 public sealed class BrowserAppHost : IAsyncLifetime
 {
     internal const string UserPassword = "disposable-browser-user-password";
     private const string Scenario = "browser";
-    private static readonly string[] LocalArguments =
-    [
-        "LocalDevelopment:UseDataVolume=false",
-        "LocalDevelopment:UseLocalIdentityProvider=true",
-    ];
     private IDistributedApplicationTestingBuilder? builder;
 
     internal DistributedApplication App { get; private set; } = null!;
@@ -27,7 +22,10 @@ public sealed class BrowserAppHost : IAsyncLifetime
         deadline.CancelAfter(TimeSpan.FromMinutes(3));
         var token = deadline.Token;
         WriteProgress(Scenario, "creating AppHost");
-        builder = await WholesaleTestHost.CreateAsync(LocalArguments, token);
+        builder = await WholesaleTestHost.CreateAsync(
+            ["LocalDevelopment:UseDataVolume=false"],
+            token
+        );
         builder.Configuration["Parameters:postgres-password"] =
             "disposable-browser-database-password";
         builder.Configuration["Parameters:demo-user-password"] = UserPassword;

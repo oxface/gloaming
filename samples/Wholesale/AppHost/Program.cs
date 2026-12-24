@@ -61,64 +61,60 @@ var setup = builder
     .WaitFor(database);
 api.WaitForCompletion(setup);
 
-// Nothing provisions Logto when the graph is published, so publishing takes the external provider.
-if (
-    builder.ExecutionContext.IsRunMode
-    && builder.Configuration.GetValue("LocalDevelopment:UseLocalIdentityProvider", false)
-)
-{
-    var userPassword = builder.AddParameter("demo-user-password", secret: true);
-    var logtoDatabase = postgres.AddDatabase("logto-db", "logto");
-    var logto = builder
-        .AddLogto(
-            "logto",
-            postgres,
-            logtoDatabase.Resource.DatabaseName,
-            port: builder.Configuration.GetValue("LocalDevelopment:LogtoPort", 58081)
+var userPassword = builder.AddParameter("demo-user-password", secret: true);
+var logtoDatabase = postgres.AddDatabase("logto-db", "logto");
+var logto = builder
+    .AddLogto(
+        "logto",
+        postgres,
+        logtoDatabase.Resource.DatabaseName,
+        port: builder.Configuration.GetValue("LocalDevelopment:LogtoPort", 58081)
+    )
+    .WithPinnedImage(
+        "svhd/logto:1.47.0@sha256:178f43826ac7fca253e1bb730ad6b18a969bec17894fd462ad655f8de4cd8bbf"
+    )
+    .WithDatabaseSeeding()
+    .WithLocalHttps()
+    // The resource checks its main server; the admin one starts last.
+    .WithHttpHealthCheck("/api/status", 204, "admin")
+    .WaitFor(logtoDatabase);
+var provisioning = builder.AddLogtoProvisioning(
+    "logto-provisioning",
+    logto,
+    logtoDatabase,
+    LogtoExtensions.HostUrl(api, "https"),
+    userPassword
+);
+var issuer = ReferenceExpression.Create($"{LogtoExtensions.HostUrl(logto, "http")}/oidc");
+api.WithEnvironment("Oidc__Authority", issuer)
+    .WithEnvironment(async context =>
+    {
+        var client = await provisioning.Resource.Client.WaitAsync(context.CancellationToken);
+        context.EnvironmentVariables["Oidc__ClientId"] = client.Id;
+        // Aspire redacts a value only when it comes from a secret parameter.
+        context.EnvironmentVariables["Oidc__ClientSecret"] = new ParameterResource(
+            "oidc-client-secret",
+            _ => client.Secret,
+            secret: true
+        );
+    })
+    // Logto puts "email" and "roles" in the ID token only when they are requested.
+    .WithEnvironment("Authentication__Schemes__oidc__Scope__0", "openid")
+    .WithEnvironment("Authentication__Schemes__oidc__Scope__1", "profile")
+    .WithEnvironment("Authentication__Schemes__oidc__Scope__2", "email")
+    .WithEnvironment("Authentication__Schemes__oidc__Scope__3", "roles")
+    .WaitForCompletion(provisioning);
+setup
+    .WithEnvironment("DemoIdentity__Issuer", issuer)
+    .WithEnvironment("DemoIdentity__AlphaSubject", LogtoProvisioner.AlphaId)
+    .WithEnvironment("DemoIdentity__BetaSubject", LogtoProvisioner.BetaId);
+
+// Nothing here can be published: provisioning needs a running Logto.
+builder.OnBeforePublish(
+    (_, _) =>
+        throw new InvalidOperationException(
+            "This AppHost is for local runs only. A deployment needs an AppHost of its own."
         )
-        .WithPinnedImage(
-            "svhd/logto:1.47.0@sha256:178f43826ac7fca253e1bb730ad6b18a969bec17894fd462ad655f8de4cd8bbf"
-        )
-        .WithDatabaseSeeding()
-        .WithLocalHttps()
-        // The resource checks its main server; the admin one starts last.
-        .WithHttpHealthCheck("/api/status", 204, "admin")
-        .WaitFor(logtoDatabase);
-    var provisioning = builder.AddLogtoProvisioning(
-        "logto-provisioning",
-        logto,
-        logtoDatabase,
-        LogtoExtensions.HostUrl(api, "https"),
-        userPassword
-    );
-    var issuer = ReferenceExpression.Create($"{LogtoExtensions.HostUrl(logto, "http")}/oidc");
-    api.WithEnvironment("Oidc__Authority", issuer)
-        .WithEnvironment(async context =>
-        {
-            var client = await provisioning.Resource.Client.WaitAsync(context.CancellationToken);
-            context.EnvironmentVariables["Oidc__ClientId"] = client.Id;
-            // Aspire redacts a value only when it comes from a secret parameter.
-            context.EnvironmentVariables["Oidc__ClientSecret"] = new ParameterResource(
-                "oidc-client-secret",
-                _ => client.Secret,
-                secret: true
-            );
-        })
-        // Logto puts "email" and "roles" in the ID token only when they are requested.
-        .WithEnvironment("Authentication__Schemes__oidc__Scope__0", "openid")
-        .WithEnvironment("Authentication__Schemes__oidc__Scope__1", "profile")
-        .WithEnvironment("Authentication__Schemes__oidc__Scope__2", "email")
-        .WithEnvironment("Authentication__Schemes__oidc__Scope__3", "roles")
-        .WaitForCompletion(provisioning);
-    setup
-        .WithEnvironment("DemoIdentity__Issuer", issuer)
-        .WithEnvironment("DemoIdentity__AlphaSubject", LogtoProvisioner.AlphaId)
-        .WithEnvironment("DemoIdentity__BetaSubject", LogtoProvisioner.BetaId);
-}
-else
-{
-    api.WithEnvironment("Oidc__Authority", builder.AddParameter("oidc-authority"))
-        .WithEnvironment("Oidc__ClientId", builder.AddParameter("oidc-client-id"));
-}
+);
 
 await builder.Build().RunAsync();
