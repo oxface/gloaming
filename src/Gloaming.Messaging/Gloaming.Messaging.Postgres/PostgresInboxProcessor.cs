@@ -42,12 +42,11 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction) =>
+    protected override void RequireLocking(DbTransaction transaction) =>
         PostgresSql.RequireTransaction(transaction, "Inbox processing", readCommitted: true);
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -56,7 +55,6 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         // The stable statement clock bounds the pending index scan; volatile clock_timestamp()
         // would read every delayed entry of the subscription on an idle poll.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT producer_key, message_id, failure_count, failures_since_redrive,
@@ -90,14 +88,12 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table} SET processed_at = clock_timestamp(), revision = revision + 1
@@ -115,7 +111,6 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery,
@@ -123,7 +118,6 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}

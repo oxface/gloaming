@@ -54,7 +54,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
 
     /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -67,7 +66,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         // FOR UPDATE waits for a competing turn on a committed row and then reads the row it
         // committed. It can't see an uncommitted start's row; WaitForOpenStartAsync waits for that.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT {Columns} FROM {_table}
@@ -97,7 +95,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
 
     /// <inheritdoc />
     protected override async Task<bool> WaitForOpenStartAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -106,11 +103,7 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
     {
         // Exclusive, so that a transaction refused here can still start the workflow: two holders
         // of a shared lock would deadlock on their inserts.
-        await using var command = PostgresSql.Command(
-            connection,
-            transaction,
-            $"SELECT {StartLock}"
-        );
+        await using var command = PostgresSql.Command(transaction, $"SELECT {StartLock}");
         StartLockParameter(command, workflowType, key.Id);
         await command.ExecuteNonQueryAsync(cancellationToken);
         return true;
@@ -118,7 +111,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
@@ -127,7 +119,6 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
         // The row comes from the lock's result, so the lock is held before the row exists and a
         // reply or signal that doesn't see the row waits for the lock.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table} ({Columns})
@@ -148,14 +139,12 @@ public sealed class PostgresWorkflow<TStore, TStart, TState> : Workflow<TStore, 
 
     /// <inheritdoc />
     protected override async Task<bool> TryUpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET version = @version, status = @status,

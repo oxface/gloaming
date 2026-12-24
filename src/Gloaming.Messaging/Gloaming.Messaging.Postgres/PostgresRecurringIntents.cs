@@ -35,7 +35,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -49,7 +48,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         );
 
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table}
@@ -65,7 +63,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedRecurringIntent?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         CancellationToken cancellationToken
@@ -78,7 +75,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
         );
 
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"SELECT definition, progress, state FROM {_table} WHERE {Identity} FOR UPDATE"
         );
@@ -95,7 +91,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task UpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -103,7 +98,6 @@ public sealed class PostgresRecurringIntents<TStore> : RecurringIntents<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"UPDATE {_table} SET progress = @progress, state = @state WHERE {Identity}"
         );

@@ -51,7 +51,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
 
     /// <inheritdoc />
     protected override async Task<RetainedWorkflow?> FindAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -64,7 +63,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         // UPDLOCK waits for a competing turn, also under READ_COMMITTED_SNAPSHOT, and then reads the
         // row it committed.
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             SELECT {Columns} FROM {_table} {(forTurn ? "WITH (UPDLOCK, ROWLOCK)" : "")}
@@ -94,7 +92,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
     // The locking read already waited: UPDLOCK waits for an uncommitted row.
     /// <inheritdoc />
     protected override Task<bool> WaitForOpenStartAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string workflowType,
         WorkflowKey key,
@@ -103,7 +100,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
 
     /// <inheritdoc />
     protected override async Task<bool> TryInsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
@@ -112,7 +108,6 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
         // SQL Server has no ON CONFLICT. UPDLOCK and HOLDLOCK keep the key range locked from the check
         // to the insert, so a competing start of the same ID waits here instead of failing on the key.
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table} ({Columns})
@@ -133,14 +128,12 @@ public sealed class SqlServerWorkflow<TStore, TStart, TState> : Workflow<TStore,
 
     /// <inheritdoc />
     protected override async Task<bool> TryUpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RetainedWorkflow workflow,
         CancellationToken cancellationToken
     )
     {
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET version = @version, status = @status,

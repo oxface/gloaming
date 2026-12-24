@@ -55,7 +55,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedOutgoing?> ClaimAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid leaseToken,
         CancellationToken cancellationToken
@@ -73,7 +72,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // locked rows with READ_COMMITTED_SNAPSHOT on too, and FORCESEEK keeps a plan from scanning
         // the table. The statement clock is one instant, so eligibility and the new lease use the
         // same time.
-        await using var command = SqlServerSql.Command(connection, transaction, "");
+        await using var command = SqlServerSql.Command(transaction, "");
         SqlServerSql.Parameter(command, "token", leaseToken);
         string leaseUntil = SqlServerSql.Later(
             command,
@@ -141,7 +140,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken
@@ -153,7 +151,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
         // target rows under update locks even with READ_COMMITTED_SNAPSHOT on, so waiting on a
         // successor's uncommitted claim evaluates the predicate on the row it commits.
         await using var command = SqlServerSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}
@@ -169,7 +166,6 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         Guid messageId,
         Guid leaseToken,
@@ -177,7 +173,7 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     )
     {
         // Fenced by the token alone, as completion is.
-        await using var command = SqlServerSql.Command(connection, transaction, "");
+        await using var command = SqlServerSql.Command(transaction, "");
         string available = SqlServerSql.FailureParameters(command, failure);
         command.CommandText = $"""
             UPDATE {table}

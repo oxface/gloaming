@@ -62,7 +62,6 @@ public abstract class RecurringIntents<TStore>
         ArgumentNullException.ThrowIfNull(missed);
 
         await InsertAsync(
-            MessagingStorageRules.Connection(transaction),
             transaction,
             key,
             new(
@@ -119,8 +118,7 @@ public abstract class RecurringIntents<TStore>
         MessagingStorageRules.AdmitInstant(observedAt, nameof(observedAt));
         ArgumentOutOfRangeException.ThrowIfLessThan(maximumExamined, 1);
 
-        var connection = MessagingStorageRules.Connection(transaction);
-        var row = await LoadAsync(connection, transaction, key, cancellationToken);
+        var row = await LoadAsync(transaction, key, cancellationToken);
         if (!string.Equals(row.Definition, Define(calendar, missed), StringComparison.Ordinal))
             throw new InvalidOperationException(
                 "The retained recurrence calendar or missed-occurrence policy differs. Stop this generation and register a new one."
@@ -142,7 +140,6 @@ public abstract class RecurringIntents<TStore>
             await StageAsync(transaction, key, dueAt, envelope, cancellationToken);
 
         await UpdateAsync(
-            connection,
             transaction,
             key,
             row with
@@ -183,8 +180,7 @@ public abstract class RecurringIntents<TStore>
         ArgumentNullException.ThrowIfNull(key);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
 
-        var connection = MessagingStorageRules.Connection(transaction);
-        var row = await LoadAsync(connection, transaction, key, cancellationToken);
+        var row = await LoadAsync(transaction, key, cancellationToken);
         if (row.State == RecurringIntentState.Stopped)
             return new(0, false);
 
@@ -196,7 +192,6 @@ public abstract class RecurringIntents<TStore>
             cancellationToken
         );
         await UpdateAsync(
-            connection,
             transaction,
             key,
             row with
@@ -213,14 +208,12 @@ public abstract class RecurringIntents<TStore>
     /// <summary>Inserts one generation, with a plain insert whose unique violation propagates.
     /// Refuses an ambient <c>System.Transactions</c> transaction first; any isolation is
     /// accepted.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The generation's identity.</param>
     /// <param name="generation">The new row.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is inserted.</returns>
     protected abstract Task InsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -231,14 +224,12 @@ public abstract class RecurringIntents<TStore>
     /// holder, and reads what that holder committed. Refuses first, before any statement, a
     /// transaction this database cannot do that with: an ambient <c>System.Transactions</c>
     /// transaction beside it, or an isolation the locking depends on.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The generation's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The locked row, or null when none is visible.</returns>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
     protected abstract Task<RetainedRecurringIntent?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         CancellationToken cancellationToken
@@ -246,14 +237,12 @@ public abstract class RecurringIntents<TStore>
 
     /// <summary>Writes the generation's progress and state, under the lock <see cref="LockAsync"/>
     /// took. The definition never changes.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The generation's identity.</param>
     /// <param name="generation">The row after the operation.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is updated.</returns>
     protected abstract Task UpdateAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         RetainedRecurringIntent generation,
@@ -273,12 +262,11 @@ public abstract class RecurringIntents<TStore>
         );
 
     private async Task<RetainedRecurringIntent> LoadAsync(
-        DbConnection connection,
         DbTransaction transaction,
         RecurringIntentKey key,
         CancellationToken cancellationToken
     ) =>
-        await LockAsync(connection, transaction, key, cancellationToken)
+        await LockAsync(transaction, key, cancellationToken)
         ?? throw new InvalidOperationException(
             "The retained recurrence generation does not exist."
         );

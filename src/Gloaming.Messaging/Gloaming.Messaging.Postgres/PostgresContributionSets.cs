@@ -55,7 +55,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         RetainedContributionSet retained,
@@ -69,7 +68,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
         );
 
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_sets}
@@ -92,14 +90,12 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedContributionSet?> LockSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT expected, completion, due_at, timeout_signal, timeout_outcome, state
@@ -125,7 +121,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<RetainedContribution?> ReadContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -133,7 +128,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT name, schema_version, payload FROM {_contributions}
@@ -151,14 +145,12 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task<int> CountContributionsAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT CAST(count(*) AS integer) FROM {_contributions}
@@ -171,7 +163,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -180,7 +171,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_contributions}
@@ -199,7 +189,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
 
     /// <inheritdoc />
     protected override async Task UpdateSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         ContributionSetState state,
@@ -207,7 +196,6 @@ public sealed class PostgresContributionSets<TStore> : ContributionSets<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_sets} SET state = @state

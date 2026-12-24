@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 
 namespace Gloaming.Messaging.StorageBehaviour;
@@ -209,14 +210,16 @@ public abstract partial class StorageBehaviour<TStore>
         );
     }
 
-    // A policy that throws, or decides nothing the store can record, and a database that refuses
-    // the record all fail the step with both errors; the caller's rollback leaves no trace.
+    // A policy that throws, decides nothing the store can record or ends the transaction, and a
+    // database that refuses the record all fail the step with both errors and leave no trace.
     [Theory]
     [InlineData("throw")]
     [InlineData("null")]
     [InlineData("delay")]
     [InlineData("code")]
     [InlineData("database")]
+    [InlineData("commit")]
+    [InlineData("rollback")]
     public async Task InboxFailure_CannotBeRecorded_KeepsBothErrorsAndChargesNothing(string fault)
     {
         await using var harness = await HarnessAsync();
@@ -230,19 +233,27 @@ public abstract partial class StorageBehaviour<TStore>
             AfterWrite = (_, _) => throw processing,
         };
         var classification = new InvalidOperationException("classification failed");
+        DbTransaction? step = null;
         var policy = new InboxPolicy<TStore>(_ =>
-            fault switch
+        {
+            if (fault == "commit")
+                step!.Commit();
+            else if (fault == "rollback")
+                step!.Rollback();
+
+            return fault switch
             {
                 "throw" => throw classification,
                 "null" => null!,
                 "delay" => new FailureDecision.RetryAfter(TimeSpan.FromTicks(-1), "invalid"),
                 "code" => new FailureDecision.DeadLetter(new string('c', 129)),
                 _ => new FailureDecision.DeadLetter("review"),
-            }
-        );
+            };
+        });
 
         await using (var transaction = await harness.BeginAsync())
         {
+            step = transaction.Transaction;
             var failure = await Assert.ThrowsAsync<InboxFailureAccountingException>(() =>
                 harness
                     .Processor(policy)
@@ -259,7 +270,8 @@ public abstract partial class StorageBehaviour<TStore>
                 Assert.Same(classification, failure.AccountingFailure);
             else
                 Assert.IsType<InvalidOperationException>(failure.AccountingFailure);
-            await transaction.RollbackAsync();
+            if (fault is not ("commit" or "rollback"))
+                await transaction.RollbackAsync();
         }
 
         await AssertPendingAndUnchargedAsync(harness);

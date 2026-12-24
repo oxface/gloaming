@@ -50,7 +50,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task InsertAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         DateTimeOffset dueAt,
@@ -61,7 +60,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         PostgresSql.RequireTransaction(transaction, "Due-intent staging", readCommitted: false);
 
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             INSERT INTO {_table}
@@ -81,14 +79,12 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<DueIntentState?> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT state FROM {_table}
@@ -104,14 +100,12 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task CancelAsync(
-        DbConnection connection,
         DbTransaction transaction,
         DueIntentKey key,
         CancellationToken cancellationToken
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {_table} SET state = 2, closed_at = clock_timestamp()
@@ -124,7 +118,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<int> CancelPendingAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
@@ -135,7 +128,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         // FOR UPDATE waits for a release that holds a row, then drops the row if it is no longer
         // pending; LIMIT counts only the rows that stay.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             WITH selected AS (
@@ -158,7 +150,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> HasPendingAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
@@ -166,7 +157,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
     )
     {
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             SELECT EXISTS (
@@ -182,7 +172,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
 
     /// <inheritdoc />
     protected override async Task<IReadOnlyList<Guid>> ReleaseBatchAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
@@ -194,7 +183,6 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         // The insert is ordered because the outbox's clock defaults, which order dispatch, are read
         // row by row.
         await using var command = PostgresSql.Command(
-            connection,
             transaction,
             $"""
             WITH selected AS (

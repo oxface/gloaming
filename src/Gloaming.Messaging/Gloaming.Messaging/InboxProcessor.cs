@@ -65,11 +65,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(handler);
-        RequireStep(transaction);
-        // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
-        // keeps it and refuses the transaction's commands itself.
-        var connection = transaction.Connection
-            ?? throw new InvalidOperationException("The caller's transaction has ended.");
+        RequireLocking(transaction);
 
         Guid? selectedMessageId = null;
         bool unreadableEnvelope = false;
@@ -78,12 +74,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         {
             // One step locks the delivery and reads its retained envelope as text. Provider
             // failures are not evidence that the envelope is invalid and are not charged.
-            var locked = await LockNextAsync(
-                connection,
-                transaction,
-                subscriptionKey,
-                cancellationToken
-            );
+            var locked = await LockNextAsync(transaction, subscriptionKey, cancellationToken);
             if (locked is null)
                 return InboxProcessingResult.NoWork;
 
@@ -102,7 +93,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                 // The same retained values fail again on every selection, so stop the row with
                 // a fixed technical code, as the outbox does. Operator retry restarts it.
                 await AccountAsync(
-                    connection,
                     transaction,
                     subscriptionKey,
                     locked,
@@ -132,13 +122,13 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
                     cancellationToken
                 );
                 // SqlClient runs a command whose transaction has ended in autocommit instead of
-                // refusing it, so completion would commit although the handler's work may not have.
+                // refusing it. The provided stores refuse to create one; another store may not.
                 if (transaction.Connection is null)
                     throw new InvalidOperationException(
                         "Inbox handlers must retain the processing step's transaction."
                     );
 
-                if (!await CompleteAsync(connection, transaction, subscriptionKey, locked))
+                if (!await CompleteAsync(transaction, subscriptionKey, locked))
                     throw new DBConcurrencyException(
                         "The locked inbox delivery disappeared or completed outside its supported lifecycle."
                     );
@@ -154,7 +144,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             catch (Exception processingFailure)
             {
                 await AccountAsync(
-                    connection,
                     transaction,
                     subscriptionKey,
                     locked,
@@ -198,7 +187,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// <see cref="MessagingStorageRules.AdmitKey"/>.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <exception cref="InvalidOperationException">The transaction is refused.</exception>
-    protected abstract void RequireStep(DbTransaction transaction);
+    protected abstract void RequireLocking(DbTransaction transaction);
 
     /// <summary>Locks the first eligible delivery of <paramref name="subscriptionKey"/> in queue
     /// order on <paramref name="transaction"/> until the caller's transaction ends: one that is
@@ -206,13 +195,11 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// step skips deliveries other steps hold instead of waiting; a single-writer database waits
     /// for its write lock first. Reads the envelope columns as text, so a retained row that current
     /// admission rejects is still locked and can be dead-lettered.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The locked delivery's stored values, or null when none is eligible.</returns>
     protected abstract Task<RetainedIncoming?> LockNextAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -220,13 +207,11 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
 
     /// <summary>Marks the locked delivery processed on <paramref name="transaction"/> and adds one
     /// to its revision, if it is still neither processed nor dead-lettered.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="delivery">The locked delivery.</param>
     /// <returns>True when the row changed.</returns>
     protected abstract Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery
@@ -237,14 +222,12 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     /// to both failure counts and the revision, retains the code and failure time, then
     /// dead-letters the delivery when the failure has no retry delay or makes it available after
     /// the delay.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="subscriptionKey">The receiver's subscription key.</param>
     /// <param name="delivery">The locked delivery.</param>
     /// <param name="failure">The normalized decision.</param>
     /// <returns>True when the row changed.</returns>
     protected abstract Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery,
@@ -255,7 +238,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
     // work ran (a null delivery ran none). Rollback, the decision and the write ignore the caller's
     // token; any failure among them leaves accounting unconfirmed and keeps the original failure.
     private async Task AccountAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming locked,
@@ -271,7 +253,6 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             var decision = Decide(subscriptionKey, locked, delivery, failure);
             if (
                 !await RecordFailureAsync(
-                    connection,
                     transaction,
                     subscriptionKey,
                     locked,

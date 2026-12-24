@@ -89,7 +89,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
             );
 
         await InsertSetAsync(
-            MessagingStorageRules.Connection(transaction),
             transaction,
             key,
             RetainedContributionSet.From(definition),
@@ -112,13 +111,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         ArgumentNullException.ThrowIfNull(value);
         JsonAdmission.AdmitSize(value.Payload, "contribution payload", _maximumPayloadBytes);
 
-        var connection = MessagingStorageRules.Connection(transaction);
-        var (retained, definition) = await LockAsync(
-            connection,
-            transaction,
-            key,
-            cancellationToken
-        );
+        var (retained, definition) = await LockAsync(transaction, key, cancellationToken);
         if (!definition.Expected.Contains(contributorId, StringComparer.Ordinal))
             throw new ArgumentException(
                 "The contribution set does not expect this contributor.",
@@ -127,7 +120,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 
         // A repeat is compared even after the set closed, so a retry gets the same answer.
         var previous = await ReadContributionAsync(
-            connection,
             transaction,
             key,
             contributorId,
@@ -144,12 +136,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         if (retained.State == ContributionSetState.TimedOut)
             return ContributionResult.AlreadyTimedOut;
 
-        int received = await CountContributionsAsync(
-            connection,
-            transaction,
-            key,
-            cancellationToken
-        );
+        int received = await CountContributionsAsync(transaction, key, cancellationToken);
         // The outbox can refuse the notice's size, so it goes before every other write.
         bool complete = received + 1 >= definition.Required;
         if (complete)
@@ -160,24 +147,11 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
                 await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
         }
 
-        await InsertContributionAsync(
-            connection,
-            transaction,
-            key,
-            contributorId,
-            value,
-            cancellationToken
-        );
+        await InsertContributionAsync(transaction, key, contributorId, value, cancellationToken);
         if (!complete)
             return ContributionResult.Accepted;
 
-        await UpdateSetAsync(
-            connection,
-            transaction,
-            key,
-            ContributionSetState.Completed,
-            cancellationToken
-        );
+        await UpdateSetAsync(transaction, key, ContributionSetState.Completed, cancellationToken);
         return ContributionResult.Completed;
     }
 
@@ -193,13 +167,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         ArgumentNullException.ThrowIfNull(key);
         MessagingStorageRules.AdmitInstant(observedAt, nameof(observedAt));
 
-        var connection = MessagingStorageRules.Connection(transaction);
-        var (retained, definition) = await LockAsync(
-            connection,
-            transaction,
-            key,
-            cancellationToken
-        );
+        var (retained, definition) = await LockAsync(transaction, key, cancellationToken);
         if (definition.Timeout is not { } timeout)
             throw new InvalidOperationException("The contribution set has no timeout.");
 
@@ -215,13 +183,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         // The outbox can refuse the outcome's size, so it goes before every other write.
         await _outbox.EnqueueAsync(transaction, timeout.Outcome, cancellationToken);
         await _dueIntents.SuppressAsync(transaction, SignalKey(key), cancellationToken);
-        await UpdateSetAsync(
-            connection,
-            transaction,
-            key,
-            ContributionSetState.TimedOut,
-            cancellationToken
-        );
+        await UpdateSetAsync(transaction, key, ContributionSetState.TimedOut, cancellationToken);
         return ContributionTimeoutResult.TimedOut;
     }
 
@@ -234,14 +196,12 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 
     /// <summary>Inserts one set, with a plain insert whose unique violation propagates. Refuses an
     /// ambient <c>System.Transactions</c> transaction first; any isolation is accepted.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="retained">The values to store.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is inserted.</returns>
     protected abstract Task InsertSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         RetainedContributionSet retained,
@@ -250,27 +210,23 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 
     /// <summary>Locks the set until the caller's transaction ends, waiting for another holder, and
     /// reads the values that holder committed.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The locked set's stored values, or null when none is visible.</returns>
     protected abstract Task<RetainedContributionSet?> LockSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     );
 
     /// <summary>Reads what one contributor added to the locked set.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="contributorId">The contributor.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The stored content, or null when the contributor added none.</returns>
     protected abstract Task<RetainedContribution?> ReadContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -278,20 +234,17 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
     );
 
     /// <summary>Counts the locked set's contributions.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The number of contributions.</returns>
     protected abstract Task<int> CountContributionsAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     );
 
     /// <summary>Inserts one contributor's content into the locked set.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="contributorId">The contributor.</param>
@@ -299,7 +252,6 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is inserted.</returns>
     protected abstract Task InsertContributionAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         string contributorId,
@@ -308,14 +260,12 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
     );
 
     /// <summary>Writes the locked set's terminal state.</summary>
-    /// <param name="connection">The transaction's connection.</param>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="key">The set's identity.</param>
     /// <param name="state">The new state.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>A task that completes when the row is updated.</returns>
     protected abstract Task UpdateSetAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         ContributionSetState state,
@@ -326,14 +276,13 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         RetainedContributionSet Retained,
         ContributionSetDefinition Definition
     )> LockAsync(
-        DbConnection connection,
         DbTransaction transaction,
         ContributionSetKey key,
         CancellationToken cancellationToken
     )
     {
         RequireLocking(transaction);
-        var retained = await LockSetAsync(connection, transaction, key, cancellationToken)
+        var retained = await LockSetAsync(transaction, key, cancellationToken)
             ?? throw new InvalidOperationException("The contribution set does not exist.");
         return (retained, retained.Rebuild());
     }

@@ -43,12 +43,11 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     }
 
     /// <inheritdoc />
-    protected override void RequireStep(DbTransaction transaction) =>
+    protected override void RequireLocking(DbTransaction transaction) =>
         SqliteSql.RequireTransaction(transaction, "Inbox processing");
 
     /// <inheritdoc />
     protected override async Task<RetainedIncoming?> LockNextAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         CancellationToken cancellationToken
@@ -58,7 +57,6 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
         // the caller's commit or rollback.
         await SqliteSql.TakeWriteLockAsync(transaction, table, "revision", cancellationToken);
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             SELECT {SqliteInboxRows.RetainedColumns}
@@ -76,14 +74,12 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> CompleteAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table} SET processed_at = {SqliteSql.Now}, revision = revision + 1
@@ -102,7 +98,6 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
 
     /// <inheritdoc />
     protected override async Task<bool> RecordFailureAsync(
-        DbConnection connection,
         DbTransaction transaction,
         string subscriptionKey,
         RetainedIncoming delivery,
@@ -110,7 +105,6 @@ public sealed class SqliteInboxProcessor<TStore> : InboxProcessor<TStore>
     )
     {
         await using var command = SqliteSql.Command(
-            connection,
             transaction,
             $"""
             UPDATE {table}
