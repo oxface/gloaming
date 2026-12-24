@@ -115,7 +115,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             Token
         );
         var second = PlanAsync(connection, definition, Anchor);
-        await WaitForLockAsync(connection);
+        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
         Assert.False(second.IsCompleted);
         await transaction.CommitAsync(Token);
         Assert.Equal(1, firstPlan.Staged);
@@ -153,7 +153,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             Maintenance,
             cancelled.Token
         );
-        await WaitForLockAsync(connection);
+        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
         cancelled.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => blocked);
         await secondTransaction.RollbackAsync(Token);
@@ -180,7 +180,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             Token
         );
         var stop = StopAsync(connection, 1);
-        await WaitForLockAsync(connection);
+        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
         await transaction.CommitAsync(Token);
         Assert.Equal(new(1, false), await stop);
         Assert.Equal(new(0, 0, false), await PlanAsync(connection, definition, Anchor.AddDays(1)));
@@ -209,7 +209,7 @@ public sealed class RecurrenceTransactionTests(PostgreSqlFixture postgres)
             )
         );
         var stop = StopAsync(connection, 1);
-        await WaitForLockAsync(connection);
+        await PostgreSqlSessions.WaitForBlockedAsync(connection, cancellationToken: Token);
         await transaction.CommitAsync(Token);
         Assert.Equal(new(0, false), await stop);
         await using var read = RecurrenceDatabase.Open(connection);

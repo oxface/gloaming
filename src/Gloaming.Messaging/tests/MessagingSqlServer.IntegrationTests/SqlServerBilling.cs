@@ -60,10 +60,23 @@ public static class SqlServerBilling
         return new(connection, reads);
     }
 
-    public abstract class Harness<TStore> : ServerStorageHarness<TStore>
+    public abstract class Harness<TStore>(string connection) : ServerStorageHarness<TStore>
     {
-        protected override string BlockedSessionsSql =>
-            "SELECT COUNT(*) FROM sys.dm_exec_requests WHERE database_id = DB_ID() AND blocking_session_id <> 0";
+        protected string Connection { get; } = connection;
+
+        public override Task WaitForBlockedSessionAsync() =>
+            SqlServerSessions.WaitForBlockedAsync(
+                Connection,
+                cancellationToken: TestContext.Current.CancellationToken
+            );
+
+        // The same for one session, such as an operation's SqlConnection.ServerProcessId.
+        public Task WaitForBlockedSessionAsync(int sessionId) =>
+            SqlServerSessions.WaitForBlockedAsync(
+                Connection,
+                sessionId,
+                TestContext.Current.CancellationToken
+            );
 
         // A statement conflicted with a constraint. The tables have no foreign key. The inbox and
         // the outbox have check constraints of their own, and this cannot tell those apart from the

@@ -87,19 +87,19 @@ public sealed class ClaimLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             .DispatchNextAsync(claiming, Token);
         try
         {
-            await Harness.WaitForBlockedSessionAsync();
-            // The keys the claim holds in either index; the one it waits for is not granted.
-            Assert.InRange(
-                await ScalarAsync<int>(
-                    $"""
-                    SELECT COUNT(*) FROM sys.dm_tran_locks
-                    WHERE request_session_id = {claiming.ServerProcessId}
-                        AND resource_type = 'KEY' AND request_status = 'GRANT'
-                    """
-                ),
-                1,
-                3
-            );
+            await Harness.WaitForBlockedSessionAsync(claiming.ServerProcessId);
+            // Another session can lock every other row, in the table and in the pending index.
+            foreach (string index in new[] { "1", "ix_pending" })
+                Assert.Equal(
+                    rows,
+                    await ScalarAsync<int>(
+                        $"""
+                        SELECT COUNT(*) FROM billing.[outbox]]messages] WITH (INDEX({index}), UPDLOCK, READPAST, ROWLOCK, READCOMMITTEDLOCK)
+                        WHERE dispatched_at IS NULL AND dead_lettered_at IS NULL AND message_id <> @id
+                        """,
+                        taken.MessageId
+                    )
+                );
 
             var second = new RecordingPublisher();
             Assert.Equal(

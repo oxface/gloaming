@@ -29,8 +29,9 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage)
         int maximumExpected = 100
     );
 
-    // Waits until an operation waits for another's open transaction, where the database shows it.
-    public abstract Task WaitUntilBlockedAsync();
+    // Waits until the competitor waits for another operation's open transaction, where the database
+    // shows it.
+    public abstract Task WaitUntilBlockedAsync(Task competitor);
 
     public IContributionSets<TStore> ContributionSets() => ContributionSets(Storage.Outbox);
 }

@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.Postgres.Tests;
 // A caller without EF: it opens each connection, begins and ends each transaction with Npgsql
 // and creates the tables from its own DDL. Nothing is registered and no DbContext exists.
 internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
-    : PostgresBilling.Harness<TStore>
+    : PostgresBilling.Harness<TStore>(connection)
 {
     private readonly List<NpgsqlConnection> opened = [reads];
 
@@ -61,7 +61,7 @@ internal class NpgsqlHarness<TStore>(string connection, NpgsqlConnection reads)
 
     private async Task<NpgsqlConnection> OpenAsync()
     {
-        var session = new NpgsqlConnection(connection);
+        var session = new NpgsqlConnection(Connection);
         opened.Add(session);
         await session.OpenAsync(TestContext.Current.CancellationToken);
         return session;

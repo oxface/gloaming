@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -21,10 +22,15 @@ public static class PostgresBilling
         PostgresMessagingSchema.CreateInboxTableSql(Inbox),
     ];
 
-    public abstract class Harness<TStore> : ServerStorageHarness<TStore>
+    public abstract class Harness<TStore>(string connection) : ServerStorageHarness<TStore>
     {
-        protected override string BlockedSessionsSql =>
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        protected string Connection { get; } = connection;
+
+        public override Task WaitForBlockedSessionAsync() =>
+            PostgreSqlSessions.WaitForBlockedAsync(
+                Connection,
+                cancellationToken: TestContext.Current.CancellationToken
+            );
 
         public override bool IsRefusedWrite(DbException failure) =>
             failure

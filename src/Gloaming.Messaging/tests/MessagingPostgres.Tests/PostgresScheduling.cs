@@ -22,7 +22,7 @@ public static class PostgresScheduling
         PostgresMessagingSchema.CreateRecurringIntentTableSql(Generations),
     ];
 
-    public sealed class Harness<TStore>(StorageHarness<TStore> storage)
+    public sealed class Harness<TStore>(ServerStorageHarness<TStore> storage)
         : ServerSchedulingHarness<TStore>(storage)
     {
         public override string DueIntentTable => "billing.due_intents";
@@ -74,8 +74,5 @@ public static class PostgresScheduling
                 maximumPayloadBytes,
                 maximumExpected
             );
-
-        protected override string BlockedSessionsSql =>
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'";
     }
 }

@@ -148,9 +148,11 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         var failure = FailAsync(accountingConnection, Stop);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'held-accounting' AND wait_event = 'advisory')"
+                applicationName: "held-accounting",
+                waitEvent: "advisory",
+                cancellationToken: Token
             );
             await using var successor = Context(connection);
             Assert.Equal(
@@ -221,9 +223,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             .DispatchNextAsync(cancellation.Token);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'cancel-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "cancel-accounting",
+                cancellationToken: Token
             );
             await cancellation.CancelAsync();
             await locked!.DisposeAsync();
@@ -295,9 +298,10 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
         await worker.StartAsync(Token);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "shutdown-accounting",
+                cancellationToken: Token
             );
             var stop = worker.StopAsync(Token);
             await locked!.DisposeAsync();

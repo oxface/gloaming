@@ -1,3 +1,4 @@
+using Gloaming.Tests.Infrastructure;
 using Npgsql;
 
 namespace Gloaming.Messaging.Delivery.IntegrationTests.Processes;
@@ -64,19 +65,11 @@ internal sealed class DatabaseBarrier(NpgsqlConnection owner, string database) :
         }
     }
 
-    internal Task WaitForBlockedAsync(int count, CancellationToken cancellation) =>
-        WorkerTopology.EventuallyAsync(
-            async () =>
-                await WorkerTopology.SqlCountAsync(
-                    database,
-                    """
-                    SELECT count(*) FROM pg_locks locks JOIN pg_stat_activity activity ON activity.pid = locks.pid
-                    WHERE locks.locktype = 'advisory' AND NOT locks.granted
-                      AND activity.datname = current_database() AND activity.application_name LIKE 'proof-%'
-                    """,
-                    cancellation
-                ) == count,
-            cancellation
+    internal Task WaitForBlockedAsync(CancellationToken cancellation) =>
+        PostgreSqlSessions.WaitForBlockedAsync(
+            database,
+            waitEvent: "advisory",
+            cancellationToken: cancellation
         );
 
     internal async Task ReleaseAsync(CancellationToken cancellation)

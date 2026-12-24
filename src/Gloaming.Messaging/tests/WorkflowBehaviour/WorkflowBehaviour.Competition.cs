@@ -165,9 +165,12 @@ public abstract partial class WorkflowBehaviour
         await AssertStored(connection, methods, key, second, signal ? 1 : 2);
     }
 
-    // Waits until the competitor waits for the open transaction.
-    protected virtual Task WaitUntilBlocked(string connection) =>
-        Provider.WaitForBlockedSessionAsync(connection, Token);
+    // Waits until the competitor waits for the open transaction, where the database shows it.
+    protected virtual async Task WaitUntilBlocked(string connection, Task competitor)
+    {
+        await Provider.WaitForBlockedSessionAsync(connection, Token);
+        Assert.False(competitor.IsCompleted);
+    }
 
     // Ends the first transaction once the second operation waits for it. The second commits even
     // after a refusal, so anything a refused operation wrote would be stored.
@@ -208,8 +211,7 @@ public abstract partial class WorkflowBehaviour
             },
             Token
         );
-        await WaitUntilBlocked(connection);
-        Assert.False(competitor.IsCompleted);
+        await WaitUntilBlocked(connection, competitor);
         if (firstCommits)
             await open.CommitAsync(Token);
         else

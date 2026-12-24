@@ -1,5 +1,6 @@
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -43,7 +44,11 @@ public sealed partial class RetentionTests
             provider,
             changed ? Message(message.MessageId, "{\"value\":2}") : message
         );
-        await AwaitBlockedAsync(connection, applicationName: "intake-delete-wait");
+        await PostgreSqlSessions.WaitForBlockedAsync(
+            connection,
+            applicationName: "intake-delete-wait",
+            cancellationToken: Token
+        );
         if (deleteCommits)
             await transaction.CommitAsync(token);
         else
@@ -91,13 +96,18 @@ public sealed partial class RetentionTests
         await using var first = Context(Named(connection, "cleaner-first"));
         await using var second = Context(Named(connection, "cleaner-second"));
         var firstCall = first.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await AwaitBlockedAsync(
+        await PostgreSqlSessions.WaitForBlockedAsync(
             connection,
             applicationName: "cleaner-first",
-            waitEvent: "advisory"
+            waitEvent: "advisory",
+            cancellationToken: Token
         );
         var secondCall = second.DeleteProcessedAsync("render", "exports", Cutoff, 1, token);
-        await AwaitBlockedAsync(connection, applicationName: "cleaner-second");
+        await PostgreSqlSessions.WaitForBlockedAsync(
+            connection,
+            applicationName: "cleaner-second",
+            cancellationToken: Token
+        );
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(provider));
         await ReleaseSqlAsync(gate, 282002);
         Assert.Equal(1, await firstCall);
@@ -144,7 +154,12 @@ public sealed partial class RetentionTests
         string name = rejectCompletion ? "processing-rollback" : "processing-commit";
         await using var processor = Provider(Named(connection, name));
         var processing = ProcessAsync(processor);
-        await AwaitBlockedAsync(connection, applicationName: name, waitEvent: "advisory");
+        await PostgreSqlSessions.WaitForBlockedAsync(
+            connection,
+            applicationName: name,
+            waitEvent: "advisory",
+            cancellationToken: Token
+        );
         await using var maintenance = Context(connection);
         Assert.Equal(
             1,
@@ -221,10 +236,11 @@ public sealed partial class RetentionTests
             observed.Revision,
             token
         );
-        await AwaitBlockedAsync(
+        await PostgreSqlSessions.WaitForBlockedAsync(
             connection,
             applicationName: "operator-retention",
-            waitEvent: "advisory"
+            waitEvent: "advisory",
+            cancellationToken: Token
         );
         await using var maintenance = Context(connection);
         Assert.Equal(

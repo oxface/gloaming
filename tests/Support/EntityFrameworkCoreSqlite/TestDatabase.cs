@@ -130,36 +130,12 @@ public abstract class TestDatabase
     // Whether a native exception reports a failed check from AddCheckSql.
     public abstract bool IsCheckViolation(DbException exception);
 
-    // A scalar query counting the sessions of the current database that wait on another
-    // session's lock. A single-writer database has none: its competitor cannot even begin.
-    public virtual string BlockedSessionsSql =>
-        throw new NotSupportedException($"{Provider} has no concurrent writer to block.");
-
-    // Waits until some session of the database waits on another session's lock.
-    public async Task WaitForBlockedSessionAsync(
+    // Waits until some session of the database waits on another session's lock. A single-writer
+    // database shows none: its competitor cannot even begin.
+    public virtual Task WaitForBlockedSessionAsync(
         string connection,
         CancellationToken cancellationToken
-    )
-    {
-        await using var observer = Connect(connection);
-        await observer.OpenAsync(cancellationToken);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        while (true)
-        {
-            await using var command = observer.CreateCommand();
-            command.CommandText = BlockedSessionsSql;
-            if (
-                Convert.ToInt64(
-                    await command.ExecuteScalarAsync(timeout.Token),
-                    CultureInfo.InvariantCulture
-                ) > 0
-            )
-                return;
-
-            await Task.Delay(20, timeout.Token);
-        }
-    }
+    ) => throw new NotSupportedException($"{Provider} has no concurrent writer to block.");
 
     // A connection string to the same database whose BEGIN waits at most the given seconds for
     // another writer. Only a single-writer database's BEGIN waits; elsewhere it is unchanged.

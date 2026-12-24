@@ -343,7 +343,6 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
         await EnqueueCommittedAsync(harness, message);
         var successor = Guid.NewGuid();
         await using var held = await harness.BeginAsync();
-        // Read before the attempt starts: the wait below polls on the same connection.
         var now = await harness.DatabaseNowAsync();
         var publisher = new RecordingPublisher
         {

@@ -191,10 +191,11 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         var arrival = ReceiveAsync(contender, message);
         try
         {
-            await AwaitBlockedAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
                 applicationName: "intake-delete-gap",
-                waitEvent: "advisory"
+                waitEvent: "advisory",
+                cancellationToken: Token
             );
             await SqlAsync(connection, "DELETE FROM receiver.inbox WHERE processed_at IS NOT NULL");
         }

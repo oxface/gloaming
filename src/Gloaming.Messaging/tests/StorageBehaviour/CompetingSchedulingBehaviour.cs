@@ -69,7 +69,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
         var suppression = harness.CommitAsync(transaction =>
             harness.DueIntents().SuppressAsync(transaction, key, stop.Token)
         );
-        await harness.WaitUntilBlockedAsync();
+        await harness.WaitUntilBlockedAsync(suppression);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             suppression.WaitAsync(Bound, Token)
@@ -94,7 +94,7 @@ public abstract class CompetingSchedulingBehaviour<TStore> : SchedulingBehaviour
         var waiting = harness.CommitAsync(transaction =>
             harness.ContributionSets().AddAsync(transaction, key, "ben", Value(), stop.Token)
         );
-        await harness.WaitUntilBlockedAsync();
+        await harness.WaitUntilBlockedAsync(waiting);
         await stop.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             waiting.WaitAsync(Bound, Token)

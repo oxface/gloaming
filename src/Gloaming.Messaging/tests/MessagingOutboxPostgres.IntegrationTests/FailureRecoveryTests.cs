@@ -337,9 +337,10 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             .DispatchNextAsync(Token);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'terminate-accounting' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "terminate-accounting",
+                cancellationToken: Token
             );
             Assert.True(
                 await ScalarAsync(

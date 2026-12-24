@@ -71,8 +71,10 @@ public static class SqliteScheduling
                 maximumExpected
             );
 
-        // A waiting writer is inside a driver call, which no query shows. It cannot pass the open
-        // transaction, so there is nothing to wait for here.
-        public override Task WaitUntilBlockedAsync() => Task.CompletedTask;
+        // SQLite: outcome only. A waiting writer is inside a driver call, which no query shows, so
+        // the shared cases prove what the second operation answers, not that it waited. That it
+        // waits is proved by SchedulingDecision_ThatWritesNothingInADeferredTransaction_BlocksAnotherWriter
+        // and Planning_InADeferredTransaction_BlocksAnotherWriterBeforeItWrites.
+        public override Task WaitUntilBlockedAsync(Task competitor) => Task.CompletedTask;
     }
 }

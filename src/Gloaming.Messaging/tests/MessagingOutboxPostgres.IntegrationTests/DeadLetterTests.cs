@@ -217,9 +217,11 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT count(*) = 2 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'competing-operators' AND cardinality(pg_blocking_pids(pid)) > 0"
+                count: 2,
+                applicationName: "competing-operators",
+                cancellationToken: Token
             );
             Assert.Equal(
                 stopped,

@@ -176,9 +176,10 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
             .DispatchNextAsync(cancellation.Token);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'blocked-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "blocked-completion",
+                cancellationToken: Token
             );
             if (backendDies)
             {
@@ -296,9 +297,10 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         await worker.StartAsync(Token);
         try
         {
-            await WaitAsync(
+            await PostgreSqlSessions.WaitForBlockedAsync(
                 connection,
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'shutdown-completion' AND cardinality(pg_blocking_pids(pid)) > 0)"
+                applicationName: "shutdown-completion",
+                cancellationToken: Token
             );
             var stop = worker.StopAsync(Token);
             if (backendDies)
