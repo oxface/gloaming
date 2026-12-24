@@ -33,6 +33,15 @@ public sealed class CodecTests
         );
 
     [Fact]
+    public void SerializedEvent_AsText_NamesTheEventAndNotItsPayload()
+    {
+        string text = Codec().Serialize(new RenamedReceipt(1, "cargo")).ToString();
+
+        Assert.Contains("stock.received", text);
+        Assert.DoesNotContain("cargo", text);
+    }
+
+    [Fact]
     public void DurableIdentity_RegisteredForTwoTypes_IsRejected()
     {
         Assert.Throws<ArgumentException>(() =>
