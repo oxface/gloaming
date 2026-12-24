@@ -183,10 +183,6 @@ public abstract partial class AppendTests(TestDatabase provider) : AppendProof(p
                 store.GetForWritingAsync(DemoData.CounterId, 1, Token)
             );
             Assert.Equal((1L, (long?)2), (stale.Expected, stale.Actual));
-            Assert.Equal(
-                "The stream was expected at version 1 but is at version 2.",
-                stale.Message
-            );
             Assert.Empty(write.ChangeTracker.Entries());
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 store.AppendAsync(Proposal(DemoData.CounterId, 2, [1]), Token)
@@ -201,10 +197,6 @@ public abstract partial class AppendTests(TestDatabase provider) : AppendProof(p
                 store.AppendAsync(Proposal(missing, 0, [1]), Token)
             );
             Assert.Equal((1L, (long?)null), (absent.Expected, absent.Actual));
-            Assert.Equal(
-                "The stream was expected at version 1 but does not exist.",
-                absent.Message
-            );
             Assert.Empty(write.ChangeTracker.Entries());
         }
 

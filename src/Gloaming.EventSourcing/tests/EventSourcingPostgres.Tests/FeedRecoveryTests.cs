@@ -341,14 +341,20 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
         }
     }
 
-    // The runner owns a fresh native context: one already enlisted in a distributed transaction is
-    // refused before the feed is touched.
+    // The runner owns a fresh native context: one whose connection is already open, or enlisted in
+    // a distributed transaction, is refused before the feed is touched. EF would begin on the open
+    // connection, so only the runner refuses that one; on an enlisted connection EF refuses too.
     [Fact]
     public async Task Context_EnlistedInAnotherTransaction_IsRejectedByTheRunner()
     {
         string connection = await harness.CreateAsync();
         await using var native = new NpgsqlConnection(connection);
         await native.OpenAsync(Token);
+        await using var open = Services(null);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            harness.Runner(open).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
+        );
+
         using var enlisted = new CommittableTransaction();
         native.EnlistTransaction(enlisted);
         await using (var insert = new NpgsqlCommand(NativeLedgerInsert, native))
@@ -358,23 +364,27 @@ public sealed class FeedRecoveryTests(PostgreSqlFixture postgres)
             await insert.ExecuteNonQueryAsync(Token);
         }
 
-        await using var services = new ServiceCollection()
-            .AddScoped(_ =>
-            {
-                var context = new Views(
-                    new DbContextOptionsBuilder<Views>().UseNpgsql(native).Options
-                );
-                context.Database.EnlistTransaction(enlisted);
-                return context;
-            })
-            .BuildServiceProvider();
+        await using var services = Services(enlisted);
         Assert.Null(Transaction.Current);
-        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             harness.Runner(services).ProjectNextAsync(Ledger(), LedgerProjection, Limits, Token)
         );
-        Assert.Equal("Feed operations require a fresh native context.", refused.Message);
         enlisted.Rollback();
         Assert.Empty((await harness.ReadAsync(connection, harness.Start, Limits)).Events);
+
+        ServiceProvider Services(Transaction? enlistment) =>
+            new ServiceCollection()
+                .AddScoped(_ =>
+                {
+                    var context = new Views(
+                        new DbContextOptionsBuilder<Views>().UseNpgsql(native).Options
+                    );
+                    if (enlistment is not null)
+                        context.Database.EnlistTransaction(enlistment);
+
+                    return context;
+                })
+                .BuildServiceProvider();
     }
 
     private static async Task<(

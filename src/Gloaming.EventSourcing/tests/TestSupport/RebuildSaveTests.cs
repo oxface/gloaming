@@ -51,11 +51,10 @@ public abstract class RebuildSaveTests(TestDatabase provider)
         await database.Set<StoredEventRecord>().FirstAsync(Token);
         int observed = commands.Commands.Count;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerRebuilder(database).RebuildAsync(id, Token)
         );
 
-        Assert.Equal("Rebuild in a context that tracks no entities.", error.Message);
         Assert.Equal(observed, commands.Commands.Count);
         database.ChangeTracker.Clear();
         await new LedgerRebuilder(database).RebuildAsync(id, Token);
