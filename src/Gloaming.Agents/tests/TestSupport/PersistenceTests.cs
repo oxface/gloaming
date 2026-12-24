@@ -618,15 +618,15 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 Token
             );
 
-        (Type Expected, string? Parameter, Func<Task> Call) invalid = name switch
+        (Type Expected, string Parameter, Func<Task> Call) invalid = name switch
         {
             "empty-id" => (typeof(ArgumentException), "id", () => Append(id: Guid.Empty)),
             "blank-type" => (typeof(ArgumentException), "type", () => Append(type: " ")),
-            "long-type" => (typeof(ArgumentException), null, () => Append(type: new('t', 101))),
+            "long-type" => (typeof(ArgumentException), "type", () => Append(type: new('t', 101))),
             "zero-schema-version" => (typeof(ArgumentOutOfRangeException), "schemaVersion", () =>
                 Append(schemaVersion: 0)
             ),
-            "undefined-payload" => (typeof(ArgumentException), null, () =>
+            "undefined-payload" => (typeof(ArgumentException), "payload", () =>
                 Append(payload: default(JsonElement))
             ),
             "negative-cursor" => (typeof(ArgumentOutOfRangeException), "afterSequence", () =>

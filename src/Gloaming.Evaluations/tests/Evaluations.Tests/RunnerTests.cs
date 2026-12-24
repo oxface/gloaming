@@ -233,6 +233,57 @@ public sealed partial class RunnerTests
         Assert.Equal(0, calls);
     }
 
+    [Theory]
+    [InlineData("no-cases", $"suite.{nameof(EvaluationSuite<int, int>.Cases)}")]
+    [InlineData("no-tagged-case", $"options.{nameof(EvaluationRunOptions.Tags)}")]
+    [InlineData("no-targets", "targets")]
+    [InlineData("no-checks", $"suite.{nameof(EvaluationSuite<int, int>.Checks)}")]
+    [InlineData("only-judges", $"options.{nameof(EvaluationRunOptions.IncludeJudges)}")]
+    [InlineData("unselected-baseline", $"options.{nameof(EvaluationRunOptions.BaselineTargetId)}")]
+    [InlineData("oversized-matrix", $"options.{nameof(EvaluationRunOptions.MaxOperations)}")]
+    [InlineData("zero-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
+    [InlineData("excess-concurrency", $"options.{nameof(EvaluationRunOptions.MaxConcurrency)}")]
+    [InlineData("zero-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
+    [InlineData("excess-timeout", $"options.{nameof(EvaluationRunOptions.AttemptTimeout)}")]
+    public async Task RunSetup_WithOneInvalidInput_IsRejectedNamingIt(string name, string parameter)
+    {
+        var suite = name switch
+        {
+            "no-cases" => Suite() with { Cases = [] },
+            "no-checks" => Suite() with { Checks = [] },
+            "only-judges" => Suite() with { Checks = [Contract() with { IsJudge = true }] },
+            _ => Suite(),
+        };
+        var options = name switch
+        {
+            "no-tagged-case" => new EvaluationRunOptions { Tags = ["missing"] },
+            "unselected-baseline" => new() { BaselineTargetId = "missing" },
+            "oversized-matrix" => new() { Repetitions = 2, MaxOperations = 1 },
+            "zero-concurrency" => new() { MaxConcurrency = 0 },
+            "excess-concurrency" => new() { MaxConcurrency = 65 },
+            "zero-timeout" => new() { AttemptTimeout = TimeSpan.Zero },
+            "excess-timeout" => new() { AttemptTimeout = TimeSpan.FromMilliseconds(uint.MaxValue) },
+            _ => new(),
+        };
+        var expected =
+            name.EndsWith("-concurrency", StringComparison.Ordinal)
+            || name.EndsWith("-timeout", StringComparison.Ordinal)
+                ? typeof(ArgumentOutOfRangeException)
+                : typeof(ArgumentException);
+
+        var error = await Assert.ThrowsAnyAsync<ArgumentException>(() =>
+            EvaluationRunner.RunAsync(
+                suite,
+                name == "no-targets" ? [] : [Target("one")],
+                options,
+                cancellationToken: Token
+            )
+        );
+
+        Assert.Equal(expected, error.GetType());
+        Assert.Equal(parameter, error.ParamName);
+    }
+
     [Fact]
     public async Task TargetException_InOneAttempt_IsReportedWithoutItsMessageAndOthersStillPass()
     {

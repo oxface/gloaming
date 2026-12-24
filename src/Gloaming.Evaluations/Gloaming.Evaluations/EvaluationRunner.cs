@@ -109,17 +109,47 @@ public static class EvaluationRunner
             .Where(x => !x.IsJudge || settings.IncludeJudges)
             .OrderBy(x => x.IsJudge)
             .ToArray();
-        if (cases.Length == 0 || variants.Length == 0 || checks.Length == 0)
-            throw new ArgumentException("Select nonempty cases, targets and checks.");
+        // Selection IDs are known by now, so only the tags can leave out every case and only the
+        // judge setting every check.
+        if (cases.Length == 0)
+            throw suite.Cases.Count == 0
+                ? new ArgumentException(
+                    "The suite has no cases.",
+                    $"{nameof(suite)}.{nameof(suite.Cases)}"
+                )
+                : new ArgumentException(
+                    "No selected case has every selected tag.",
+                    $"{nameof(options)}.{nameof(options.Tags)}"
+                );
+
+        if (variants.Length == 0)
+            throw new ArgumentException("No targets were given.", nameof(targets));
+
+        if (checks.Length == 0)
+            throw suite.Checks.Count == 0
+                ? new ArgumentException(
+                    "The suite has no checks.",
+                    $"{nameof(suite)}.{nameof(suite.Checks)}"
+                )
+                : new ArgumentException(
+                    "Every check is a judge and judges are not included.",
+                    $"{nameof(options)}.{nameof(options.IncludeJudges)}"
+                );
 
         if (settings.BaselineTargetId is { } baseline && !variants.Any(x => x.Id == baseline))
-            throw new ArgumentException("The baseline must be a selected target.");
+            throw new ArgumentException(
+                "The baseline must be a selected target.",
+                $"{nameof(options)}.{nameof(options.BaselineTargetId)}"
+            );
 
         if (
             checked((long)cases.Length * variants.Length * settings.Repetitions)
             > settings.MaxOperations
         )
-            throw new ArgumentException("The selected matrix exceeds MaxOperations.");
+            throw new ArgumentException(
+                "The selected matrix exceeds MaxOperations.",
+                $"{nameof(options)}.{nameof(options.MaxOperations)}"
+            );
 
         var jobs = (
             from item in cases
@@ -256,12 +286,14 @@ public static class EvaluationRunner
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.Repetitions);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxOperations);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MaxModelCalls);
-        if (
-            options.MaxConcurrency is < 1 or > 64
-            || options.AttemptTimeout <= TimeSpan.Zero
-            || options.AttemptTimeout.TotalMilliseconds > uint.MaxValue - 1
-        )
-            throw new ArgumentOutOfRangeException(nameof(options));
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.MaxConcurrency, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(options.MaxConcurrency, 64);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(options.AttemptTimeout, TimeSpan.Zero);
+        // The longest delay a timer accepts.
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(
+            options.AttemptTimeout,
+            TimeSpan.FromMilliseconds(uint.MaxValue - 1)
+        );
 
         if (options.BaselineTargetId is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(options.BaselineTargetId);
