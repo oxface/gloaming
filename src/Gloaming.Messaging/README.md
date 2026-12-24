@@ -73,7 +73,6 @@ dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tes
 dotnet test --project src/Gloaming.Messaging/tests/MessagingWorkflowPostgres.Tests/MessagingWorkflowPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDueIntentsPostgres.IntegrationTests/MessagingDueIntentsPostgres.IntegrationTests.csproj
@@ -88,7 +87,7 @@ dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTe
 Provider tests require a reachable Docker Engine; the SQLite suites need none. The
 [storage behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox
 behaviours once; the non-EF suites run it through plain Npgsql, plain SqlClient and plain
-Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite EF suite through an
+Microsoft.Data.Sqlite, and the outbox suite, the SQL Server suite and the SQLite suite through an
 EF context. The [scheduling suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for
 due intents and contribution sets, and the
 [recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on plain Npgsql

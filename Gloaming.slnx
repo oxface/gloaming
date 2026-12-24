@@ -129,7 +129,6 @@
     <Project Path="src/Gloaming.Messaging/tests/StorageBehaviour/Messaging.StorageBehaviour.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/Tests/Consumers/">

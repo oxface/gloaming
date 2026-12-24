@@ -3,7 +3,7 @@ using Gloaming.Messaging.WorkflowBehaviour;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // What the runner decides from the definition or the turn, the same on every database, so it is proven here once and without a server.
 public sealed partial class SqliteWorkflowBehaviour

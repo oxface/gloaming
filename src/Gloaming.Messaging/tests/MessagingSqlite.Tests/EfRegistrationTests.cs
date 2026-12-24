@@ -1,12 +1,11 @@
 using System.Data.Common;
 using Gloaming.Messaging.EntityFrameworkCore;
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.WorkflowBehaviour;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
-public sealed class RegistrationTests
+public sealed class EfRegistrationTests
 {
     [Fact]
     public void Runner_ResolvedFromDependencyInjection_IsOnePerScope()

@@ -23,9 +23,6 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
         Assert.DoesNotContain(typeof(SqliteOutbox<>).Assembly.GetReferencedAssemblies(), name =>
             IsEf(name)
         );
-        Assert.DoesNotContain(typeof(SqliteStorageTests).Assembly.GetReferencedAssemblies(), name =>
-            IsEf(name)
-        );
     }
 
     // Microsoft.Data.Sqlite does not learn of a COMMIT sent as SQL text, so the completion commits

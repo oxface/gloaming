@@ -209,4 +209,4 @@ plan, row security and isolation have their own
 [PostgreSQL tests](../tests/MessagingDueIntentsPostgres.IntegrationTests/PostgresSchedulingTests.cs).
 An EF context's use is proven on
 [PostgreSQL](../tests/MessagingDueIntentsPostgres.IntegrationTests/EfContextDueIntentTests.cs) and
-[SQLite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextSchedulingTests.cs).
+[SQLite](../tests/MessagingSqlite.Tests/EfContextSchedulingTests.cs).

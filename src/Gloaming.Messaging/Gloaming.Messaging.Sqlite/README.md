@@ -152,9 +152,9 @@ Begin the transaction through the context and pass `GetDbTransaction()`, as on
 [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#with-ef). EF's SQLite provider begins
 `IMMEDIATE`. Open the dispatcher's connection with `EfMessaging.OpenDispatchConnectionAsync`, and
 process in a transaction begun through the handler's context, for example by
-`EfInboxTransactionSource<TContext>`. The [EF suite](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfContextStorageTests.cs)
+`EfInboxTransactionSource<TContext>`. The [EF suite](../tests/MessagingSqlite.Tests/EfContextStorageTests.cs)
 runs the same behaviour suite through a context, and its
-[EF caller tests](../tests/MessagingEntityFrameworkCoreSqlite.Tests/EfCallerTests.cs) commit and
+[EF caller tests](../tests/MessagingSqlite.Tests/EfCallerTests.cs) commit and
 roll back a saved business change with its message and run an `EfInboxHandler<TContext>`.
 
 ## Registration

@@ -1,12 +1,11 @@
 using System.Data.Common;
 using System.Text.Json;
-using Gloaming.Messaging.Sqlite;
 using Gloaming.Messaging.StorageBehaviour;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // A module on EF Core: it saves its own row, stages its reminder and plans its recurring work in one
 // transaction of its context. The stores write at once on that transaction, so they need no save.

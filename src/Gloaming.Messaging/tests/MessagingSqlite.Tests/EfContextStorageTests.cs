@@ -5,12 +5,12 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlite.Tests;
+namespace Gloaming.Messaging.Sqlite.Tests;
 
 // The storage behaviour suite on SQLite through an EF context: each transaction is begun and ended
 // through EF, which begins IMMEDIATE, and the storage writes on its native transaction; dispatch
 // opens the context's closed connection through the EF adapter. The plain-driver path runs the
-// same suite in MessagingSqlite.Tests.
+// same suite in SqliteStorageTests.
 public sealed class EfContextStorageTests : StorageBehaviour<EfContextStorageTests.BillingContext>
 {
     // The store key and the caller's data access; it maps no Messaging table.
