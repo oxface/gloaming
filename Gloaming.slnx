@@ -154,6 +154,15 @@
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
     <Project Path="src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
   </Folder>
+  <Folder Name="/Libraries/StorageVerification/">
+    <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
+    <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification.Postgres/Gloaming.StorageVerification.Postgres.csproj" />
+    <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
+    <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification.Sqlite/Gloaming.StorageVerification.Sqlite.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/StorageVerification/Tests/">
+    <Project Path="src/Gloaming.StorageVerification/tests/StorageVerification.Tests/StorageVerification.Tests.csproj" />
+  </Folder>
   <Folder Name="/Libraries/Tenancy/">
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />

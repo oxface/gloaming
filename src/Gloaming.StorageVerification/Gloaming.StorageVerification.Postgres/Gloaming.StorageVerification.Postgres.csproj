@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>The comparison of a live PostgreSQL table with a storage package's DDL text, over the caller's ADO.NET connection: columns, keys, checks and indexes, read from the catalog.</Description>
+    <PackageTags>storage-verification;schema;ddl;postgresql;ado.net</PackageTags>
+  </PropertyGroup>
+  <!-- Base ADO.NET types only: the caller's connection supplies the driver. -->
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
+  </ItemGroup>
+</Project>

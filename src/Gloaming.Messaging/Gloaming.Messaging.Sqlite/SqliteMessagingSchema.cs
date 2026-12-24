@@ -1,6 +1,10 @@
+using System.Data.Common;
+using Gloaming.StorageVerification.StorageAuthoring;
+
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>The SQLite DDL of the provided tables, as text.</summary>
+/// <summary>The SQLite DDL of the provided tables, as text, and the verification of live tables against
+/// it.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. A table's schema is a database name on the
@@ -11,6 +15,14 @@ namespace Gloaming.Messaging.Sqlite;
 /// releases, dead-letter reads and retention. The indexes are named after the table with the suffixes
 /// <c>_pending</c>, <c>_dead_letters</c> and <c>_completed</c> (outbox), <c>_processed</c> (inbox) or
 /// <c>_closed</c> (due intents). Journal mode, such as WAL, stays the consumer's.
+/// <para>
+/// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
+/// same text, in a transaction that it always rolls back and that takes no write lock on the live
+/// table's database. Nothing calls it for you. It looks from the text to the live table: it reports
+/// what the text has and the table lacks or has differently, and of what the table has in addition
+/// only a column that is <c>NOT NULL</c> without a default. It accepts a <c>tenant_key</c> tightened
+/// to <c>NOT NULL</c> and compares no constraint or index name. It sees no triggers or rows.
+/// </para>
 /// </remarks>
 public static class SqliteMessagingSchema
 {
@@ -71,6 +83,29 @@ public static class SqliteMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live outbox table has everything the DDL of
+    /// <see cref="CreateOutboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live outbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyOutboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqliteMessagingTables.Outbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one inbox table.</summary>
     /// <param name="table">The inbox table.</param>
     /// <returns>A CREATE TABLE statement followed by three CREATE INDEX statements.</returns>
@@ -127,6 +162,29 @@ public static class SqliteMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live inbox table has everything the DDL of
+    /// <see cref="CreateInboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live inbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyInboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqliteMessagingTables.Inbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one due-intent table.</summary>
     /// <param name="table">The due-intent table.</param>
     /// <returns>A CREATE TABLE statement followed by two CREATE INDEX statements.</returns>
@@ -168,6 +226,29 @@ public static class SqliteMessagingSchema
             )} ON {name} (scope_key, closed_at, schedule_id, occurrence_id) WHERE closed_at IS NOT NULL;
             """;
     }
+
+    /// <summary>Verifies that a live due-intent table has everything the DDL of
+    /// <see cref="CreateDueIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live due-intent table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyDueIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqliteMessagingTables.DueIntent(table)],
+            connection,
+            cancellationToken
+        );
 
     /// <summary>The DDL of one pair of contribution tables.</summary>
     /// <param name="sets">The set table.</param>
@@ -213,6 +294,33 @@ public static class SqliteMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live pair of contribution tables has everything the DDL of
+    /// <see cref="CreateContributionTablesSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="sets">The live set table.</param>
+    /// <param name="contributions">The live contribution table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when neither table lacks anything.</returns>
+    /// <exception cref="ArgumentException">Both tables are the same, or their schemas
+    /// differ.</exception>
+    /// <exception cref="InvalidOperationException">A table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyContributionTablesAsync(
+        DbConnection connection,
+        StorageTable sets,
+        StorageTable contributions,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            SqliteMessagingTables.ContributionPair(sets, contributions),
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one table of recurring generations.</summary>
     /// <param name="table">The generation table.</param>
     /// <returns>A CREATE TABLE statement.</returns>
@@ -229,6 +337,29 @@ public static class SqliteMessagingSchema
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
         ) STRICT;
         """;
+
+    /// <summary>Verifies that a live recurring-generation table has everything the DDL of
+    /// <see cref="CreateRecurringIntentTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live recurring-generation table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyRecurringIntentTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqliteMessagingTables.RecurringIntent(table)],
+            connection,
+            cancellationToken
+        );
 
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
@@ -253,4 +384,27 @@ public static class SqliteMessagingSchema
             CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
         ) STRICT;
         """;
+
+    /// <summary>Verifies that a live workflow table has everything the DDL of
+    /// <see cref="CreateWorkflowTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live workflow table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current.</exception>
+    /// <exception cref="DbException">SQLite refused a statement, for example because
+    /// <c>PRAGMA query_only</c> is on.</exception>
+    public static Task VerifyWorkflowTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqliteMessagingTables.Workflow(table)],
+            connection,
+            cancellationToken
+        );
 }

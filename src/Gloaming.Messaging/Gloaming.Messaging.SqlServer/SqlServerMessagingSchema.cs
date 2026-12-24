@@ -1,6 +1,10 @@
+using System.Data.Common;
+using Gloaming.StorageVerification.StorageAuthoring;
+
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>The SQL Server DDL of the provided tables, as text.</summary>
+/// <summary>The SQL Server DDL of the provided tables, as text, and the verification of live tables
+/// against it.</summary>
 /// <remarks>
 /// Copy the text into a migration or script you own, such as <c>migrationBuilder.Sql(...)</c> in an EF
 /// migration or a DbUp script; nothing here runs it. The schema must already exist. The statements
@@ -11,6 +15,16 @@ namespace Gloaming.Messaging.SqlServer;
 /// holds two such keys, and the inbox is clustered on its arrival time and receipt, which locate one
 /// delivery. Constraints take SQL Server's generated names and the indexes names that are unique per
 /// table, so several tables can share a schema. Grants stay the consumer's.
+/// <para>
+/// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
+/// same text, in a transaction that it always rolls back. Nothing calls it for you. It looks from the
+/// text to the live table: it reports what the text has and the table lacks or has differently, and
+/// of what the table has in addition only a column that is <c>NOT NULL</c> without a default. It
+/// accepts a <c>tenant_key</c> tightened to <c>NOT NULL</c> and compares no constraint or index name,
+/// except the inbox's <c>ix_pending</c>, which the processing step names. It sees no grants, triggers
+/// or rows. It needs <c>VIEW DEFINITION</c> on the table: without it, SQL Server hides the text of
+/// checks, defaults and index filters.
+/// </para>
 /// </remarks>
 public static class SqlServerMessagingSchema
 {
@@ -59,6 +73,29 @@ public static class SqlServerMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live outbox table has everything the DDL of
+    /// <see cref="CreateOutboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live outbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    public static Task VerifyOutboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerMessagingTables.Outbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one inbox table.</summary>
     /// <param name="table">The inbox table.</param>
     /// <returns>A CREATE TABLE statement with a nonclustered primary key, a unique clustered index on
@@ -105,6 +142,29 @@ public static class SqlServerMessagingSchema
             """;
     }
 
+    /// <summary>Verifies that a live inbox table has everything the DDL of
+    /// <see cref="CreateInboxTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live inbox table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    public static Task VerifyInboxTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerMessagingTables.Inbox(table)],
+            connection,
+            cancellationToken
+        );
+
     /// <summary>The DDL of one workflow table.</summary>
     /// <param name="table">The workflow table.</param>
     /// <returns>A CREATE TABLE statement.</returns>
@@ -127,4 +187,27 @@ public static class SqlServerMessagingSchema
             CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL))
         );
         """;
+
+    /// <summary>Verifies that a live workflow table has everything the DDL of
+    /// <see cref="CreateWorkflowTableSql"/> gives it.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="table">The live workflow table.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or an ambient transaction is
+    /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    public static Task VerifyWorkflowTableAsync(
+        DbConnection connection,
+        StorageTable table,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerMessagingTables.Workflow(table)],
+            connection,
+            cancellationToken
+        );
 }

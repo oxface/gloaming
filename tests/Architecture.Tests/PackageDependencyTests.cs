@@ -23,6 +23,7 @@ public sealed class PackageDependencyTests
     private const string EventSourcing = "Gloaming.EventSourcing";
     private const string Messaging = "Gloaming.Messaging";
     private const string Persistence = "Gloaming.Persistence";
+    private const string StorageVerification = "Gloaming.StorageVerification";
     private const string Tenancy = "Gloaming.Tenancy";
 
     private static readonly string[] ProjectSections = ["PropertyGroup", "ItemGroup"];
@@ -102,13 +103,17 @@ public sealed class PackageDependencyTests
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
         // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Declares(
-            projects: ["Gloaming.Messaging"],
+            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.Postgres"],
             packages: ["Npgsql"]
         ),
         // SQLite and SQL Server storage on the base ADO.NET types; the caller's connection supplies
         // the driver.
-        ["Gloaming.Messaging.Sqlite"] = Declares(projects: ["Gloaming.Messaging"]),
-        ["Gloaming.Messaging.SqlServer"] = Declares(projects: ["Gloaming.Messaging"]),
+        ["Gloaming.Messaging.Sqlite"] = Declares(
+            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.Sqlite"]
+        ),
+        ["Gloaming.Messaging.SqlServer"] = Declares(
+            projects: ["Gloaming.Messaging", "Gloaming.StorageVerification.SqlServer"]
+        ),
         ["Gloaming.Messaging.Kafka"] = Declares(
             projects: ["Gloaming.Messaging"],
             packages: ["Confluent.Kafka"]
@@ -131,6 +136,12 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy"],
             packages: ["Npgsql", NpgsqlEf]
         ),
+        // The comparison of live storage with DDL text, for the storage packages of every family. The
+        // database packages use the base ADO.NET types; the caller's connection supplies the driver.
+        [StorageVerification] = Declares(),
+        ["Gloaming.StorageVerification.Postgres"] = Declares(projects: [StorageVerification]),
+        ["Gloaming.StorageVerification.Sqlite"] = Declares(projects: [StorageVerification]),
+        ["Gloaming.StorageVerification.SqlServer"] = Declares(projects: [StorageVerification]),
         ["Gloaming.Tenancy"] = Declares(),
         ["Gloaming.Tenancy.AspNetCore"] = Declares(
             projects: ["Gloaming.Tenancy"],
@@ -151,6 +162,24 @@ public sealed class PackageDependencyTests
         [Events] = [ActorIdentity, Tenancy, Persistence, Auditing, EventSourcing, Messaging],
         [EventSourcing] = [ActorIdentity, Tenancy, Persistence, Auditing, Messaging],
         [Messaging] = [ActorIdentity, Tenancy, Persistence, Auditing, Events, EventSourcing],
+        // Every storage family can use these packages, so they use none.
+        [StorageVerification] =
+        [
+            ActorIdentity,
+            "Gloaming.Agents",
+            Auditing,
+            "Gloaming.CommandReceipts",
+            "Gloaming.Conversations",
+            "Gloaming.EntityFrameworkCore",
+            "Gloaming.Evaluations",
+            "Gloaming.EventReactions",
+            Events,
+            EventSourcing,
+            "Gloaming.Json",
+            Messaging,
+            Persistence,
+            Tenancy,
+        ],
         [Tenancy] = [ActorIdentity, Persistence, Auditing],
     };
 
@@ -207,6 +236,12 @@ public sealed class PackageDependencyTests
         ["Gloaming.Messaging.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient", "Npgsql", "RabbitMQ"]
         ),
+        // Storage without EF uses them, and the caller's connection supplies the driver.
+        ["Gloaming.StorageVerification.Postgres"] = Excludes(prefixes: [Ef, "Npgsql"]),
+        ["Gloaming.StorageVerification.Sqlite"] = Excludes(prefixes: [Ef, "Microsoft.Data.Sqlite"]),
+        ["Gloaming.StorageVerification.SqlServer"] = Excludes(
+            prefixes: [Ef, "Microsoft.Data.SqlClient"]
+        ),
         // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
         ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
             families: [ActorIdentity, Tenancy, Auditing]
@@ -231,6 +266,8 @@ public sealed class PackageDependencyTests
         ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
+        // The storage packages of every family share it, so it stays a runtime-only leaf too.
+        [StorageVerification] = [],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, Messaging, "RabbitMQ.Client"],
         // The envelope mapping needs the client's record type and nothing else.

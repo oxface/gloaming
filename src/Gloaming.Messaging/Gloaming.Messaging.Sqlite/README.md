@@ -4,7 +4,8 @@ SQLite storage for the [outbox and inbox roles](../Gloaming.Messaging/README.md#
 [due intents and contribution sets](#due-intents-and-contribution-sets), [recurrence](#recurrence)
 and [workflows](#workflows) over the caller's ADO.NET connection and transaction: enqueue, leased
 dispatch, deduplicated intake, processing steps, dead letters, retention, backlog diagnostics and
-the tables' DDL. The package references only `Gloaming.Messaging`: it uses the base ADO.NET types,
+the tables' DDL. The package references only `Gloaming.Messaging` and
+`Gloaming.StorageVerification.Sqlite`: it uses the base ADO.NET types,
 and the caller's connection supplies the driver, so your project references `Microsoft.Data.Sqlite`
 itself. It references no EF, transport, hosting or business contract. Plain Microsoft.Data.Sqlite,
 Dapper and EF callers use the same types.
@@ -67,6 +68,55 @@ The columns are the PostgreSQL tables' columns with SQLite types:
 Journal mode stays the consumer's: set `PRAGMA journal_mode = WAL` once on the database file, so
 readers don't wait for a committing writer. The proofs run in WAL mode.
 
+## Verifying the tables
+
+Beside each DDL function, a `Verify…TableAsync` method compares a live table with the table that this
+version's DDL text creates:
+
+```csharp
+await using var connection = new SqliteConnection(connectionString);
+await connection.OpenAsync(cancellationToken);
+await SqliteMessagingSchema.VerifyOutboxTableAsync(connection, outboxTable, cancellationToken);
+await SqliteMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancellationToken);
+```
+
+Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
+message lists every difference of that table:
+
+```text
+Gloaming storage verification failed:
+- outbox table main.outbox: column last_redriven_at is missing; expected INTEGER.
+- outbox table main.outbox: index is missing: (available_at, queued_at) WHERE dispatched_at is null and dead_lettered_at is null.
+```
+
+`VerifyDueIntentTableAsync`, `VerifyContributionTablesAsync`, `VerifyRecurringIntentTableAsync` and
+`VerifyWorkflowTableAsync` do the same for the other tables. Gloaming calls none of them. Call them
+in a test that runs your migrations, in a deployment step after the migrations, or at startup, so
+that an application stops instead of running on a table it can't use.
+
+A missing column together with a column that is not in the DDL text usually means a rename: rename
+the old column and keep its data.
+
+The method looks in one direction, from the DDL text to the live table:
+
+| | |
+| --- | --- |
+| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a `tenant_key` tightened to `NOT NULL`; a unique index in place of the unique constraint, because SQLite can't add a constraint to an existing table |
+| Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode`. A unique index, check or trigger can refuse a write, whether it is your own or one left from an earlier version, and the method doesn't report it; drop what a changed definition replaces |
+
+SQLite stores a check or an index predicate only as the text it was written in. The method compares
+that text without regard to case, quotes, spacing and comments. A check rewritten to mean the same in
+other words is reported, so keep the wording of the DDL text.
+
+It reads the schema, not the rows, so its cost doesn't grow with the table. It creates a temporary
+table from the DDL text in a transaction that it always rolls back. The connection must have no
+transaction, whether begun through the driver or with SQL text, and no ambient transaction may be
+current; the method refuses both with `InvalidOperationException` and leaves the transaction as it
+was. The temporary table is in the connection's own `temp` database, so the method waits for no
+writer, holds none up, and works on a file that is opened read-only. `PRAGMA query_only` refuses
+temporary tables too: with it on, the method fails with the driver's exception.
+
 ## Transactions
 
 | Operation | Takes | Lock | Commits |
@@ -85,6 +135,7 @@ readers don't wait for a committing writer. The proofs run in WAL mode.
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `RetryAsync` | The caller's transaction | Its update takes the write lock | The caller |
 | `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
+| `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteCompletedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |
 
 SQLite transactions are serializable, so there is no isolation level to require. Every operation

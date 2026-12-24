@@ -62,13 +62,7 @@ switch (role)
     case "dispatch":
     {
         string connection = WorkerSetup.Connection(builder.Configuration, "Exports");
-        await using (var database = ExportDbContext.Create(connection))
-            await WorkerSetup.RequireTableAsync(
-                database,
-                "SELECT 1 FROM exports.outgoing_work LIMIT 0",
-                startup.Token
-            );
-
+        await WorkerSetup.RequireExportsAsync(connection, startup.Token);
         builder.Services.AddDbContext<ExportDbContext>(options =>
             ExportDbContext.Configure(options, connection)
         );

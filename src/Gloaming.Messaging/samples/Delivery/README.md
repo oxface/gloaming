@@ -49,11 +49,13 @@ curl -i http://127.0.0.1:5080/exports/c2f79e58-17d2-4b8c-aa1a-e9d6da90cbee/submi
   -H 'Content-Type: application/json' -d '{"expectedVersion":1}'
 ```
 
-Submission commits the business change and outgoing envelope together. The API can then
-stop; dispatch publishes, receive commits the inbox before acknowledgement, and process
-commits a RenderJob with completion of the retained delivery. Runtime roles require existing
-tables/queue and do not run migrations. Deploy each role with only its required connection
-strings and queue authority.
+Submission commits the business change and outgoing envelope together. The API can then stop;
+dispatch publishes, receive commits the inbox before acknowledgement, and process commits a
+RenderJob with completion of the retained delivery. Runtime roles require existing tables/queue and
+do not run migrations. Each role also verifies its Messaging table at startup and stops when the
+table [differs](../../Gloaming.Messaging.Postgres/README.md#verifying-the-tables) from this
+version's DDL text, so its login needs the `TEMPORARY` privilege on the database. Deploy each role
+with only its required connection strings and queue authority.
 
 ## Guarantees and limits
 
