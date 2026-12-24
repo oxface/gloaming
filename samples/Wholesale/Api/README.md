@@ -210,7 +210,7 @@ none; a caller begins one only to read several things from one snapshot.
 
 ## Proofs
 
-[In-process tests](../Tests/Api) run this host with TestServer on PostgreSQL
+[In-process tests](../Tests/Api) run this `Program` through `WebApplicationFactory` on PostgreSQL
 Testcontainers, on the two restricted logins and without an OIDC provider. The
 [runtime](../SystemTests/RuntimeTests.cs) and [browser](../SystemTests/BrowserTests.cs) tests run it
 under the AppHost with the local Logto. See [development commands](../../../docs/development.md).

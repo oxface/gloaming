@@ -215,8 +215,10 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
     {
         var transactions = new TransactionCounter();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
-            builder.Services.ConfigureDbContext<SalesDbContext>(options =>
-                options.AddInterceptors(transactions)
+            builder.ConfigureServices(services =>
+                services.ConfigureDbContext<SalesDbContext>(options =>
+                    options.AddInterceptors(transactions)
+                )
             )
         );
         using var client = app.SecureClient();

@@ -8,10 +8,11 @@
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="xunit.v3.assert" />
     <PackageReference Include="xunit.v3.extensibility.core" />
-    <ProjectReference Include="../Api/Wholesale.Api.csproj" />
+    <!-- The Worker has a Program too; the alias names the Api's. -->
+    <ProjectReference Include="../Api/Wholesale.Api.csproj" Aliases="global,Api" />
     <ProjectReference Include="../Worker/Wholesale.Worker.csproj" />
     <ProjectReference Include="../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../../../src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />

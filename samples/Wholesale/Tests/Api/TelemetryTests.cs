@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry.Logs;
@@ -28,13 +28,18 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         var metrics = new List<Metric>();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
         {
-            builder.Services.ConfigureOpenTelemetryTracerProvider(tracing =>
-                tracing.AddInMemoryExporter(activities)
+            builder.ConfigureServices(services =>
+            {
+                services.ConfigureOpenTelemetryTracerProvider(tracing =>
+                    tracing.AddInMemoryExporter(activities)
+                );
+                services.ConfigureOpenTelemetryMeterProvider(meter =>
+                    meter.AddInMemoryExporter(metrics)
+                );
+            });
+            builder.ConfigureLogging(logging =>
+                logging.AddOpenTelemetry(options => options.AddInMemoryExporter(logs))
             );
-            builder.Services.ConfigureOpenTelemetryMeterProvider(meter =>
-                meter.AddInMemoryExporter(metrics)
-            );
-            builder.Logging.AddOpenTelemetry(logging => logging.AddInMemoryExporter(logs));
         });
         if (databaseFault)
             await app.ExecuteAsync(
@@ -55,8 +60,6 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
             TimeSpan.FromSeconds(30),
             Token
         );
-        // Stop request producers before inspecting native exporter collections.
-        await app.StopAsync();
         Assert.True(app.Services.GetRequiredService<TracerProvider>().ForceFlush());
         Assert.True(app.Services.GetRequiredService<MeterProvider>().ForceFlush());
         Activity request = Assert.Single(activities, activity =>

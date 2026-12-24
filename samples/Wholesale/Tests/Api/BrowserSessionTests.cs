@@ -1,8 +1,7 @@
 using System.Net;
-using Gloaming.Samples.Wholesale.Api;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
@@ -18,7 +17,7 @@ public sealed class BrowserSessionTests(PostgreSqlFixture postgres)
     public async Task Request_OverHttpWithAKnownHttpsPort_IsRedirectedToHttps()
     {
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
-            builder.Configuration["HTTPS_PORT"] = "7443"
+            builder.UseSetting("HTTPS_PORT", "7443")
         );
         using var client = app.GetTestClient();
 
@@ -48,8 +47,9 @@ public sealed class BrowserSessionTests(PostgreSqlFixture postgres)
         var root = Directory.CreateTempSubdirectory("wholesale-keys-");
         try
         {
-            await using var first = Replica(root, "first");
-            await using var second = Replica(root, "second");
+            var logins = await ApiHostLogins.CreateAsync(postgres);
+            await using var first = await ReplicaAsync(logins, root, "first");
+            await using var second = await ReplicaAsync(logins, root, "second", prepare: false);
 
             string payload = first
                 .Services.GetRequiredService<IDataProtectionProvider>()
@@ -71,22 +71,21 @@ public sealed class BrowserSessionTests(PostgreSqlFixture postgres)
         }
     }
 
-    // Registration only: nothing connects to the named database or provider.
-    private static WebApplication Replica(DirectoryInfo root, string name)
-    {
-        var builder = WebApplication.CreateBuilder(
-            new WebApplicationOptions
-            {
-                EnvironmentName = "Testing",
-                ContentRootPath = root.CreateSubdirectory(name).FullName,
-            }
+    // The second replica runs on the database that the first one prepared.
+    private Task<ApiHost> ReplicaAsync(
+        ApiHostLogins logins,
+        DirectoryInfo root,
+        string name,
+        bool prepare = true
+    ) =>
+        ApiHost.StartAsync(
+            postgres,
+            logins,
+            initialize: prepare,
+            provision: prepare,
+            configureHost: builder =>
+                builder
+                    .UseContentRoot(root.CreateSubdirectory(name).FullName)
+                    .UseSetting("DataProtection:KeysDirectory", Path.Combine(root.FullName, "keys"))
         );
-        builder.Configuration["Oidc:Authority"] = "https://identity.test";
-        builder.Configuration["Oidc:ClientId"] = "configured-demo";
-        builder.Configuration["ConnectionStrings:Access"] = "Host=unused.test";
-        builder.Configuration["ConnectionStrings:Sales"] = "Host=unused.test";
-        builder.Configuration["DataProtection:KeysDirectory"] = Path.Combine(root.FullName, "keys");
-        DemoComposition.AddServices(builder.Services, builder.Configuration);
-        return builder.Build();
-    }
 }

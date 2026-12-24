@@ -19,8 +19,10 @@ public sealed class CatalogReadTests(PostgreSqlFixture postgres)
     {
         var inventory = new CommandCounter();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
-            builder.Services.ConfigureDbContext<InventoryDbContext>(options =>
-                options.AddInterceptors(inventory)
+            builder.ConfigureServices(services =>
+                services.ConfigureDbContext<InventoryDbContext>(options =>
+                    options.AddInterceptors(inventory)
+                )
             )
         );
         await app.ExecuteAsync(

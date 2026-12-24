@@ -179,8 +179,8 @@ public sealed partial class MembershipTests
     {
         var writer = new OutsideMembershipRevision();
         await using var app = await ApiHost.StartAsync(postgres, configureHost: builder =>
-            builder.Services.AddDbContext<AccessDbContext>(options =>
-                options.AddInterceptors(writer)
+            builder.ConfigureServices(services =>
+                services.AddDbContext<AccessDbContext>(options => options.AddInterceptors(writer))
             )
         );
         await PrepareMembershipsAsync(app);
