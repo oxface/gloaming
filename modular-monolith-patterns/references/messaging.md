@@ -1,13 +1,43 @@
-# Add durable handoff and logical command receipts
+# Messaging between modules
 
-Select this document when the requested behavior needs work to survive process loss,
-independent module commits or ambiguous command completion. Modules alone do not imply messaging.
+By default, a module calls another through its Contracts. Send a durable message instead when the
+effect must survive the caller, or when the receiver may be slow or absent. When work changes more
+than one module and no effect may be lost, send messages too, because
+[no transaction spans two modules](data-ownership.md#no-transaction-across-modules): a message for
+one step, a [workflow](#longer-processes) for several.
+[Command receipts](#logical-command-receipts) solve a different problem: a client that lost the
+response to its request.
+
+## Choose by need
+
+| Need | Use | Example |
+| --- | --- | --- |
+| An answer now, or a check before deciding | A Contracts call | Orders asks Stock whether an item exists |
+| Both changes or neither | One module. If it is two, reconsider the boundary | An order and its lines |
+| The other module must act, and it may happen later | A command message through the outbox | Orders tells Stock to reserve an item |
+| Others may want to know | A [public event](events.md) through the outbox | Orders publishes `OrderPlaced`; Billing prepares the invoice |
+| Several steps across modules, where a later one can fail | A [workflow](#longer-processes) | Reserve two items; release the first when the second is refused |
+| A lost effect does not matter | A Contracts call after the commit. Write down that it can be lost | Stock updates a "popular items" count |
+
+Two modules in one process still commit separately. When the process ends between the two commits,
+a direct call loses the second effect, and nothing repeats it. A message is stored with the first
+commit, so it is still there after a restart.
 
 ## Define the boundary
 
 Name the sender, receiver, wire contract, admitted scope, logical action and failure behavior.
-Decide whether delivery is a native local adapter or an external transport.
 The application owns routes, queues/subscriptions, credentials, identity admission and workers.
+
+One module owns each message type and keeps it in its Contracts:
+
+| Message | Owner |
+| --- | --- |
+| Command | The module that receives it |
+| Event | The module that publishes it |
+| Reply | The module that answers |
+
+A command and its reply therefore add one dependency to the
+[module map](structure.md#module-map): the sender uses the receiver.
 
 Keep these identities distinct:
 
@@ -18,10 +48,19 @@ Keep these identities distinct:
 | Delivery MessageId | One retained outgoing/incoming envelope |
 | Correlation/causation | Conversation and immediate cause |
 
+## Order and repeats
+
+A message can arrive twice, and
+[delivery is not first in, first out](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/outbox.md#dispatch).
+The inbox recognizes a repeated delivery while it keeps the first one. It does not put messages in
+order, so a message about changing state carries the entity's version. The receiver stores that
+version with its copy and ignores a message whose version is not higher.
+
 ## Outbox and inbox
 
-The sender inserts an immutable outgoing envelope on the transaction that holds its business
-changes, then saves and commits. Commit only when every write in the transaction succeeded.
+The sender's operation [owns the transaction](modules.md#common-module-steps). It inserts an
+immutable outgoing envelope beside its business changes, then saves and commits. Commit only when
+every write in the transaction succeeded.
 
 A separately invoked dispatcher publishes retained messages outside the claim transaction.
 Transport acceptance can be uncertain; delivery can repeat. Database fencing cannot recall an
@@ -40,15 +79,50 @@ the same native roles serve EF and plain ADO.NET code without consulting EF mapp
 can map columns for their own read models or policy deployment, but native operations don't
 apply EF query filters.
 
-Broker-free adapters must still preserve retained intent, stable identity, admitted intake and
-recoverable response delivery. A direct independently committing method call alone does not.
-
 Done: native tests prove producer rollback, receiver deduplication, redelivery after uncertain
 acceptance, competing processing and recovery after process death.
 
 For different deliveries targeting one entity, compose the native
 [entity-work exclusion recipe](entity-work.md). It keeps a complete consumer key locked through
 the original transaction; it does not supply FIFO, retained deduplication or business authority.
+
+### Deliver inside one process
+
+Start without a broker. The messages use the same outbox and inbox tables:
+
+1. The sender's outbox dispatcher runs in the Worker. Its `IMessagePublisher` calls the receiver's
+   intake, an operation in the receiver's Contracts, with the original message ID.
+2. The intake opens a scope and transaction of its own, validates the message, stores it in the
+   receiver's inbox, commits and returns. Returning means received, not done.
+3. The receiver's inbox worker does the business work later. A reply returns the same way, through
+   the receiver's own outbox.
+
+The publisher belongs to the host. It uses Contracts only and makes no business decision. The
+library does not fan a message out: when several modules subscribe to an event, your publisher calls
+the intake of each before it returns.
+
+[`Worker/Local`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Worker/Local/README.md)
+is a compiled example. Its
+[process-recovery test](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/IntegrationTests/Reservations/Local/ProcessRecoveryTests.cs)
+kills the Worker before and after the receiver has stored a message. Each time, a new Worker
+finishes the order and no stock is reserved twice.
+
+Add a broker when a second process needs the messages; it changes the publisher and the intake
+adapter, not the module.
+
+### Dead letters
+
+Without a failure policy, a message whose handling or publication keeps failing is retried without
+end. Register a policy that stops it, for example after a bounded number of attempts. It then stays
+in its table as a dead letter, and the module that owns the table owns the dead letter:
+
+| Dead letter in | Owner | Contract |
+| --- | --- | --- |
+| Inbox | The receiver | [Inbox recovery](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/inbox-recovery.md) |
+| Outbox | The sender | [Outbox recovery](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/outbox-recovery.md) |
+
+The owner raises an alert on it, fixes the cause and then retries the retained message. The other
+module is not told, so a workflow that waits for the reply keeps waiting.
 
 ## Logical command receipts
 
@@ -71,7 +145,18 @@ no completed receipt, and a fresh authorized retry recovers an uncertain committ
 
 ## Longer processes
 
-Select the optional continuation runner only for its supported saved-method/request-reply model.
+A process of several steps across modules, often called a saga, is a workflow. The module that runs
+it stores its progress. Each turn commits the new state and the next outgoing command in one
+transaction of that module, and the reply continues from the saved step. Every module still commits
+only its own changes, so undoing an earlier step is another command, which can also be refused.
+
+Gloaming's
+[workflows](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/workflows.md)
+support this request-and-reply model, with or without EF. A step sends a command; it does not call
+an operation that commits in another module. In the Wholesale sample,
+[`ReservationWorkflow`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs)
+reserves two stock lines and releases the first when the second is refused.
+
 Business branching, compensation, response validation and operator authority stay in the module.
 One pending request is supported. For parallel named replies, select the separate
 [technical contribution protocol](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/contributions.md) and explicitly
