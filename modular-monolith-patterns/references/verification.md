@@ -10,18 +10,16 @@ and outcomes; a project list or copied test does not establish working compositi
   cache. Record the archive source and any temporary bridge; a warm cache can hide distribution gaps.
 - Run the [module map test](structure.md#module-map), and see it fail once for a planted reference
   that the map does not list. Verify modules do not reference host projects.
-- Verify business callers use Contracts; composition and migration roots may reference
-  native implementation configuration deliberately.
+- Verify business callers use Contracts, with an
+  [ArchUnitNET test](libraries.md#test-boundaries-between-types-with-archunitnet); composition and
+  migration roots may reference native implementation configuration deliberately.
 - Ensure library dependencies match selected capabilities and local package versions restore
   without Gloaming source ProjectReferences.
 - Verify all solution, tooling and CI paths against the actual target repository.
 - Include selected SDK-style AppHosts/shared orchestration projects in solution checks. Verify
   the pinned CLI can start the exact host as well; solution build alone does not prove CLI startup.
 
-Run the scaffold's own formatting/analyzer checks with its generated-file policy. If hooks check
-staged content, retain an isolated Git fixture proving both directions: staged errors fail despite
-an unstaged fix, and clean staged content passes despite unfinished working-tree edits. Include
-linked workspace dependencies and staged formatter configuration; preserve the real index.
+Run the scaffold's own formatting/analyzer checks with its generated-file policy.
 
 ## Module persistence
 

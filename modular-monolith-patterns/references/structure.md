@@ -17,6 +17,7 @@ src/
   <Application>.Worker/
   <Application>.Migrator/
   <Application>.ServiceDefaults/
+  <Application>.PortalLogin/            cookie, OIDC and antiforgery setup, from the second host on
   Modules/
     Orders/
       <Application>.Orders.Contracts/   operations, inputs, results, messages
@@ -41,6 +42,8 @@ their selected lifecycle responsibilities; document or omit an unnecessary host 
 inventing recurring jobs. Existing repositories may use a different layout while keeping the
 same ownership boundaries.
 Add `orchestration/e2e`, `orchestration/shared` and a publishing AppHost only when used.
+Add `<Application>.PortalLogin` only when
+[two hosts share it](portals.md#share-login-code-between-hosts).
 The [browser stack profile](dotnet-react-vite.md) adds `apps/`, private workspace `packages/`
 and `eng/` helpers for its selected frontend and verification tools.
 

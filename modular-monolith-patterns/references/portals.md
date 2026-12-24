@@ -31,6 +31,7 @@ expose one.
 | Database roles | The host's [role per module](data-ownership.md#a-schema-and-a-role-per-module) | Its own |
 | Hostname | The application's choice | Its own |
 | Modules, Contracts, UI packages | Shared | Shared |
+| Login code | Shared | [The code is shared](#share-login-code-between-hosts), its settings are not |
 
 Both hosts call the same module Contracts, and the module still checks the caller's authority. A
 separate host limits what can be reached; it does not replace that check.
@@ -130,6 +131,35 @@ HTTP host, and its cookie names have no prefix.
 Cookies [ignore the port](https://www.rfc-editor.org/rfc/rfc6265#section-8.5), so all hosts on
 `localhost` receive each other's cookies. Give each host its own names for the session and the
 antiforgery cookie. With the same name, signing in to one portal signs the person out of the other.
+
+## Share login code between hosts
+
+With one backend host, the login setup is part of that host. From the second host on, put the
+cookie, OIDC and antiforgery setup of this page in one small project,
+`src/<Application>.PortalLogin/`, which only hosts reference. It is the application's own code, not
+a Gloaming package.
+
+Each host passes its own cookie names, OIDC client and [keys](#protection-keys), so customers and
+staff share code but never a session:
+
+```csharp
+// In <Application>.PortalLogin:
+public static IDataProtectionBuilder AddPortalLogin(
+    this WebApplicationBuilder builder, string cookieName, IConfigurationSection oidc)
+{
+    // ... the setup from this page, with cookieName, cookieName + "-csrf" and oidc ...
+    return builder.Services.AddDataProtection().SetApplicationName(cookieName);
+}
+
+// In the staff host, which then gives `keys` a store of its own:
+var keys = builder.AddPortalLogin("__Host-staff", builder.Configuration.GetSection("Oidc"));
+```
+
+Different cookie names do not separate two hosts by themselves. If both use the same keys and the
+same application name, a customer's cookie, renamed, is a valid session at the staff host.
+
+The portals' half of the login code has
+[a package of its own](dotnet-react-vite.md#share-login-code-from-the-second-portal-on).
 
 ## Serving and API responses
 

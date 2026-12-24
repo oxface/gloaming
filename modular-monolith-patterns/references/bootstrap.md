@@ -6,12 +6,12 @@ requested behavior; it does not copy Gloaming sources into the application.
 
 ## 1. Establish tooling and package consumption
 
-Choose a solution/application name and compatible .NET target, then pin the SDK and central
-package versions. Match existing nullable, analyzer and test-runner conventions. Add ordinary
-build/test commands, formatting and CI appropriate to the selected projects.
+Choose a solution/application name and a [.NET target](libraries.md#net-11-or-10), then pin the SDK
+and central package versions. Match existing nullable, analyzer and test-runner conventions. Add
+ordinary build/test commands, formatting and CI appropriate to the selected projects.
 Supply pinned tool manifests, editor configuration, generated-file policies and root commands
 together. The initial handwritten scaffold must pass its own formatting and analyzer checks.
-Hooks check reviewed staged content without formatting or re-staging the index. The
+[Libraries and tools](libraries.md) names the default libraries. The
 [browser stack profile](dotnet-react-vite.md) supplies the selected frontend/tooling defaults.
 
 Consume selected Gloaming packages through ordinary PackageReferences.

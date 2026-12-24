@@ -10,7 +10,10 @@ defaults; Gloaming supplies no frontend package, generated template or required 
 
 Use `apps/<portal>` for application source and private pnpm workspace packages under `packages/`.
 [Portals](portals.md) says which portals share a backend host, and owns login, cookies and the
-development proxy.
+development proxy. [Libraries and tools](libraries.md) owns
+[npm version catalogs](libraries.md#one-version-per-npm-package),
+[import rules](libraries.md#imports-between-portals-and-packages) and
+[when to add Nx](libraries.md#when-to-add-nx).
 Pin Node, pnpm, the .NET SDK, central NuGet versions and local .NET tools. Commit workspace,
 orchestration npm and NuGet dependency locks. Include the AppHosts in locked solution restore.
 
@@ -21,10 +24,10 @@ Supply working editor configuration, manifests, root commands and matching CI ch
 | Formatting      | Prettier for frontend/configuration; CSharpier for handwritten C#/project XML. Declare generated API types, EF migrations, lock files and build output policies explicitly.                                                   |
 | C# spacing      | Enable IDE2003 through `.editorconfig` and Roslyn style verification. CSharpier preserves logical groups but does not infer them. Agent guidance asks for semantic grouping and keeps `else`, `catch` and `finally` attached. |
 | Type-aware lint | Pin Oxlint and `oxlint-tsgolint`; enable `typescript/no-deprecated` and fail warnings. Cover application and shared workspace source. Use the installed React declarations' supported event types.                            |
-| Git hooks       | Lefthook runs checks against staged blobs and conventional commit validation. Hooks preserve the user's index and working tree.                                                                                               |
+| Git hooks       | Lefthook runs the quick checks on staged content, and commitlint on the message. Hooks preserve the user's index and working tree.                                                                                            |
 | Install scripts | Use the policy supported by the pinned pnpm version. For pnpm 12, configure explicit `allowBuilds` entries for required packages; verify them during clean installation.                                                      |
 
-Keep this commitlint configuration, including its disabled capitalization check:
+Keep this commitlint configuration, including the two checks it turns off:
 
 ```js
 export default {
@@ -32,6 +35,8 @@ export default {
   rules: {
     // Capitalization does not change the meaning of a conventional commit.
     "subject-case": [0],
+    // A dependency update can name several packages and pass the default 100 characters.
+    "header-max-length": [0],
   },
 };
 ```
@@ -42,13 +47,10 @@ hooks and CI. Pin tool versions in manifests rather than copying a dated depende
 guide. See [type-aware lint setup](https://oxc.rs/docs/guide/usage/linter/type-aware.html)
 and [pnpm build settings](https://pnpm.io/settings#allowbuilds).
 
-A staged-content helper exports the complete index into scratch storage, uses staged tool
-configuration, and redirects workspace dependency symlinks to exported package source. External
-dependencies may reuse installed packages matching the staged manifests/locks; require an install
-when they differ. Checking working-tree files by staged filename does not check the commit.
-CSharpier accepts explicitly named files even when normally ignored, so apply the staged ignore
-policy before passing its file list. Retain isolated Git fixtures for both staged/unstaged
-directions, including a workspace dependency and generated migrations.
+Checking working-tree files by staged filename does not check the commit. A hook that has to check
+it exports the index to a scratch folder and runs the staged configuration there. Keep a Git fixture
+for both directions: a staged error fails despite an unstaged fix, and clean staged content passes
+despite unfinished edits.
 
 Use `eng/` for enduring verification/codegen helpers, preferably TypeScript for new durable
 scripts. Document their runtime and invocation. Inventory temporary package bridges separately
@@ -106,31 +108,62 @@ middleware must still appear in endpoint/OpenAPI metadata. Exclude browser redir
 from the JSON client contract.
 
 Build-time schema generation executes the entrypoint with a mock server. Follow the native
-[entry-assembly detection guidance](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/aspnetcore-openapi?view=aspnetcore-10.0#customize-runtime-behavior-during-build-time-document-generation)
+[entry-assembly detection guidance](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/openapi/aspnetcore-openapi#customize-runtime-behavior-during-build-time-document-generation)
 for `GetDocument.Insider` to bypass infrastructure startup/runtime secrets only during that
 generation. Keep endpoint/service descriptions available. Normal startup still requires its
 real database, identity and key configuration.
 
-Generate reviewed frontend types with `openapi-typescript` and consume them through
-`openapi-fetch`. Keep application-owned TanStack Query caching and mutation boundaries. Define
+Generate reviewed frontend types from the API document and consume them through a typed client.
+Keep application-owned TanStack Query caching and mutation boundaries. Define
 root `generate:api` and non-writing `generate:api:check` commands; CI builds the backend schema,
 checks generated-client drift, then type-checks and builds the frontend. Handwritten API
 wrappers may compose generated types; DTO copies are not an additional contract source.
+
+The tools are `openapi-typescript` and `openapi-fetch`, both from one project. Its maintainer
+[publishes no more versions](https://github.com/openapi-ts/openapi-typescript/issues/2874), security
+fixes included, and asks users to move to another generator, without naming one.
 `openapi-typescript` documents OpenAPI 3.0 and 3.1, so emit 3.1 instead of .NET 11's default
 3.2: set
 `<OpenApiGenerateDocumentsOptions>--openapi-version OpenApi3_1</OpenApiGenerateDocumentsOptions>`
 in the API project (`AddOpenApi`'s `OpenApiVersion` does not change the build-time document).
+It declares TypeScript 5 and fails on TypeScript 7. Give it a workspace package of its own,
+`packages/api-types`, with the older compiler from a
+[named catalog](libraries.md#one-version-per-npm-package). That package holds only the generator,
+which writes the types into each portal; they compile there with TypeScript 7. Call the generator
+only from the two commands above, and `openapi-fetch` only in the API client, so that each can be
+replaced in one place.
 
 Done: generation succeeds without live PostgreSQL, cloud services or runtime secrets, and the
 generated client compiles with every selected route parameter and response shape.
 
 ## Frontend ownership and state
 
-Keep `main.tsx` to composition, with individual views and focused session/data hooks. A private
-workspace app-shell package owns presentation slots/styles; application routing, account state
-and business behavior stay in the portal. A separate private UI source package owns shared
-controls and Tailwind theme tokens. Use shadcn's Base UI registry, pinned generation tooling
-and matching application/package `components.json` aliases following its
+A portal is a single-page application with
+[TanStack Router](https://tanstack.com/router/latest/docs/overview) and TanStack Query. ASP.NET Core
+stays the only server: a framework that renders on the server would add a second one, with its own
+login and session handling. Form and table libraries are the application's choice.
+
+```text
+apps/shop/src/
+  main.tsx              composition only
+  routes/               one thin file per route
+  features/orders/      the views, queries and mutations of one feature
+packages/ui/            the layout, controls and Tailwind theme tokens that portals share
+```
+
+A route file reads the URL, loads the feature's query and shows the feature's view:
+
+```tsx
+// routes/orders.$orderId.tsx
+export const Route = createFileRoute("/orders/$orderId")({
+  loader: ({ context, params }) => context.queryClient.ensureQueryData(orderQuery(params.orderId)),
+  component: () => <OrderPage orderId={Route.useParams().orderId} />,
+});
+```
+
+One private workspace package, `packages/ui`, holds everything visual that is shared. Routing,
+account state and business behavior stay in the portal. Use shadcn's Base UI registry, pinned
+generation tooling and matching application/package `components.json` aliases following its
 [monorepo guide](https://ui.shadcn.com/docs/monorepo). Include shared component source in
 Tailwind scanning and consume the controls in real views. Keep generator provenance/licenses.
 
@@ -138,7 +171,7 @@ Enable stable React Compiler transforms in development and production for the in
 major, including linked workspace source. For `@vitejs/plugin-react` 6+, use
 `reactCompilerPreset` through `@rolldown/plugin-babel`; follow the
 [version-matched installation guide](https://react.dev/learn/react-compiler/installation).
-Inspect representative optimizable application, shell and shared-control output; a successful
+Inspect representative optimizable application and shared-control output; a successful
 Vite build alone does not establish that the compiler transformed linked source.
 
 Include account identity and tenant/resource identity in scoped query keys. Reset view and
@@ -146,6 +179,29 @@ form state when the resource changes; version alone is insufficient because diff
 can have equal versions. Include identity plus version when resetting an editor to refreshed
 server state, preserving the application's intended unsaved-edit behavior. Mutation invalidation
 stays application-owned. Treat 403 membership revocation and 409 stale writes explicitly.
+
+### Share login code from the second portal on
+
+With one portal, nothing is shared: its API client and session code are files in that portal. From
+the second portal on, move them to one small private workspace package, `packages/portal-client`. It
+is the application's own code, not a Gloaming package, and it holds four things:
+
+- the API client;
+- the [antiforgery header](portals.md#cross-site-requests) on every changing request;
+- the query that reads the session; its result, the account state, stays in the portal;
+- the reaction to a 401 answer, as a callback.
+
+Routing and what a person may see stay in the portal. So do the generated types, because portals can
+have different backend hosts. A portal passes its own:
+
+```ts
+import type { paths } from "./schema"; // generated from this portal's API
+
+export const api = createPortalClient<paths>(() => location.assign("/auth/login"));
+```
+
+The package shares code, not a session: which portals share one follows from their
+[backend host](portals.md#one-backend-host-per-trust-boundary).
 
 Done: cached navigation between two resources with equal versions displays the correct data
 and form values. Switching accounts cannot display another account's cached data; a suspended
@@ -162,7 +218,7 @@ the exact toolchain, Gloaming revision/version/archive source and outcomes:
 2. Run `pnpm format:check` and `pnpm lint`, plus the retained staged-content fixtures. Check
    both the capitalized conventional-commit example and an invalid message through commitlint.
 3. Build the backend/native OpenAPI, run `pnpm generate:api:check`, then `pnpm check:web`,
-   `pnpm check:e2e` and `pnpm build:web`. Include workspace UI/shell in type/lint checks.
+   `pnpm check:e2e` and `pnpm build:web`. Include the shared packages in type/lint checks.
    Verify development and production compiler output for representative shared source.
 4. Run native PostgreSQL integration/architecture checks through the finite Migrator and
    restricted runtime role. Include admission/direct Contracts rejection, registration races,

@@ -19,8 +19,10 @@ while retaining one clear native transaction owner.
    application service normally owns the native transaction, save/commit and failure disposal.
    If the application deliberately selects caller-owned staging instead, expose that contract
    explicitly and keep commit ownership visible in its adapter.
-5. Map HTTP/worker ingress through the module's Contracts. Native endpoint style and status
-   mapping belong to the host. Inter-module calls use Contracts and preserve module ownership.
+5. Map HTTP/worker ingress through the module's Contracts. Native endpoint style,
+   [input validation](libraries.md#validate-input-at-the-edge) and the mapping of
+   [results](libraries.md#return-expected-failures-as-a-closed-result) to status codes belong to the
+   host. Inter-module calls use Contracts and preserve module ownership.
 6. Add migrations and meaningful operation/isolation/rollback tests before considering the
    module ready. Update the application's architecture page.
 
