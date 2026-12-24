@@ -124,17 +124,18 @@ public sealed class SqliteSchedulingTests : SchedulingBehaviour<SqliteScheduling
         }
     }
 
-    // What two releases do on a server without waiting. Skipping the held occurrences would let the
-    // second one finish while the first is open.
+    // What two releases do on a server without waiting. A release that skipped the held occurrences
+    // would answer while the first is open; this one waits until its busy timeout ends the wait.
     [Fact]
-    public async Task Release_BesideAnOpenRelease_WaitsAndTakesWhatIsLeft()
+    public async Task Release_BesideAnOpenRelease_FailsBusyAndTakesWhatIsLeftAfterTheCommit()
     {
         await using var harness = await CreateAsync<Billing>();
         List<Guid> staged = [];
         for (int index = 0; index < 3; index++)
             staged.Add((await StageAsync(harness, Occurrence(), Due.AddMinutes(index))).MessageId);
 
-        Task<IReadOnlyList<Guid>> second;
+        var competitor = (SqliteConnection)await harness.Storage.DispatchConnectionAsync();
+        competitor.DefaultTimeout = 1;
         await using (var first = await harness.Storage.BeginAsync())
         {
             Assert.Equal(
@@ -143,21 +144,18 @@ public sealed class SqliteSchedulingTests : SchedulingBehaviour<SqliteScheduling
                     .DueIntents()
                     .ReleaseAsync(first.Transaction, Scope, Due.AddDays(1), 2, Token)
             );
-            var started = new TaskCompletionSource();
-            second = Task.Run(
-                () =>
-                {
-                    started.SetResult();
-                    return ReleaseAsync(harness, Due.AddDays(1));
-                },
-                Token
-            );
-            await started.Task;
-            Assert.NotSame(second, await Task.WhenAny(second, Task.Delay(500, Token)));
+            await using (var second = competitor.BeginTransaction(deferred: true))
+            {
+                var busy = await Assert.ThrowsAsync<SqliteException>(() =>
+                    harness.DueIntents().ReleaseAsync(second, Scope, Due.AddDays(1), 2, Token)
+                );
+                Assert.Equal(5, busy.SqliteErrorCode);
+            }
+
             await first.CommitAsync();
         }
 
-        Assert.Equal(staged[2..], await second);
+        Assert.Equal(staged[2..], await ReleaseAsync(harness, Due.AddDays(1)));
         Assert.Equal(3L, await OutboxAsync(harness));
     }
 

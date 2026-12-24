@@ -200,13 +200,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
                 before,
                 await letters
                     .GetAsync("render", "exports", message.MessageId, Token)
-                    .WaitAsync(TimeSpan.FromSeconds(5), Token)
+                    .WaitAsync(Limits.WithoutWaiting, Token)
             );
             Assert.Single(
                 (
                     await letters
                         .ListAsync("render", "exports", new(), Token)
-                        .WaitAsync(TimeSpan.FromSeconds(5), Token)
+                        .WaitAsync(Limits.WithoutWaiting, Token)
                 ).Items
             );
             await transaction.CommitAsync(Token);

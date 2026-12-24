@@ -208,13 +208,13 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Null(
                 await deadLetters
                     .GetAsync("render", "exports", message.MessageId, Token)
-                    .WaitAsync(TimeSpan.FromSeconds(5), Token)
+                    .WaitAsync(Limits.WithoutWaiting, Token)
             );
             Assert.Empty(
                 (
                     await deadLetters
                         .ListAsync("render", "exports", new(), Token)
-                        .WaitAsync(TimeSpan.FromSeconds(5), Token)
+                        .WaitAsync(Limits.WithoutWaiting, Token)
                 ).Items
             );
             await using var lockProbe = Context(connection);

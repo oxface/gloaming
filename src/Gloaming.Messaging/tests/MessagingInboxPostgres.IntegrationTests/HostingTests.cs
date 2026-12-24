@@ -86,18 +86,17 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         var logs = new RecordingLogs();
         var services = Services(connection, scenario);
         logs.Install(services);
-        // A failure delay longer than the proof's deadline: the lane must not wait for it.
+        var idleDelay = TimeSpan.FromMinutes(1);
+        var failureDelay = TimeSpan.FromMinutes(5);
+        var clock = new TimerSignallingTimeProvider();
+        services.AddSingleton<TimeProvider>(clock);
         services.AddScoped<
             IInboxTransactionSource<InboxConsumer>,
             EfInboxTransactionSource<InboxConsumer>
         >();
         services.AddInboxWorker<InboxConsumer>(
             "render",
-            new()
-            {
-                IdleDelay = TimeSpan.FromMilliseconds(10),
-                FailureDelay = TimeSpan.FromSeconds(30),
-            }
+            new() { IdleDelay = idleDelay, FailureDelay = failureDelay }
         );
         await using var provider = services.BuildServiceProvider();
         await ReceiveAsync(provider, failing);
@@ -106,22 +105,14 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
         await worker.StartAsync(Token);
         try
         {
-            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            while (true)
-            {
-                await using var read = Context(connection);
-                if (
-                    await read.Set<InboxRow>()
-                        .AnyAsync(
-                            row =>
-                                row.MessageId == processable.MessageId && row.ProcessedAt != null,
-                            deadline.Token
-                        )
-                )
-                    break;
-                await Task.Delay(10, deadline.Token);
-            }
+            // The worker's first delay is the one after it found no more work. The failure delay
+            // would come first if the recorded failure were followed by it.
+            Assert.Equal(
+                idleDelay,
+                await clock
+                    .TimerStartedAsync([idleDelay, failureDelay], Token)
+                    .WaitAsync(TimeSpan.FromSeconds(30), Token)
+            );
         }
         finally
         {
@@ -135,6 +126,10 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             .SingleAsync(item => item.MessageId == failing.MessageId, Token);
         Assert.Equal(1, row.FailureCount);
         Assert.Null(row.ProcessedAt);
+        var next = await fresh
+            .Set<InboxRow>()
+            .SingleAsync(item => item.MessageId == processable.MessageId, Token);
+        Assert.NotNull(next.ProcessedAt);
     }
 
     [Fact]
