@@ -10,4 +10,10 @@ public sealed record RetainedRecurringIntent(
     string Definition,
     string Progress,
     RecurringIntentState State
-);
+)
+{
+    /// <summary>Describes the generation without its progress.</summary>
+    /// <returns>The state and definition.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedRecurringIntent)} {{ {nameof(State)} = {State}, {nameof(Definition)} = {Definition} }}";
+}

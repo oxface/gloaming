@@ -21,6 +21,11 @@ public sealed record RetainedContributionSet(
     ContributionSetState State
 )
 {
+    /// <summary>Describes the set without its contributors or stored messages.</summary>
+    /// <returns>The state and due instant.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedContributionSet)} {{ {nameof(State)} = {State}, {nameof(DueAt)} = {DueAt} }}";
+
     private const string Invalid = "The retained contribution set is invalid.";
 
     internal static RetainedContributionSet From(ContributionSetDefinition definition) =>

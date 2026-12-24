@@ -34,6 +34,11 @@ public sealed record RetainedOutgoing(
     long FailuresSinceRedrive
 )
 {
+    /// <summary>Names the message without its payload, tenant or trace context.</summary>
+    /// <returns>The message ID, route key, message name, schema version and failure count.</returns>
+    public override string ToString() =>
+        $"{nameof(RetainedOutgoing)} {{ {nameof(MessageId)} = {MessageId}, {nameof(RouteKey)} = {RouteKey}, {nameof(MessageName)} = {MessageName}, {nameof(SchemaVersion)} = {SchemaVersion}, {nameof(FailureCount)} = {FailureCount} }}";
+
     // Parses the stored JSON text and runs the envelope's constructor. A JsonException or
     // ArgumentException means current admission rejects the retained values; both repeat on every
     // attempt.

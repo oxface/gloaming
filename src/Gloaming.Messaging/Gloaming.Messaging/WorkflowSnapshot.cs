@@ -17,4 +17,10 @@ public sealed record WorkflowSnapshot<TState>(
     Guid? PendingCommandId,
     TState State
 )
-    where TState : class;
+    where TState : class
+{
+    /// <summary>Names the instance without its state or tenant.</summary>
+    /// <returns>The ID, definition version, instance version and status.</returns>
+    public override string ToString() =>
+        $"{nameof(WorkflowSnapshot<>)} {{ {nameof(Key.Id)} = {Key.Id}, {nameof(DefinitionVersion)} = {DefinitionVersion}, {nameof(Version)} = {Version}, {nameof(Status)} = {Status} }}";
+}
