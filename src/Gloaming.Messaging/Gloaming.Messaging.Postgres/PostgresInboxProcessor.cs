@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Gloaming.Json;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
@@ -57,8 +56,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         await using var command = PostgresSql.Command(
             transaction,
             $"""
-            SELECT producer_key, message_id, failure_count, failures_since_redrive,
-                message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+            SELECT {InboxRows.RetainedColumns}
             FROM {table}
             WHERE subscription_key = @subscription AND processed_at IS NULL AND dead_lettered_at IS NULL AND available_at <= statement_timestamp()
             ORDER BY available_at, received_at, producer_key, message_id
@@ -67,23 +65,7 @@ public sealed class PostgresInboxProcessor<TStore> : InboxProcessor<TStore>
         );
         PostgresSql.Parameter(command, "subscription", subscriptionKey);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
-            return null;
-
-        return new(
-            reader.GetString(0),
-            reader.GetGuid(1),
-            reader.GetInt64(2),
-            reader.GetInt64(3),
-            reader.GetString(4),
-            reader.GetInt32(5),
-            JsonText.Compact(reader.GetString(6)),
-            PostgresSql.Text(reader, 7),
-            PostgresSql.Text(reader, 8),
-            PostgresSql.Text(reader, 9),
-            PostgresSql.Text(reader, 10),
-            PostgresSql.Text(reader, 11)
-        );
+        return await reader.ReadAsync(cancellationToken) ? InboxRows.Retained(reader) : null;
     }
 
     /// <inheritdoc />

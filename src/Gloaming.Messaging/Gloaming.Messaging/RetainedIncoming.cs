@@ -61,8 +61,7 @@ public sealed record RetainedIncoming(
     /// JSON values compare with <see cref="JsonElement.DeepEquals"/>: property order, insignificant
     /// whitespace, string escapes and number spelling (<c>1.0</c> and <c>1</c>) don't make a
     /// different payload; array order does. A retry may carry a different transport span, so trace
-    /// context is not compared. A retained payload that no longer parses differs. PostgreSQL's
-    /// <c>jsonb</c> equality is the same rule, which its store evaluates in SQL.
+    /// context is not compared. A retained payload that no longer parses differs.
     /// </remarks>
     public bool HasSameContent(IncomingMessage message)
     {

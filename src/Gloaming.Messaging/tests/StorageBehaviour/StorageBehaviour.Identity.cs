@@ -248,6 +248,14 @@ public abstract partial class StorageBehaviour<TStore>
                 await ReceiveCommittedAsync(harness, Received(original.MessageId, respelled))
             );
 
+        // The sign of a zero is spelling too.
+        var zero = Received(Guid.NewGuid(), """{"amount":0}""");
+        Assert.Equal(InboxReceiveResult.Queued, await ReceiveCommittedAsync(harness, zero));
+        Assert.Equal(
+            InboxReceiveResult.AlreadyReceived,
+            await ReceiveCommittedAsync(harness, Received(zero.MessageId, """{"amount":-0}"""))
+        );
+
         foreach (
             string changed in new[]
             {
@@ -276,7 +284,7 @@ public abstract partial class StorageBehaviour<TStore>
             InboxReceiveResult.Queued,
             await ReceiveCommittedAsync(harness, original, "billing.audit")
         );
-        Assert.Equal(3L, await CountAsync(harness, harness.InboxTable));
+        Assert.Equal(4L, await CountAsync(harness, harness.InboxTable));
 
         static IncomingMessage Received(Guid id, string payload) =>
             new(id, Producer, "orders.placed", 1, Json(payload));

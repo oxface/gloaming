@@ -73,29 +73,31 @@ public sealed class PostgresInbox<TStore> : IInbox<TStore>
             if (await insert.ExecuteScalarAsync(cancellationToken) is not null)
                 return InboxReceiveResult.Queued;
 
-            // Compare business content only: a retry may carry a different transport span.
-            // The first committed intake retains its diagnostic context.
+            // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
+            // different transport span. The first committed intake retains its diagnostic context.
             // INSERT can wait for another writer to commit, then do nothing even though that row
             // was not visible when INSERT started. A separate ReadCommitted statement sees the
             // committed winner; a SELECT inside the same statement could still miss it.
             await using var compare = PostgresSql.Command(
                 transaction,
                 $"""
-                SELECT message_name = @name AND schema_version = @schema AND payload = CAST(@payload AS jsonb)
-                  AND tenant_key IS NOT DISTINCT FROM @tenant
-                  AND correlation_id IS NOT DISTINCT FROM @correlation
-                  AND causation_id IS NOT DISTINCT FROM @causation
+                SELECT {InboxRows.RetainedColumns}
                 FROM {storage.Table}
                 WHERE subscription_key = @subscription AND producer_key = @producer AND message_id = @id
                 """
             );
 
-            InboxRows.EnvelopeParameters(compare, subscriptionKey, message);
-            var sameEnvelope = await compare.ExecuteScalarAsync(cancellationToken);
-            if (sameEnvelope is null)
+            InboxRows.IdentityParameters(
+                compare,
+                subscriptionKey,
+                message.ProducerKey,
+                message.MessageId
+            );
+            await using var reader = await compare.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
                 continue; // Retention removed the conflicting receipt; attempt a new intake.
 
-            if (sameEnvelope is true)
+            if (InboxRows.Retained(reader).HasSameContent(message))
                 return InboxReceiveResult.AlreadyReceived;
 
             throw new InboxMessageConflictException(

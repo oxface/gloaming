@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.Json;
 
 namespace Gloaming.Messaging.Postgres;
 
@@ -35,4 +36,26 @@ internal sealed class InboxRows(StorageTable table)
         PostgresSql.Parameter(command, "producer", producerKey);
         PostgresSql.Parameter(command, "id", messageId);
     }
+
+    // The columns of a retained delivery, in the order Retained reads them.
+    internal const string RetainedColumns = """
+        producer_key, message_id, failure_count, failures_since_redrive, message_name,
+        schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
+        """;
+
+    internal static RetainedIncoming Retained(DbDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetGuid(1),
+            reader.GetInt64(2),
+            reader.GetInt64(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            JsonText.Compact(reader.GetString(6)),
+            PostgresSql.Text(reader, 7),
+            PostgresSql.Text(reader, 8),
+            PostgresSql.Text(reader, 9),
+            PostgresSql.Text(reader, 10),
+            PostgresSql.Text(reader, 11)
+        );
 }
