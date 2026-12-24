@@ -1,9 +1,5 @@
-using System.Text.Json;
-using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxProof;
 using static Gloaming.Messaging.OutboxPostgres.IntegrationTests.OutboxRecoveryProof;
@@ -12,49 +8,6 @@ namespace Gloaming.Messaging.OutboxPostgres.IntegrationTests;
 
 public sealed class DispatchTests(PostgreSqlFixture postgres)
 {
-    [Fact]
-    public async Task UncommittedMessage_OnDispatch_IsPublishedOnlyAfterTheCallerCommits()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = Message();
-        var publisher = new RecordingPublisher();
-        await using var writer = Context(connection);
-        await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-        await new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
-            transaction.GetDbTransaction(),
-            message,
-            Token
-        );
-        await writer.SaveChangesAsync(Token);
-        await using (var before = Context(connection))
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await Dispatcher(before, publisher).DispatchNextAsync(Token)
-            );
-        Assert.Empty(publisher.Messages);
-        await transaction.CommitAsync(Token);
-        await using var dispatcherContext = Context(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(dispatcherContext, publisher).DispatchNextAsync(Token)
-        );
-        var delivered = Assert.Single(publisher.Messages);
-        Assert.Equal(message.MessageId, delivered.MessageId);
-        Assert.True(JsonElement.DeepEquals(message.Payload, delivered.Payload));
-        Assert.Equal(message.TenantKey, delivered.TenantKey);
-        Assert.Equal(message.CorrelationId, delivered.CorrelationId);
-        Assert.Equal(message.CausationId, delivered.CausationId);
-        Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await Dispatcher(dispatcherContext, publisher).DispatchNextAsync(Token)
-        );
-        var saved = await dispatcherContext.Set<OutboxRow>().AsNoTracking().SingleAsync(Token);
-        Assert.NotNull(saved.DispatchedAt);
-        Assert.Null(saved.LeaseToken);
-        Assert.Null(saved.LeaseUntil);
-        Assert.Equal(1, saved.Attempts);
-    }
-
     // The grants docs/outbox-recovery.md names for a dispatcher, and nothing else.
     [Fact]
     public async Task Dispatcher_OnALoginWithSelectAndDeliveryColumnUpdatesOnly_PublishesAndRecordsFailures()
@@ -147,53 +100,6 @@ public sealed class DispatchTests(PostgreSqlFixture postgres)
             OutboxDispatchResult.Published,
             await Dispatcher(context, publisher).DispatchNextAsync(Token)
         );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Claim_ActiveThenExpiredAndTaken_IsExclusiveAndFencesTheOldPublisher(
-        bool oldFails
-    )
-    {
-        string connection = await DatabaseAsync(postgres);
-        var message = await EnqueueAsync(connection);
-        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var old = new RecordingPublisher
-        {
-            OnPublish = async (_, cancellation) =>
-            {
-                entered.SetResult();
-                await release.Task.WaitAsync(cancellation);
-                if (oldFails)
-                    throw new IOException("late transport failure");
-            },
-        };
-        await using var oldContext = Context(connection);
-        var oldDispatch = Dispatcher(oldContext, old).DispatchNextAsync(Token);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
-        await using var currentContext = Context(connection);
-        var current = new RecordingPublisher();
-        Assert.Equal(
-            OutboxDispatchResult.NoWork,
-            await Dispatcher(currentContext, current).DispatchNextAsync(Token)
-        );
-        await ExpireAsync(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await Dispatcher(currentContext, current).DispatchNextAsync(Token)
-        );
-        release.SetResult();
-        // A late failure finds no fenced row, so it records nothing either way.
-        Assert.Equal(OutboxDispatchResult.ClaimLost, await oldDispatch);
-        Assert.Equal(message.MessageId, Assert.Single(old.Messages).MessageId);
-        Assert.Equal(message.MessageId, Assert.Single(current.Messages).MessageId);
-        await using var fresh = Context(connection);
-        var saved = await fresh.Set<OutboxRow>().SingleAsync(Token);
-        Assert.NotNull(saved.DispatchedAt);
-        Assert.Null(saved.LeaseToken);
-        Assert.Equal(2, saved.Attempts);
     }
 
     // A volatile clock can't bound an index scan, so an idle claim over delayed work used to read

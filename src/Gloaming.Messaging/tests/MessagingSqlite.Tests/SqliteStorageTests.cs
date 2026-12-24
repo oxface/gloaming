@@ -14,17 +14,6 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
     // The store key: a plain type, since no context exists.
     public sealed class Billing;
 
-    [Fact]
-    public void SqliteStorageAndItsPlainConsumer_ByAssemblyReferences_UseNoEntityFrameworkCore()
-    {
-        static bool IsEf(System.Reflection.AssemblyName name) =>
-            name.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
-
-        Assert.DoesNotContain(typeof(SqliteOutbox<>).Assembly.GetReferencedAssemblies(), name =>
-            IsEf(name)
-        );
-    }
-
     // Microsoft.Data.Sqlite does not learn of a COMMIT sent as SQL text, so the completion commits
     // on its own before the step finds its savepoint gone: the delivery does not stay pending.
     [Fact]
@@ -59,6 +48,16 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
                 "processed_at IS NOT NULL AND failure_count = 0"
             )
         );
+    }
+
+    // CompetingWriterBehaviour's proof for the servers. The dispatchers hold no transaction while they
+    // publish, so it holds here too, where the driver polls for the write lock.
+    [Fact]
+    public async Task Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce()
+    {
+        await using var harness = await HarnessAsync();
+
+        await DispatchConcurrentlyAsync(harness);
     }
 
     protected override async Task<StorageHarness<Billing>> HarnessAsync() =>

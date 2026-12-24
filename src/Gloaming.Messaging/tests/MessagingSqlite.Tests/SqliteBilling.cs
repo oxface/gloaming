@@ -103,11 +103,11 @@ public static class SqliteBilling
         public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
             services.AddSqliteInbox<TStore>(SqliteBilling.Inbox, maximumPayloadBytes);
 
-        public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
-            new SqliteOutboxDeadLetters<TStore>(SqliteBilling.Outbox);
-
-        public override IInboxDeadLetters<TStore> InboxDeadLetters { get; } =
-            new SqliteInboxDeadLetters<TStore>(SqliteBilling.Inbox);
+        protected override void RegisterDeadLetters(IServiceCollection services)
+        {
+            services.AddSqliteOutboxDeadLetters<TStore>(SqliteBilling.Outbox);
+            services.AddSqliteInboxDeadLetters<TStore>(SqliteBilling.Inbox);
+        }
 
         protected override void RegisterDispatcher(
             IServiceCollection services,

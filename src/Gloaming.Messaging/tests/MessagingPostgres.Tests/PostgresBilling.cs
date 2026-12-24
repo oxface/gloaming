@@ -62,11 +62,11 @@ public static class PostgresBilling
         public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
             services.AddPostgresInbox<TStore>(PostgresBilling.Inbox, maximumPayloadBytes);
 
-        public override IOutboxDeadLetters<TStore> OutboxDeadLetters { get; } =
-            new PostgresOutboxDeadLetters<TStore>(PostgresBilling.Outbox);
-
-        public override IInboxDeadLetters<TStore> InboxDeadLetters { get; } =
-            new PostgresInboxDeadLetters<TStore>(PostgresBilling.Inbox);
+        protected override void RegisterDeadLetters(IServiceCollection services)
+        {
+            services.AddPostgresOutboxDeadLetters<TStore>(PostgresBilling.Outbox);
+            services.AddPostgresInboxDeadLetters<TStore>(PostgresBilling.Inbox);
+        }
 
         protected override void RegisterDispatcher(
             IServiceCollection services,

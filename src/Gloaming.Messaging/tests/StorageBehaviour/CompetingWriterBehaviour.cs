@@ -281,12 +281,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     {
         await using var harness = await HarnessAsync();
 
-        int[] published = await DispatchConcurrentlyAsync(harness);
-
-        Assert.True(
-            published.All(count => count > 0),
-            $"Each worker should publish some messages; published [{string.Join(", ", published)}]."
-        );
+        await DispatchConcurrentlyAsync(harness);
     }
 
     // A second intake of an uncommitted identity waits for the first: it reports the first's

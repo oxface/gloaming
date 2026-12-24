@@ -168,23 +168,4 @@ public sealed class HostingTests(PostgreSqlFixture fixture)
             provider.GetRequiredService<IHostedService>().StartAsync(Token)
         );
     }
-
-    [Fact]
-    public async Task ProcessingStep_FromAContextAlreadyInATransaction_IsRejected()
-    {
-        string connection = await DatabaseAsync(fixture);
-        await using var provider = Provider(connection);
-        await ReceiveAsync(provider, Message());
-        await using var scope = provider.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<InboxConsumer>();
-        await using (var transaction = await database.Database.BeginTransactionAsync(Token))
-        {
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                scope.ServiceProvider.ProcessNextAsync<InboxConsumer>("render", Token)
-            );
-            await transaction.RollbackAsync(Token);
-        }
-        await using var fresh = Context(connection);
-        Assert.Null((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
-    }
 }

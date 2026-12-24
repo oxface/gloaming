@@ -126,7 +126,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task UnreadableDelivery_OnProcessing_EmitsAFailedAttemptWithoutCorrelationCausationOrLinks(
+    public async Task UnreadableDelivery_OnProcessing_EmitsAFailedAttemptNamingOnlyTheMessage(
         bool accountingFails
     )
     {
@@ -170,8 +170,15 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.Equal(ActivityStatusCode.Error, failed.Status);
         Assert.Equal(unreadable.MessageId.ToString(), failed.GetTagItem("messaging.message.id"));
         Assert.Equal("failed", failed.GetTagItem("gloaming.messaging.result"));
-        Assert.Null(failed.GetTagItem("messaging.message.conversation_id"));
-        Assert.Null(failed.GetTagItem("gloaming.messaging.causation_id"));
+        Assert.Equal(
+            [
+                "error.type",
+                "gloaming.messaging.result",
+                "messaging.message.id",
+                "messaging.operation.name",
+            ],
+            failed.TagObjects.Select(tag => tag.Key).Order(StringComparer.Ordinal)
+        );
         Assert.Empty(failed.Links);
         // A recorded failure is logged within the attempt; a thrown one is left to the caller.
         if (accountingFails)

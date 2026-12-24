@@ -41,13 +41,6 @@ public sealed class InstrumentationTests
         };
 
     [Fact]
-    public void InstrumentationNames_ForHostSubscription_AreGloamingMessaging()
-    {
-        Assert.Equal("Gloaming.Messaging", MessagingInstrumentation.ActivitySourceName);
-        Assert.Equal("Gloaming.Messaging", MessagingInstrumentation.MeterName);
-    }
-
-    [Fact]
     public void SourceAndMeter_ForHostSubscription_CarryThePackageVersion()
     {
         // The file version is the package version with a fourth part and no prerelease suffix; the

@@ -189,9 +189,36 @@ public sealed class AdoptionDependencyTests
             "Npgsql",
             "Testcontainers",
         ];
+
+        Assert.Empty(ForbiddenInClosure(RepositoryProjects.TestProjects[suite], forbidden));
+    }
+
+    // Both stand for a consumer without EF: the storage suite that every database runs through its
+    // plain driver, and the Dapper sample. PackageDependencyTests holds the storage packages to it.
+    [Theory]
+    [InlineData("tests/StorageBehaviour/Messaging.StorageBehaviour.csproj")]
+    [InlineData("samples/Dapper/Messaging.Dapper.csproj")]
+    public void MessagingCodeOfAConsumerWithoutEf_InItsProjectClosure_HasNoEntityFrameworkCore(
+        string project
+    ) =>
+        Assert.Empty(
+            ForbiddenInClosure(
+                RepositoryProjects.Load("src/Gloaming.Messaging/" + project).FilePath,
+                [
+                    "Gloaming.EntityFrameworkCore",
+                    "Gloaming.Messaging.EntityFrameworkCore",
+                    "Microsoft.EntityFrameworkCore",
+                    "Npgsql.EntityFrameworkCore",
+                ]
+            )
+        );
+
+    // Each reference to a forbidden name, by prefix, in the project and every project it references.
+    private static List<string> ForbiddenInClosure(string projectPath, string[] forbidden)
+    {
         List<string> found = [];
         var visited = new HashSet<string>(StringComparer.Ordinal);
-        var pending = new Stack<string>([RepositoryProjects.TestProjects[suite]]);
+        var pending = new Stack<string>([projectPath]);
         while (pending.TryPop(out string? path))
         {
             if (!visited.Add(path))
@@ -210,7 +237,7 @@ public sealed class AdoptionDependencyTests
                 pending.Push(reference);
         }
 
-        Assert.Empty(found);
+        return found;
     }
 
     private static void Check(string project, string[] projects, string[] packages)

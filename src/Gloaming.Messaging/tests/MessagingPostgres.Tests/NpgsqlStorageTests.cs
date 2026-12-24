@@ -14,17 +14,6 @@ public sealed class NpgsqlStorageTests(PostgreSqlFixture postgres)
     // The store key: a plain type, since no context exists.
     public sealed class Billing;
 
-    [Fact]
-    public void PostgresStorageAndItsPlainConsumer_ByAssemblyReferences_UseNoEntityFrameworkCore()
-    {
-        static bool IsEf(System.Reflection.AssemblyName name) =>
-            name.Name!.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal);
-
-        Assert.DoesNotContain(typeof(PostgresOutbox<>).Assembly.GetReferencedAssemblies(), name =>
-            IsEf(name)
-        );
-    }
-
     protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
         await NpgsqlHarness<Billing>.CreateAsync(postgres);
 }

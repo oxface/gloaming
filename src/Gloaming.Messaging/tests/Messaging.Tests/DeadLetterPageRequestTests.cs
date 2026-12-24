@@ -73,13 +73,36 @@ public sealed class DeadLetterPageRequestTests
         Assert.Equal("after", rejection.ParamName);
     }
 
-    // "bnVsbA" above is the JSON null; this is one character past the continuation bound.
-    [Fact]
-    public void PageContinuation_Of1025UndecodableCharacters_IsRejected() =>
-        Assert.Equal(
-            "after",
-            Assert.Throws<ArgumentException>(() => Admit(new string('A', 1025))).ParamName
-        );
+    // At a multiple of four the text is valid at any length, since JSON allows spaces after the
+    // value. No text of 1,025 characters is valid base64, so the missing decoding error shows that
+    // its length refused it.
+    [Theory]
+    [InlineData(1024, true)]
+    [InlineData(1025, false)]
+    [InlineData(1028, false)]
+    public void PageContinuation_AtTheLengthLimitOrOver_IsAdmittedOnlyAtTheLimit(
+        int length,
+        bool admitted
+    )
+    {
+        string continuation = Admit(after: null).Page(Rows).NextCursor!;
+        string base64 = continuation.Replace('-', '+').Replace('_', '/');
+        byte[] json = Convert.FromBase64String(base64.PadRight((base64.Length + 3) / 4 * 4, '='));
+        byte[] padded = [.. json, .. Enumerable.Repeat((byte)' ', (length / 4 * 3) - json.Length)];
+        string text = Convert
+            .ToBase64String(padded)
+            .Replace('+', '-')
+            .Replace('/', '_')
+            .PadRight(length, 'A');
+        Assert.Equal(length, text.Length);
+
+        if (admitted)
+            Assert.Equal(Rows[1].MessageId, Admit(text).After!.Value.MessageId);
+        else
+            Assert.Null(
+                Assert.Throws<ArgumentException>("after", () => Admit(text)).InnerException
+            );
+    }
 
     [Theory]
     [InlineData(0)]
