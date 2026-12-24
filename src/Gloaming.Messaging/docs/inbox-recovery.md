@@ -222,8 +222,11 @@ UPDATE of `processed_at`, `available_at`, `revision`, `failure_count`, `failures
 `last_failed_at`, `last_failure_code`, `dead_lettered_at`. Retry also needs UPDATE of
 `redrive_count` and `last_redriven_at`. Column-restricted inspection/retry roles also need
 `receipt_id` SELECT; full inbox SELECT covers it, and it implies no INSERT, UPDATE or DELETE
-authority. Intake needs no sequence privilege: the column defaults generate identifiers without
-one. Column grants cannot distinguish trusted processor SQL
+authority. Intake needs INSERT, and SELECT on the table or on the thirteen columns it reads:
+`subscription_key`, `producer_key`, `message_id`, `message_name`, `schema_version`, `payload`,
+`tenant_key`, `correlation_id`, `causation_id`, `trace_parent`, `trace_state`, `failure_count` and
+`failures_since_redrive`. It needs no sequence privilege: the column defaults generate identifiers
+without one. Column grants cannot distinguish trusted processor SQL
 from arbitrary SQL issued by the credential holder. Review application authority and row security
 explicitly. Restricted roles need explicit grants; finite provisioning is not a role reconciler
 and startup performs no DDL. The

@@ -289,7 +289,7 @@ retained one in a separate ReadCommitted statement, which observes a concurrent 
 commits. A rolled-back winner lets the contender insert, and if retention removed the winner
 before the comparison, intake inserts again. Three insert-and-compare observations that see
 neither a new row nor a retained one throw `System.Data.DBConcurrencyException`. Payloads
-compare as JSONB values: object property order, whitespace and equal numeric spellings are
+compare as JSON values: object property order, whitespace and equal numeric spellings are
 equivalent, while array order and changed values are not. Intakes of distinct identities never
 wait for each other.
 

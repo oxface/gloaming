@@ -231,8 +231,7 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   whitespace outside its strings, which JSONB drops too. Strings, escapes and numbers are kept as
   written, so the stored text is never longer than the text the store's budget measured. Intake
   compares a retained payload with the incoming one with
-  [`RetainedIncoming.HasSameContent`](../docs/inbox.md#intake-before-acceptance), the rule PostgreSQL evaluates
-  as JSONB equality.
+  [`RetainedIncoming.HasSameContent`](../docs/inbox.md#intake-before-acceptance).
 - **One intake observation.** The key-range lock keeps the retained row until the comparison
   reads it, so intake makes one insert-and-compare attempt and throws
   `System.Data.DBConcurrencyException` at once if the comparison finds no row, unlike

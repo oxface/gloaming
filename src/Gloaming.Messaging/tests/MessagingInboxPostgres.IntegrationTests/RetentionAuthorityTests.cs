@@ -123,6 +123,7 @@ public sealed partial class RetentionTests
     // (docs/inbox-recovery.md) and still cannot delete.
     [Theory]
     [InlineData("intake")]
+    [InlineData("intake by column")]
     [InlineData("processor")]
     [InlineData("operator")]
     public async Task DeliveryRole_UnderTheDocumentedGrants_RunsItsOperationsButIsDeniedDelete(
@@ -133,25 +134,29 @@ public sealed partial class RetentionTests
         string role = "inbox_" + Guid.NewGuid().ToString("N");
         string grant = kind switch
         {
-            "intake" => "INSERT",
+            "intake" or "intake by column" => "INSERT",
             "processor" =>
                 "UPDATE(processed_at, available_at, revision, failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)",
             _ =>
                 "UPDATE(available_at, revision, dead_lettered_at, failures_since_redrive, redrive_count, last_redriven_at)",
         };
+        string select =
+            kind == "intake by column"
+                ? "SELECT(subscription_key, producer_key, message_id, message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state, failure_count, failures_since_redrive)"
+                : "SELECT";
         await SqlAsync(
             connection,
             $"""
             CREATE ROLE "{role}" LOGIN PASSWORD 'proof' NOSUPERUSER NOBYPASSRLS;
             GRANT USAGE ON SCHEMA receiver TO "{role}";
-            GRANT SELECT, {grant} ON receiver.inbox TO "{role}";
+            GRANT {select}, {grant} ON receiver.inbox TO "{role}";
             GRANT INSERT ON receiver.handled TO "{role}";
             """
         );
         string runtime = RoleConnection(connection, role);
         switch (kind)
         {
-            case "intake":
+            case "intake" or "intake by column":
             {
                 await using var provider = Provider(runtime);
                 var message = Message();

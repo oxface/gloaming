@@ -192,9 +192,8 @@ order is promised only until a `VACUUM`.
 
 Intake inserts the delivery or compares it with the retained one under the write lock its insert
 took, so no concurrent intake or retention can change the row between the two statements; one
-insert-and-compare observation is made. Payloads compare after `json()` minification: whitespace
-differences are equal, but a different property order, string escaping or number spelling (`1`
-and `1.0`) is a conflict, where PostgreSQL's JSONB comparison finds them equal.
+insert-and-compare observation is made. Payloads compare as JSON values, as on
+[every database](../docs/inbox.md#intake-before-acceptance).
 
 The processing step takes the write lock, selects the oldest eligible delivery of the
 subscription, sets a savepoint and calls the handler, holding the lock until the caller's
