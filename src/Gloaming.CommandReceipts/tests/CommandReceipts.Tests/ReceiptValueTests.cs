@@ -58,6 +58,15 @@ public sealed class ReceiptValueTests
         );
     }
 
+    [Fact]
+    public void Result_AsText_NamesItsFormatVersionAndNotItsPayload()
+    {
+        string text = new CommandReceiptContent(4711, "cargo").ToString();
+
+        Assert.Contains("4711", text);
+        Assert.DoesNotContain("cargo", text);
+    }
+
     // The exact type and the parameter the key names, so a refusal of the other field or for
     // another reason cannot pass.
     private static string? KeyRejection(string scopeKey, string operation) =>

@@ -26,4 +26,9 @@ public sealed record CommandReceiptContent
 
     /// <summary>Retained business result or reference, not an HTTP response snapshot.</summary>
     public string Payload { get; }
+
+    /// <summary>Names the format without the payload.</summary>
+    /// <returns>The format version.</returns>
+    public override string ToString() =>
+        $"{nameof(CommandReceiptContent)} {{ {nameof(FormatVersion)} = {FormatVersion} }}";
 }
