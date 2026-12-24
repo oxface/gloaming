@@ -1,29 +1,86 @@
 ---
 name: modular-monolith-patterns
-description: Initialize or adapt a .NET modular monolith, add business modules and aggregates, or wire durable handoff using consumer-owned Contracts, persistence and native hosts.
+description: Application patterns for a .NET modular monolith that owns its Contracts, persistence and native hosts. Use when initializing or adapting such an application, adding business modules or aggregates, wiring durable work between modules, or adopting Gloaming packages.
+license: Apache-2.0
 ---
 
-Use these application patterns for the requested module map and behavior. The target
-repository's instructions and explicit user choices take precedence over the defaults.
+# Modular monolith patterns
 
-Start with [the application workflow](README.md#start-here) and
-[module ownership](structure.md). Inspect the existing solution and working changes before
-choosing projects or dependencies. Establish the requested business boundaries and persistence
-choice per aggregate; additional process stages require application requirements.
+The target repository's instructions and explicit user decisions take precedence over the
+defaults in these documents. Ask for missing decisions that change business meaning or require
+credentials, and continue independent setup while those answers are pending. State ordinary
+technical assumptions clearly.
 
-Read only the branches needed for the requested change:
+Links that leave this folder lead to the Gloaming repository. Before following one that names
+`main`, open this folder's `SKILL.md` and look for `github-pinned` in its front matter, which your
+tool may not have shown you. If it is there, put its value in the place of `main` in the link.
 
-- Host initialization: [bootstrap](bootstrap.md), plus the
-  [.NET/React/Vite profile](dotnet-react-vite.md) when that browser stack is selected.
-- Module or aggregate work: [modules](modules.md). For a first protected state-stored
-  operation, use [the first-module walkthrough](first-module.md).
-- Durable cross-module work: [messaging](messaging.md). Select the
-  [Kafka recipe](kafka.md) or [entity-work exclusion](entity-work.md) when their protocols are
-  needed.
-- Gloaming adoption: [library integration](gloaming.md), checked against the package
-  versions actually consumed. Application structure and business policy remain consumer-owned.
+## Workflow
 
-Complete [verification](verification.md) for the selected path. Deliver an executable
-consumer operation, relevant failure proofs and an application architecture record identifying
-module, schema, credential and transaction ownership. Report executed checks, remaining
-configuration and supported limits; project scaffolding alone does not establish working behavior.
+1. Inspect the target repository's instructions, solution, tooling, existing architecture and
+   working changes. Establish the application name, requested modules and aggregate roots,
+   persistence choice per aggregate and the first behavior to prove. Preserve unrelated work.
+2. Read [structure](references/structure.md). Adapt an existing application toward its
+   boundaries; keep working public behavior and current project conventions unless the request
+   changes them.
+3. Follow the references below that the request needs, and only those.
+4. Resolve [library integration](references/gloaming.md) against the package versions actually
+   used. Essential contracts remain with each library. Implement one runnable path through the
+   selected modules, native persistence and host.
+5. Complete [verification](references/verification.md) for the selected path. Record the module
+   map, schemas, infrastructure, credentials and transaction ownership in the application's
+   architecture documentation.
+
+## References
+
+**Rules**, for every application:
+
+| Read | When |
+| --- | --- |
+| [Structure](references/structure.md) | Always, before choosing projects or dependencies |
+| [Modules](references/modules.md) | Adding or changing a module or an aggregate |
+| [Bootstrap](references/bootstrap.md) | Initializing an application, or adding a missing host |
+| [Verification](references/verification.md) | Always, before reporting the work as done |
+
+**Choices**, when the request raises the question:
+
+| Read | When |
+| --- | --- |
+| [Messaging](references/messaging.md) | Work must survive a crash or cross module commits; command receipts |
+
+**Recipes**, for a selected technique:
+
+| Read | When |
+| --- | --- |
+| [First module](references/first-module.md) | The first protected, state-stored operation with audit |
+| [.NET, React and Vite](references/dotnet-react-vite.md) | That browser stack is selected |
+| [Entity work](references/entity-work.md) | Workers must exclude each other for one entity |
+| [Kafka](references/kafka.md) | Kafka is the selected transport |
+| [Library integration](references/gloaming.md) | Selecting or wiring Gloaming packages |
+
+## Interpret the request
+
+"Start with modules X (AggregateA, AggregateB) and Y (AggregateE with event sourcing)" selects two
+modules, not three projects for three aggregates:
+
+| Module | Aggregate roots | Persistence |
+| --- | --- | --- |
+| X | AggregateA, AggregateB | Native state-stored EF by default |
+| Y | AggregateE | Event-sourced aggregate with required inline state |
+
+Each module owns a context, schema, migrations and named connection. Aggregate boundaries stay
+inside their module; another module calls its Contracts. A module can mix persistence styles
+when explicitly required. API style is an application choice; match the existing style, using
+minimal APIs for a new HTTP host unless requested otherwise.
+
+When only aggregate names are supplied, establish the named boundaries and a minimal labelled
+create/load example. Keep business invariants and additional process stages tied to actual
+requirements. A timer, saga, broker or cross-module write is not implied by having two modules.
+
+## Completion
+
+The requested modules are registered and reachable through real application operations.
+Chosen persistence and migrations work; required identity and tenant context is established;
+tests prove accepted and rejected work, isolation and rollback. The report names the commands
+actually run, remaining configuration and unsupported behavior. An empty project graph alone is
+not completion.

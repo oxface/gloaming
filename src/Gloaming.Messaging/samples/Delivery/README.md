@@ -110,7 +110,7 @@ choose `AutoOffsetReset`. The proofs use `Earliest`; under `Latest`, Confluent's
 group with no position or one out of range starts after the record, so an unaccepted record is
 skipped. The worker roles above still run RabbitMQ; the Kafka worker runs in the
 [Kafka proofs](../../tests/MessagingDelivery.IntegrationTests/Rendering/KafkaTests.cs). The
-[Kafka recipe](../../../../modular-monolith-patterns/kafka.md) describes the composition, its
+[Kafka recipe](../../../../modular-monolith-patterns/references/kafka.md) describes the composition, its
 policies and limits.
 
 ## Proof ownership

@@ -534,7 +534,7 @@ pay for a lock that only a missing row needs. SQL Server and SQLite need no such
 The two locks hash differently. The receipts' key is a documented SHA-256 frame, computed by a
 private function in a package that Messaging does not reference; sharing it would take a new public
 member or dependency. PostgreSQL's own text hash needs neither, and an
-[application's entity lock](../../modular-monolith-patterns/entity-work.md) uses it too. Under
+[application's entity lock](../../modular-monolith-patterns/references/entity-work.md) uses it too. Under
 either hash a collision only makes two transactions wait for each other.
 
 ### Scope
