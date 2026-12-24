@@ -69,6 +69,9 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
     }
 }
 
+// The refusal of ProbeGuard, which no library exception can stand in for.
+public sealed class ProbeRefusedException : Exception;
+
 // Counts the coordinator's calls and can refuse a save, as a capability's guard would.
 public sealed class ProbeGuard : ISaveCapability<ProbeDatabase>
 {
@@ -98,6 +101,6 @@ public sealed class ProbeGuard : ISaveCapability<ProbeDatabase>
                 .Select(entry => entry.Entity.Name),
         ];
         if (Refuse)
-            throw new InvalidOperationException("The probe guard refused the save.");
+            throw new ProbeRefusedException();
     }
 }

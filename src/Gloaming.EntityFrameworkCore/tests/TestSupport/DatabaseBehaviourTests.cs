@@ -45,14 +45,7 @@ public abstract class DatabaseBehaviourTests(TestDatabase provider)
             await database.SaveChangesAsync(Token);
             guard.Refuse = true;
             database.Add(new ProbeRow { Id = Guid.NewGuid(), Name = "refused" });
-            Assert.Equal(
-                "The probe guard refused the save.",
-                (
-                    await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                        SaveAsync(database, synchronous)
-                    )
-                ).Message
-            );
+            await Assert.ThrowsAsync<ProbeRefusedException>(() => SaveAsync(database, synchronous));
             Assert.Equal(
                 ["kept"],
                 await database
