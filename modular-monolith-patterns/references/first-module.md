@@ -7,15 +7,15 @@ identity mapping, admission and permissions.
 
 ## 1. Select packages and matching examples
 
-Use the [package and version instructions](gloaming.md#package-integration) to configure the
-NuGet source and pin the selected roots to one published version. Current packages target .NET 11.
+Follow the [package and version instructions](gloaming.md#package-integration) and pin the selected
+roots to one published version. Current packages target .NET 11.
 Select a compatible native PostgreSQL EF provider and pin its version in the application.
 
 | Application responsibility | Selected packages |
 | --- | --- |
 | Actor and tenant values/accessors | `Gloaming.ActorIdentity`, `Gloaming.Tenancy` |
 | Native HTTP context establishment | `Gloaming.ActorIdentity.AspNetCore`, `Gloaming.Tenancy.AspNetCore` |
-| EF ownership mapping and save protection | `Gloaming.Persistence.EntityFrameworkCore` |
+| EF tenant ownership mapping and its save guard | `Gloaming.Persistence.EntityFrameworkCore` |
 | Explicit transactional audit | `Gloaming.Auditing.EntityFrameworkCore` |
 | Native PostgreSQL persistence | `Npgsql.EntityFrameworkCore.PostgreSQL` |
 
@@ -24,10 +24,28 @@ the module owns its persistence and audit wiring. Follow transitive Gloaming dep
 the selected package version. Add RLS, command receipts or durable messaging when the requested
 behavior requires their separate guarantees.
 
-Use these executable examples at the adopted source revision:
+These compiled examples show each part at the adopted source revision. Most are from Wholesale: take
+the wiring from it, [not the structure](gloaming.md#reference-application).
 
-- [Wholesale API](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/README.md): native authentication, actor and tenant establishment, tenant-owned module rows and guarded writes.
-- [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/samples/PersistenceDemo/README.md): separate contexts, schemas and migration histories.
+| Part | Example |
+| --- | --- |
+| Middleware order | [`DemoComposition`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/DemoComposition.cs) |
+| Actor from an external identity | [`ApplicationActorResolver`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/HttpIntegration/ApplicationActorResolver.cs) |
+| Tenant admission by membership | [`OrganizationTenantResolver`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Api/HttpIntegration/OrganizationTenantResolver.cs) |
+| Context with ownership and audit guards | [`SalesDatabase`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales/SalesDatabase.cs) |
+| One operation: version check, audit, save and commit | [`CustomerProfiles`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales/CustomerProfiles.cs) |
+| Permission check in the operation's transaction | [`DraftOrderStaging`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales/DraftOrders/DraftOrderStaging.cs) |
+| Rollback of business change and audit | [`ProfileAuditTests`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Tests/Api/ProfileAuditTests.cs) |
+| Context without tenant ownership | [`AccessDatabase`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Access/Access/Persistence/AccessDatabase.cs) |
+| Separate schemas and migration histories | [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/samples/PersistenceDemo/README.md) |
+
+### Without tenants
+
+An application without tenants leaves out the two Tenancy packages, the Persistence package,
+`UseHttpTenantContext`, `HasTenantOwnership` and `AddTenantOwnershipValidation`. Actor, audit,
+transaction and permission checks stay as described. In an application with tenants, a module can
+still own global data: its context maps no tenant ownership and registers only the audit guard, as
+Access does, and an endpoint that needs no tenant declares `AllowTenantless()`.
 
 ## 2. Establish a request before resolving protected persistence
 
@@ -60,11 +78,8 @@ business context; proving registry access alone does not prove persistence owner
 
 ## 3. Map the module and deploy its migration
 
-Create the module's Contracts and implementation, scoped native DbContext, schema, migration
-history and named connection. Register its operation implementation and DbContext explicitly
-through the composition root; endpoints call Contracts. Use the
-[module steps](modules.md#common-module-steps) for dependencies and commit ownership.
-Keep individual native `IEntityTypeConfiguration<T>` classes in the owning module.
+Create the module with the [module steps](modules.md#common-module-steps). Register its operation
+implementation and DbContext explicitly through the composition root; endpoints call Contracts.
 
 For the first path, register the save guards for the owning context:
 
@@ -85,9 +100,9 @@ For the first path, register the save guards for the owning context:
 The save coordinator leaves save and commit with the native operation owner.
 
 Apply the module's versioned migration through the finite Migrator before runtime work.
-Keep setup credentials separate from runtime credentials. If RLS is selected, deploy its
-policies/grants and transaction-local tenant setup before protected reads and writes; the
-ownership query filter and save guards do not establish that database protection.
+If RLS is selected, deploy its policies/grants and transaction-local tenant setup before protected
+reads and writes; the ownership query filter and save guards do not establish that database
+protection.
 
 ## 4. Implement one accepted operation and its read
 

@@ -1,8 +1,8 @@
 # Application structure
 
-Use module boundaries as the main organization. Within a module, begin with one implementation
-project and a Contracts project when the host or another module needs its business API.
-Use folders inside the implementation for domain, application operations and persistence.
+Use module boundaries as the main organization. Each module has two projects: the implementation,
+and a Contracts project with what the host and other modules may use. Inside the implementation,
+use one folder per feature.
 
 ~~~text
 <Application>.slnx
@@ -18,16 +18,17 @@ src/
   <Application>.Migrator/
   <Application>.ServiceDefaults/
   Modules/
-    X/
-      <Application>.X.Contracts/
-      <Application>.X/
-        Domain/
-        Application/
-        Persistence/
+    Orders/
+      <Application>.Orders.Contracts/   operations, inputs, results, messages
+      <Application>.Orders/
+        PlaceOrder/                     the operation, its rules, the mapping of what it owns
+        OrderHistory/
+        Persistence/                    the DbContext
           Migrations/
-    Y/
-      <Application>.Y.Contracts/
-      <Application>.Y/
+        OrdersModule.cs                 registration and setup entry points
+    Stock/
+      <Application>.Stock.Contracts/
+      <Application>.Stock/
 tests/
   <Application>.ArchitectureTests/
   <Application>.IntegrationTests/
@@ -43,6 +44,17 @@ Add `orchestration/e2e`, `orchestration/shared` and a publishing AppHost only wh
 The [browser stack profile](dotnet-react-vite.md) adds `apps/`, private workspace `packages/`
 and `eng/` helpers for its selected frontend and verification tools.
 
+## Feature folders
+
+A feature folder holds what changes together: the operation, its rules and its mapping. Name it
+after the business operation or the aggregate, not after a technical kind such as `Services`. An
+aggregate that several operations use gets a folder of its own.
+
+Keep each native `IEntityTypeConfiguration<T>` mapping in the module, in its feature folder;
+migrations stay under `Persistence/Migrations/`.
+
+Everything in the implementation project is `internal` unless a host needs it.
+
 ## Dependencies
 
 - Contracts exposes business operations, inputs and results. Keep EF rows, DbContexts,
@@ -57,26 +69,57 @@ and `eng/` helpers for its selected frontend and verification tools.
 - Domain objects contain their own invariants. State-stored aggregates need no shared domain
   base. Event-sourced aggregates may select Gloaming bookkeeping without moving rules into it.
 
-Use names from the target application. Wholesale's Access/Sales/Inventory language is example
-policy and is not a prescribed set of modules.
+Use names from the target application.
 
-## Persistence ownership
+## Module map
 
-Give every module a native DbContext, owned schema, migration history and named connection.
-A shared physical PostgreSQL instance/database is a deliberate deployment choice; it does not
-create a shared context or cross-module unit of work. Separate databases/roles are appropriate
-when the application's isolation requirements call for them.
-Keep each native `IEntityTypeConfiguration<T>` mapping in the module, in its feature folder;
-migrations stay under `Persistence/Migrations/`.
-Hosts supply configuration and select setup operations; modules own schema-specific SQL.
+Declare which modules each module may use, as a table in the architecture tests. The application's
+architecture page links to it.
 
-Use business IDs in another module's data rather than cross-module EF navigation or database
-foreign keys. Query another module through its Contracts or maintain an explicitly owned
-receiving view. Same-process calls that commit independently do not create atomicity.
+```csharp
+// Which other modules a module may use. A module without a row may use none.
+private static readonly (string Module, string Uses)[] ModuleMap =
+[
+    ("Orders", "Stock"),
+    ("Billing", "Orders"),
+];
+```
+
+A module is its implementation and its Contracts together. One Contracts project may reference
+another; that counts as a dependency like any other. The modules must not form a cycle, directly
+or through a third module.
+
+Test the map, so that a new dependency is a decision someone sees in review. The test fails for:
+
+- a reference that the map does not list;
+- a map entry that no reference uses;
+- a cycle, in the map or in the references;
+- a project reference to another module's implementation instead of its Contracts.
+
+[`SampleModuleBoundaryTests`](https://github.com/oxface/gloaming/blob/main/tests/Architecture.Tests/SampleModuleBoundaryTests.cs)
+is a compiled example of all four. It reads the references declared in the project files and those
+in the compiled assemblies, because each shows some that the other misses. It finds the projects by
+their folder, so a module project outside the modules folder is not checked.
+
+### Break a cycle
+
+Two modules that use each other can only be understood, changed and extracted together. Choose by
+the reason for the second direction:
+
+| Reason | Change |
+| --- | --- |
+| Both modules need the same concept | Move it to the module that owns it; the other uses that module's Contracts |
+| One module tells the other that something happened | Send an event instead of calling. Its type belongs to the sender's Contracts, so only the receiver depends on the sender ([messaging](messaging.md)) |
+| A screen or an operation combines both | Compose it in the host, which calls both Contracts |
+| The two always change together | Merge them into one module |
+
+For example, Orders asks Stock for availability, and Stock calls Orders when goods arrive. If Stock
+publishes the arrival and Orders receives it, only Orders depends on Stock.
 
 ## Record the result
 
-The target architecture document lists each module, aggregate roots, persistence mode,
-schema/database, connection/credential roles, public Contracts and transaction owner.
+The target architecture document links to the module map and lists each module's aggregate roots,
+persistence mode, schema/database, connection/credential roles, public Contracts and transaction
+owner. [Data ownership](data-ownership.md) says how to choose the schemas and roles.
 It also records chosen hosts, identity/tenant admission and any durable delivery boundary.
 Keep library API details in their owning library contracts.

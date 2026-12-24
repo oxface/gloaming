@@ -8,7 +8,8 @@ and outcomes; a project list or copied test does not establish working compositi
 - Restore/build the selected solution with its pinned SDK/packages.
 - Prove locked restore with the exact selected Gloaming archives from an initially empty package
   cache. Record the archive source and any temporary bridge; a warm cache can hide distribution gaps.
-- Verify module implementations do not reference each other or host projects.
+- Run the [module map test](structure.md#module-map), and see it fail once for a planted reference
+  that the map does not list. Verify modules do not reference host projects.
 - Verify business callers use Contracts; composition and migration roots may reference
   native implementation configuration deliberately.
 - Ensure library dependencies match selected capabilities and local package versions restore
@@ -35,8 +36,9 @@ Use the actual provider for provider guarantees. If data already exists, prove a
 forward migration and compatible payload/result readers; a new empty database is insufficient.
 For selected event sourcing, include event/head/inline-state atomicity and optimistic conflicts.
 For transactional audit, inject a database failure and check from fresh state that neither
-business nor history writes remain. Use the runtime role to attempt forbidden schema changes
-and audit updates/deletes, alongside successful permitted operations.
+business nor history writes remain. Use each module's runtime role to attempt a read of another
+module's table, a schema change and audit updates/deletes, alongside successful permitted
+operations.
 
 For RLS, verify restricted runtime credentials, policies, transaction-local context, denied
 foreign writes and unfiltered SQL behavior. Query filters alone cannot prove these properties.
@@ -70,8 +72,8 @@ old retained result fails.
 
 ## Handoff
 
-Update the consuming application's architecture and setup docs with its module map, native
-infrastructure, credentials/configuration names and transaction owners.
+Update the consuming application's architecture and setup docs: link to the module map, and
+record native infrastructure, credentials/configuration names and transaction owners.
 Report implemented behavior, checks actually run, configuration still required and unresolved
 business decisions. Keep unsupported guarantees explicit. Avoid empty placeholders and invented
 extra modules merely to fill the preferred layout.

@@ -27,9 +27,9 @@ tool may not have shown you. If it is there, put its value in the place of `main
 4. Resolve [library integration](references/gloaming.md) against the package versions actually
    used. Essential contracts remain with each library. Implement one runnable path through the
    selected modules, native persistence and host.
-5. Complete [verification](references/verification.md) for the selected path. Record the module
-   map, schemas, infrastructure, credentials and transaction ownership in the application's
-   architecture documentation.
+5. Complete [verification](references/verification.md) for the selected path. In the application's
+   architecture documentation, link to the [module map](references/structure.md#module-map) and
+   record schemas, infrastructure, credentials and transaction ownership.
 
 ## References
 
@@ -37,10 +37,16 @@ tool may not have shown you. If it is there, put its value in the place of `main
 
 | Read | When |
 | --- | --- |
-| [Structure](references/structure.md) | Always, before choosing projects or dependencies |
+| [Structure](references/structure.md) | Always, before choosing projects, folders or dependencies |
+| [Data ownership](references/data-ownership.md) | Choosing schemas, database roles or reporting access; using another module's data |
 | [Modules](references/modules.md) | Adding or changing a module or an aggregate |
 | [Bootstrap](references/bootstrap.md) | Initializing an application, or adding a missing host |
 | [Verification](references/verification.md) | Always, before reporting the work as done |
+
+Two rules hold whatever else is chosen. A declared, tested map says which modules each module may
+use, and it has no cycle. A module's data is reached through its Contracts, never by a direct read,
+foreign key, view or transaction across modules; the one exception is the read-only
+[reporting role](references/data-ownership.md#the-reporting-role).
 
 **Choices**, when the request raises the question:
 
@@ -68,10 +74,10 @@ modules, not three projects for three aggregates:
 | X | AggregateA, AggregateB | Native state-stored EF by default |
 | Y | AggregateE | Event-sourced aggregate with required inline state |
 
-Each module owns a context, schema, migrations and named connection. Aggregate boundaries stay
-inside their module; another module calls its Contracts. A module can mix persistence styles
-when explicitly required. API style is an application choice; match the existing style, using
-minimal APIs for a new HTTP host unless requested otherwise.
+Each module owns a context, schema, migrations, named connection and, by default, a restricted
+database role. Aggregate boundaries stay inside their module; another module calls its Contracts.
+A module can mix persistence styles when explicitly required. API style is an application choice;
+match the existing style, using minimal APIs for a new HTTP host unless requested otherwise.
 
 When only aggregate names are supplied, establish the named boundaries and a minimal labelled
 create/load example. Keep business invariants and additional process stages tied to actual

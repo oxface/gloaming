@@ -44,12 +44,11 @@ orchestration libraries with ordinary project references. Create sibling E2E or 
 when their behavior is needed, sharing application wiring while keeping lifecycle/data ownership
 separate. Preserve secret identities, volume names and public endpoints during host conversions.
 
-Use separate named connection options per module and per restricted role. Runtime startup
-registers services; it does not silently migrate, seed or grant database privileges.
-Development example data is a separately selected finite operation.
-The finite Migrator invokes explicit module setup entry points; each module owns its migrations
-and schema-specific grants. Hosts own infrastructure provisioning. Readiness probes use actual
-runtime connections/credentials; migration completion and tests separately prove schema setup.
+Runtime startup registers services; it does not silently migrate, seed or grant database privileges.
+Development example data is a separately selected finite operation. Give each host only the
+[connections and roles](data-ownership.md#a-schema-and-a-role-per-module) of the modules it runs.
+Hosts own infrastructure provisioning. Readiness probes use actual runtime connections/credentials;
+migration completion and tests separately prove schema setup.
 
 Done: each selected executable builds and has one clear role. Startup failures are visible.
 Database-dependent hosts wait for required resources and successful migration completion in

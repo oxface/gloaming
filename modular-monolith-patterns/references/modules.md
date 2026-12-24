@@ -6,12 +6,13 @@ while retaining one clear native transaction owner.
 
 ## Common module steps
 
-1. Create the named implementation and its needed Contracts. Define the requested aggregate
-   roots and a small application-facing command/query API. Keep business inputs/results free
-   from EF and persistence implementation types.
-2. Add a scoped native DbContext with module-owned mappings, schema and migrations.
-   Configure a distinct migrations history/schema for modules sharing a database.
-   Host connection options are supplied to explicit module registration.
+1. Create the implementation and Contracts projects, with
+   [feature folders](structure.md#feature-folders). Define the requested aggregate roots and a small
+   application-facing command/query API. Keep business inputs/results free from EF and persistence
+   implementation types. Add the modules it uses to the [module map](structure.md#module-map).
+2. Add a scoped native DbContext with its own schema, migrations history, connection and
+   [restricted role](data-ownership.md#a-schema-and-a-role-per-module). The host supplies the
+   connection options to explicit module registration.
 3. Implement current resource permission checks in the application operation. Use the
    application-admitted actor and tenant; neither replaces resource authorization.
 4. Make public commands return after their chosen local transaction commits. The module
@@ -21,7 +22,7 @@ while retaining one clear native transaction owner.
 5. Map HTTP/worker ingress through the module's Contracts. Native endpoint style and status
    mapping belong to the host. Inter-module calls use Contracts and preserve module ownership.
 6. Add migrations and meaningful operation/isolation/rollback tests before considering the
-   module ready. Update the application's module map.
+   module ready. Update the application's architecture page.
 
 An operation performs its accepted business changes and selected audit/outbox/receipt writes
 in the same owning transaction. On failure or uncertain commit, dispose the transaction/context
@@ -37,8 +38,8 @@ Choose native concurrency tokens for contested writes. Check expected versions a
 boundary and handle save-time concurrency as well. Validate the complete accepted change before
 mutating persisted state. Child/value mappings remain application decisions.
 
-For multitenant data, select [ownership/save protection](gloaming.md) and include tenant identity
-in all relevant keys/predicates. A query filter alone does not protect detached updates,
+For multitenant data, select [tenant ownership and its save guard](gloaming.md) and include tenant
+identity in all relevant keys/predicates. A query filter alone does not protect detached updates,
 relationships or raw SQL. Use native constraints and selected RLS where the threat model requires.
 
 Done: create/load and the selected mutation preserve invariants, ownership and versions;
@@ -72,5 +73,6 @@ is promised. State-stored aggregates in other modules take no event-sourcing dep
 
 Same-process invocation is enough only when its failure/commit behavior meets the requirement.
 If one module commits and the caller can die before recording the result, select a durable
-handoff or explicitly prove a shared native transaction. Follow [messaging](messaging.md) when
-durable progress is required; compensations remain business decisions.
+handoff: follow [messaging](messaging.md). Compensations remain business decisions.
+[Data ownership](data-ownership.md#no-transaction-across-modules) covers changes that must commit
+together.
