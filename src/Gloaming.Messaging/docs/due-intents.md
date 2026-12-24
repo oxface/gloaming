@@ -195,8 +195,8 @@ needs no `DELETE`. The table's DDL has a partial index over released and cancell
 deletion order, so selecting a batch reads neither the pending backlog nor newer history. Deleting
 the selected rows can still scan the table when the batch is large for it.
 
-Before 1.0 a release may change the table without reading rows stored by an earlier version; the
-changelog's breaking changes state what to do.
+Before 1.0 a release may change the table without reading rows stored by an earlier version; you
+decide whether to migrate, drain or discard them.
 
 Calendars belong to optional [recurrence](../Gloaming.Messaging.Recurrence/README.md), which stages
 into this contract. [Contribution sets](contributions.md) use it for their timeout signal.

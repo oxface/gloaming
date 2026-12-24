@@ -140,8 +140,8 @@ connection scope already sets the tenant at the open.
 A database package owns its SQL and is usable alone. No storage step is publicly callable, no
 consumer implements or registers one, and there is no cross-database SQL-dialect layer. A
 sequence that is the same on every database lives once, in the lowest neutral package, as an
-abstract base class whose protected steps Gloaming's database packages implement; a capability
-EF Core can express fully gets no database package.
+abstract base class whose protected steps Gloaming's database packages implement.
+[0051](0051-persistence-model.md) says which capabilities have a database package.
 
 For Messaging, the outbox dispatch sequence and the inbox processing sequence live in
 `Gloaming.Messaging` as two abstract bases, `OutboxDispatcher<TStore>` and

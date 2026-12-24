@@ -156,6 +156,18 @@ implementation that proves their contracts. SQL Server follows after 0.4.0 ([ADR
 A capability that no application uses yet is reviewed and fixed so that one can adopt it. Having
 no consumer yet is not a reason to remove it.
 
+### A further database or broker comes with its first consumer
+
+Gloaming stores on PostgreSQL, SQL Server and SQLite, and maps envelopes for RabbitMQ and Kafka. A
+package for a further database or broker is added with the first consumer that uses it, and it passes
+the shared suites ([ADR 0051](../adr/0051-persistence-model.md#one-package-per-database),
+[ADR 0021](../adr/0021-optional-rabbitmq-session-lifecycle.md#the-transport-seam)).
+
+### Gloaming's tables use `snake_case` column names
+
+Every column that Gloaming names, in DDL text or in an EF mapping, is in `snake_case`, so that grants,
+policies and reports written by hand read alike for every table.
+
 ### Shared storage code is base classes
 
 A sequence that is the same on every database lives once, in the neutral package, as an abstract

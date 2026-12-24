@@ -189,7 +189,7 @@ progress, so it still works.
   retention](../docs/due-intents.md#retention) can delete their closed occurrences, because planning
   only moves forward and stages none of them again.
 - Before 1.0 a release may change the stored form without reading generations stored by an earlier
-  version; the changelog's breaking changes state what to do.
+  version; you decide whether to migrate, drain or discard them.
 
 The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md). The
 [planner tests](../tests/Messaging.Tests/RecurrencePlannerTests.cs) prove the policies and bounds, the

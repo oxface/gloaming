@@ -1,8 +1,11 @@
-# 0021: Optional native RabbitMQ session and envelope mapping
+# 0021: Message transports: the broker's own client and one envelope mapping per broker
 
 Date: 2026-10-22. Status: Implemented.
 
 ## Context
+
+Consumers send messages through different brokers, and each broker has its own client, settings and
+delivery rules. One answer is needed to what Gloaming owns between the outbox, the broker and the inbox.
 
 Real broker/process proofs reproduced two consumer failures: ordinary dispatch retry against
 a permanently closed channel, and connection disposal waiting after its native abort window.
@@ -16,6 +19,34 @@ repository then held four copies of it, one in the Delivery sample and three in 
 named one header differently and read a malformed header differently.
 
 ## Decision
+
+### The transport seam
+
+Messaging owns the envelope, the outbox and the inbox, with their retries and dead letters. The
+consumer publishes through its own `IMessagePublisher` and receives into the inbox, both with the
+broker's own client. Gloaming owns no receive loop, acknowledgement, routing or topology.
+
+A transport package holds the mapping between the envelope and the broker's message, with fixed names,
+and refuses an invalid delivery with a reason, in the one `MessageEnvelopeException` that
+`Gloaming.Messaging` declares. It holds a connection helper only where the client needs one.
+[`Gloaming.Messaging.RabbitMQ`](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) has
+a mapping and a session,
+[`Gloaming.Messaging.Kafka`](../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md) only a
+mapping. Both mappings pass
+[one shared suite](../../src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/EnvelopeBehaviour.cs). The
+[Kafka recipe](../../modular-monolith-patterns/references/kafka.md) describes the application's part:
+the client, the receive loop, offsets and topology. A package for a further broker is added with the
+first consumer that uses it.
+
+The seam does not model these broker features:
+
+- **Order, partitions and sessions.** The outbox promises no order, so the envelope has no ordering
+  key. The consumer's publisher chooses the broker's key, and the Kafka mapping takes the record key
+  from the caller. A receiver compares the entity's version.
+- **Delayed delivery.** Due intents hold the message in the database, on PostgreSQL and SQLite.
+- **Request and reply.** Workflows match a reply to its request.
+
+### RabbitMQ
 
 Provide optional Gloaming.Messaging.RabbitMQ with RabbitMqSession. It opens a connection from
 the caller's configured native factory without changing it, owns that connection and
@@ -53,6 +84,12 @@ envelopes it maps, with no EF/workflow dependency. Existing core/EF packages rem
 transport-independent. No parallel publisher, operator retry, dead-letter or transport-manager
 interface is introduced.
 
+### Rejected: a transport interface
+
+A transport interface with subscribe, receive and commit was rejected. Gloaming would run the
+consumer's receive loop, and a commit means something else on each broker: RabbitMQ can acknowledge
+one message, while Kafka moves a position past every earlier record of the partition.
+
 ## Consequences and limits
 
 Consumers reuse shutdown race handling, resource ownership and cleanup rather than copying
@@ -68,5 +105,6 @@ phase timeouts do not promise arbitrary publisher/exporter or process shutdown d
 Native automatic-recovery compatibility is tested for live broker application restart; every
 network blackhole, permanent topology failure and whole-workflow outage is not certified.
 
-Current setup and limits are in the
-[package contract](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md).
+Current setup and limits are in the package contracts for
+[RabbitMQ](../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/README.md) and
+[Kafka](../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/README.md).
