@@ -46,7 +46,7 @@ public static class PostgresTenantRegistration
         : ISaveCapability<TContext>
         where TContext : DbContext
     {
-        public string Key => TenantRowSecurityExtensions.Capability;
+        public string Key => TenantRowSecurityExtensions.CapabilityKey;
 
         public CapabilityPhase Phase => CapabilityPhase.Validate;
 

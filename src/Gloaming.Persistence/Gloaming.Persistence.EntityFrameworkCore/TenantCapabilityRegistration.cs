@@ -26,7 +26,7 @@ public static class TenantCapabilityRegistration
     private sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
         where TContext : DbContext
     {
-        public string Key => TenantOwnershipMetadata.Capability;
+        public string Key => TenantOwnershipMetadata.CapabilityKey;
 
         public CapabilityPhase Phase => CapabilityPhase.Validate;
 

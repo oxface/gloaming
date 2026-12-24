@@ -42,7 +42,7 @@ public static class TenantRowSecurityInventory
     /// connection, or the transaction it runs in is not an Npgsql transaction.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken = default
     )
         where TContext : DbContext
     {
@@ -155,7 +155,7 @@ public static class TenantRowSecurityInventory
     public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync(
         DbContext context,
         string runtimeConnection,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -221,7 +221,7 @@ public static class TenantRowSecurityInventory
     public static async Task VerifyLaneAsync(
         string laneConnection,
         string exemptRole,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken = default
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(laneConnection);

@@ -16,7 +16,7 @@ internal static class TenantOwnershipMetadata
         MemberInfo,
         Func<DbContext, object?>
     > TenantAccessors = new();
-    internal const string Capability = "tenant-ownership";
+    internal const string CapabilityKey = "tenant-ownership";
     internal const string PropertyAnnotation = "Gloaming:TenantOwnershipProperty";
     internal const string FilterAnnotation = "Gloaming:TenantOwnershipFilter";
 
