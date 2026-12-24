@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Reflection;
 
 namespace Gloaming.Messaging;
 
@@ -11,7 +12,8 @@ namespace Gloaming.Messaging;
 /// Hosts subscribe with <see cref="ActivitySourceName"/> and <see cref="MeterName"/>, for example
 /// through OpenTelemetry's <c>AddSource</c> and <c>AddMeter</c>; Gloaming adds no exporter or SDK.
 /// <see cref="OutboxDispatcher{TStore}"/> and <see cref="InboxProcessor{TStore}"/> instrument each
-/// attempt, so every database package emits the same span names, attributes and metrics.
+/// attempt, so every database package emits the same span names, attributes and metrics. The source
+/// and the meter carry the package version.
 /// </remarks>
 public static class MessagingInstrumentation
 {
@@ -21,19 +23,48 @@ public static class MessagingInstrumentation
     /// <summary>The <see cref="Meter"/> name of attempt metrics: <c>Gloaming.Messaging</c>.</summary>
     public const string MeterName = "Gloaming.Messaging";
 
-    internal static readonly ActivitySource Activities = new(ActivitySourceName);
-    private static readonly Meter Measurements = new(MeterName);
+    // The informational version without the commit; the assembly version is 1.0.0.0 in every release.
+    private static readonly string? Version = typeof(MessagingInstrumentation)
+        .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+        ?.InformationalVersion.Split('+')[0];
+
+    internal static readonly ActivitySource Activities = new(ActivitySourceName, Version);
+    private static readonly Meter Measurements = new(MeterName, Version);
     internal static readonly Counter<long> Attempts = Measurements.CreateCounter<long>(
         "gloaming.messaging.attempts",
-        "{attempt}"
-    );
-    internal static readonly Histogram<double> Duration = Measurements.CreateHistogram<double>(
-        "gloaming.messaging.attempt.duration",
-        "s"
+        "{attempt}",
+        "Finished dispatch and processing attempts."
     );
 
-    // A gloaming.outbox.dispatch span of kind Internal under the current activity, linked to the
-    // message's retained trace context, recording metrics with operation dispatch.
+    // The buckets that the OpenTelemetry semantic conventions advise for messaging durations.
+    internal static readonly Histogram<double> Duration = Measurements.CreateHistogram(
+        "gloaming.messaging.attempt.duration",
+        "s",
+        "Duration of a dispatch or processing attempt.",
+        advice: new InstrumentAdvice<double>
+        {
+            HistogramBucketBoundaries =
+            [
+                0.005,
+                0.01,
+                0.025,
+                0.05,
+                0.075,
+                0.1,
+                0.25,
+                0.5,
+                0.75,
+                1,
+                2.5,
+                5,
+                7.5,
+                10,
+            ],
+        }
+    );
+
+    // A gloaming.messaging.outbox.dispatch span of kind Internal under the current activity, linked
+    // to the message's retained trace context, recording metrics with operation dispatch.
     internal static MessagingAttempt StartDispatch(OutgoingMessage message) =>
         new(
             MessagingAttempt.Operation.Dispatch,
@@ -49,8 +80,8 @@ public static class MessagingInstrumentation
     internal static MessagingAttempt StartDispatch(Guid messageId) =>
         new(MessagingAttempt.Operation.Dispatch, messageId, null, null, null, null);
 
-    // A gloaming.inbox.process span of kind Consumer under the current activity, linked to the
-    // message's retained trace context, recording metrics with operation process.
+    // A gloaming.messaging.inbox.process span of kind Consumer under the current activity, linked to
+    // the message's retained trace context, recording metrics with operation process.
     internal static MessagingAttempt StartProcess(IncomingMessage message) =>
         new(
             MessagingAttempt.Operation.Process,

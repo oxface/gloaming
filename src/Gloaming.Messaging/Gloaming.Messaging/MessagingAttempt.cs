@@ -10,11 +10,10 @@ namespace Gloaming.Messaging;
 /// <para>
 /// Record the outcome with <see cref="Complete"/>, <see cref="Cancel"/> or <see cref="Fail"/> once
 /// it is known, then dispose the attempt. The outcome sets the <c>gloaming.messaging.result</c>
-/// span attribute and the <c>result</c> metric tag; an attempt disposed without one records
-/// <c>failed</c>. Disposal ends the span, adds one to the
-/// <c>gloaming.messaging.attempts</c> counter and records the elapsed seconds in the
-/// <c>gloaming.messaging.attempt.duration</c> histogram. The metrics carry only the
-/// <c>operation</c> and <c>result</c> tags, never message or tenant identities.
+/// span attribute and metric tag; an attempt disposed without one records <c>failed</c>. Disposal
+/// ends the span, adds one to the <c>gloaming.messaging.attempts</c> counter and records the
+/// elapsed seconds in the <c>gloaming.messaging.attempt.duration</c> histogram. The metrics carry
+/// only that tag and <c>messaging.operation.name</c>, never message or tenant identities.
 /// </para>
 /// <para>
 /// Metrics are recorded even when no listener samples the span. The span is the current activity
@@ -30,6 +29,8 @@ internal sealed class MessagingAttempt : IDisposable
     private readonly Operation operation;
     private string result = "failed";
     private bool disposed;
+
+    private string OperationName => operation == Operation.Dispatch ? "dispatch" : "process";
 
     internal enum Operation
     {
@@ -58,13 +59,16 @@ internal sealed class MessagingAttempt : IDisposable
             ? [new(upstream)]
             : null;
         activity = MessagingInstrumentation.Activities.StartActivity(
-            operation == Operation.Dispatch ? "gloaming.outbox.dispatch" : "gloaming.inbox.process",
+            operation == Operation.Dispatch
+                ? "gloaming.messaging.outbox.dispatch"
+                : "gloaming.messaging.inbox.process",
             operation == Operation.Dispatch ? ActivityKind.Internal : ActivityKind.Consumer,
             Activity.Current?.Context ?? default,
             new ActivityTagsCollection
             {
+                ["messaging.operation.name"] = OperationName,
                 ["messaging.message.id"] = messageId.ToString(),
-                ["gloaming.messaging.correlation_id"] = correlationId,
+                ["messaging.message.conversation_id"] = correlationId,
                 ["gloaming.messaging.causation_id"] = causationId,
             },
             links
@@ -136,8 +140,8 @@ internal sealed class MessagingAttempt : IDisposable
         // Measurement still occurs when tracing has no listener or is sampled out.
         var tags = new TagList
         {
-            { "operation", operation == Operation.Dispatch ? "dispatch" : "process" },
-            { "result", result },
+            { "messaging.operation.name", OperationName },
+            { "gloaming.messaging.result", result },
         };
         MessagingInstrumentation.Attempts.Add(1, tags);
         MessagingInstrumentation.Duration.Record(

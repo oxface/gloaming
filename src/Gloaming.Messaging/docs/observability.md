@@ -62,8 +62,8 @@ Subscribe to `ActivitySource` **`Gloaming.Messaging`**:
 
 | Activity | Kind | Boundary |
 | --- | --- | --- |
-| `gloaming.outbox.dispatch` | Internal | After a committed claim: publication through observed fenced completion, or failure/cancellation. |
-| `gloaming.inbox.process` | Consumer | After locked selection: handler and completion written in the caller's transaction; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. The caller's commit follows the activity. |
+| `gloaming.messaging.outbox.dispatch` | Internal | After a committed claim: publication through observed fenced completion, or failure/cancellation. |
+| `gloaming.messaging.inbox.process` | Consumer | After locked selection: handler and completion written in the caller's transaction; failure includes failure accounting/dead-letter state, after savepoint rollback when the handler ran. The caller's commit follows the activity. |
 
 A link to retained context is supplied at activity creation, so samplers can inspect it.
 Outbox publisher-exception accounting and consumer dead-letter decisions remain failed attempts;
@@ -78,8 +78,11 @@ that was read but cannot be decoded or validated emits a failed attempt with the
 message ID only, without a retained trace link, correlation/causation tags or exception details
 in the callable log.
 
-Attributes are `messaging.message.id`, optional `gloaming.messaging.correlation_id` and
-`gloaming.messaging.causation_id`, `gloaming.messaging.result`, and `error.type` on failure.
+Attributes are `messaging.operation.name` (`dispatch`, `process`), `messaging.message.id`,
+`gloaming.messaging.result`, `error.type` on failure, and, when the envelope has them, the
+correlation ID as `messaging.message.conversation_id` and the causation ID as
+`gloaming.messaging.causation_id`. The `messaging.*` and `error.type` keys are those of the
+[OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/messaging/).
 No payload or credentials are added as attributes. Published is reported only after observed
 completion commit, and Processed after completion is written in the caller's transaction, which
 the caller then commits. ClaimLost reports ambiguous recorded acceptance, and
@@ -110,12 +113,17 @@ Subscribe to native meter **`Gloaming.Messaging`**:
 | Instrument | Type/unit | Meaning |
 | --- | --- | --- |
 | `gloaming.messaging.attempts` | Counter / `{attempt}` | One measurement per completed selected attempt, including errors/cancellation. |
-| `gloaming.messaging.attempt.duration` | Histogram / seconds | Time from selected-attempt instrumentation to disposal, including failure handling. |
+| `gloaming.messaging.attempt.duration` | Histogram / `s` | Time from selected-attempt instrumentation to disposal, including failure handling. |
 
-The only dimensions are `operation` (`dispatch`, `process`) and `result` (`published`,
-`claim_lost`, `processed`, `failed`, `cancelled`). NoWork polls are excluded. Attempt metrics
-do not depend on trace sampling; process termination before disposal cannot emit a finished
-attempt. They do not count every committed lease, broker delivery or business effect.
+The histogram advises the bucket boundaries that the OpenTelemetry conventions give for messaging
+durations, from 5 milliseconds through 10 seconds; a longer attempt counts above the last one. A
+view in the host replaces them.
+
+The only dimensions are `messaging.operation.name` (`dispatch`, `process`) and
+`gloaming.messaging.result` (`published`, `claim_lost`, `processed`, `failed`, `cancelled`).
+NoWork polls are excluded. Attempt metrics do not depend on trace sampling; process termination
+before disposal cannot emit a finished attempt. They do not count every committed lease, broker
+delivery or business effect.
 No per-message/tenant/route labels, backlog gauges or alert policy are supplied by this meter.
 The [outbox backlog snapshot](outbox-observability.md) is a separate callable read; a host
 that wants backlog gauges or readiness builds them on it with its own meter.
@@ -142,7 +150,8 @@ builder.Services.AddOpenTelemetry()
 
 Trace and metric collection can be selected independently. The technical packages emit
 native .NET diagnostics and have no OpenTelemetry dependency. Hosts own the SDK and
-subscription configuration; the documented source and meter names are supported contracts.
+subscription configuration; the documented source and meter names are supported contracts. The
+source and the meter carry the package version, such as `0.4.0`.
 
 Select SDK/exporter packages, resources, sampling and OTLP export in the host. A producer
 can add ASP.NET Core instrumentation; DB instrumentation stays independently selectable.
@@ -166,19 +175,20 @@ needed. Other transports are consumer-owned adapters, not guarantees of this cap
 
 In an [Aspire dashboard](https://aspire.dev/dashboard/overview/), or another OTLP sink:
 
-- **Traces:** look for `gloaming.outbox.dispatch` and `gloaming.inbox.process` under the
-  corresponding worker service. Inspect message/correlation/cause attributes, result, error
-  status and duration. A dispatch includes native RabbitMQ send and database child spans
-  when those sources are enabled. Follow span links to the originating producer/send span.
-  Delayed attempts can be separate traces, rather than one long HTTP request waterfall;
-  each retry has a distinct span. The upstream trace must also have been collected and
-  retained to inspect its details.
+- **Traces:** look for `gloaming.messaging.outbox.dispatch` and `gloaming.messaging.inbox.process`
+  under the corresponding worker service. Inspect message/correlation/cause attributes, result,
+  error status and duration. A dispatch includes native RabbitMQ send and database child spans
+  when those sources are enabled. Follow span links to the originating producer/send span. Delayed
+  attempts can be separate traces, rather than one long HTTP request waterfall; each retry has a
+  distinct span. The upstream trace must also have been collected and retained to inspect its
+  details.
 - **Structured logs:** a callable attempt failure includes MessageId/Operation and the
   current trace/span identifiers. Open its associated trace to see which operation failed.
   Worker supervision logs outside an attempt need not have that context.
-- **Metrics:** select `Gloaming.Messaging` and the attempt counter/duration histogram,
-  split by `operation` and `result`. These reveal attempt volume, failures and time spent
-  dispatching/processing. They do not reveal queue backlog or end-to-end delivery latency.
+- **Metrics:** select `Gloaming.Messaging` and the attempt counter/duration histogram, split by
+  `messaging.operation.name` and `gloaming.messaging.result`. These reveal attempt volume,
+  failures and time spent dispatching/processing. They do not reveal queue backlog or end-to-end
+  delivery latency.
 
 These are ordinary native .NET signals. The instrumentation is a core trace/metric mechanism
 covering callable dispatch and processing, not a sink, worker, SDK or logging facade.

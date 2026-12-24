@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using System.Reflection;
 using System.Text.Json;
 using Gloaming.Messaging.TestSupport;
 
@@ -45,6 +47,50 @@ public sealed class InstrumentationTests
         Assert.Equal("Gloaming.Messaging", MessagingInstrumentation.MeterName);
     }
 
+    [Fact]
+    public void SourceAndMeter_ForHostSubscription_CarryThePackageVersion()
+    {
+        // The file version is the package version with a fourth part and no prerelease suffix; the
+        // assembly version is fixed.
+        string file = typeof(MessagingInstrumentation)
+            .Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()!
+            .Version;
+
+        Assert.Equal(file, MessagingInstrumentation.Activities.Version!.Split('-')[0] + ".0");
+        Assert.Equal(file, MessagingInstrumentation.Duration.Meter.Version!.Split('-')[0] + ".0");
+    }
+
+    [Fact]
+    public void Instruments_WhenPublishedToAListener_HaveTheirUnitDescriptionAndBuckets()
+    {
+        var published = new Dictionary<string, Instrument>();
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, _) =>
+            {
+                if (instrument.Meter.Name == "Gloaming.Messaging")
+                    published.Add(instrument.Name, instrument);
+            },
+        };
+
+        listener.Start();
+        MessagingInstrumentation.StartProcess(Id).Dispose();
+
+        Assert.Equal(2, published.Count);
+        var attempts = published["gloaming.messaging.attempts"];
+        Assert.Equal("{attempt}", attempts.Unit);
+        Assert.False(string.IsNullOrWhiteSpace(attempts.Description));
+        var duration = Assert.IsType<Histogram<double>>(
+            published["gloaming.messaging.attempt.duration"]
+        );
+        Assert.Equal("s", duration.Unit);
+        Assert.False(string.IsNullOrWhiteSpace(duration.Description));
+        Assert.Equal(
+            [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10],
+            duration.Advice!.HistogramBucketBoundaries!
+        );
+    }
+
     [Theory]
     [InlineData("dispatch")]
     [InlineData("process")]
@@ -63,7 +109,9 @@ public sealed class InstrumentationTests
 
         var span = Assert.Single(probe.Spans);
         Assert.Equal(
-            operation == "dispatch" ? "gloaming.outbox.dispatch" : "gloaming.inbox.process",
+            operation == "dispatch"
+                ? "gloaming.messaging.outbox.dispatch"
+                : "gloaming.messaging.inbox.process",
             span.OperationName
         );
         Assert.Equal(
@@ -73,8 +121,19 @@ public sealed class InstrumentationTests
         Assert.Equal(parent.SpanId, span.ParentSpanId);
         Assert.Same(parent, Activity.Current);
         Assert.Equal(Id.ToString(), span.GetTagItem("messaging.message.id"));
-        Assert.Equal("conversation", span.GetTagItem("gloaming.messaging.correlation_id"));
+        Assert.Equal("conversation", span.GetTagItem("messaging.message.conversation_id"));
         Assert.Equal("cause", span.GetTagItem("gloaming.messaging.causation_id"));
+        Assert.Equal(operation, span.GetTagItem("messaging.operation.name"));
+        Assert.Equal(
+            [
+                "gloaming.messaging.causation_id",
+                "gloaming.messaging.result",
+                "messaging.message.conversation_id",
+                "messaging.message.id",
+                "messaging.operation.name",
+            ],
+            span.TagObjects.Select(tag => tag.Key).Order(StringComparer.Ordinal)
+        );
         var link = Assert.Single(span.Links).Context;
         Assert.Equal(link, Assert.Single(probe.SamplingLinks).Context);
         Assert.Equal(ActivityTraceId.CreateFromString(Parent.AsSpan(3, 32)), link.TraceId);
@@ -96,7 +155,7 @@ public sealed class InstrumentationTests
 
         var span = Assert.Single(probe.Spans);
         Assert.Equal(Id.ToString(), span.GetTagItem("messaging.message.id"));
-        Assert.Null(span.GetTagItem("gloaming.messaging.correlation_id"));
+        Assert.Null(span.GetTagItem("messaging.message.conversation_id"));
         Assert.Null(span.GetTagItem("gloaming.messaging.causation_id"));
         Assert.Empty(span.Links);
         Assert.Empty(probe.SamplingLinks);

@@ -80,7 +80,7 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         {
             Assert.Equal(ActivityKind.Internal, span.Kind);
             Assert.Equal(message.MessageId.ToString(), span.GetTagItem("messaging.message.id"));
-            Assert.Equal("conversation", span.GetTagItem("gloaming.messaging.correlation_id"));
+            Assert.Equal("conversation", span.GetTagItem("messaging.message.conversation_id"));
             var link = Assert.Single(span.Links).Context;
             Assert.Equal(ActivityTraceId.CreateFromString(Parent.AsSpan(3, 32)), link.TraceId);
             Assert.Equal(ActivitySpanId.CreateFromString(Parent.AsSpan(36, 16)), link.SpanId);

@@ -63,9 +63,9 @@ public sealed class MessagingTelemetryProbe : IDisposable
             result = "";
         foreach (var tag in tags)
         {
-            if (tag.Key == "operation")
+            if (tag.Key == "messaging.operation.name")
                 operation = (string)tag.Value!;
-            else if (tag.Key == "result")
+            else if (tag.Key == "gloaming.messaging.result")
                 result = (string)tag.Value!;
             else
                 Assert.Fail("Unexpected unbounded metric dimension: " + tag.Key);

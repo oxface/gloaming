@@ -279,5 +279,4 @@ A name is a contract once a dashboard uses it. Metrics and spans are named
 exists and a `gloaming.` key otherwise. Every metric has a description and a unit in
 [UCUM](https://ucum.org/ucum) notation, such as `s` for seconds. A duration metric states its
 histogram buckets. The activity source and meter carry the package version without the commit
-suffix, because the assembly version stays `1.0.0.0` in every release. The Messaging
-instrumentation does not meet this rule yet. **Check:** review.
+suffix, because the assembly version stays `1.0.0.0` in every release. **Check:** review.
