@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// Executable adopting consumer: a second module context under the notes context's setting, on
-// its own table, that joins the notes transaction for one atomic cross-module write.
+// Executable adopting consumer: a second context of the notes' module under the same setting, on
+// its own table, that joins the notes transaction so that both writes commit or roll back together.
 internal sealed class JournalDatabase(
     DbContextOptions<JournalDatabase> options,
     ITenantContextAccessor tenancy

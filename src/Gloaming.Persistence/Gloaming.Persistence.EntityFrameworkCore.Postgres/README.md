@@ -247,10 +247,18 @@ owning context begins the transaction as usual; the adopting context joins that 
 transaction with EF's `UseTransaction`. Adoption is bound to the owner's transaction
 lifetime, which Gloaming observes from begin to commit, rollback or dispose.
 
-A typical case is a module writer that records its own rows in the same atomic write as the
-module that owns the operation. It receives the owning context's open transaction, builds its
-own context on that connection and adopts the transaction. Register the adopting type at
-startup, along with the owning type's usual registration:
+A typical case is a module with a second context of its own, such as a journal beside its notes,
+whose rows must commit together with the rows of the first. The module begins the transaction on
+one context, builds the other on that connection and adopts the transaction.
+
+Contexts of two modules pass the same checks, but one transaction then couples the modules, and
+Gloaming doesn't recommend that for most cases
+([data ownership](../../../modular-monolith-patterns/references/data-ownership.md#no-transaction-across-modules)).
+When two modules must change together, let each commit its own change and connect them durably,
+with [messages](../../Gloaming.Messaging/README.md) or a
+[workflow](../../Gloaming.Messaging/docs/workflows.md).
+
+Register the adopting type at startup, along with the owning type's usual registration:
 
 ```csharp
 services.AddPostgresTenantRowSecurity<JournalContext>();
