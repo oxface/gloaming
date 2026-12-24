@@ -109,18 +109,18 @@ public sealed class RuntimeTests
         {
             Password = AccessPassword,
         };
-        await ApiLogins.VerifyAsync(
-            accessSettings.ConnectionString,
-            salesSettings.ConnectionString,
-            cancellation
-        );
         var inventorySettings = new NpgsqlConnectionStringBuilder(
             (await app.GetConnectionStringAsync("inventory-runtime", cancellation))!
         )
         {
             Password = InventoryPassword,
         };
-        await ApiLogins.VerifyInventoryAsync(inventorySettings.ConnectionString, cancellation);
+        await ApiLogins.VerifyAsync(
+            accessSettings.ConnectionString,
+            salesSettings.ConnectionString,
+            inventorySettings.ConnectionString,
+            cancellation
+        );
 
         // A database outage makes the API unready without stopping it.
         var commands = app.Services.GetRequiredService<ResourceCommandService>();

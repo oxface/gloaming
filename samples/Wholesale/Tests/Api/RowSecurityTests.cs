@@ -177,12 +177,22 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             },
             Token
         );
-        await AssertRefusedAsync(proof.AccessConnection, proof.SalesConnection, refusedByPolicies);
+        await AssertRefusedAsync(
+            proof.AccessConnection,
+            proof.SalesConnection,
+            proof.InventoryConnection,
+            refusedByPolicies
+        );
     }
 
     // The API's check verifies the Sales policies first and each login's privileges after them, so
     // the policy check alone tells which of the two refused.
-    private static async Task AssertRefusedAsync(string access, string sales, bool byPolicies)
+    private static async Task AssertRefusedAsync(
+        string access,
+        string sales,
+        string inventory,
+        bool byPolicies
+    )
     {
         var policies = await Record.ExceptionAsync(() =>
             SalesRowSecurityPolicies.VerifyHttpAsync(sales, Token)
@@ -193,7 +203,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             Assert.Null(policies);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(access, sales, Token)
+            ApiLogins.VerifyAsync(access, sales, inventory, Token)
         );
     }
 
@@ -205,8 +215,18 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         await using var proof = await StartRowSecurityAsync();
         await (
             login == "access"
-                ? AssertRefusedAsync(proof.OwnerConnection, proof.SalesConnection, false)
-                : AssertRefusedAsync(proof.AccessConnection, proof.OwnerConnection, true)
+                ? AssertRefusedAsync(
+                    proof.OwnerConnection,
+                    proof.SalesConnection,
+                    proof.InventoryConnection,
+                    false
+                )
+                : AssertRefusedAsync(
+                    proof.AccessConnection,
+                    proof.OwnerConnection,
+                    proof.InventoryConnection,
+                    true
+                )
         );
         using var client = proof.App.SecureClient();
         using var challenge = await client.GetAsync(DraftOrderTests.DraftPath(), Token);
@@ -239,7 +259,12 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         );
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(proof.AccessConnection, proof.SalesConnection, Token)
+            ApiLogins.VerifyAsync(
+                proof.AccessConnection,
+                proof.SalesConnection,
+                proof.InventoryConnection,
+                Token
+            )
         );
         Assert.Contains(proof.AccessRole, failure.Message);
     }
@@ -263,6 +288,7 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
         await AssertRefusedAsync(
             proof.AccessConnection,
             proof.SalesConnection,
+            proof.InventoryConnection,
             byPolicies: login == "sales"
         );
     }

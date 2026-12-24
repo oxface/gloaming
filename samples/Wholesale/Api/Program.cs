@@ -22,9 +22,6 @@ var app = builder.Build();
 await ApiLogins.VerifyAsync(
     builder.Configuration.GetConnectionString("Access")!,
     builder.Configuration.GetConnectionString("Sales")!,
-    CancellationToken.None
-);
-await ApiLogins.VerifyInventoryAsync(
     builder.Configuration.GetConnectionString("Inventory")!,
     CancellationToken.None
 );
