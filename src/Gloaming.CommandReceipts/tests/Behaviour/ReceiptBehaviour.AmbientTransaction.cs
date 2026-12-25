@@ -1,6 +1,6 @@
 using System.Transactions;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 // The caller's transaction is explicit and not part of an ambient one, so what a store wrote on it
 // would stay committed after the ambient transaction rolled back.

@@ -1,8 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The stores' receipt protocol and the EF mappings of their tables, as abstract xUnit classes;
+       each database suite derives its part. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <ProjectReference Include="../../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
     <ProjectReference Include="../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.extensibility.core" />
     <PackageReference Include="xunit.v3.assert" />
     <Using Include="Xunit" />

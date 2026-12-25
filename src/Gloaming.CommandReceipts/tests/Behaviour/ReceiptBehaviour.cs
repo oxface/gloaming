@@ -1,7 +1,7 @@
 using System.Data.Common;
 using System.Text;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>The receipt behaviour every database store must show. A database suite derives this
 /// class once per harness; xUnit runs the inherited facts in the deriving assembly.</summary>

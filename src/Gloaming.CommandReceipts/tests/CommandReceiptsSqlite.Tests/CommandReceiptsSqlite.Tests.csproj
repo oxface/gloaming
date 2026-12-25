@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
-    <ProjectReference Include="../TestSupport/CommandReceipts.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/CommandReceipts.Behaviour.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="xunit.v3.mtp-v2" />

@@ -1,20 +1,10 @@
 using System.Data.Common;
-using Gloaming.CommandReceipts.TestSupport;
+using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 
-[assembly: AssemblyFixture(typeof(SqlServerFixture))]
-
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
-
-// READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database.
-public sealed class SqlServerReceiptBehaviour(SqlServerFixture sqlServer)
-    : ReceiptBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));
-
-// READ_COMMITTED_SNAPSHOT on: ReadCommitted reads use row versions instead of shared locks.
-public sealed class SqlServerSnapshotReceiptBehaviour(SqlServerFixture sqlServer)
-    : ReceiptBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: true));
 
 // The schema name contains a closing bracket, so the store's quoting is exercised.
 internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readCommittedSnapshot)
