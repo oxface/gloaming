@@ -170,8 +170,6 @@ return the table's `EntityTypeBuilder`. They are no precedent for a new method.
 ### Decided names
 
 These names are settled, so that one concept is not named twice. Use them in new code and text.
-The public API still has older names; [#412](https://github.com/oxface/gloaming/issues/412)
-renames them together.
 
 | Concept | Name | Not |
 | --- | --- | --- |
