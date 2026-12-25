@@ -17,15 +17,14 @@ internal static class OwnedTransaction
         internal Exception? CleanupFailure { get; init; }
     }
 
-    // A fresh context has no transaction and tracks nothing; requireClosedConnection adds that its
-    // connection is closed and enlisted in no transaction. resolve builds the other services the
-    // operation uses, before that check, so that it also covers what their construction did.
-    // notConfirmed names what the operation wrote when its commit fails.
+    // A fresh context has no transaction and tracks nothing, and its connection is closed: an open one
+    // can have a transaction begun as SQL text, inside which SqlClient would nest this one. resolve
+    // builds the other services the operation uses, before that check, so that it also covers what
+    // their construction did. notConfirmed names what the operation wrote when its commit fails.
     internal static async Task<Outcome<TResult>> RunAsync<TContext, TResult>(
         IServiceScopeFactory scopes,
         string ambientRefusal,
         string staleRefusal,
-        bool requireClosedConnection,
         Action<IServiceProvider>? resolve,
         Func<TContext, IDbContextTransaction, CancellationToken, Task<Outcome<TResult>>> operation,
         Func<Exception, CommitNotConfirmedException> notConfirmed,
@@ -46,14 +45,8 @@ internal static class OwnedTransaction
             var database = scope.Value.ServiceProvider.GetRequiredService<TContext>();
             resolve?.Invoke(scope.Value.ServiceProvider);
             if (
-                (
-                    requireClosedConnection
-                    && (
-                        database.Database.GetDbConnection().State
-                            != System.Data.ConnectionState.Closed
-                        || database.Database.GetEnlistedTransaction() is not null
-                    )
-                )
+                database.Database.GetDbConnection().State != System.Data.ConnectionState.Closed
+                || database.Database.GetEnlistedTransaction() is not null
                 || database.Database.CurrentTransaction is not null
                 || database.ChangeTracker.Entries().Any()
             )

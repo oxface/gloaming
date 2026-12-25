@@ -154,7 +154,6 @@ public sealed class ProjectionRunner<TContext>
             scopes,
             "Feed operations own native transactions; ambient transactions are unsupported.",
             "Feed operations require a fresh native context.",
-            requireClosedConnection: true,
             resolve: null,
             operation,
             notConfirmed,

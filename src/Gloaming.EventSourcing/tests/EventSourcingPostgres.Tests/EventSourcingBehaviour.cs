@@ -39,3 +39,6 @@ public sealed class PostgresRebuildTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresKeyConfigurationTests(PostgreSqlFixture postgres)
     : KeyConfigurationTests(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresRegenerationConnectionTests(PostgreSqlFixture postgres)
+    : RegenerationConnectionTests(new PostgreSqlDatabase(postgres));

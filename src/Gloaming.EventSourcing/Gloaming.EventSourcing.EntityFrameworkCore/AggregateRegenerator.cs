@@ -41,7 +41,8 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     /// <exception cref="CommitNotConfirmedException">The commit began and was not
     /// acknowledged.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the scope's
-    /// context is not fresh.</exception>
+    /// context is not fresh: it tracks an entity, has a transaction, or its connection is not
+    /// closed.</exception>
     /// <exception cref="InvalidDataException">The retained stream or state is corrupt.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(
         Guid id,
@@ -90,8 +91,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         var outcome = await OwnedTransaction.RunAsync<TContext, AggregateRegenerationResult>(
             scopes,
             "Regeneration owns its transaction; ambient transactions are unsupported.",
-            "Regeneration requires a fresh native operation context.",
-            requireClosedConnection: false,
+            "Regeneration requires a fresh context that tracks nothing and has no transaction; use one whose connection is closed.",
             resolve: services =>
                 rebuilder = services.GetRequiredService<IAggregateRebuilder<TAggregate>>(),
             async (database, _, token) =>
