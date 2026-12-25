@@ -215,12 +215,18 @@ from them. The Delivery suite proves the
 
 ## Reports
 
-The local `.artifacts/` directory is ignored by Git. Set `CI_REPORTS_DIR` to an absolute path
-before a suite command to keep its reports there: TRX and Markdown for each test project in a
-directory named for the suite (`fast/`, `library/`, `system/`), and the Wholesale runtime
-diagnostics in `system/`. For a single project, append `--results-directory=<absolute-path>
---report-xunit-trx --report-xunit-markdown` to save the console run's results; for Wholesale
-runtime diagnostics, also set `WHOLESALE_RUNTIME_RESULTS` to the same path.
+A run of an Nx `test` target writes a TRX and a Markdown report named for the project, such as
+`Json.Tests.trx` and `Json.Tests.md` ([`nx.json`](../nx.json)). They go to the project's
+`TestResults/` directory, which Git ignores, and the next run replaces them. To keep a suite's
+reports elsewhere, set `CI_REPORTS_DIR` to an absolute path, such as one under the ignored
+`.artifacts/`, before the suite command: they go to a directory named for the suite (`fast/`,
+`library/`, `system/`), with the Wholesale runtime diagnostics in `system/`. For a single
+project's Nx run, append `--results-directory=<absolute-path>`; for Wholesale runtime diagnostics,
+also set `WHOLESALE_RUNTIME_RESULTS` to the same path. An Nx run already names the report files, so
+it refuses a `--report-xunit-trx-filename` or `--report-xunit-markdown-filename` of your own. A
+direct `dotnet test` writes reports only with `--report-xunit-trx --report-xunit-markdown`, under
+names made of the user, host and time, into `TestResults/` of the current directory, and a later run
+adds files.
 
 CI keeps each job's `CI_REPORTS_DIR` as a run artifact for seven days, in the run's
 **Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…`. The
