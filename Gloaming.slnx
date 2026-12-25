@@ -96,7 +96,7 @@
   <Folder Name="/Libraries/EventSourcing/Tests/">
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/EventFeed.Proof.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />

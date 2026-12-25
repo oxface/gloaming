@@ -73,6 +73,6 @@ The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/R
 the [PostgreSQL](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md) and
 [SQLite](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/README.md) packages and the
 [EF runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
-own supported setup and limits. The [shared feed suite](../../src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj)
+own supported setup and limits. The [shared feed suite](../../src/Gloaming.EventSourcing/tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj)
 and its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/README.md)
 own the executable proofs.

@@ -83,8 +83,8 @@ have the details; SQL Server has no feed.
   [erase personal data](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#personal-data-in-events).
 
 The Wholesale sample has no projection on the feed. The feed's own
-[`FeedProjectionTests`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/tests/FeedBehaviour/FeedProjectionTests.cs)
-are the compiled example, with a failed turn and a new generation built during live appends.
+[`FeedProjectionBehaviour`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/tests/Behaviour/Feed/FeedProjectionBehaviour.cs)
+is the compiled example, with a failed turn and a new generation built during live appends.
 
 ## Keep a copy of another module's data
 

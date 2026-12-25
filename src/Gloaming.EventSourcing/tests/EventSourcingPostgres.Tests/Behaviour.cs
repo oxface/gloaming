@@ -1,5 +1,6 @@
 using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.EventSourcing.EventStoreBehaviour.Storage;
+using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
@@ -48,3 +49,15 @@ public sealed class PostgresReadCancellationTests(PostgreSqlFixture postgres)
 
 public sealed class PostgresRegenerationCancellationTests(PostgreSqlFixture postgres)
     : ServerRegenerationCancellationBehaviour(new PostgreSqlDatabase(postgres));
+
+// The committed feed's shared behaviour on PostgreSQL. PostgreSQL-only behaviour (transaction
+// grouping, snapshot visibility, advisory turn locks, writer fencing) is in FeedTests and
+// FeedRecoveryTests.
+public sealed class PostgresFeedReadTests(PostgreSqlFixture postgres)
+    : FeedReadBehaviour(new PostgresFeedHarness(postgres));
+
+public sealed class PostgresFeedProjectionTests(PostgreSqlFixture postgres)
+    : FeedProjectionBehaviour(new PostgresFeedHarness(postgres));
+
+public sealed class PostgresFeedCheckpointTests(PostgreSqlFixture postgres)
+    : FeedCheckpointBehaviour(new PostgresFeedHarness(postgres));

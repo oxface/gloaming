@@ -15,7 +15,7 @@ recovery and cancellation of a genuinely blocked writer. Terminating the session
 turn, before or after its save, and running a fresh turn verifies output and checkpoint recovery
 together.
 
-The [shared feed suite](../../FeedBehaviour/EventSourcing.FeedBehaviour.csproj) runs these
+The [shared feed suite](../../Behaviour/Feed/EventSourcing.FeedBehaviour.csproj) runs these
 consumers on both databases; the PostgreSQL
 [FeedTests](../../EventSourcingPostgres.Tests/FeedTests.cs),
 [FeedReducerTransactionTests](../../EventSourcingPostgres.Tests/FeedReducerTransactionTests.cs) and

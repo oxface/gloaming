@@ -75,7 +75,7 @@ a new feed identity and controlled bootstrap. Keep owned migrations. Before 1.0,
 change the feed's stored format without reading feed rows stored by an earlier Gloaming version.
 
 This makes the feed final for personal data: the triggers refuse to
-[change](../tests/FeedBehaviour/FeedReadTests.cs) or
+[change](../tests/Behaviour/Feed/FeedReadBehaviour.cs) or
 [truncate](../tests/EventSourcingPostgres.Tests/FeedTests.cs) the source rows, and the feed holds a
 second copy of every declared column, which must be kept as well. Settle
 [erasure](../Gloaming.EventSourcing/README.md#personal-data-in-events) before you install it.
@@ -214,7 +214,7 @@ fences writers and may change the pointer; even `AlreadyActive` is not a read-on
 admission, supervision, and retry policy are consumer-owned. Inspection does not establish the
 outcome of external effects or a traffic cutover.
 
-The [shared feed suite](../tests/FeedBehaviour/FeedProjectionTests.cs) exercises the query with
+The [shared feed suite](../tests/Behaviour/Feed/FeedProjectionBehaviour.cs) exercises the query with
 those grants after faults before and after the provider commit; the
 [PostgreSQL feed tests](../tests/EventSourcingPostgres.Tests/FeedTests.cs) and
 [recovery tests](../tests/EventSourcingPostgres.Tests/FeedRecoveryTests.cs) cover transaction
