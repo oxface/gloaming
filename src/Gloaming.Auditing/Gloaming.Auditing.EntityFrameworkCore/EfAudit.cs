@@ -47,7 +47,7 @@ public sealed class EfAudit<TContext> : IAudit<TContext>
         JsonAdmission.AdmitSize(entry.Details, "audit details value", maxDetailsBytes);
         var transaction = CallerTransaction.FindOpen(database)
             ?? throw new InvalidOperationException(
-                "Audit staging requires an active native EF transaction."
+                "Audit staging requires the caller's open transaction."
             );
 
         database.Set<AuditRecord>().Add(AuditRecord.Create(entry, transaction));

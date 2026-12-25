@@ -68,7 +68,9 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         cancellationToken.ThrowIfCancellationRequested();
 
         if (CallerTransaction.FindOpen(database) is null)
-            throw new InvalidOperationException("Rebuild inside the caller's transaction.");
+            throw new InvalidOperationException(
+                "A rebuild requires the caller's open transaction."
+            );
         if (database.ChangeTracker.Entries().Any())
             throw new InvalidOperationException("Rebuild in a context that tracks no entities.");
         var (observedStream, persistedStateRow) = await reader.FindWithStreamAsync(

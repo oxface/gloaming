@@ -246,6 +246,34 @@ public sealed class SqliteFeedTests(SqliteFixture sqlite)
         Assert.Equal(2, await harness.CountAsync(connection, harness.Table("ledger")));
     }
 
+    // The driver clears the connection of an ended transaction, so the feed refuses it, and says
+    // which operation it was, before any statement. Npgsql refuses the transaction itself.
+    [Fact]
+    public async Task FeedOperations_AfterTheirTransactionEnded_AreRefusedByName()
+    {
+        string connection = await harness.CreateAsync();
+        await harness.LedgerAsync(connection, 1, 10);
+        await using var session = await harness.OpenAsync(connection);
+        await using var ended = await session.BeginTransactionAsync(Token);
+        await ended.CommitAsync(Token);
+
+        await RefusedAsync("feed turn", () =>
+            harness.Feed.ProjectNextAsync(ended, Ledger(), new NoOutput(), Limits, Token)
+        );
+        await RefusedAsync("activation", () =>
+            harness.Feed.ActivateAsync(ended, "ledger", "v1", null, Token)
+        );
+        await RefusedAsync("feed read", () =>
+            harness.Feed.ReadAsync(session, ended, harness.Start, Limits, Token)
+        );
+
+        static async Task RefusedAsync(string operation, Func<Task> call) =>
+            Assert.Contains(
+                operation,
+                (await Assert.ThrowsAsync<InvalidOperationException>(call)).Message
+            );
+    }
+
     // A feed command is a plain ADO.NET command on the caller's connection, so the connection
     // records each one it creates and the timeout is read without waiting for one.
     [Fact]

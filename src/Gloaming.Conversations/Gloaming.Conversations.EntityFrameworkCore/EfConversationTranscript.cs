@@ -128,7 +128,7 @@ public sealed class EfConversationTranscript<TContext>
 
         var transaction = CallerTransaction.FindOpen(database)
             ?? throw new InvalidOperationException(
-                "Transcript writes require the caller's transaction."
+                "A transcript append requires the caller's open transaction."
             );
 
         var sequence = await CallerCancellation.AwaitAndTranslateAsync(

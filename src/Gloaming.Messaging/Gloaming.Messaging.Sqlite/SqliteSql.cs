@@ -63,12 +63,12 @@ internal static class SqliteSql
         return command;
     }
 
-    // The caller's transaction for one operation, with no ambient transaction beside it. SQLite
-    // transactions are serializable; operations that read before they write take the database
-    // write lock first instead of checking an isolation level.
+    // The caller's open transaction for one operation, with no ambient transaction beside it.
+    // SQLite transactions are serializable; operations that read before they write take the
+    // database write lock first instead of checking an isolation level.
     internal static void RequireTransaction(DbTransaction transaction, string operation)
     {
-        if (System.Transactions.Transaction.Current is not null)
+        if (System.Transactions.Transaction.Current is not null || transaction.Connection is null)
             throw new InvalidOperationException(
                 $"{operation} requires the caller's open transaction without an ambient transaction."
             );

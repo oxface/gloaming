@@ -89,8 +89,9 @@ internal static partial class SqlServerSql
         return command;
     }
 
-    // The caller's transaction for one operation: no ambient transaction beside it, and
-    // ReadCommitted where the operation depends on per-statement visibility and locking hints.
+    // The caller's transaction for one operation: open, no ambient transaction beside it, and
+    // ReadCommitted where the operation depends on per-statement visibility and locking hints. An
+    // ended transaction is recognized first, because SqlClient doesn't tell its isolation level.
     internal static void RequireTransaction(
         DbTransaction transaction,
         string operation,
@@ -99,6 +100,7 @@ internal static partial class SqlServerSql
     {
         if (
             System.Transactions.Transaction.Current is not null
+            || transaction.Connection is null
             || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
         )
             throw new InvalidOperationException(

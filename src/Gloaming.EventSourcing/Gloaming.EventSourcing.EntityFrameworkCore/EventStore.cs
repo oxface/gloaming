@@ -212,7 +212,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     private IDbContextTransaction RequireTransaction() =>
         CallerTransaction.FindOpen(database)
         ?? throw new InvalidOperationException(
-            "The store requires the caller's active native transaction."
+            "Loading or appending to an event stream requires the caller's open transaction."
         );
 
     private sealed class StreamWriteObservation(

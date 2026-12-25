@@ -47,8 +47,8 @@ internal static class PostgresSql
             );
     }
 
-    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
-    // keeps it and refuses the command itself.
+    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction. Npgsql
+    // clears it only when the connection is closed, and otherwise refuses the command itself.
     internal static DbCommand Command(DbTransaction transaction, string sql)
     {
         var connection = transaction.Connection
@@ -59,8 +59,9 @@ internal static class PostgresSql
         return command;
     }
 
-    // The caller's transaction for one operation: no ambient transaction beside it, and
-    // ReadCommitted where the operation depends on per-statement snapshots.
+    // The caller's transaction for one operation: open, no ambient transaction beside it, and
+    // ReadCommitted where the operation depends on per-statement snapshots. Npgsql clears the
+    // connection only when it is closed; a completed transaction keeps it, and Npgsql refuses that.
     internal static void RequireTransaction(
         DbTransaction transaction,
         string operation,
@@ -69,6 +70,7 @@ internal static class PostgresSql
     {
         if (
             System.Transactions.Transaction.Current is not null
+            || transaction.Connection is null
             || (readCommitted && transaction.IsolationLevel != IsolationLevel.ReadCommitted)
         )
             throw new InvalidOperationException(

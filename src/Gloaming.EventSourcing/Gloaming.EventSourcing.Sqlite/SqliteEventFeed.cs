@@ -41,7 +41,7 @@ public sealed class SqliteEventFeed : EventFeed
     {
         if (transaction is not SqliteTransaction)
             throw new InvalidOperationException(
-                "Feed turns and activation require the caller's open Microsoft.Data.Sqlite transaction."
+                "A feed turn or activation requires the caller's open Microsoft.Data.Sqlite transaction without an ambient transaction."
             );
     }
 
