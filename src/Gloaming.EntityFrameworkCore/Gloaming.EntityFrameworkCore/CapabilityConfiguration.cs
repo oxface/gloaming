@@ -70,13 +70,19 @@ public static class CapabilityConfiguration
     /// The service-collection call that registers the capability, such as
     /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
     /// </param>
-    public static void HasSaveCapability(this IMutableModel model, string key, string registration)
+    /// <returns>The same model.</returns>
+    public static IMutableModel HasSaveCapability(
+        this IMutableModel model,
+        string key,
+        string registration
+    )
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentException.ThrowIfNullOrWhiteSpace(registration);
 
         model.SetAnnotation(Prefix + key, registration);
+        return model;
     }
 
     /// <summary>Returns whether the model declares the save capability.</summary>
