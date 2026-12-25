@@ -42,6 +42,16 @@ internal static class SqliteFeedSql
         command.Parameters.Add(parameter);
     }
 
+    // Reads the installed feed's identity, selected under its column's name, which the message
+    // repeats. No statement finds a row by it, so the table needs no check: either letter case is
+    // read.
+    internal static Guid FeedId(DbDataReader reader, int ordinal, string head) =>
+        Guid.TryParseExact(reader.GetString(ordinal), "D", out var id)
+            ? id
+            : throw new InvalidDataException(
+                $"The stored {reader.GetName(ordinal)} of table {head} cannot be read as an identifier."
+            );
+
     internal static string Quote(string identifier) =>
         "\"" + identifier.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
 
