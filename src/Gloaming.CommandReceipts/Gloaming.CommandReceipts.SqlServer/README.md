@@ -28,6 +28,10 @@ Both verifications need `VIEW DEFINITION` on the table, which a login with only 
 lacks. They accept a masked column, but with a mask on `input` or `result`, a login without
 `UNMASK` would compare or return masked text.
 
+Instead of copying the DDL, an EF application can map the table with the optional
+[Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer](../Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/README.md),
+and EF writes the migrations.
+
 The schema and table names are quoted with brackets. Each must be nonblank, contain no NUL and
 have at most 128 characters; the constructor rejects any other name with an `ArgumentException`
 for that parameter. The DDL creates the table in an existing schema:
