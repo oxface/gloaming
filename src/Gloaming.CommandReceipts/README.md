@@ -54,10 +54,10 @@ its own transaction.
 
 `AcquireAsync` waits for any other attempt holding the key, then reads the retained receipt. It
 returns null when the caller may decide, returns the original result when the retained input is
-ordinally equal, and throws `CommandReceiptConflictException` when it differs. `RetainAsync`
-inserts the completed receipt at once, before any later business save. Commit only when every
-write in the transaction succeeded: a caller that catches a failed save and commits anyway
-commits the receipt without that work. Retaining a second time for one key fails with the
+ordinally equal, and throws `CommandReceiptConflictException`, with the `Key`, when it differs.
+`RetainAsync` inserts the completed receipt at once, before any later business save. Commit only
+when every write in the transaction succeeded: a caller that catches a failed save and commits
+anyway commits the receipt without that work. Retaining a second time for one key fails with the
 database's primary-key violation.
 
 The returned result is not proof of a new commit. An equal replay returns the **original**

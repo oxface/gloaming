@@ -81,7 +81,7 @@ public abstract class CommandReceiptStore
 
         // The conflict discloses neither input.
         if (!string.Equals(reader.GetString(1), input, StringComparison.Ordinal))
-            throw new CommandReceiptConflictException();
+            throw new CommandReceiptConflictException(key);
 
         return new(reader.GetInt32(0), reader.GetString(2));
     }
