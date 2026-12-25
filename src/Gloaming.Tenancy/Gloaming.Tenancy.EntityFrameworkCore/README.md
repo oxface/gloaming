@@ -71,7 +71,7 @@ services.AddTenantOwnershipValidation<InventoryDbContext>();
 Register it after `AddDbContext` if an interceptor of yours adds or edits owned rows. Registered
 before, the guard runs first, and another tenant's row that the interceptor adds is saved unchecked.
 Options you build by hand need
-`ConfigureGloamingCapabilities<InventoryDbContext>(provider)` too.
+`UseGloamingSaveCoordinator<InventoryDbContext>(provider)` too.
 
 The save coordinator runs the tenant guard on all four public save overloads. Where it is installed
 and the registration is missing, a save fails with `Register the 'tenant-ownership' capability for

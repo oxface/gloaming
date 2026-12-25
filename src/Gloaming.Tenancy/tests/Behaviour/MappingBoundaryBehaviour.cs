@@ -107,7 +107,7 @@ public abstract class MappingBoundaryBehaviour(TestDatabase provider)
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
             if (protect)
-                optionsBuilder.ConfigureGloamingCapabilities<GraphContext>(Capabilities);
+                optionsBuilder.UseGloamingSaveCoordinator<GraphContext>(Capabilities);
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)

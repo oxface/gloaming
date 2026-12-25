@@ -55,7 +55,7 @@ public class ValueShapesContext(DbContextOptions options, string tenant) : DbCon
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         if (ProtectWrites)
-            optionsBuilder.ConfigureGloamingCapabilities<ValueShapesContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<ValueShapesContext>(Capabilities);
     }
 }
 

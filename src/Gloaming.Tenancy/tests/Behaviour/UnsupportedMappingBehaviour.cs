@@ -116,7 +116,7 @@ public abstract class UnsupportedMappingBehaviour(TestDatabase provider)
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<ShapeContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<ShapeContext>(Capabilities);
     }
 
     private sealed class InheritedContext(DbContextOptions options) : ShapeContext(options)

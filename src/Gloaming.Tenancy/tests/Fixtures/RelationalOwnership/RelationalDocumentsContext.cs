@@ -88,7 +88,7 @@ public class RelationalDocumentsContext(DbContextOptions options, string tenant)
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        optionsBuilder.ConfigureGloamingCapabilities<RelationalDocumentsContext>(Capabilities);
+        optionsBuilder.UseGloamingSaveCoordinator<RelationalDocumentsContext>(Capabilities);
     }
 }
 

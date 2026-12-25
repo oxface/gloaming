@@ -56,7 +56,7 @@ dependency.
 
 Bind registrations and model/save configuration to the same typed context. Register each capability
 its model declares, which also installs the save coordinator on the options the container builds.
-Options you build by hand need `ConfigureGloamingCapabilities<TContext>(provider)`. Without the save
+Options you build by hand need `UseGloamingSaveCoordinator<TContext>(provider)`. Without the save
 coordinator no Gloaming guard runs, and
 [saves succeed without an error](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). For every selected capability, account
 for native sync and async saving, required transaction isolation, failure disposal and its

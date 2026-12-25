@@ -25,7 +25,7 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
         new(
             provider
                 .Use(new DbContextOptionsBuilder<ProbeDatabase>(), connection)
-                .ConfigureGloamingCapabilities<ProbeDatabase>(capabilities)
+                .UseGloamingSaveCoordinator<ProbeDatabase>(capabilities)
                 .Options
         );
 

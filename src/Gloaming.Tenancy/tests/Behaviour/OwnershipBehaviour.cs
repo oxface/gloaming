@@ -417,7 +417,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
     private DbContextOptions CustomizedOptions() =>
         new DbContextOptionsBuilder(Options())
             .ReplaceService<IModelCustomizer, OwnershipCustomizer>()
-            .ConfigureGloamingCapabilities<CustomizedContext>(CustomizedCapabilities)
+            .UseGloamingSaveCoordinator<CustomizedContext>(CustomizedCapabilities)
             .Options;
 
     // The save coordinator runs the guard for the customized context, resolving its workspace.
@@ -477,7 +477,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
         private Guid Workspace => workspace;
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<SecondSourceContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<SecondSourceContext>(Capabilities);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -505,7 +505,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
         private Guid Replacement => replacement;
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<ReplacedMemberContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<ReplacedMemberContext>(Capabilities);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -526,7 +526,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<ForeignModelContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<ForeignModelContext>(Capabilities);
     }
 
     // A Guid-owned and a string-owned entity in one context, each with its own private member.
@@ -549,7 +549,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
         private Guid Workspace => workspace;
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<MixedKeyContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<MixedKeyContext>(Capabilities);
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

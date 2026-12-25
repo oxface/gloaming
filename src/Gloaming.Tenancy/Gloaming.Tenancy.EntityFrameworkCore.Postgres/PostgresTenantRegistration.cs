@@ -94,7 +94,7 @@ public static class PostgresTenantRegistration
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(provider);
 
-        options.ConfigureGloamingCapabilities<TContext>(provider);
+        options.UseGloamingSaveCoordinator<TContext>(provider);
         var interceptor = provider.GetRequiredService<PostgresTenantInterceptor<TContext>>();
         if (
             options

@@ -76,6 +76,6 @@ public abstract class TextOwnerCollationBehaviour(TestDatabase provider)
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<NoteContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<NoteContext>(Capabilities);
     }
 }

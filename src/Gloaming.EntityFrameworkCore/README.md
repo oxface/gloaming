@@ -51,7 +51,7 @@ context's interceptors where its first capability registration stands. Register 
 after `AddDbContext` if your own interceptors add or edit rows. Registered before it, the guards
 check the rows first: a row that an interceptor then adds or edits is saved unchecked, and a row
 that an interceptor would have completed, for example by setting its owner, is refused. A later
-`ConfigureGloamingCapabilities` call doesn't move the save coordinator.
+`UseGloamingSaveCoordinator` call doesn't move the save coordinator.
 
 Feature packages supply the helpers above. Their model helpers declare requirements per context:
 HasTenantOwnership and ConfigureEventReactions in this example. Cached model
@@ -86,7 +86,7 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 
     // OnConfiguring runs for each instance, on options built from the ones passed in.
     protected override void OnConfiguring(DbContextOptionsBuilder options) =>
-        options.ConfigureGloamingCapabilities<LedgerContext>(Capabilities);
+        options.UseGloamingSaveCoordinator<LedgerContext>(Capabilities);
 }
 ```
 
@@ -94,7 +94,7 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 
 These mistakes report nothing, and the save succeeds unchecked:
 
-- Options built by hand, without `ConfigureGloamingCapabilities<TContext>(provider)`, have no save
+- Options built by hand, without `UseGloamingSaveCoordinator<TContext>(provider)`, have no save
   coordinator, even when the container holds the registrations.
 - A context with no capability registered has no save coordinator, so nothing reports the
   registrations its model declares. Once one is registered, a save fails on the first missing one
@@ -266,7 +266,7 @@ There is no acknowledgment, transaction binding, post-save drain or execution-st
 
 SQL/bulk writes, direct ADO.NET and [options without the save coordinator](#saves-that-no-guard-checks)
 bypass this integration. Options built by hand on a caller's connection need the explicit
-`ConfigureGloamingCapabilities` call. Feature-specific native
+`UseGloamingSaveCoordinator` call. Feature-specific native
 interception is installed by the owning optional package, outside this save coordinator. No template
 preset is added.
 

@@ -22,7 +22,7 @@ services.AddAuditValidation<AppDbContext>();
 
 `AddAuditValidation` registers the save guard and installs the
 [save coordinator](../../Gloaming.EntityFrameworkCore/README.md), which runs the guard on every
-save. Options you build by hand need `ConfigureGloamingCapabilities` too, and
+save. Options you build by hand need `UseGloamingSaveCoordinator` too, and
 [some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
 Map the record in the context's `OnModelCreating` with explicit schema and table names and
 the provider's JSON mapping:
