@@ -28,6 +28,8 @@ public interface IStorageVerification
     /// transaction, an ambient transaction is current, the connection is not open, or it lacks a
     /// right that the message names.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     Task<IReadOnlyList<string>> FindDifferencesAsync(
         DbConnection connection,
         CancellationToken cancellationToken

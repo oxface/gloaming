@@ -127,12 +127,14 @@ public sealed partial class SqlServerTableVerification : TableVerification
         command.CommandText = "SELECT @@TRANCOUNT";
         try
         {
-            if (await command.ExecuteScalarAsync(cancellationToken) is not 0)
+            if (
+                await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken)
+                is not 0
+            )
                 throw new InvalidOperationException("@@TRANCOUNT is not 0.");
         }
-        // SqlClient refuses the query too, without a transaction of its own that is open. It can report
-        // a cancelled command with the same type, which says nothing about a transaction.
-        catch (InvalidOperationException refusal) when (!cancellationToken.IsCancellationRequested)
+        // SqlClient refuses the query too, without a transaction of its own that is open.
+        catch (InvalidOperationException refusal)
         {
             throw new InvalidOperationException(
                 "Table verification requires an open connection without a transaction; it begins its own.",
@@ -155,7 +157,15 @@ public sealed partial class SqlServerTableVerification : TableVerification
         // nothing. A session reads its own temporary table's text without it.
         await using (var unreadable = Command(transaction, Unreadable, schema, table))
         {
-            if ((int)(await unreadable.ExecuteScalarAsync(cancellationToken))! == 1)
+            if (
+                (int)
+                    (
+                        await DatabaseCancellation.RunAsync(
+                            unreadable.ExecuteScalarAsync,
+                            cancellationToken
+                        )
+                    )! == 1
+            )
                 throw new InvalidOperationException(
                     $"Table verification reads the text of checks, defaults and index filters and needs the VIEW DEFINITION permission on table {schema}.{table}."
                 );
