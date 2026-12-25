@@ -1,17 +1,17 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 
 // The shared mixed-save proof, plus the documented limit of a unique violation in such a save on
 // SQL Server and the remedy that the package README gives: two saves in one transaction.
 public sealed class SqlServerMixedSaveTests(SqlServerFixture sqlServer)
-    : MixedSaveTests(new SqlServerDatabase(sqlServer))
+    : MixedSaveBehaviour(new SqlServerDatabase(sqlServer))
 {
     private readonly SqlServerDatabase provider = new(sqlServer);
 

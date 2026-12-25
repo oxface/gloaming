@@ -1,5 +1,5 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

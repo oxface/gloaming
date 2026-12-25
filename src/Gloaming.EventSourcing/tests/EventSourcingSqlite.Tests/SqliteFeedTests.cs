@@ -1,9 +1,9 @@
 using System.Data.Common;
 using Gloaming.EventSourcing.EntityFrameworkCore;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.EventSourcing.FeedBehaviour;
 using Gloaming.EventSourcing.FeedProof;
 using Gloaming.EventSourcing.Sqlite;
-using Gloaming.EventSourcing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

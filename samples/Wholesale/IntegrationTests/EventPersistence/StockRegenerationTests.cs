@@ -72,7 +72,7 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         Assert.Equal((4L, 6m), await ReadAsync(connection));
     }
 
-    // The executor's NotFound outcome is proven by the library's RegenerationTests; this case
+    // The executor's NotFound outcome is proven by the library's RegenerationBehaviour; this case
     // proves that the sample's Organization filter hides another Organization's stream.
     [Fact]
     public async Task Stream_OfAnotherOrganization_IsReportedNotFoundAndLeftUnchanged()
@@ -196,9 +196,9 @@ public sealed class StockRegenerationTests(PostgreSqlFixture postgres)
         }
     }
 
-    // The library's RegenerationTests prove when each exception is thrown; this case proves what the
-    // command makes of it. Cancellation that interrupts the commit is not `cancelled`: the repair
-    // may be durable, and here it is.
+    // The library's RegenerationBehaviour proves when each exception is thrown; this case proves
+    // what the command makes of it. Cancellation that interrupts the commit is not `cancelled`: the
+    // repair may be durable, and here it is.
     [Theory]
     [InlineData("commit-io", 4, "indeterminate", "IOException")]
     [InlineData("commit-cancelled", 4, "indeterminate", "cancellation")]

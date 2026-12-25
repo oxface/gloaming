@@ -1,7 +1,7 @@
 using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
-using Gloaming.EventSourcing.TestSupport.Storage;
+using Gloaming.EventSourcing.EventStoreBehaviour;
+using Gloaming.EventSourcing.EventStoreBehaviour.Storage;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecord;
@@ -9,7 +9,7 @@ using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecor
 namespace Gloaming.EventSourcing.Tests;
 
 // What the store refuses before it tracks anything. An append runs no command of its own, so one
-// database file is enough; AppendTests has what each database stores.
+// database file is enough; AppendBehaviour has what each database stores.
 public sealed class AppendRefusalTests(SqliteFixture sqlite)
     : AppendProof(new SqliteDatabase(sqlite))
 {

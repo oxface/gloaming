@@ -166,7 +166,7 @@ To show current state, query the state row alone, as
 [StockPositionQueries](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionQueries.cs)
 does: it is one statement, and the row carries its own version and recorded time. A query that reads
 the header first and then calls `InlineStateReader.ReadAsync` throws `StreamVersionMismatchException`
-when an append [commits between the two](../tests/TestSupport/StoreTests.cs). The row alone does not
+when an append [commits between the two](../tests/Behaviour/EventStore/StoreBehaviour.cs). The row alone does not
 reveal that a stream's row is missing or behind its header; a load for writing
 [refuses both](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.InlineViews.cs).
 
@@ -200,7 +200,7 @@ them first or accept those failures.
 This section describes read committed, the only isolation level its tests run at, on PostgreSQL and
 SQL Server. An append checks the streams it writes. A stream that the transaction only loaded can
 change before the commit, and the append
-[still commits](../tests/TestSupport/CompetingWriterTests.cs). When a decision depends on such a
+[still commits](../tests/Behaviour/EventStore/CompetingWriterBehaviour.cs). When a decision depends on such a
 stream, update its header before you save the append, because with the PostgreSQL feed the statement
 [can deadlock](../tests/EventSourcingPostgres.Tests/PostgresCompetingWriterTests.cs) with that
 stream's writer after the save:
@@ -219,7 +219,7 @@ deadlock, and only one commits.
 ### Several streams in one transaction
 
 Append every stream first and call `SaveChangesAsync` once. EF then updates the streams' rows in
-[one order](../tests/TestSupport/CompetingWriterTests.cs), however you appended them. Several saves
+[one order](../tests/Behaviour/EventStore/CompetingWriterBehaviour.cs), however you appended them. Several saves
 in one transaction lock the streams in your order, and two transactions with opposite orders deadlock.
 With the [PostgreSQL feed](../Gloaming.EventSourcing.Postgres/README.md#installation-and-write-cost)
 a fixed order does not help: the first save holds the feed's head until commit, so a second save can
@@ -344,8 +344,8 @@ Consumers still bound their own collection sizes and decoder limits. See
 - Explicit rebuild: [StockPositionRebuilder](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionRebuilder.cs)
   delegates history loading and evolution; [Inventory rebuild tests](../../../samples/Wholesale/Tests/EventPersistence/AppendTests.Rebuilding.cs)
   run it inside a caller transaction that commits or rolls back.
-- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/TestSupport/RebuildConsumer.cs)
-  and [executable rebuild tests](../tests/TestSupport/RebuildTests.cs).
+- Minimal consumer without tenant or codec setup: [Ledger consumer](../tests/Behaviour/EventStore/RebuildConsumer.cs)
+  and [executable rebuild tests](../tests/Behaviour/EventStore/RebuildBehaviour.cs).
 
 Run the canonical [Wholesale product](../../../samples/Wholesale/README.md) through its API and
 [Worker module operations](../../../samples/Wholesale/Worker/README.md#module-operations).
@@ -433,7 +433,7 @@ var result = await executor.RegenerateAsync(
     token);
 ```
 
-The [independent direct-JSON ledger proofs](../tests/TestSupport/RegenerationTests.cs)
+The [independent direct-JSON ledger proofs](../tests/Behaviour/EventStore/RegenerationBehaviour.cs)
 exercise this public executor without Wholesale, tenancy or serialization packages. The
 [stock-position adoption](../../../samples/Wholesale/modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs)
 supplies a consumer-owned native scope-factory decorator that publishes its already-authorized

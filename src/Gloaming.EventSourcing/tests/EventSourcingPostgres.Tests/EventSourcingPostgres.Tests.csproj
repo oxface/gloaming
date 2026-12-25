@@ -8,7 +8,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../../Gloaming.EventSourcing.EntityFrameworkCore/Gloaming.EventSourcing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../Fixtures/CounterStorage/CounterStorage.Proof.csproj" />
-    <ProjectReference Include="../TestSupport/EventSourcing.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.PostgreSql" />

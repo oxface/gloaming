@@ -1,11 +1,11 @@
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 
 // READ_COMMITTED_SNAPSHOT off: a repair's read waits for the open writer and captures what it
-// committed, so the repairs that lose in VersionedReadRepairTests succeed here.
+// committed, so the repairs that lose in VersionedReadRepairBehaviour succeed here.
 public sealed class SqlServerLockingRepairTests(SqlServerFixture sqlServer)
 {
     private readonly SqlServerDatabase provider = new(sqlServer, readCommittedSnapshot: false);

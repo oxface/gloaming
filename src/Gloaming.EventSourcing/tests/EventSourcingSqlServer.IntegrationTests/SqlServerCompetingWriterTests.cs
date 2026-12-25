@@ -1,15 +1,15 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.SqlServer.IntegrationTests;
 
 // The shared competing-writer proofs, plus the classification limit SqlClient sets.
 public sealed class SqlServerCompetingWriterTests(SqlServerFixture sqlServer)
-    : CompetingWriterTests(new SqlServerDatabase(sqlServer))
+    : CompetingWriterBehaviour(new SqlServerDatabase(sqlServer))
 {
     // SqlClient leaves DbException.SqlState null, so only the database's own rule recognizes a
     // lost insert here (docs/compatibility.md).

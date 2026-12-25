@@ -1,10 +1,10 @@
 using System.Data.Common;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
@@ -12,7 +12,7 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 // trigger can raise 40001 and 40P01, while SQL Server cannot raise its deadlock error 1205 and
 // SQLite has no such code.
 public sealed class PostgresRegenerationTests(PostgreSqlFixture postgres)
-    : RegenerationTests(new PostgreSqlDatabase(postgres))
+    : RegenerationBehaviour(new PostgreSqlDatabase(postgres))
 {
     // ADR 0005: only a stale header or a lost insert retries. Npgsql 11 reports 40001 and 40P01
     // as DbUpdateConcurrencyException; neither is a competing stream writer. 23514 is the control.

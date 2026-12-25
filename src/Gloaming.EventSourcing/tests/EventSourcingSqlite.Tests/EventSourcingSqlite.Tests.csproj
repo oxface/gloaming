@@ -4,7 +4,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../TestSupport/EventSourcing.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj" />
     <ProjectReference Include="../FeedBehaviour/EventSourcing.FeedBehaviour.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
