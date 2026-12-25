@@ -33,6 +33,12 @@ Inventory operations and stock regeneration take only those logins (broker roles
 refuses any other connection string and the PostgreSQL administrator password, and each login's
 grants are verified before any business work.
 
+The `run` role of either transport also [compares both modules' Messaging tables](WorkerStorage.cs)
+with the DDL text of the Gloaming version it runs on, by
+[one call per module](../../../src/Gloaming.StorageVerification/README.md), and stops when a table
+differs. Both logins need the `TEMPORARY` privilege on their database for this, which PostgreSQL
+grants to every role by default.
+
 The workflow operator roles (`seed`, `retry-compensation`, the broker's `reserve-order` and
 `read-order`, and the local `start` and `read`) serve one Organization, which must be admitted; otherwise they
 exit nonzero before opening a database connection. They register Sales with

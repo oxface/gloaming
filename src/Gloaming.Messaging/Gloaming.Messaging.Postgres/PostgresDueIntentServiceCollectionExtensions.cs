@@ -1,12 +1,14 @@
 using Gloaming.Json;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres;
 
 /// <summary>Optional registration of PostgreSQL due intents and contribution sets under a store
 /// key.</summary>
-/// <remarks>Each method only binds an object that can also be constructed directly to its contract
-/// under <c>TStore</c>; none starts a worker, reads a clock or creates a table.</remarks>
+/// <remarks>Each method binds an object that can also be constructed directly to its contract under
+/// <c>TStore</c>, and records the tables it takes there for <c>VerifyGloamingStorageAsync</c>; none
+/// starts a worker, reads a clock or creates a table.</remarks>
 public static class PostgresDueIntentServiceCollectionExtensions
 {
     /// <summary>Registers scoped due intents in one table, released into one outbox
@@ -34,6 +36,14 @@ public static class PostgresDueIntentServiceCollectionExtensions
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new PostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes);
         MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.DueIntent(table)
+        );
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.Outbox(outbox)
+        );
         return services.AddScoped<IDueIntents<TStore>>(_ => new PostgresDueIntents<TStore>(
             table,
             outbox,
@@ -70,6 +80,10 @@ public static class PostgresDueIntentServiceCollectionExtensions
 
         _ = PostgresSql.QuotePair(sets, contributions);
         MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
+
+        foreach (var verification in PostgresMessagingTables.ContributionPair(sets, contributions))
+            services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+
         return services.AddScoped<IContributionSets<TStore>>(
             provider => new PostgresContributionSets<TStore>(
                 sets,

@@ -13,7 +13,7 @@ using RabbitMQ.Client.Exceptions;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reservations.Broker;
 
 // Composes: the Messaging outbox and RabbitMQ on the worker's restricted Sales login.
-// Protects: the routes the worker claims and its queue check.
+// Protects: the routes the worker claims, and its queue and storage checks.
 public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixture rabbit)
 {
     private static StartStockReservationOrder Request() =>
@@ -131,6 +131,28 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
         Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
         Assert.Equal(1, await CountAsync(proof, "attempts = 0 AND dispatched_at IS NULL", token));
+    }
+
+    // The host compares its tables after it has found its queues, so this case needs the broker.
+    // WorkerRoleTests has the local host's case, for both modules.
+    [Fact(Timeout = 60_000)]
+    public async Task BrokerRunRole_WithAnOutboxThatLacksAnIndex_ExitsNamingTheTable()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
+        await Sql.ExecuteAsync(
+            proof.SalesConnection,
+            "DROP INDEX sales.outbox_messages_available_at_queued_at_message_id_idx",
+            token
+        );
+        await using var worker = Worker(proof.Environment, "run");
+
+        Assert.NotEqual(0, await worker.WaitForExitAsync(token));
+        Assert.Contains(
+            "outbox table sales.outbox_messages",
+            worker.Output,
+            StringComparison.Ordinal
+        );
     }
 
     // A Sales dispatcher on the worker's login, because the proof's own services hold the

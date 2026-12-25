@@ -229,6 +229,10 @@ They resolve their dependencies as the
 registration applies the dispatcher's option and route-key rules, so a route key with an unpaired
 surrogate fails at registration rather than when the dispatcher is first resolved.
 
+Each method also records its tables under `TStore`, so that
+[one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
+verifies the storage of everything registered.
+
 ## Outbox dispatch
 
 Each call claims the oldest eligible message with one `UPDATE … RETURNING` in a short `IMMEDIATE`

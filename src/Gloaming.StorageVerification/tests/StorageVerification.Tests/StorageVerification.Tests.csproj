@@ -7,6 +7,7 @@
     <ProjectReference Include="../../Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.StorageVerification.Sqlite/Gloaming.StorageVerification.Sqlite.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

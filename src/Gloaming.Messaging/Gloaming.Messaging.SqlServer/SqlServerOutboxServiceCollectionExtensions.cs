@@ -1,4 +1,5 @@
 using Gloaming.Json;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -6,8 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace Gloaming.Messaging.SqlServer;
 
 /// <summary>Optional registration of the SQL Server outbox roles under a store key.</summary>
-/// <remarks>Each method only binds an object that can also be constructed directly to its role under
-/// <c>TStore</c>; none starts a worker or creates a table.</remarks>
+/// <remarks>Each method binds an object that can also be constructed directly to its role under
+/// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
+/// worker or creates a table.</remarks>
 public static class SqlServerOutboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped enqueue into one outbox table.</summary>
@@ -31,6 +33,10 @@ public static class SqlServerOutboxServiceCollectionExtensions
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqlServerMessagingTables.Outbox(table)
+        );
         services.AddScoped<IOutbox<TStore>>(_ => new SqlServerOutbox<TStore>(
             table,
             maximumPayloadBytes
@@ -55,6 +61,10 @@ public static class SqlServerOutboxServiceCollectionExtensions
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IOutboxDeadLetters<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqlServerMessagingTables.Outbox(table)
+        );
         services.AddScoped<IOutboxDeadLetters<TStore>>(_ => new SqlServerOutboxDeadLetters<TStore>(
             table
         ));
@@ -92,6 +102,10 @@ public static class SqlServerOutboxServiceCollectionExtensions
         _ = SqlServerSql.Quote(table);
         options = MessagingStorageRules.AdmitDispatchOptions(options);
         MessagingStorageRules.AdmitRegistration<IOutboxDispatcher<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqlServerMessagingTables.Outbox(table)
+        );
 
         services.TryAddScoped<TPublisher>();
         services.AddScoped<IOutboxDispatcher<TStore>>(

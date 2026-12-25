@@ -1,12 +1,14 @@
 using Gloaming.Json;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>Optional registration of the SQLite inbox roles under a store key.</summary>
-/// <remarks>Each method only binds an object that can also be constructed directly to its role under
-/// <c>TStore</c>; none starts a worker or creates a table.</remarks>
+/// <remarks>Each method binds an object that can also be constructed directly to its role under
+/// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
+/// worker or creates a table.</remarks>
 public static class SqliteInboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped retained intake into one inbox table. Requires no handler, outbox,
@@ -30,6 +32,10 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.Inbox(table)
+        );
         services.AddScoped<IInbox<TStore>>(_ => new SqliteInbox<TStore>(
             table,
             maximumPayloadBytes
@@ -53,6 +59,10 @@ public static class SqliteInboxServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.Inbox(table)
+        );
         services.AddScoped<IInboxDeadLetters<TStore>>(_ => new SqliteInboxDeadLetters<TStore>(
             table
         ));
@@ -89,6 +99,10 @@ public static class SqliteInboxServiceCollectionExtensions
 
         ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.Inbox(table)
+        );
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new SqliteInboxProcessor<TStore>(
             table,

@@ -1,12 +1,14 @@
 using Gloaming.Json;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Gloaming.Messaging.Postgres;
 
 /// <summary>Optional registration of the PostgreSQL inbox roles under a store key.</summary>
-/// <remarks>Each method only binds an object that can also be constructed directly to its role under
-/// <c>TStore</c>; none starts a worker or creates a table.</remarks>
+/// <remarks>Each method binds an object that can also be constructed directly to its role under
+/// <c>TStore</c>, and records its table there for <c>VerifyGloamingStorageAsync</c>; none starts a
+/// worker or creates a table.</remarks>
 public static class PostgresInboxServiceCollectionExtensions
 {
     /// <summary>Registers scoped retained intake into one inbox table. Requires no handler, outbox,
@@ -31,6 +33,10 @@ public static class PostgresInboxServiceCollectionExtensions
 
         _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.Inbox(table)
+        );
         services.AddScoped<IInbox<TStore>>(_ => new PostgresInbox<TStore>(
             table,
             maximumPayloadBytes
@@ -55,6 +61,10 @@ public static class PostgresInboxServiceCollectionExtensions
 
         _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IInboxDeadLetters<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.Inbox(table)
+        );
         services.AddScoped<IInboxDeadLetters<TStore>>(_ => new PostgresInboxDeadLetters<TStore>(
             table
         ));
@@ -91,6 +101,10 @@ public static class PostgresInboxServiceCollectionExtensions
         _ = PostgresSql.Quote(table);
         ArgumentOutOfRangeException.ThrowIfLessThan(retryDelay, TimeSpan.Zero);
         MessagingStorageRules.AdmitRegistration<IInboxProcessor<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.Inbox(table)
+        );
 
         services.AddScoped<IInboxProcessor<TStore>>(provider => new PostgresInboxProcessor<TStore>(
             table,

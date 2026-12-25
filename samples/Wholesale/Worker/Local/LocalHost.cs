@@ -83,8 +83,12 @@ internal static class LocalHost
             builder.Services.AddSalesDatabase(sales);
             builder.Services.AddLocalReservationDemo(inventory, admitted, lease);
             builder.Services.AddLocalReservationWorkers();
-            // The startup deadline bounds setup only, not the running host.
-            return (host, _) => host.RunAsync(CancellationToken.None);
+            return async (host, startup) =>
+            {
+                await WorkerStorage.VerifyAsync(host.Services, sales, inventory, startup);
+                // The startup deadline bounds setup only, not the running host.
+                await host.RunAsync(CancellationToken.None);
+            };
         }
 
         // Operator roles serve one Organization, which every Sales transaction carries, so they

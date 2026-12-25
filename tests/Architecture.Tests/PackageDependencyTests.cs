@@ -272,8 +272,9 @@ public sealed class PackageDependencyTests
         ["Gloaming.EventReactions"] = [],
         // The three receipt stores share it, so it stays a runtime-only leaf too.
         ["Gloaming.CommandReceipts"] = [],
-        // The storage packages of every family share it, so it stays a runtime-only leaf too.
-        [StorageVerification] = [],
+        // The storage packages of every family share it. It reads what their registration methods
+        // recorded back through the shared framework's DI abstractions, and uses nothing else.
+        [StorageVerification] = [DependencyInjection],
         // The broker lifecycle and the envelope mapping use no dependency injection or hosting.
         ["Gloaming.Messaging.RabbitMQ"] = [Logging, Messaging, "RabbitMQ.Client"],
         // The envelope mapping needs the client's record type and nothing else.

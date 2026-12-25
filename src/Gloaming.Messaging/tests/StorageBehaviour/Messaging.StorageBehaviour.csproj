@@ -3,6 +3,7 @@
        and no database's storage or driver; each database's suite adds its part of the harness. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <ProjectReference Include="../../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="xunit.v3.assert" />
