@@ -218,6 +218,40 @@ The event store, the event history and inline state readers, the aggregate rebui
 runner, auditing, event reactions, conversation transcripts, agent stores and the EF inbox handler
 use this check.
 
+## The caller's cancellation for capability authors
+
+A caller who cancels expects `OperationCanceledException`. EF on SQL Server can report a statement that
+was cancelled while it waited on the server as `SqlException`, `DbUpdateException` or
+`InvalidOperationException` instead, depending on the moment. A capability passes each EF call that it
+runs itself through `CallerCancellation`:
+
+```csharp
+return await CallerCancellation.AwaitAndTranslateAsync(
+    entries.Where(entry => entry.Sequence > after).ToArrayAsync(cancellationToken),
+    cancellationToken);
+```
+
+When the token is cancelled and the call threw, it throws `OperationCanceledException` with the
+caller's token and the original exception as the inner one. It translates an exception with a
+`DbException` anywhere in its chain, a `DbUpdateException`, an `InvalidOperationException` and an
+`OperationCanceledException` without the caller's token. Everything else is thrown unchanged, and a call
+that completed returns its result even when the token is cancelled by then.
+
+- Start the call with the same token. An exception thrown before the call has returned its task is not
+  seen.
+- Keep the capability's own refusals outside the call, because they are `InvalidOperationException`s too.
+- The exception doesn't tell why the call failed: with the token cancelled, a unique violation is
+  translated as well.
+- `SaveChangesAsync` also runs the save guards and the consumer's interceptors. When one of them refuses
+  with `InvalidOperationException` after the token was cancelled, the caller receives the cancellation
+  with the refusal as the inner exception. The exception doesn't tell whether the save took effect:
+  outside a transaction, EF can have committed it before the failure.
+- Microsoft.Data.Sqlite doesn't interrupt a statement that waits for a lock. The call ends when the lock
+  is released or the command timeout passes; only in the second case is there an exception to translate.
+
+The event store, the event history and inline state readers, the aggregate rebuilder, conversation
+transcripts and the agent stores use it.
+
 ## Boundaries
 
 The coordinator never starts, commits or rolls back transactions. Feature requirements still apply:
