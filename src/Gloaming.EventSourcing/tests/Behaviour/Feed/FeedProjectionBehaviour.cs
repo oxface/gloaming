@@ -11,7 +11,7 @@ namespace Gloaming.EventSourcing.FeedBehaviour;
 
 // Projection turns, activation and their recovery, through the EF runner and on the caller's
 // transaction, as every database package promises them. Each database derives this class once.
-public abstract class FeedProjectionTests(FeedHarness harness)
+public abstract class FeedProjectionBehaviour(FeedHarness harness)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);

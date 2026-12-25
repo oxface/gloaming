@@ -93,7 +93,7 @@ in the shared proof asserts that, and the difference is listed below the table.
 ADO.NET package per database:
 [`Gloaming.EventSourcing.Postgres`](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md)
 and [`Gloaming.EventSourcing.Sqlite`](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/README.md);
-SQL Server has none. One [shared feed suite](../src/Gloaming.EventSourcing/tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj)
+SQL Server has none. One [shared feed suite](../src/Gloaming.EventSourcing/tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj)
 proves both, with the EF projection runner. SQLite's contract is weaker: one position per row,
 version-order capture and turns that hold the single writer, as its README states.
 

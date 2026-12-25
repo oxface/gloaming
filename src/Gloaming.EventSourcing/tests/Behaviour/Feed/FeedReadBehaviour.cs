@@ -9,7 +9,7 @@ namespace Gloaming.EventSourcing.FeedBehaviour;
 
 // Capture and bounded reads, as every database package promises them. Each database derives this
 // class once; behaviour only one database has lives in that database's suite.
-public abstract class FeedReadTests(FeedHarness harness)
+public abstract class FeedReadBehaviour(FeedHarness harness)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);

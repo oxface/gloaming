@@ -27,7 +27,7 @@ Library tests:
 
 PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/Tests/Wholesale.Tests.csproj); its [integration tests](../../samples/Wholesale/IntegrationTests/EventPersistence/StockRegenerationTests.cs) cover regeneration.
 The event store's [shared behaviour suite](tests/Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj) runs on each database; its [storage tests](tests/Behaviour/EventStore/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
-The committed feed's [shared behaviour suite](tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj) runs on PostgreSQL and SQLite over the test-owned [native feed consumers](tests/Fixtures/EventFeed/README.md).
+The committed feed's [shared behaviour suite](tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj) runs on PostgreSQL and SQLite over the test-owned [native feed consumers](tests/Fixtures/EventFeed/README.md).
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
 The [test guide](../../tests/README.md) lists suite ownership, selection and infrastructure needs;

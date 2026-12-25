@@ -190,7 +190,7 @@ owns them.
 | A running turn or activation | Excludes only its generation; activation fences capturing writers until its transaction ends | Holds the database writer: every writer waits |
 | Row-level security | Sources must not use it | Not applicable |
 
-Both feeds are proven by one [shared behaviour suite](../tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj),
+Both feeds are proven by one [shared behaviour suite](../tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj),
 derived once by each database's test project.
 
 ## Not supported

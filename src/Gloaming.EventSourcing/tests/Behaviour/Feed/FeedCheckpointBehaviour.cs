@@ -6,7 +6,7 @@ using static Gloaming.EventSourcing.FeedProof.FeedConsumer;
 namespace Gloaming.EventSourcing.FeedBehaviour;
 
 // A retained checkpoint that other SQL left unreadable. Each database derives this class once.
-public abstract class FeedCheckpointTests(FeedHarness harness)
+public abstract class FeedCheckpointBehaviour(FeedHarness harness)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
     private static readonly FeedLimits Limits = new(32, 1024 * 1024);
