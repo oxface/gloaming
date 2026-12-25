@@ -21,8 +21,8 @@ only this library, native EF/Npgsql and DI, with no database connection or sampl
 dotnet test --project src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj
 ```
 
-The [database behaviour suite](tests/TestSupport/DatabaseBehaviourTests.cs) runs the
-coordinator on a real PostgreSQL, SQL Server and SQLite database; the
+The [database behaviour suite](tests/TestSupport) runs the coordinator and the check of the
+caller's transaction on a real PostgreSQL, SQL Server and SQLite database; the
 [database support table](../../docs/compatibility.md#database-support) states what it proves and
 each database's limits.
 

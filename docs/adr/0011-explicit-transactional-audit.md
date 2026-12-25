@@ -79,8 +79,8 @@ the consumer's own code in its own transaction could cause either.
   transaction, a failure latch and stored reads. No other capability needs it: Messaging and command
   receipts write their rows with SQL on the caller's transaction ([0051](0051-persistence-model.md)),
   the event store registers no save guard, and the agent and conversation stores save their row at once
-  on a context of their own. Audit needs only the check of the current transaction. Other EF packages
-  need that check too, so it is `CallerTransaction` in `Gloaming.EntityFrameworkCore`
+  on a context of their own. Audit needs only the check of the current transaction. Other EF
+  packages need that check too, so it is `CallerTransaction` in `Gloaming.EntityFrameworkCore`
   ([0049](0049-package-boundaries-without-friend-access.md)).
 
 The [package README](../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md)
