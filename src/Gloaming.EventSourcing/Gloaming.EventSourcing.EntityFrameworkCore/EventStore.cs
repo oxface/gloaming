@@ -109,7 +109,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         }
         EventStreamValidation.ValidateExistingStream(stream, streamType);
         if (expectedVersion is { } expectation && expectation != stream.Version)
-            throw new StreamVersionMismatchException(expectation, stream.Version);
+            throw new StreamVersionMismatchException(id, expectation, stream.Version);
         var aggregate = await LoadAggregateAsync(stream, cancellationToken);
         if (
             aggregate.Id != id
@@ -155,6 +155,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
             && (aggregate.ExpectedVersion != 0 || loaded.Expectation is > 0)
         )
             throw new StreamVersionMismatchException(
+                aggregate.Id,
                 loaded.Expectation is > 0 ? loaded.Expectation.Value : aggregate.ExpectedVersion,
                 null
             );

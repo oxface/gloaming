@@ -7,19 +7,24 @@ namespace Gloaming.EventSourcing;
 /// </summary>
 public sealed class StreamVersionMismatchException : InvalidOperationException
 {
-    /// <summary>Reports the expected version and the version found.</summary>
+    /// <summary>Reports the stream, the expected version and the version found.</summary>
+    /// <param name="streamId">The stream's ID.</param>
     /// <param name="expected">The version the caller expected.</param>
     /// <param name="actual">The version found, or null when the stream does not exist.</param>
-    public StreamVersionMismatchException(long expected, long? actual)
+    public StreamVersionMismatchException(Guid streamId, long expected, long? actual)
         : base(
             actual is null
-                ? $"The stream was expected at version {expected} but does not exist."
-                : $"The stream was expected at version {expected} but is at version {actual}."
+                ? $"Stream {streamId} was expected at version {expected} but does not exist."
+                : $"Stream {streamId} was expected at version {expected} but is at version {actual}."
         )
     {
+        StreamId = streamId;
         Expected = expected;
         Actual = actual;
     }
+
+    /// <summary>The stream's ID.</summary>
+    public Guid StreamId { get; }
 
     /// <summary>The version the caller expected.</summary>
     public long Expected { get; }

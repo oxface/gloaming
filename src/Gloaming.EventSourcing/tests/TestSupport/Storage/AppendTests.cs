@@ -182,7 +182,10 @@ public abstract partial class AppendTests(TestDatabase provider) : AppendProof(p
             var stale = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
                 store.GetForWritingAsync(DemoData.CounterId, 1, Token)
             );
-            Assert.Equal((1L, (long?)2), (stale.Expected, stale.Actual));
+            Assert.Equal(
+                (DemoData.CounterId, 1L, (long?)2),
+                (stale.StreamId, stale.Expected, stale.Actual)
+            );
             Assert.Empty(write.ChangeTracker.Entries());
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 store.AppendAsync(Proposal(DemoData.CounterId, 2, [1]), Token)
@@ -196,7 +199,10 @@ public abstract partial class AppendTests(TestDatabase provider) : AppendProof(p
             var absent = await Assert.ThrowsAsync<StreamVersionMismatchException>(() =>
                 store.AppendAsync(Proposal(missing, 0, [1]), Token)
             );
-            Assert.Equal((1L, (long?)null), (absent.Expected, absent.Actual));
+            Assert.Equal(
+                (missing, 1L, (long?)null),
+                (absent.StreamId, absent.Expected, absent.Actual)
+            );
             Assert.Empty(write.ChangeTracker.Entries());
         }
 

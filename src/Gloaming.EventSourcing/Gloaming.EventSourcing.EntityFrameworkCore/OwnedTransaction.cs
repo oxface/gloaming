@@ -20,6 +20,7 @@ internal static class OwnedTransaction
     // A fresh context has no transaction and tracks nothing; requireClosedConnection adds that its
     // connection is closed and enlisted in no transaction. resolve builds the other services the
     // operation uses, before that check, so that it also covers what their construction did.
+    // notConfirmed names what the operation wrote when its commit fails.
     internal static async Task<Outcome<TResult>> RunAsync<TContext, TResult>(
         IServiceScopeFactory scopes,
         string ambientRefusal,
@@ -27,6 +28,7 @@ internal static class OwnedTransaction
         bool requireClosedConnection,
         Action<IServiceProvider>? resolve,
         Func<TContext, IDbContextTransaction, CancellationToken, Task<Outcome<TResult>>> operation,
+        Func<Exception, CommitNotConfirmedException> notConfirmed,
         CancellationToken token
     )
         where TContext : DbContext
@@ -65,7 +67,7 @@ internal static class OwnedTransaction
             // The operation can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
             if (outcome.Commit)
-                await CommitAsync(transaction);
+                await CommitAsync(transaction, notConfirmed);
         }
         catch
         {
@@ -88,7 +90,10 @@ internal static class OwnedTransaction
 
     // Takes no token: the caller has checked its own, and a commit that has begun runs to its
     // outcome, so only a failure leaves that outcome unknown.
-    private static async Task CommitAsync(IDbContextTransaction transaction)
+    private static async Task CommitAsync(
+        IDbContextTransaction transaction,
+        Func<Exception, CommitNotConfirmedException> notConfirmed
+    )
     {
         try
         {
@@ -96,7 +101,7 @@ internal static class OwnedTransaction
         }
         catch (Exception failure)
         {
-            throw new CommitNotConfirmedException(failure);
+            throw notConfirmed(failure);
         }
     }
 

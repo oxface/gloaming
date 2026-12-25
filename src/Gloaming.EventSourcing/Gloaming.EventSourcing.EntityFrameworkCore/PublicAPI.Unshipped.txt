@@ -39,7 +39,11 @@ Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TCon
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TContext>.AggregateRegenerator(Microsoft.Extensions.DependencyInjection.IServiceScopeFactory! scopes, System.TimeProvider? timeProvider = null) -> void
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerator<TAggregate, TContext>.RegenerateAsync(System.Guid id, Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationOptions! options, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.EntityFrameworkCore.AggregateRegenerationResult!>!
 Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException
-Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.CommitNotConfirmedException(System.Exception! commitFailure) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.CommitNotConfirmedException(string! projectionName, string! generation, System.Exception! commitFailure) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.CommitNotConfirmedException(System.Guid streamId, System.Exception! commitFailure) -> void
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.Generation.get -> string?
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.ProjectionName.get -> string?
+Gloaming.EventSourcing.EntityFrameworkCore.CommitNotConfirmedException.StreamId.get -> System.Guid?
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TInlineStateRecord>
 Gloaming.EventSourcing.EntityFrameworkCore.AggregateStateMapping<TAggregate, TInlineStateRecord>.AggregateStateMapping() -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventHistoryReader<TEvent, TStreamRecord, TStoredEventRecord>
