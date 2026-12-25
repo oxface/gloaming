@@ -219,7 +219,7 @@ public abstract partial class WorkflowBehaviour
         await using (var db = Context(connection))
         {
             await using var tx = await db.Database.BeginTransactionAsync(Token);
-            await Assert.ThrowsAsync<JsonException>(() =>
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
                 Runner(methods).HandleReplyAsync(tx.GetDbTransaction(), first.Key, malformed, Token)
             );
             await tx.CommitAsync(Token);

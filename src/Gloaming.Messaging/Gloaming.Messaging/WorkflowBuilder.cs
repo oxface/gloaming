@@ -67,15 +67,26 @@ public sealed class WorkflowBuilder<TStart, TState>
         replies.Add(
             continuationName,
             new(messageName, schemaVersion, (context, state, payload) =>
-                handler(
-                    context,
-                    state,
-                    payload.Deserialize<TReply>(json)
-                        ?? throw new JsonException("Reply must not be null.")
-                )
+                handler(context, state, ReadReply<TReply>(payload))
             )
         );
         return this;
+    }
+
+    private TReply ReadReply<TReply>(JsonElement payload)
+        where TReply : class
+    {
+        try
+        {
+            if (payload.Deserialize<TReply>(json) is { } reply)
+                return reply;
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException("Reply payload does not fit the bound type.", error);
+        }
+
+        throw new InvalidDataException("Reply must not be null.");
     }
 
     /// <summary>Bind typed external input. The stored continuation selects this method.</summary>
