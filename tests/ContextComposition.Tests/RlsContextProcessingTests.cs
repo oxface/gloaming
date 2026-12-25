@@ -38,6 +38,53 @@ public sealed class RlsContextProcessingTests(PostgreSqlFixture postgres)
         Assert.Equal(["alpha"], await inbox.TenantsAsync("outbox", Token));
     }
 
+    // The loop of the store README's "Tenancy and row security" section, one tenant after the other.
+    [Fact]
+    public async Task Deliveries_OfTwoTenantsInALoopUnderUseRls_AreProcessedOnlyUnderTheirOwnTenant()
+    {
+        await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
+
+        Assert.Equal(
+            [InboxProcessingResult.Processed, InboxProcessingResult.NoWork],
+            await inbox.ProcessUntilNoWorkAsync("alpha", Token)
+        );
+        Assert.Equal(
+            [new("alpha", true, 0, 1), new("beta", false, 0, 0)],
+            await inbox.DeliveriesAsync(Token)
+        );
+
+        Assert.Equal(
+            [InboxProcessingResult.Processed, InboxProcessingResult.NoWork],
+            await inbox.ProcessUntilNoWorkAsync("beta", Token)
+        );
+        Assert.Equal(
+            [new("alpha", true, 0, 1), new("beta", true, 0, 1)],
+            await inbox.DeliveriesAsync(Token)
+        );
+        Assert.Equal(["alpha", "beta"], await inbox.TenantsAsync("note", Token));
+        Assert.Equal(["alpha", "beta"], await inbox.TenantsAsync("outbox", Token));
+    }
+
+    [Fact]
+    public async Task StagedRow_OfADeliveryThatFailsInTheLoopUnderUseRls_IsNotStored()
+    {
+        await using var inbox = await TenantInbox.CreateAsync(postgres, Token);
+        await inbox.AddDeliveryAsync("alpha", Token);
+        inbox.Handling.NextUnsavedFailure = new IOException("failed with its note staged");
+
+        Assert.Equal(
+            [
+                InboxProcessingResult.FailureRecorded,
+                InboxProcessingResult.Processed,
+                InboxProcessingResult.NoWork,
+            ],
+            await inbox.ProcessUntilNoWorkAsync("alpha", Token)
+        );
+
+        bool[] stored = await inbox.NoteDeliveriesProcessedAsync(Token);
+        Assert.Equal([true], stored);
+    }
+
     [Fact]
     public async Task HandlerFailure_UnderUseRls_RollsBackItsWritesAndIsRecordedForItsTenant()
     {
@@ -177,6 +224,19 @@ internal sealed class TenantInbox : IAsyncDisposable
         return result;
     }
 
+    // Steps for one tenant, each in a new scope, until the tenant has no more work.
+    internal async Task<InboxProcessingResult[]> ProcessUntilNoWorkAsync(
+        string tenant,
+        CancellationToken token
+    )
+    {
+        var results = new List<InboxProcessingResult>();
+        do results.Add(await ProcessNextAsync(tenant, token));
+        while (results[^1] != InboxProcessingResult.NoWork);
+
+        return [.. results];
+    }
+
     internal async Task<StoredDelivery[]> DeliveriesAsync(CancellationToken token)
     {
         await using var connection = new NpgsqlConnection(_admin);
@@ -206,10 +266,28 @@ internal sealed class TenantInbox : IAsyncDisposable
         await using var connection = new NpgsqlConnection(_admin);
         await connection.OpenAsync(token);
         await using var command = new NpgsqlCommand(
-            $"SELECT coalesce(array_agg(tenant_key), ARRAY[]::text[]) FROM receiver.{table}",
+            $"SELECT coalesce(array_agg(tenant_key ORDER BY tenant_key), ARRAY[]::text[]) FROM receiver.{table}",
             connection
         );
         return (string[])(await command.ExecuteScalarAsync(token))!;
+    }
+
+    internal Task AddDeliveryAsync(string tenant, CancellationToken token) =>
+        ReceiveAsync(_admin, tenant, token);
+
+    // For each stored note, whether the delivery that wrote it is processed.
+    internal async Task<bool[]> NoteDeliveriesProcessedAsync(CancellationToken token)
+    {
+        await using var connection = new NpgsqlConnection(_admin);
+        await connection.OpenAsync(token);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT coalesce(array_agg(delivery.processed_at IS NOT NULL), ARRAY[]::boolean[])
+            FROM receiver.note JOIN receiver.inbox AS delivery ON delivery.message_id = note.id
+            """,
+            connection
+        );
+        return (bool[])(await command.ExecuteScalarAsync(token))!;
     }
 
     private static async Task ReceiveAsync(string admin, string tenant, CancellationToken token)
@@ -250,6 +328,9 @@ internal sealed class NoteHandling(Exception? failure)
 {
     internal Exception? Failure { get; } = failure;
     internal List<Exception> Failures { get; } = [];
+
+    // Thrown by the next delivery only, while its note is staged and not yet saved.
+    internal Exception? NextUnsavedFailure { get; set; }
 }
 
 internal sealed class RecordingFailurePolicy(NoteHandling handling)
@@ -280,6 +361,12 @@ internal sealed class NoteHandler(
             new(Guid.NewGuid(), "replies", "handled", 1, message.Payload, message.TenantKey),
             cancellationToken
         );
+        if (handling.NextUnsavedFailure is { } unsaved)
+        {
+            handling.NextUnsavedFailure = null;
+            throw unsaved;
+        }
+
         if (handling.Failure is not { } failure)
             return;
 
