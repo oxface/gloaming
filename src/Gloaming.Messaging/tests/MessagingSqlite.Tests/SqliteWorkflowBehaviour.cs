@@ -6,9 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
-// The workflow suite's database files; the storage suite creates its own.
-[assembly: AssemblyFixture(typeof(SqliteFixture))]
-
 namespace Gloaming.Messaging.Sqlite.Tests;
 
 // The provided tables live in the connection's main database.

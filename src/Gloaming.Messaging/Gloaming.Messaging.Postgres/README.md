@@ -226,7 +226,7 @@ public sealed class InvoiceHandler(Func<IncomingMessage, (Guid Id, decimal Amoun
 ```
 
 Commit the step when a result returns. When it throws, dispose the transaction, which rolls it
-back. The [non-EF suite](../tests/MessagingPostgres.Tests/NpgsqlStorageTests.cs) runs the
+back. Without EF, [`NpgsqlStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the
 shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) this way, with no
 `DbContext` and nothing registered.
 
@@ -236,8 +236,8 @@ The [Dapper sample](../samples/Dapper/Billing.cs) compiles the produce and consu
 one Billing module keyed by the marker type `DapperModule`, its `InvoiceIssuer` writing an
 invoice with Dapper and enqueueing its message on the caller's transaction, and an
 `OrderPlacedHandler` writing the invoice for a consumed order on the delivery's transaction. Its
-[test](../tests/MessagingPostgres.Tests/DapperSampleTests.cs) runs the shared storage behaviour
-suite through that code against PostgreSQL. Commit keeps the invoice and its message, rollback
+test, [`DapperSampleTests`](../tests/MessagingPostgres.Tests/Behaviour.cs), runs the shared storage
+behaviour suite through that code against PostgreSQL. Commit keeps the invoice and its message, rollback
 leaves neither, and a redelivered order leaves one invoice.
 
 The consumer owns everything around the stores: the
@@ -279,7 +279,7 @@ var result = await processor.ProcessNextAsync(
 await transaction.CommitAsync(CancellationToken.None);
 ```
 
-The [EF context suite](../tests/MessagingPostgres.Tests/EfContextStorageTests.cs) runs the same
+[`EfContextStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the same
 behaviour suite through a context.
 
 ## Registration
@@ -383,7 +383,7 @@ included, begins with the locking read. Row-level security covers the workflow's
 yours, and the `UPDATE` policy has to pass for the locking read as well: a reply or signal whose row
 it hides fails with "No workflow exists". An ID that a hidden row uses is refused with
 `InvalidOperationException`. The
-[row security tests](../tests/MessagingPostgres.Tests/WorkflowBehaviour.RowSecurity.cs) run
+[row security tests](../tests/MessagingPostgres.Tests/PostgresWorkflowBehaviour.RowSecurity.cs) run
 a start, a turn and a read with these grants under a tenant policy. A table created again starts
 without grants, policies and row security.
 
