@@ -11,7 +11,7 @@ import { join, resolve } from "node:path";
 const root = resolve(import.meta.dirname, "../..");
 const nx = resolve(root, "node_modules/.bin/nx");
 
-// Suites are selected by project name (tests/README.md#suites).
+// Suites are selected by project name (tests/STRATEGY.md#suite-suffixes).
 const suites = {
   fast: { target: "test", projects: "*.Tests" },
   library: { target: "test", projects: "*.IntegrationTests" },

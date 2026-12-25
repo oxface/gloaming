@@ -106,9 +106,10 @@ test("every family suite names its family and declares its root namespace", () =
   assert.deepEqual(problems, []);
 });
 
-// ADR 0039: a Fast suite shares at most one PostgreSQL container. xUnit creates a fixture once
-// per declaration: once per assembly, class or collection definition. Even when its type is
-// already the assembly fixture, a class fixture gets its own instance and container.
+// tests/STRATEGY.md#suite-suffixes: a Fast suite shares at most one PostgreSQL container. xUnit
+// creates a fixture once per declaration: once per assembly, class or collection definition. Even
+// when its type is already the assembly fixture, a class fixture gets its own instance and
+// container.
 test("every Fast suite declares each fixture type once", () => {
   const declaration =
     /\[\s*assembly\s*:\s*(?:Xunit\.)?AssemblyFixture(?:Attribute)?\s*\(\s*typeof\s*\(\s*([\w.]+)\s*\)|\bI(?:Class|Collection)Fixture\s*<\s*([\w.]+)\s*>/g;

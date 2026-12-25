@@ -15,18 +15,10 @@ Gloaming then took one CI shape, kept as reusable workflows in `oxface/workflows
 
 ## Decision
 
-A test project's name selects its suite:
-
-| Suffix | Suite | Contents | Runs |
-| --- | --- | --- | --- |
-| `.Tests` | Fast | Unit, application and in-process integration; the fixture rule is at most one shared PostgreSQL container per project. | Ready PRs when affected; every `main` push and Release Please PR in full. |
-| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ and Kafka brokers, timing races, deployment compatibility or anything slow. | Same as Fast. |
-| `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Same as Fast. |
-
-A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
-for example `TenancyPostgres.Tests` under `src/Gloaming.Tenancy/tests`, and its
-namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Wholesale.<Suite>`
-and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family.
+A test project's name selects its suite: Fast (`.Tests`), Library (`.IntegrationTests`) or
+Wholesale system (`.SystemTests`). The [test strategy](../../tests/STRATEGY.md) says which
+[suffix](../../tests/STRATEGY.md#suite-suffixes) a suite gets and how a suite is
+[named](../../tests/STRATEGY.md#one-suite-per-package-and-database).
 
 On every validated head, and in the release run before publishing, every library is packed once
 and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives into
@@ -50,12 +42,10 @@ There are two workflows:
   [release pipeline](0035-release-pipeline.md).
 
 The `build` job builds the solution once; the test jobs restore its outputs and do not build.
-On an ordinary pull request each test command runs the projects of its suite that Nx finds
-affected between the pull request's base and the commit under test (the pull request merged
-into its base). A push to `main` and a Release Please pull request run the Fast, Library and
-Wholesale suites in full; the release pull request's run is the release validation.
-Nx counts the root build properties, central package versions and SDK pin as inputs of every
-project, and Architecture.Tests, which reads every project file, depends on every project.
+An ordinary pull request tests only the projects that its change affects, and a push to `main`
+and a Release Please pull request test every project; the test strategy says
+[when each stage runs](../../tests/STRATEGY.md#when-they-run), and [CI](../development.md#ci) how
+Nx finds the affected projects.
 
 Configuration replaces scripts. The repository provides the commands the shared workflow calls
 (the root `package.json` scripts); pull request titles and commit

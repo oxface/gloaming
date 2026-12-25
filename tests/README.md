@@ -39,24 +39,11 @@ depend on the installed shared framework patch. A suite starts its own test asse
 ## Suites
 
 A test project's name selects its suite. Nx selects the projects by name pattern, builds
-their dependencies and runs each with xUnit on Microsoft Testing Platform. See
-[test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) for the decision.
-
-A family's suite is named by the rule
-[One suite per package and database](#one-suite-per-package-and-database), for example
-`TenancyPostgres.Tests` in `src/Gloaming.Tenancy/tests`. Its namespaces start with
-`Gloaming.<Family>[.<Area>].<Suite>`, where the area includes the database. A Wholesale
-suite uses `Wholesale.<Suite>` and `Gloaming.Samples.Wholesale.<Suite>`. The
-[suite tests](../eng/repository/test-suites.test.ts) check both; root suites in this directory name no family. They also reject a Fast suite that
-declares a fixture type more than once: xUnit creates one instance per assembly, class or
-collection fixture declaration, so a class fixture of the assembly fixture's type starts a
-second container.
-
-| Suffix | Suite | Contents | Command | Runs in CI |
-| --- | --- | --- | --- | --- |
-| `.Tests` | Fast | Unit and in-process integration, with at most one shared disposable PostgreSQL container per project; no child processes. | `npm test` | Ready PRs when affected; every `main` push and the release PR. |
-| `.IntegrationTests` | Library | Child processes, crash/restart, RabbitMQ, Kafka, SQL Server, timing races or runs longer than about 90 seconds. | `npm run test:integration` | Same as Fast. |
-| `.SystemTests` | Wholesale system | Aspire, real OIDC and Chromium end to end. | `npm run test:app` | Same as Fast. |
+their dependencies and runs each with xUnit on Microsoft Testing Platform. The test strategy says
+[which suffix a suite gets](STRATEGY.md#suite-suffixes),
+[how it is named](STRATEGY.md#one-suite-per-package-and-database) and
+[when it runs](STRATEGY.md#when-they-run), and
+[test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) records the decision.
 
 The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
 builds it from packed archives on every validated head, and before a release publishes. Run one
@@ -94,44 +81,14 @@ See the [container and runtime prerequisites](../docs/development.md).
 | Cross-family composition | [Native DI](ContextComposition.Tests/ContextComposition.Tests.csproj), [architecture](Architecture.Tests/Architecture.Tests.csproj), [registered storage](StorageComposition.IntegrationTests/StorageComposition.IntegrationTests.csproj) on PostgreSQL, SQL Server and SQLite | One verification of an outbox and receipts registered under one key, on PostgreSQL also of an outbox and tenant row security, and one exception for a difference in each; the documented actor and tenant composition recipe; a save guard that its registration alone installs under scoped, pooled and factory contexts; deliberate library dependency boundaries, module Contracts, consumer composition and documented positional record parameters. |
 | Wholesale | [In process](../samples/Wholesale/Tests/Wholesale.Tests.csproj), [processes and broker](../samples/Wholesale/IntegrationTests/Wholesale.IntegrationTests.csproj), [runtime/browser](../samples/Wholesale/SystemTests/Wholesale.SystemTests.csproj) | Actual Access/Sales/Inventory authorization, domain decisions, transactions, migrations, historical events and durable handoffs; Aspire/OIDC/HTTPS/readiness with native processes and browser. |
 
-[CI](../docs/development.md#ci) runs the suites a pull request affects, the Fast, Library and
-Wholesale suites in full on `main` and the release PR, and PackageSmoke on every validated head.
 The [development guide](../docs/development.md) documents native
 local/container prerequisites.
 
 ## Test rules
 
-Cite a rule by its name. Review enforces each one unless its **Check** says otherwise. Some older
-suites predate a rule; new and moved ones follow it.
-
-### One suite per package and database
-
-Write one suite for each package, or area of a package, and database, named
-`<Family>[<Area>][<Database>].<Suite>`. A suite that starts a database names it, so that the name
-shows what the suite needs to run. Suites that prove processes or cross families are named for what
-they prove instead. The [suites table](#suites) says which suffix a suite gets.
-
-### One proof per guarantee
-
-Each guarantee has one proof, at the lowest level that can fail for the stated reason. A second
-proof of the same guarantee costs time on every run and finds nothing new. Add a provider,
-process, browser or package case only when that boundary can fail in its own way.
-
-### Shared test bodies
-
-A guarantee that holds on several databases has one shared test body, which each database's suite
-runs. Copies in each suite drift apart. The shared body never asks which database it runs on,
-because a body that branches proves a different contract on each one; asking for an ability is
-the same question. Where databases differ, the harness supplies a value or a step that every run
-uses, or the case belongs to that database's own suite.
-
-Write the body as an abstract `<Subject>Behaviour` class in the family's `tests/Behaviour`. In each
-database's suite, derive these classes in one file, `Behaviour.cs`, which is an exception to
-[one type per file](../docs/conventions/dotnet.md#one-type-per-file). `Behaviour.cs` holds no test. A
-derived class with tests of its own is declared in a file of its own, and may keep them in part
-files named after it.
-
-Some guarantees still have a copy per database.
+The [test strategy](STRATEGY.md) says which test to write and where it goes. These rules say how to
+write it. Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
+Some older suites predate a rule; new and moved ones follow it.
 
 ### Test support
 
@@ -183,14 +140,7 @@ checks the three blocks and their PascalCase; review checks what the blocks say.
 
 ## Test boundaries
 
-| Level | Failure it should catch | Examples |
-| --- | --- | --- |
-| Unit and library contract | A rule, public return value or retained payload changes. | [Actor establishment](../src/Gloaming.ActorIdentity/tests/ActorIdentity.Tests/AccessorTests.cs), [event history](../src/Gloaming.Events/tests/EventsHistory.Tests/HistoryTests.cs). |
-| Application | Families fail when composed in one application, or a consuming module makes the wrong business decision or enforces the wrong authority. | [Wholesale tests](../samples/Wholesale/IntegrationTests/README.md), each naming the families it composes or the sample policy it protects. |
-| Provider integration | Native mappings, transaction boundaries, credentials or delivery behavior break. | [Inbox processing](../src/Gloaming.Messaging/tests/MessagingInboxPostgres.IntegrationTests/ProcessingTests.cs), [reaction saving](../src/Gloaming.EventReactions/tests/Behaviour/SaveBehaviour.cs). |
-| System/runtime | The host cannot establish the intended graph, provision it, expose health or recover across a process boundary. | [Wholesale runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs). |
-| Browser end to end | The real provider, origin, cookies, admission or protected action fail together. | [Wholesale Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
-| Package adoption | A package is missing or has another version, its dependencies do not restore, or a consumer outside the repository does not compile against it. | [PackageSmoke](PackageSmoke/README.md). |
+The strategy's [kinds of tests](STRATEGY.md#kinds-of-tests) say which level catches which failure.
 
 Use literal consumer payloads and migration inputs with independently stated expected outcomes.
 Test the configured Gloaming or application behavior when it depends on a framework.

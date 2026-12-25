@@ -25,9 +25,10 @@ tests/<Suite>/                   suites that cross families, and the package smo
 tests/Support/<Name>/            database, broker and process support for every suite
 ~~~
 
-The [test rules](../tests/README.md#test-rules) say how suites are named and what each test folder
-holds. [Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales
-and Inventory plus native API, worker, migration/setup and Aspire composition.
+The [test strategy](../tests/STRATEGY.md#one-suite-per-package-and-database) says how suites are
+named, and the [test guide](../tests/README.md#test-rules) what their helpers and fixtures hold.
+[Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales and
+Inventory plus native API, worker, migration/setup and Aspire composition.
 
 ## Build
 
@@ -65,7 +66,7 @@ checks, which then read the working-tree contents, not the staged snapshot; see
 when it prepares a new workspace, from [`orca.yaml`](../orca.yaml).
 
 Run the day-to-day commands from the repository root. Test projects belong to a suite by
-name; the [test guide](../tests/README.md#suites) lists them.
+[name](../tests/STRATEGY.md#suite-suffixes).
 
 | Task | Command |
 | --- | --- |
@@ -118,14 +119,12 @@ affected between the pull request's base and the commit under test. Nx counts
 `Directory.Build.props`, `Directory.Packages.props` and `global.json` as inputs of every
 project, and [Architecture.Tests](../tests/Architecture.Tests/project.json) depends on every
 project because it reads their project files. A test that reads another project's files without
-referencing that project is not selected by a change to them. A push to `main` and a Release
-Please pull request (any `release-please--` branch) run the Fast, Library and Wholesale suites
-in full, and the release pull request's run is the release validation
-([release operations](releases.md)).
+referencing that project is not selected by a change to them.
 
-There is no nightly run, because no performance or coverage suite exists. Test reports and
-Wholesale diagnostics are kept as run artifacts for 7 days ([test
-reports](../tests/README.md#reports)).
+The test strategy says [which runs test every project](../tests/STRATEGY.md#when-they-run) and why
+there is no nightly run. A Release Please pull request is one from a `release-please--` branch, and
+its run is the release validation ([release operations](releases.md)). Test reports and Wholesale
+diagnostics are kept as run artifacts for 7 days ([test reports](../tests/README.md#reports)).
 
 Actions are pinned to a full commit SHA; the repository's Actions settings require it.
 
