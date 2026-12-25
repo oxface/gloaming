@@ -133,8 +133,9 @@ Some guarantees still have a copy per database.
 ### Test support
 
 Keep a family's helpers in its `tests/TestSupport`, and no tests, so that the name has one meaning.
-Put the container fixture of a database or broker in [`tests/Support`](Support/), where every family
-can use it.
+Helpers that only the shared test bodies and their deriving suites use sit beside the bodies in
+`tests/Behaviour`. Put the container fixture of a database or broker in [`tests/Support`](Support/),
+where every family can use it.
 
 ### Fixtures and harnesses
 

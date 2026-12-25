@@ -95,7 +95,7 @@ SQL Server has none. One [shared feed suite](../src/Gloaming.EventSourcing/tests
 proves both, with the EF projection runner. SQLite's contract is weaker: one position per row,
 version-order capture and turns that hold the single writer, as its README states.
 
-**Messaging storage.** The Messaging rows don't follow the `TestSupport` pattern above. Outbox
+**Messaging storage.** The Messaging rows don't follow the pattern above. Outbox
 and inbox storage is one ADO.NET package per database:
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md),
 [`Gloaming.Messaging.SqlServer`](../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) and
