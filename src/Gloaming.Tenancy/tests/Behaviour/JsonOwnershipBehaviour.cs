@@ -4,10 +4,10 @@ using Gloaming.Tests.Infrastructure;
 using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
 // The typed JSON ownership consumer on each database; each database suite derives it once.
-public abstract class JsonOwnershipTests(TestDatabase provider)
+public abstract class JsonOwnershipBehaviour(TestDatabase provider)
 {
     [Theory]
     [InlineData(false)]

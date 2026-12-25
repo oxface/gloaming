@@ -34,7 +34,7 @@ Library tests:
 - [TenancySqlite.Tests](tests/TenancySqlite.Tests/TenancySqlite.Tests.csproj) and
   [TenancySqlServer.IntegrationTests](tests/TenancySqlServer.IntegrationTests/TenancySqlServer.IntegrationTests.csproj):
   the same model and adopter proofs, shared through
-  [Tenancy.TestSupport](tests/TestSupport/Tenancy.TestSupport.csproj), on SQLite and SQL Server.
+  [Tenancy.Behaviour](tests/Behaviour/Tenancy.Behaviour.csproj), on SQLite and SQL Server.
 - [TenancyPostgres.Tests](tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj): independent fluent RLS consumer and actual read/write enforcement.
 - [TenancyPostgres.IntegrationTests](tests/TenancyPostgres.IntegrationTests/TenancyPostgres.IntegrationTests.csproj):
   the [PersistenceDemo](samples/PersistenceDemo/README.md) program, run as its own process.

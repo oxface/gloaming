@@ -168,7 +168,7 @@
     <Project Path="src/Gloaming.Tenancy/tests/TenancyOwnershipPostgres.Tests/TenancyOwnershipPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Tenancy/tests/TenancySqlite.Tests/TenancySqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Tenancy/tests/TenancySqlServer.IntegrationTests/TenancySqlServer.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Tenancy/tests/TestSupport/Tenancy.TestSupport.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/Behaviour/Tenancy.Behaviour.csproj" />
   </Folder>
   <Folder Name="/Libraries/Tenancy/Tests/Fixtures/">
     <Project Path="src/Gloaming.Tenancy/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />

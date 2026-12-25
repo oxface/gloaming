@@ -3,12 +3,12 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using RelationalOwnershipConsumer;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
 // The relational value-shape consumers on each database; each database suite derives it once.
 // Every case runs for both registration orders (ownership before or after the complex values).
 // Automatic change detection is off, so each save first detects the consumer's edits itself.
-public abstract class RelationalOwnershipTests(TestDatabase provider)
+public abstract class RelationalOwnershipBehaviour(TestDatabase provider)
 {
     // The documents table's columns: values add no table and keep their configured names.
     public static IReadOnlyList<string> ExpectedColumns { get; } =

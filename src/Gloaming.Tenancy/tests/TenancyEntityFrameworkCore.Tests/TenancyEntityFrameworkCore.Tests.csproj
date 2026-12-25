@@ -7,7 +7,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
-    <ProjectReference Include="../TestSupport/Tenancy.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/Tenancy.Behaviour.csproj" />
     <ProjectReference Include="../../samples/PersistenceDemo/PersistenceDemo.csproj" />
     <Using Include="Xunit" />
   </ItemGroup>

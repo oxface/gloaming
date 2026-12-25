@@ -151,10 +151,10 @@ are excluded on the protected owner as well as on an explicitly selected owned e
 | JSON complex subtree below an inline complex parent | Rejected by native EF Core 11; keep JSON as a separate root value or map the containing value to JSON. |
 | Owned entity graphs, inheritance, shared/split entity tables, view mappings | Deliberate unsupported ownership shapes, including native-valid variants. |
 
-The [value-shape provider tests](../tests/TestSupport/RelationalOwnershipTests.cs)
+The [value-shape provider tests](../tests/Behaviour/RelationalOwnershipBehaviour.cs)
 compare native and ownership-enabled DDL and exercise replacement, in-place collections,
 optional transitions and foreign-write/concurrency refusal on PostgreSQL, SQL Server and SQLite.
-The [graph boundary regressions](../tests/TestSupport/MappingBoundaryTests.cs)
+The [graph boundary regressions](../tests/Behaviour/MappingBoundaryBehaviour.cs)
 distinguish native-valid excluded mappings from supported payload shapes. Native model
 validity alone does not establish a tenant predicate for every separately tracked row.
 
@@ -214,7 +214,7 @@ The [independent consumer](../tests/Fixtures/JsonOwnership/README.md) proves mul
 init-only record values, collection replacement/in-place edits after reload, optional selection
 transitions, root collections and explicit nullable string-enum conversion with EF 11.0.1,
 Npgsql 11.0.0 and PostgreSQL 18.6. Both native save paths reject foreign JSON-only changes once
-they are detected; the [JSON ownership suites](../tests/TestSupport/JsonOwnershipTests.cs) also
+they are detected; the [JSON ownership suites](../tests/Behaviour/JsonOwnershipBehaviour.cs) also
 show that, with automatic change detection disabled, an undetected one is neither checked nor
 written. The optional RLS adapter accepts the same JSON shape
 under its ownership mappings (unconverted `string` on `text` or `varchar`, or unconverted

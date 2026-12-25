@@ -4,9 +4,9 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using RelationalOwnershipConsumer;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
-public abstract class RelationalMappingTests(TestDatabase provider)
+public abstract class RelationalMappingBehaviour(TestDatabase provider)
 {
     [Theory]
     [InlineData(false)]

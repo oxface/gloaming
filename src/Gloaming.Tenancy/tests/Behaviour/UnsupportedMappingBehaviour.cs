@@ -6,9 +6,9 @@ using JsonOwnershipConsumer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
-public abstract class UnsupportedMappingTests(TestDatabase provider)
+public abstract class UnsupportedMappingBehaviour(TestDatabase provider)
 {
     [Fact]
     public void InheritedMapping_WithOwnership_IsRejected() =>

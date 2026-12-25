@@ -7,9 +7,9 @@ two nested complex collections, a root collection and explicit nullable string-e
 Collection initializers are empty; row creation explicitly supplies initial defaults.
 
 Its save coordinator runs the registered tenant guard on every save. The
-[provider tests](../../TestSupport/JsonOwnershipTests.cs) exercise replacement and in-place
+[provider tests](../../Behaviour/JsonOwnershipBehaviour.cs) exercise replacement and in-place
 JSON-only edits after reload, owner/key mutations, foreign tracked writes, forged detached IDs,
-filter composition, deletes and rollback. The [model tests](../../TestSupport/UnsupportedMappingTests.cs)
+filter composition, deletes and rollback. The [model tests](../../Behaviour/UnsupportedMappingBehaviour.cs)
 retain inheritance/split/owned rejection and allow inline values beside JSON. The
 [ownership contract](../../../Gloaming.Tenancy.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
 describes native constructor and read-only-collection limitations. The [RLS tests](../../TenancyPostgres.Tests/JsonRowSecurityTests.cs)
