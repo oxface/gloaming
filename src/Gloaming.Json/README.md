@@ -58,6 +58,7 @@ exponents count as written. It reads only the length. Each store checks its budg
 | Outbox and inbox stores, due intents and contribution sets | the `maximumPayloadBytes` argument of the constructor and registration |
 | `EventStore` appends | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
 | `EfAudit` staging | the `maximumDetailsBytes` constructor argument |
+| `EfConversationTranscript` appends | the `maxPayloadBytes` constructor argument |
 
 Stored values are not measured when they are read, so lowering a budget leaves them readable. A
 value can read back longer than its budget, as the rule above allows
