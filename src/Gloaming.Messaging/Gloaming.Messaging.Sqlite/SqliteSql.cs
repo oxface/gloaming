@@ -135,8 +135,15 @@ internal static class SqliteSql
 
     internal static string Id(Guid id) => id.ToString("D", CultureInfo.InvariantCulture);
 
-    internal static Guid Id(DbDataReader reader, int ordinal) =>
-        Guid.ParseExact(reader.GetString(ordinal), "D");
+    // Reads an identifier of the table, selected under its column's name, which the message
+    // repeats. The table's checks refuse other text, but GLOB stops at a NUL, and a table can lack
+    // them.
+    internal static Guid Id(DbDataReader reader, int ordinal, string table) =>
+        Guid.TryParseExact(reader.GetString(ordinal), "D", out var id)
+            ? id
+            : throw new InvalidDataException(
+                $"The stored {reader.GetName(ordinal)} of table {table} cannot be read as an identifier."
+            );
 
     internal static string? Text(DbDataReader reader, int ordinal) =>
         reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);

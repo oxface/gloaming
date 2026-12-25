@@ -1,0 +1,206 @@
+using System.Text.Json;
+using Gloaming.Messaging.StorageBehaviour;
+using Microsoft.Data.Sqlite;
+
+namespace Gloaming.Messaging.Sqlite.Tests;
+
+// The tables' checks refuse every form an ordinary writer produces. GLOB stops at a NUL, so an
+// identifier with one after it still passes, and stands here for a row of a table without the
+// check.
+public sealed class UnreadableIdentifierTests : IAsyncLifetime
+{
+    private const string Own = "0af76519-16cd-43dd-8448-eb211c80319c";
+    private const string Unreadable = $"'{Own}' || char(0) || 'x'";
+
+    private static readonly StorageTable Workflows = new("main", "workflow\"s");
+
+    // One row of each table with an unreadable identifier, and the operation that reads it.
+    private static readonly Dictionary<
+        string,
+        (string Table, string Column, string Insert, Func<SqliteConnection, Task> Read)
+    > Cases = new()
+    {
+        ["Dispatch"] = (
+            "\"billing\"\"outbox\"",
+            "message_id",
+            """
+            INSERT INTO "main"."billing""outbox"
+              (message_id, route_key, message_name, schema_version, payload, attempts)
+            VALUES (UNREADABLE, 'route', 'name', 1, '{}', 0)
+            """,
+            session =>
+                new SqliteOutboxDispatcher<UnreadableIdentifierTests>(
+                    SqliteBilling.Outbox,
+                    new RecordingPublisher(),
+                    new() { LeaseDuration = TimeSpan.FromSeconds(30), RetryDelay = TimeSpan.Zero }
+                ).DispatchNextAsync(session, Token)
+        ),
+        ["Outbox dead letters"] = (
+            "\"billing\"\"outbox\"",
+            "message_id",
+            """
+            INSERT INTO "main"."billing""outbox"
+              (message_id, route_key, message_name, schema_version, payload, attempts,
+               failure_count, failures_since_redrive, last_failed_at, last_failure_code, dead_lettered_at)
+            VALUES (UNREADABLE, 'route', 'name', 1, '{}', 1, 1, 1, 1, 'code', 1)
+            """,
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteOutboxDeadLetters<UnreadableIdentifierTests>(
+                        SqliteBilling.Outbox
+                    ).ListAsync(transaction, "route", new(), Token)
+                )
+        ),
+        ["Processing"] = (
+            "\"billing_inbox\"",
+            "message_id",
+            """
+            INSERT INTO "main"."billing_inbox"
+              (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version, payload)
+            VALUES ('billing', 'orders', UNREADABLE, 'OWN', 'name', 1, '{}')
+            """,
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteInboxProcessor<UnreadableIdentifierTests>(
+                        SqliteBilling.Inbox,
+                        TimeSpan.Zero
+                    ).ProcessNextAsync(transaction, "billing", new Unreached(), Token)
+                )
+        ),
+        ["Inbox dead letters"] = (
+            "\"billing_inbox\"",
+            "message_id",
+            InboxDeadLetter("UNREADABLE", "'OWN'"),
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteInboxDeadLetters<UnreadableIdentifierTests>(
+                        SqliteBilling.Inbox
+                    ).ListAsync(transaction, "billing", "orders", new(), Token)
+                )
+        ),
+        ["Inbox dead letter"] = (
+            "\"billing_inbox\"",
+            "receipt_id",
+            InboxDeadLetter("'OWN'", "UNREADABLE"),
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteInboxDeadLetters<UnreadableIdentifierTests>(
+                        SqliteBilling.Inbox
+                    ).GetAsync(transaction, "billing", "orders", Guid.Parse(Own), Token)
+                )
+        ),
+        ["Release"] = (
+            "\"due\"\"intents\"",
+            "message_id",
+            """
+            INSERT INTO "main"."due""intents"
+              (scope_key, schedule_id, occurrence_id, due_at, state, message_id, route_key,
+               message_name, schema_version, payload)
+            VALUES ('billing', 'OWN', 'OWN', 0, 1, UNREADABLE, 'route', 'name', 1, '{}')
+            """,
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteDueIntents<UnreadableIdentifierTests>(
+                        SqliteScheduling.DueIntents,
+                        SqliteBilling.Outbox
+                    ).ReleaseAsync(transaction, "billing", DateTimeOffset.UnixEpoch, 10, Token)
+                )
+        ),
+        ["Workflow"] = (
+            "\"workflow\"\"s\"",
+            "pending_command_id",
+            """
+            INSERT INTO "main"."workflow""s"
+              (workflow_type, id, definition_version, version, status, continuation_name,
+               pending_command_id, initial_input, state, operations)
+            VALUES ('workspace', 'OWN', 1, 1, 1, 'created', UNREADABLE, '{}', '{}', '[]')
+            """,
+            session =>
+                InTransactionAsync(session, transaction =>
+                    new SqliteWorkflow<UnreadableIdentifierTests, object, object>(
+                        Workflows,
+                        new SqliteOutbox<UnreadableIdentifierTests>(SqliteBilling.Outbox),
+                        new WorkflowBuilder<object, object>("workspace", 1, new())
+                            .StartWith((_, _) => throw new InvalidOperationException())
+                            .Build()
+                    ).ReadAsync(transaction, new(Guid.Parse(Own)), Token)
+                )
+        ),
+    };
+
+    private readonly string connection = SqliteBilling.NewDatabase();
+    private readonly SqliteConnection session = new();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public static TheoryData<string> Reads => [.. Cases.Keys];
+
+    public async ValueTask InitializeAsync()
+    {
+        session.ConnectionString = connection;
+        await session.OpenAsync(Token);
+        await ExecuteAsync(
+            $"""
+            {SqliteBilling.Ddl}
+            {SqliteScheduling.Ddl}
+            {SqliteMessagingSchema.CreateWorkflowTableSql(Workflows)}
+            """
+        );
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await session.DisposeAsync();
+        SqliteBilling.DeleteDatabase(connection);
+    }
+
+    [Theory]
+    [MemberData(nameof(Reads))]
+    public async Task StoredIdentifier_ThatCannotBeRead_IsRejectedAsCorruptNamingItsColumn(
+        string read
+    )
+    {
+        var (table, column, insert, operation) = Cases[read];
+        await ExecuteAsync(
+            insert
+                .Replace("UNREADABLE", Unreadable, StringComparison.Ordinal)
+                .Replace("OWN", Own, StringComparison.Ordinal)
+        );
+
+        var refused = await Assert.ThrowsAsync<InvalidDataException>(() => operation(session));
+
+        Assert.Contains(table, refused.Message, StringComparison.Ordinal);
+        Assert.Contains(column, refused.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(Own, refused.Message, StringComparison.Ordinal);
+    }
+
+    private static string InboxDeadLetter(string messageId, string receiptId) => $$"""
+        INSERT INTO "main"."billing_inbox"
+          (subscription_key, producer_key, message_id, receipt_id, message_name, schema_version,
+           payload, failure_count, failures_since_redrive, last_failed_at, last_failure_code,
+           dead_lettered_at)
+        VALUES ('billing', 'orders', {{messageId}}, {{receiptId}}, 'name', 1, '{}', 1, 1, 1, 'code', 1)
+        """;
+
+    private static async Task InTransactionAsync(
+        SqliteConnection session,
+        Func<SqliteTransaction, Task> operation
+    )
+    {
+        await using var transaction = session.BeginTransaction();
+        await operation(transaction);
+    }
+
+    private async Task ExecuteAsync(string sql)
+    {
+        await using var command = session.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
+    private sealed class Unreached : IInboxHandler<UnreadableIdentifierTests>
+    {
+        public Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The delivery has no identity to handle.");
+    }
+}

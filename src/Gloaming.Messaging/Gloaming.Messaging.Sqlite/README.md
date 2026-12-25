@@ -62,6 +62,8 @@ The columns are the PostgreSQL tables' columns with SQLite types:
 - If you read or write a table yourself, bind an identifier as the text of `id.ToString()`.
   Microsoft.Data.Sqlite sends a `Guid` parameter in upper case, so a read finds nothing and a
   write is refused. `INSERT OR IGNORE` skips a refused row without an error.
+- An identifier that can't be read, for example in a table without those checks, throws
+  `InvalidDataException`, which names the table and the column.
 - Times are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
   one statement step. Leases, delays and retention cutoffs therefore have millisecond
   resolution; a positive lease or delay below one millisecond counts as one, and a cutoff is

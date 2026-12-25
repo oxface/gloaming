@@ -115,9 +115,9 @@ public sealed class SqliteOutboxDeadLetters<TStore> : IOutboxDeadLetters<TStore>
         return command;
     }
 
-    private static OutboxDeadLetter Read(DbDataReader reader) =>
+    private OutboxDeadLetter Read(DbDataReader reader) =>
         new(
-            SqliteSql.Id(reader, 0),
+            SqliteSql.Id(reader, 0, table),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetInt32(3),

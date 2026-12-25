@@ -17,6 +17,8 @@ public interface IOutboxDeadLetters<TStore>
     /// <returns>A detached page.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidDataException">The stored ID of a message on the page can't be read,
+    /// which can happen only where the database stores it as text.</exception>
     Task<DeadLetterPage<OutboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string routeKey,
