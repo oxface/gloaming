@@ -1,12 +1,12 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.EntityFrameworkCore.Update;
 using Npgsql;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Postgres.Tests;
 
@@ -14,7 +14,7 @@ namespace Gloaming.EventSourcing.Postgres.Tests;
 // and 40P01 are PostgreSQL's serialization-failure and deadlock codes, and only Npgsql's
 // exceptions can be built carrying them.
 public sealed class PostgresCompetingWriterTests(PostgreSqlFixture postgres)
-    : CompetingWriterTests(new PostgreSqlDatabase(postgres))
+    : CompetingWriterBehaviour(new PostgreSqlDatabase(postgres))
 {
     // Npgsql reports SQLSTATE 23505, so the overload without a classifier recognizes a lost insert.
     [Fact]

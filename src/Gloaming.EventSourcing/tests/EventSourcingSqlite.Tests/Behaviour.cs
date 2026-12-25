@@ -1,0 +1,51 @@
+using Gloaming.EventSourcing.EventStoreBehaviour;
+using Gloaming.EventSourcing.EventStoreBehaviour.Storage;
+using Gloaming.Tests.Infrastructure;
+
+namespace Gloaming.EventSourcing.Sqlite.Tests;
+
+// SQLite admits one writer, so the classes whose proofs need a second one beside the first are not
+// derived here: CompetingWriterBehaviour, VersionedReadRepairBehaviour,
+// RegenerationContentionBehaviour and RebuildCancellationBehaviour. SqliteSingleWriterTests proves
+// what happens instead.
+public sealed class SqliteAppendTests(SqliteFixture sqlite)
+    : AppendBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteStoreTests(SqliteFixture sqlite)
+    : StoreBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteMixedSaveTests(SqliteFixture sqlite)
+    : MixedSaveBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteMixedSaveUniqueViolationTests(SqliteFixture sqlite)
+    : MixedSaveUniqueViolationBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteEventHistoryReaderTests(SqliteFixture sqlite)
+    : EventHistoryReaderBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteChangeDetectionTests(SqliteFixture sqlite)
+    : ChangeDetectionBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteKeyConfigurationTests(SqliteFixture sqlite)
+    : KeyConfigurationBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteKeyQueryTests(SqliteFixture sqlite)
+    : KeyQueryBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteRebuildSaveTests(SqliteFixture sqlite)
+    : RebuildSaveBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteRebuildTests(SqliteFixture sqlite)
+    : RebuildBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteRegenerationTests(SqliteFixture sqlite)
+    : RegenerationBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteRegenerationConnectionTests(SqliteFixture sqlite)
+    : RegenerationConnectionBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteRegenerationCancellationTests(SqliteFixture sqlite)
+    : RegenerationCancellationBehaviour(new SqliteDatabase(sqlite));
+
+public sealed class SqliteEndedTransactionReadTests(SqliteFixture sqlite)
+    : EndedTransactionReadBehaviour(new SqliteDatabase(sqlite));

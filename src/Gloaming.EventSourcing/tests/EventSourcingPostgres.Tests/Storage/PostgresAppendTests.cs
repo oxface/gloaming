@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Gloaming.EventSourcing.CounterStorage;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.EventSourcing.TestSupport.Storage;
+using Gloaming.EventSourcing.EventStoreBehaviour.Storage;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -13,7 +13,7 @@ namespace Gloaming.EventSourcing.Postgres.Tests.Storage;
 // The shared append proofs, plus what only PostgreSQL has: the counter's jsonb payload column and
 // the committed feed that reads payloads back from it.
 public sealed class PostgresAppendTests(PostgreSqlFixture postgres)
-    : AppendTests(new PostgreSqlDatabase(postgres))
+    : AppendBehaviour(new PostgreSqlDatabase(postgres))
 {
     private static readonly EventFeedLocation JournalFeed = new(
         "feed",

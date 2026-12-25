@@ -101,7 +101,7 @@
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.EventSourcing/tests/EventSourcing.Tests/EventSourcing.Tests.csproj" />
-    <Project Path="src/Gloaming.EventSourcing/tests/TestSupport/EventSourcing.TestSupport.csproj" />
+    <Project Path="src/Gloaming.EventSourcing/tests/Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj" />
   </Folder>
   <Folder Name="/Libraries/Events/">
     <Project Path="src/Gloaming.Events/Gloaming.Events.History/Gloaming.Events.History.csproj" />

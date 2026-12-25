@@ -1,10 +1,10 @@
 using System.Data.Common;
-using Gloaming.EventSourcing.TestSupport;
+using Gloaming.EventSourcing.EventStoreBehaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
-using static Gloaming.EventSourcing.TestSupport.RebuildConsumer;
+using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
 namespace Gloaming.EventSourcing.Tests;
 

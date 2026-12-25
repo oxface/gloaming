@@ -26,7 +26,7 @@ Library tests:
 - [EventSourcingSqlite.Tests](tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj) (the event-store suite and the committed feed on SQLite) and [EventSourcingSqlServer.IntegrationTests](tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj) (the same event-store behaviour suite on SQLite and SQL Server 2022)
 
 PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/Tests/Wholesale.Tests.csproj); its [integration tests](../../samples/Wholesale/IntegrationTests/EventPersistence/StockRegenerationTests.cs) cover regeneration.
-The event-store behaviour suite in [TestSupport](tests/TestSupport/EventSourcing.TestSupport.csproj) runs on each database; its [storage tests](tests/TestSupport/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
+The event store's [shared behaviour suite](tests/Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj) runs on each database; its [storage tests](tests/Behaviour/EventStore/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.
 The committed feed's [shared behaviour suite](tests/FeedBehaviour/EventSourcing.FeedBehaviour.csproj) runs on PostgreSQL and SQLite over the test-owned [native feed consumers](tests/Fixtures/EventFeed/README.md).
 
 Run a selected project from the repository root using `dotnet test --project <path>`.
