@@ -114,6 +114,7 @@
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/Gloaming.Messaging.EntityFrameworkCore.Sqlite.csproj" />
+    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.SqlServer/Gloaming.Messaging.EntityFrameworkCore.SqlServer.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
@@ -125,6 +126,7 @@
     <Project Path="src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCorePostgres.Tests/MessagingEntityFrameworkCorePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlServer.IntegrationTests/MessagingEntityFrameworkCoreSqlServer.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/MessagingEnvelope.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj" />

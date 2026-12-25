@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>An EF Core mapping of the SQL Server outbox, inbox and workflow tables, for migrations only: EF creates and alters the tables that Gloaming.Messaging.SqlServer writes with SQL.</Description>
+    <PackageTags>messaging;outbox;inbox;workflows;sqlserver;efcore;migrations</PackageTags>
+  </PropertyGroup>
+  <!-- The provider, because EF's relational API has no clustered index, nonclustered key or included
+       columns. -->
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+</Project>

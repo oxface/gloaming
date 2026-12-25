@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- The mapping against the DDL text of the storage package, on one SQL Server container. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.SqlServer/Gloaming.Messaging.EntityFrameworkCore.SqlServer.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
+    <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="Testcontainers.MsSql" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

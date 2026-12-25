@@ -30,7 +30,9 @@ followed by three filtered `CREATE INDEX` statements for pending claims, dead-le
 retention. Nothing runs it. Copy the literal text into a migration you own, such as
 `migrationBuilder.Sql(...)` in an EF migration, a DbUp script or a plain SQL file. The schema
 must exist first: `CREATE SCHEMA` must be alone in its batch, so run it as its own statement or
-use `migrationBuilder.EnsureSchema(...)`.
+use `migrationBuilder.EnsureSchema(...)`. Or map the tables with the optional
+[Gloaming.Messaging.EntityFrameworkCore.SqlServer](../Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md),
+and EF writes the migrations.
 
 ```csharp
 Console.WriteLine(SqlServerMessagingSchema.CreateOutboxTableSql(new StorageTable("billing", "outbox")));

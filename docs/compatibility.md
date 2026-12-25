@@ -3,9 +3,10 @@
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
-Npgsql 11), `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
-and `Gloaming.Messaging.Cronos` only Cronos, all three with no EF.
-`Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
+Npgsql 11), `Gloaming.Messaging.EntityFrameworkCore.SqlServer` also EF Core's SQL Server provider 11
+(and with it Microsoft.Data.SqlClient), `Gloaming.CommandReceipts.Postgres` and
+`Gloaming.Messaging.Postgres` only Npgsql 11, and `Gloaming.Messaging.Cronos` only Cronos, all
+three with no EF. `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
 and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
 caller's connection, so your project references the driver itself. They are proven with
 Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
