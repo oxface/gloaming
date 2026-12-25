@@ -22,6 +22,7 @@
     <ProjectReference Include="../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/Gloaming.Auditing.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />

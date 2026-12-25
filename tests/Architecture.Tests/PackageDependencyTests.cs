@@ -60,9 +60,12 @@ public sealed class PackageDependencyTests
         // (ADR 0050). The SQL Server and SQLite stores use the base ADO.NET types; the caller's
         // connection supplies the driver.
         ["Gloaming.CommandReceipts"] = Declares(),
-        // The mapping of the PostgreSQL table for migrations. The relational API expresses all of
-        // it, so it needs neither the Npgsql provider nor the storage package.
+        // The mappings of the PostgreSQL and SQL Server tables for migrations. The relational API
+        // expresses all of both, so they need neither a provider nor a storage package.
         ["Gloaming.CommandReceipts.EntityFrameworkCore.Postgres"] = Declares(
+            packages: [EfRelational]
+        ),
+        ["Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer"] = Declares(
             packages: [EfRelational]
         ),
         ["Gloaming.CommandReceipts.Postgres"] = Declares(
@@ -241,8 +244,11 @@ public sealed class PackageDependencyTests
         ["Gloaming.Auditing.EntityFrameworkCore"] = Excludes(
             packages: ["Gloaming.ActorIdentity.AspNetCore"]
         ),
-        // The context's own provider supplies Npgsql, in the version the consumer chose.
+        // The context's own provider supplies the driver, in the version the consumer chose.
         ["Gloaming.CommandReceipts.EntityFrameworkCore.Postgres"] = Excludes(prefixes: ["Npgsql"]),
+        ["Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer"] = Excludes(
+            prefixes: ["Microsoft.Data.SqlClient", "Microsoft.EntityFrameworkCore.SqlServer"]
+        ),
         // Receipt stores take the caller's ADO.NET transaction and serve EF and non-EF callers.
         ["Gloaming.CommandReceipts.Postgres"] = Excludes(prefixes: [Ef]),
         ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef, "Microsoft.Data.Sqlite"]),
@@ -330,6 +336,7 @@ public sealed class PackageDependencyTests
     [
         "Gloaming.Auditing.EntityFrameworkCore",
         "Gloaming.CommandReceipts.EntityFrameworkCore.Postgres",
+        "Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer",
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
         "Gloaming.Messaging.Cronos",
