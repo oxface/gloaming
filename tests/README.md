@@ -173,9 +173,9 @@ cases have different outcomes, the expected result states the rule they share.
 | [Storage guarantee, a theory on several databases](../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs) | `RollingBackLeavesTheKeyUnclaimed` | `Key_AfterRollback_StaysUnclaimed` |
 | [Architecture, the ordinary case](Architecture.Tests/PackageDependencyTests.cs) | `NoPackageDependsOnDapper` | `Dapper_InAnyPackage_IsNotADependency` |
 
-Test class and file names are outside this rule. **Check:** review until
-[#444](https://github.com/oxface/gloaming/issues/444) renames the existing tests, then a named test
-that it adds.
+Test class and file names are outside this rule. **Check:** the test
+[`every test method is named {Subject}_{Scenario}_{ExpectedResult}`](../eng/repository/test-names.test.ts)
+checks the three blocks and their PascalCase; review checks what the blocks say.
 
 ## Test boundaries
 
@@ -226,6 +226,6 @@ traces.
 ## Repository tooling
 
 The tests in [`eng/repository`](../eng/repository/README.md) check suite membership and naming,
-fixture declarations, the changelog exclusions, image pins and the accepted package set. They
-run without .NET builds or containers. They do not replace native restore/build, package README
-rendering, provider/runtime proofs or independent code/architecture review.
+test method names, fixture declarations, the changelog exclusions, image pins and the accepted
+package set. They run without .NET builds or containers. They do not replace native restore/build,
+package README rendering, provider/runtime proofs or independent code/architecture review.
