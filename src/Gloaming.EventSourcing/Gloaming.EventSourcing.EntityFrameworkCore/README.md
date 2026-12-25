@@ -272,9 +272,10 @@ observed prefix; only a fresh stream observation discovers it.
 
 Argument errors and unsupported native mappings propagate as native argument/operation exceptions.
 Range gaps/order/time regression use EventHistoryException from Events.History. Invalid stream,
-UTC or endpoint metadata uses InvalidDataException. Decoder/EF/provider faults and cancellation
-propagate. There is no retry, streaming/page limit, global ordering, catch-up or repair in the
-reader. Payload upcasting can be supplied in the consumer's decoder through optional
+UTC or endpoint metadata uses InvalidDataException. Decoder/EF/provider faults propagate, and a
+cancelled read throws [`OperationCanceledException`](#cancellation). There is no retry,
+streaming/page limit, global ordering, catch-up or repair in the reader. Payload upcasting can be
+supplied in the consumer's decoder through optional
 [Events.Serialization](../../Gloaming.Events/Gloaming.Events.Serialization/README.md);
 it adds no dependency or automatic repair to this package.
 The entire selected prefix is materialized; no capacity/performance guarantee is made.
@@ -539,8 +540,21 @@ An inadmissible or over-budget payload uses `JsonException` (see
 `EventSourcingStorageOptions.MaximumPayloadBytes` makes `ConfigureEventSourcingStorage` throw
 `ArgumentOutOfRangeException`.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
-constraint failures before the header UPDATE. Codec errors, overflow and cancellation propagate.
+constraint failures before the header UPDATE. Codec errors and overflow propagate.
 Equal UTC recorded times are allowed.
+
+### Cancellation
+
+A load, a history or inline state read and a rebuild throw `OperationCanceledException` with the
+caller's token on every database when the token is cancelled before they complete. EF on SQL Server can
+report the cancelled statement as `SqlException`, `DbUpdateException` or `InvalidOperationException`;
+that exception is then the inner one. With the token cancelled, a database error that has another
+cause is reported in the same way, and so is a refusal by a save guard or an interceptor that a rebuild's
+save runs. SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is released
+or the command timeout passes.
+
+What you run yourself reports as EF does. That includes the save after `AppendAsync`, which itself runs
+no SQL, and the queries of your own `LoadAggregateAsync`.
 
 ### Classifying a lost race
 

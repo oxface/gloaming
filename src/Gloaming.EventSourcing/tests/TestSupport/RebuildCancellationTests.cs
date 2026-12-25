@@ -37,11 +37,7 @@ public abstract class RebuildCancellationTests(TestDatabase provider)
             await provider.WaitForBlockedSessionAsync(connection, Token);
             Assert.False(saving.IsCompleted);
             await cancellation.CancelAsync();
-            // The provider chooses the exception for a command cancelled on the server: SqlClient
-            // can report a DbUpdateException over "Operation cancelled by user" instead of an
-            // OperationCanceledException, depending on when its attention lands. The guarantee
-            // under test is the rollback below, so only the failure is asserted.
-            Assert.NotNull(await Record.ExceptionAsync(() => saving));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => saving);
             await holding.RollbackAsync(Token);
             await transaction.RollbackAsync(Token);
         }

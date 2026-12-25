@@ -33,6 +33,10 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     /// <summary>Loads the mapped inline state for the captured stream and validates matching identity/version metadata; it does not repair stale state.</summary>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
+    /// timeout passes.</exception>
     public async Task<TInlineStateRecord> ReadAsync(
         TStreamRecord observedStream,
         CancellationToken cancellationToken = default
@@ -71,16 +75,19 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
             )
             .ToArray();
 
-        var row = await database
-            .Set<TInlineStateRecord>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                StreamKeyPredicate.Create<TInlineStateRecord>(
-                    streamForeignKey.Properties,
-                    keyValues
+        var row = await CallerCancellation.AwaitAndTranslateAsync(
+            database
+                .Set<TInlineStateRecord>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    StreamKeyPredicate.Create<TInlineStateRecord>(
+                        streamForeignKey.Properties,
+                        keyValues
+                    ),
+                    cancellationToken
                 ),
-                cancellationToken
-            );
+            cancellationToken
+        );
         return row;
     }
 
@@ -107,14 +114,17 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     }
 
     private Task<StreamWithState?> ObserveAsync(Guid id, CancellationToken cancellationToken) =>
-        database
-            .Set<TStreamRecord>()
-            .AsNoTracking()
-            .Where(stream => stream.Id == id)
-            .SelectMany(MatchingState(), (stream, state) =>
-                new StreamWithState { Stream = stream, State = state }
-            )
-            .SingleOrDefaultAsync(cancellationToken);
+        CallerCancellation.AwaitAndTranslateAsync(
+            database
+                .Set<TStreamRecord>()
+                .AsNoTracking()
+                .Where(stream => stream.Id == id)
+                .SelectMany(MatchingState(), (stream, state) =>
+                    new StreamWithState { Stream = stream, State = state }
+                )
+                .SingleOrDefaultAsync(cancellationToken),
+            cancellationToken
+        );
 
     // Every append and repair writes a new header stamp, so an equal stamp and state version mean
     // no write to this stream committed between the two reads.
