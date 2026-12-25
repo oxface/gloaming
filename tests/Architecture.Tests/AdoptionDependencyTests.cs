@@ -11,7 +11,11 @@ public sealed class AdoptionDependencyTests
     {
         Check(
             "src/Gloaming.Messaging/samples/Delivery/Exports/Messaging.Exports.csproj",
-            projects: ["Gloaming.Messaging.Postgres"],
+            projects:
+            [
+                "Gloaming.Messaging.EntityFrameworkCore.Postgres",
+                "Gloaming.Messaging.Postgres",
+            ],
             packages:
             [
                 "Microsoft.EntityFrameworkCore.Design",

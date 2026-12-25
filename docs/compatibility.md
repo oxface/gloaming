@@ -319,7 +319,8 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
 Since 0.4.0, PostgreSQL outbox and inbox storage is the EF-free
 [`Gloaming.Messaging.Postgres`](../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md)
 ([0050](adr/0050-messaging-storage-seam.md)). `Gloaming.Messaging.EntityFrameworkCore` is the
-thin EF adapter, and `Gloaming.Messaging.EntityFrameworkCore.Postgres` is gone; due intents and
+thin EF adapter. The storage left `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which now holds
+an optional mapping of the tables for EF migrations; due intents and
 contribution sets have [their own steps](#due-intents-and-contribution-sets-move-to-gloamingmessagingpostgres).
 For each module that used the outbox or inbox:
 
@@ -391,7 +392,8 @@ For each module that used the outbox or inbox:
 
 ### Due intents and contribution sets move to Gloaming.Messaging.Postgres
 
-Since 0.4.0 `Gloaming.Messaging.EntityFrameworkCore.Postgres` is gone. The contracts are
+Since 0.4.0 this storage is no longer in `Gloaming.Messaging.EntityFrameworkCore.Postgres`, which
+now holds an optional mapping of the tables for EF migrations. The contracts are
 `IDueIntents<TStore>` and `IContributionSets<TStore>` in `Gloaming.Messaging`, and the EF-free
 `Gloaming.Messaging.Postgres` implements them
 ([0024](adr/0024-finite-due-intent-handoff.md), [0027](adr/0027-technical-contribution-completion.md)).

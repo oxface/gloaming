@@ -106,6 +106,12 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Messaging"],
             packages: [EfRelational]
         ),
+        // The mapping of the PostgreSQL tables for migrations. The relational API expresses all of
+        // it, so it needs neither the Npgsql provider nor the storage package.
+        ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: [EfRelational]
+        ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
         // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Declares(
@@ -234,6 +240,8 @@ public sealed class PackageDependencyTests
         ["Gloaming.EventSourcing.Sqlite"] = Excludes(prefixes: [Ef, "Npgsql"]),
         [Messaging] = Excludes(prefixes: [Ef]),
         [Hosting] = Excludes(prefixes: [Ef]),
+        // The context's own provider supplies Npgsql, in the version the consumer chose.
+        ["Gloaming.Messaging.EntityFrameworkCore.Postgres"] = Excludes(prefixes: ["Npgsql"]),
         // The ADO.NET storage names no EF package (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Excludes(prefixes: [Ef, "RabbitMQ"]),
         ["Gloaming.Messaging.Sqlite"] = Excludes(
@@ -290,6 +298,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Auditing.EntityFrameworkCore",
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
+        "Gloaming.Messaging.EntityFrameworkCore.Postgres",
         Hosting,
         "Gloaming.Messaging.Kafka",
         "Gloaming.Messaging.Postgres",

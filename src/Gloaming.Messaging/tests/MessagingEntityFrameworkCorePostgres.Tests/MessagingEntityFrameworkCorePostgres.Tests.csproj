@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- The mapping against the DDL text of the storage package, on one PostgreSQL container, and
+       against the snapshot that `dotnet ef` wrote for the Exports sample. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Postgres/Gloaming.Messaging.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
+    <ProjectReference Include="../../samples/Delivery/Exports/Messaging.Exports.csproj" />
+    <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

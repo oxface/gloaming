@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>An EF Core mapping of the PostgreSQL outbox, inbox, due-intent, contribution-set, recurrence and workflow tables, for migrations only: EF creates and alters the tables that Gloaming.Messaging.Postgres writes with SQL.</Description>
+    <PackageTags>messaging;outbox;inbox;postgresql;efcore;migrations</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+</Project>

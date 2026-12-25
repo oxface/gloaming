@@ -10,6 +10,7 @@ selected sequential workers. Transport configuration and business contracts belo
 | [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The same storage on SQL Server, without EF: `UPDLOCK, READPAST` claims and processing steps, `HOLDLOCK` intake, `OUTPUT`, dead letters, retention, backlog diagnostics, workflows and table DDL. Uses the base ADO.NET types and references no driver. |
 | [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same roles on SQLite, under its one database writer: one dispatcher per database, and a running inbox handler blocks every other writer. Uses the base ADO.NET types and references no driver. |
 | [Gloaming.Messaging.EntityFrameworkCore](Gloaming.Messaging.EntityFrameworkCore/README.md) | The thin EF adapter: opening a context's connection for dispatch, an EF inbox handler base and the Hosting workers' connection and transaction sources; no Npgsql or worker/Hosting dependency. |
+| [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | Optional EF mapping of the PostgreSQL tables, for migrations only: `dotnet ef migrations add` creates and alters them. The storage doesn't use it. |
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-registered connection and transaction sources, polling options, fresh scopes and native host supervision; no EF dependency. |
 | [Gloaming.Messaging.Recurrence](Gloaming.Messaging.Recurrence/README.md) | Optional cron calendars for recurring intents, and the guide to recurrence. References Cronos; no worker. |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | Optional native connection/channel ownership, a connection close window, terminal-shutdown waits and cleanup, and the mapping between message envelopes and AMQP properties; independent of EF/Generic Host. |
@@ -73,6 +74,7 @@ Tests run from the repository root:
 dotnet test --project src/Gloaming.Messaging/tests/Messaging.Tests/Messaging.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingEnvelope.Tests/MessagingEnvelope.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj
+dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCorePostgres.Tests/MessagingEntityFrameworkCorePostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.IntegrationTests/MessagingOutboxPostgres.IntegrationTests.csproj

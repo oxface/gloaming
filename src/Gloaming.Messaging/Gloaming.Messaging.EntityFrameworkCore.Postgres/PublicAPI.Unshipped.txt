@@ -1,0 +1,8 @@
+#nullable enable
+Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresContributionTables(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresDueIntentTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresInboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresOutboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresRecurringIntentTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Postgres.PostgresMessagingModelBuilderExtensions.ConfigurePostgresWorkflowTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!

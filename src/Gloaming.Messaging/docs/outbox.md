@@ -11,7 +11,8 @@ Failure policy, dead letters and supervision are in [outbox recovery](outbox-rec
 
 ## Enqueue
 
-Each module creates its outbox table from its storage package's DDL in its own migrations.
+Each module creates its outbox table in its own migrations, from its storage package's DDL or, on
+PostgreSQL, from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
 Enqueue inserts the row at once with SQL on the transaction the caller passes; no change tracker,
 registry, EF mapping or save guard is involved. An EF caller begins the transaction through its
 context, so EF's transaction interceptors run, and passes `GetDbTransaction()`:

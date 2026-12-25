@@ -57,9 +57,10 @@ due-intent table, and `CreateWorkflowTableSql(table)` returns the DDL of the [wo
 The schema must exist before the table statements run. In an EF migration, call
 `migrationBuilder.EnsureSchema("billing")` first, then pass the generated table DDL as a string
 literal to `migrationBuilder.Sql(...)`. The
-[Exports](../samples/Delivery/Exports/Migrations/20261216130638_InitialExports.cs) and
 [Rendering](../samples/Delivery/Rendering/Migrations/20261216130641_InitialRendering.cs)
-migrations show the complete text. Primary keys and indexes take PostgreSQL's default names,
+migration shows the complete text. Or map the tables with the optional
+[Gloaming.Messaging.EntityFrameworkCore.Postgres](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
+and EF writes the migrations. Primary keys and indexes take PostgreSQL's default names,
 which derive from the table name; the operations read no constraint or index name. Grants and
 row-level security stay the consumer's.
 
