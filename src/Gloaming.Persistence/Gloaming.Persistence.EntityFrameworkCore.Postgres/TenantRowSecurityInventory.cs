@@ -39,7 +39,9 @@ public static class TenantRowSecurityInventory
     /// <exception cref="PostgresException">PostgreSQL refused a statement, for example because a
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
     /// <exception cref="InvalidOperationException">The context's connection is not an Npgsql
-    /// connection, or the transaction it runs in is not an Npgsql transaction.</exception>
+    /// connection, the transaction it runs in is not an Npgsql transaction, or there is an ambient
+    /// <c>System.Transactions</c> transaction, which the policies would not roll back
+    /// with.</exception>
     /// <exception cref="TenantRlsCommitNotConfirmedException">The commit of its own transaction
     /// began and was not acknowledged: the policies may or may not be deployed. Running it again is
     /// safe. The context's execution strategy doesn't repeat that commit, and the caller's
@@ -53,6 +55,11 @@ public static class TenantRowSecurityInventory
         string sql = GenerateApplyScript(context);
         if (sql.Length == 0)
             return;
+
+        if (System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException(
+                "Applying tenant row security requires a context without an ambient transaction: the policies would not roll back with it."
+            );
 
         var database = context.Database;
         if (database.CurrentTransaction is { } current)
