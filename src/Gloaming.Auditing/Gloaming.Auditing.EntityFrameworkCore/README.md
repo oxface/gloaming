@@ -267,7 +267,7 @@ tenant visibility, indexes, database grants and retention.
 
 ## Tests
 
-One [behavior suite](../tests/TestSupport) adopts the package in a plain tenantless EF context with
+One [behavior suite](../tests/Behaviour) adopts the package in a plain tenantless EF context with
 a custom table, ID column and consumer-mapped columns, and runs on each provider from the
 repository root:
 

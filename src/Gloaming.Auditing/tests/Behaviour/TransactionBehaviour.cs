@@ -1,14 +1,15 @@
 using System.Text.Json;
 using Gloaming.ActorIdentity;
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.Auditing.TestSupport;
 using Gloaming.Json;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Auditing.TestSupport;
+namespace Gloaming.Auditing.Behaviour;
 
 // Audit storage and its transaction on each database; each database suite derives it once.
-public abstract class TransactionTests(TestDatabase provider)
+public abstract class TransactionBehaviour(TestDatabase provider)
 {
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 

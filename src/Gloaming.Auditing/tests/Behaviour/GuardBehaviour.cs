@@ -1,12 +1,13 @@
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.Auditing.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Auditing.TestSupport;
+namespace Gloaming.Auditing.Behaviour;
 
 // The audit guard's behaviour on each database; each database suite derives it once.
-public abstract class GuardTests(TestDatabase provider)
+public abstract class GuardBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

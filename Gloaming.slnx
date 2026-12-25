@@ -32,6 +32,7 @@
     <Project Path="src/Gloaming.Auditing/tests/AuditingPostgres.Tests/AuditingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/AuditingSqlite.Tests/AuditingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/AuditingSqlServer.IntegrationTests/AuditingSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Auditing/tests/Behaviour/Auditing.Behaviour.csproj" />
     <Project Path="src/Gloaming.Auditing/tests/TestSupport/Auditing.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/">
