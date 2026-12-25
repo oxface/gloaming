@@ -36,8 +36,8 @@ public sealed class CommandReceiptTests(PostgreSqlFixture postgres)
             Token
         );
 
-        await Assert.ThrowsAsync<JsonException>(() => proof.ReadAsync(order.OrderId, Token));
-        await Assert.ThrowsAsync<JsonException>(() =>
+        await Assert.ThrowsAsync<InvalidDataException>(() => proof.ReadAsync(order.OrderId, Token));
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
             RetryAsync(proof, order.OrderId, Guid.NewGuid())
         );
         await AssertCountsAsync(proof, receipts: 0, requests: 3);

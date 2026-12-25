@@ -86,7 +86,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 );
         }
 
-        if (!JsonElement.DeepEquals(WorkflowJson.Read(row.InitialInput), initialInput))
+        if (!JsonElement.DeepEquals(WorkflowJson.ReadInput(row), initialInput))
             throw new InvalidOperationException(
                 "A workflow identity cannot be restarted with different input."
             );
@@ -116,7 +116,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
             );
 
         var row = await LoadAsync(transaction, key, cancellationToken);
-        var operations = WorkflowJson.ReadLedger(row.Operations);
+        var operations = WorkflowJson.ReadLedger(row);
         var operationIndex = operations.FindIndex(operation => operation.CommandId == requestedId);
         if (operationIndex < 0)
             throw new InvalidDataException("Reply has no requested workflow operation.");
@@ -186,7 +186,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         var turn = binding.Invoke(context, Restore(row), signal);
         return await UpdateAsync(
             transaction,
-            Propose(row, context, turn, WorkflowJson.ReadLedger(row.Operations)),
+            Propose(row, context, turn, WorkflowJson.ReadLedger(row)),
             cancellationToken
         );
     }
@@ -415,7 +415,7 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
                 State = state.GetRawText(),
                 Operations = WorkflowJson.WriteLedger(operations),
             },
-            Restore(state),
+            Detach(state),
             turn.Command
         );
     }
@@ -449,10 +449,13 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         return Snapshot(proposal.Row, proposal.State);
     }
 
-    private TState Restore(RetainedWorkflow row) => Restore(WorkflowJson.Read(row.State));
+    private TState Restore(RetainedWorkflow row) =>
+        WorkflowJson.ReadState<TState>(row, _definition.Json);
 
-    private TState Restore(JsonElement state) =>
-        state.Deserialize<TState>(_definition.Json)
+    // Detaches the state a method proposed. It is not stored yet, so a failure is the serializer's
+    // own and not corrupt data.
+    private TState Detach(JsonElement proposed) =>
+        proposed.Deserialize<TState>(_definition.Json)
         ?? throw new JsonException("Workflow state must not be null.");
 
     private WorkflowSnapshot<TState> Snapshot(RetainedWorkflow row) => Snapshot(row, Restore(row));
