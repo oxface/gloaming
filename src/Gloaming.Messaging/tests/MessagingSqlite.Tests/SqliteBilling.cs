@@ -62,8 +62,8 @@ public static class SqliteBilling
 
         protected override object Stored(DateTimeOffset time) => time.ToUnixTimeMilliseconds();
 
-        // SQLite cannot add a constraint to a table; a trigger refuses the same writes. The table
-        // name in a trigger takes no schema.
+        // A trigger refuses what a check added to the table would. The table name in a trigger
+        // takes no schema.
         public override Task RefuseWritesUnlessAsync(string table, string condition)
         {
             string name = table.Replace("\"main\".", "", StringComparison.Ordinal);

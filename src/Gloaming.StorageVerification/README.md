@@ -162,7 +162,7 @@ whatever `tempdb` uses.
 | | |
 | --- | --- |
 | Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a constraint to an existing table |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a unique constraint to an existing table |
 | Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
 
 SQLite stores a check or an index predicate only as the text it was written in. The verification compares

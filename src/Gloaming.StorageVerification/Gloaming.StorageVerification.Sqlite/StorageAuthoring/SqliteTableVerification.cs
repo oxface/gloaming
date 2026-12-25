@@ -17,7 +17,7 @@ public sealed class SqliteTableVerification : TableVerification
     public const string ExpectedSchema = "temp";
 
     // SQLite matches names without regard to ASCII case. A unique constraint counts as the unique
-    // index it creates, because a constraint can't be added to an existing table. An INTEGER
+    // index it creates, because such a constraint can't be added to an existing table. An INTEGER
     // PRIMARY KEY is the rowid and has no index. The stores address rows by rowid.
     private const string Description = """
         SELECT lower(c.name),
