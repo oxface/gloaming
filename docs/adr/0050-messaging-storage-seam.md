@@ -260,7 +260,7 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
   row between a step and its base.
 
 Every write to a Messaging table, the workflow table included, is SQL sent at once, so Gloaming
-stages no row of them and has no enqueue registry, save validator or save capability for them. The
+stages no row of them and has no enqueue registry, save guard or save capability for them. The
 library ships no EF entity type for the Messaging tables, and a model configuration only as an
 optional mapping for migrations, which no storage package references: the stores use the
 table identity, read dead letters and workflow rows with SQL and provide DDL text for
@@ -532,7 +532,7 @@ which is one more reason the dead-letter readers are SQL.
 
 All three release with the caller's transaction. Acquire takes the caller's transaction and
 serializes with the lock; retain inserts on that transaction. Receipts take no part in staged
-participation or save validation.
+participation and have no save guard.
 
 Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types and the
 store base, and `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which

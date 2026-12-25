@@ -4,10 +4,10 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
-/// <summary>Explicit module-owned mapping and tracked-save validation.</summary>
+/// <summary>Explicit module-owned mapping, which requires the save guard for partitioned records.</summary>
 public static class ConversationTranscriptModelExtensions
 {
-    /// <summary>Maps this capability independently into the consumer's schema and requires its save validation.</summary>
+    /// <summary>Maps this capability independently into the consumer's schema and requires its save guard.</summary>
     /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>
     public static EntityTypeBuilder<ConversationEntry> ConfigureConversationTranscript(
         this ModelBuilder model,
@@ -19,7 +19,7 @@ public static class ConversationTranscriptModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        PartitionedRecords.RequireValidation(model);
+        PartitionedRecords.RequireSaveGuard(model);
         var row = model.Entity<ConversationEntry>();
         row.ToTable(table, schema);
         row.HasKey(x => new

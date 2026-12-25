@@ -77,11 +77,11 @@ public sealed class PartitionedRecordsTests
     public void PartitionSelector_OnASecondRegistrationForOneContext_IsRefusedNamingTheContext()
     {
         var services = new ServiceCollection();
-        services.AddPartitionedRecordsValidation<RecordsContext>(_ => "alpha");
+        services.AddPartitionedRecordsSaveGuard<RecordsContext>(_ => "alpha");
         var registered = services.ToArray();
 
         var refusal = Assert.Throws<InvalidOperationException>(() =>
-            services.AddPartitionedRecordsValidation<RecordsContext>(_ => "beta")
+            services.AddPartitionedRecordsSaveGuard<RecordsContext>(_ => "beta")
         );
 
         Assert.Contains(typeof(RecordsContext).FullName!, refusal.Message);
@@ -113,10 +113,10 @@ public sealed class PartitionedRecordsTests
     private static void Validate(DbContext database, string partition) =>
         Guard(_ => partition).Run((RecordsContext)database);
 
-    // The guard AddPartitionedRecordsValidation registers, run as the save coordinator would.
+    // The guard AddPartitionedRecordsSaveGuard registers, run as the save coordinator would.
     private static ISaveCapability<RecordsContext> Guard(Func<RecordsContext, string> partition)
     {
-        var services = new ServiceCollection().AddPartitionedRecordsValidation(partition);
+        var services = new ServiceCollection().AddPartitionedRecordsSaveGuard(partition);
         var guard = Assert.IsAssignableFrom<ISaveCapability<RecordsContext>>(
             Assert
                 .Single(services, item =>

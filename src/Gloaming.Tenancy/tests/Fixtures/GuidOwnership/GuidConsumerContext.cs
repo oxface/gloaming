@@ -43,7 +43,7 @@ public class GuidConsumerContext(DbContextOptions options, Guid? workspace) : Db
     // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
     // service, so one provider serves every context; each context installs its own coordinator.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddTenantOwnershipValidation<GuidConsumerContext>()
+        .AddTenantOwnershipSaveGuard<GuidConsumerContext>()
         .BuildServiceProvider();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

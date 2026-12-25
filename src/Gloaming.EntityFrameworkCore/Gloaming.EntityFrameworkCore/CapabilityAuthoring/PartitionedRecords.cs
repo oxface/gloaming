@@ -9,8 +9,8 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// Agent history, agent checkpoints and conversation transcripts share these rules: their records
 /// are never edited or deleted through the change tracker, and a context inserts records only into
 /// the partition it admitted. A mapping of an <see cref="IPartitionedRecord"/> calls
-/// <see cref="RequireValidation"/>, and the consumer registers
-/// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation"/> once per
+/// <see cref="RequireSaveGuard"/>, and the consumer registers
+/// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard"/> once per
 /// context, whose save guard rejects a tracked record that is modified or deleted, and an inserted
 /// one whose partition isn't the admitted one.
 /// </remarks>
@@ -23,14 +23,14 @@ public static class PartitionedRecords
 
     /// <summary>
     /// Declares that the model's saves require
-    /// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation"/>.
+    /// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard"/>.
     /// Repeated calls declare it once.
     /// </summary>
     /// <param name="model">The model that maps a partitioned record.</param>
-    public static void RequireValidation(ModelBuilder model) =>
+    public static void RequireSaveGuard(ModelBuilder model) =>
         model.HasSaveCapability(
             CapabilityKey,
-            nameof(PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation)
+            nameof(PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard)
         );
 
     /// <summary>Requires a nonblank storage key of at most <see cref="MaxKeyLength"/> characters.</summary>

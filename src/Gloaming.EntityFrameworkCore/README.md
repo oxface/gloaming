@@ -39,7 +39,7 @@ distinguishes library contracts, adopter wiring and Wholesale business assertion
 
 ```csharp
 services.AddDbContext<OrdersContext>(options => options.UseNpgsql(connection));
-services.AddTenantOwnershipValidation<OrdersContext>();
+services.AddTenantOwnershipSaveGuard<OrdersContext>();
 services.AddEventReactions<OrdersContext, OrdersModule>(events =>
     events.AddReaction<OrderSubmitted, ReserveAllowance>());
 ```
@@ -81,7 +81,7 @@ public sealed class LedgerContext(DbContextOptions<LedgerContext> options) : DbC
 {
     // The guards are singletons, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddAuditValidation<LedgerContext>()
+        .AddAuditSaveGuard<LedgerContext>()
         .BuildServiceProvider();
 
     // OnConfiguring runs for each instance, on options built from the ones passed in.
@@ -133,7 +133,7 @@ implement `ISaveCapability<TContext>` and register it with
 `AddSaveCapability<TContext, TCapability>(lifetime)`:
 
 ```csharp
-public static IServiceCollection AddReservationValidation<TContext>(this IServiceCollection services)
+public static IServiceCollection AddReservationSaveGuard<TContext>(this IServiceCollection services)
     where TContext : DbContext =>
     services.AddSaveCapability<TContext, ReservationGuard<TContext>>();
 
@@ -156,10 +156,10 @@ internal sealed class ReservationGuard<TContext> : ISaveCapability<TContext>
 The service provider constructs the capability, so it takes its dependencies through its
 constructor; a capability that takes scoped services registers with `ServiceLifetime.Scoped`.
 Keys are ordinal, stable and feature-owned; choose unique keys. `registration` names the
-service-collection call that registers the key, such as `AddAuditValidation`, and is the
+service-collection call that registers the key, such as `AddAuditSaveGuard`, and is the
 declaration's annotation value. A save of a model that declares a key with no capability for its
 context fails before any preparation runs, with
-`Register the 'audit' capability for OrdersContext with services.AddAuditValidation.` The
+`Register the 'audit' capability for OrdersContext with services.AddAuditSaveGuard.` The
 registration uses native `TryAddEnumerable`: registering the same capability type again for a
 context is ignored, and with another lifetime it throws `InvalidOperationException`. Two
 capability types with one key for a context, a blank key or an undefined phase fail every save of
@@ -190,9 +190,9 @@ fresh context.
 An append-only capability whose records each belong to one partition, named by a storage key,
 uses `PartitionedRecords`: `RequireKey(value, paramName)` accepts a nonblank key of at most
 `MaxKeyLength` (200) characters. Its records implement `IPartitionedRecord`, and its mapping
-calls `PartitionedRecords.RequireValidation(modelBuilder)`, which declares the shared
+calls `PartitionedRecords.RequireSaveGuard(modelBuilder)`, which declares the shared
 `partitioned-records` capability. The consumer registers that capability once per context with
-`services.AddPartitionedRecordsValidation<TContext>(context => …)`, whose selector returns the
+`services.AddPartitionedRecordsSaveGuard<TContext>(context => …)`, whose selector returns the
 admitted partition. Its guard rejects every tracked `IPartitionedRecord` that is modified or
 deleted and every inserted one outside the admitted partition, calling the selector once and only
 when the save inserts. Agent history, agent checkpoints and conversation transcripts use it.

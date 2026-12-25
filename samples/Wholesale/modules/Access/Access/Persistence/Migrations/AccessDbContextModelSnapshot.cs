@@ -19,7 +19,7 @@ namespace Gloaming.Samples.Wholesale.Access.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("access")
-                .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
+                .HasAnnotation("Gloaming:Requires:audit", "AddAuditSaveGuard")
                 .HasAnnotation("ProductVersion", "11.0.1")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

@@ -19,7 +19,7 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer)
     public async Task SavedAudit_StoredInRoundingColumns_IsAcceptedOnTheNextSave()
     {
         await using var services = new ServiceCollection()
-            .AddAuditValidation<RoundingAuditDatabase>()
+            .AddAuditSaveGuard<RoundingAuditDatabase>()
             .BuildServiceProvider();
         var options = _provider
             .Use(

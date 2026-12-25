@@ -17,7 +17,7 @@ public static class TenantCapabilityRegistration
     /// <typeparam name="TContext">The saving context.</typeparam>
     /// <param name="services">The application's service collection.</param>
     /// <returns><paramref name="services"/>.</returns>
-    public static IServiceCollection AddTenantOwnershipValidation<TContext>(
+    public static IServiceCollection AddTenantOwnershipSaveGuard<TContext>(
         this IServiceCollection services
     )
         where TContext : DbContext =>

@@ -23,8 +23,8 @@ public static class DemoComposition
             SalesDatabase.Configure(options, connectionString)
         );
         // Each registration also installs the save coordinator, which runs the guard on every save.
-        services.AddTenantOwnershipValidation<InventoryDbContext>();
-        services.AddTenantOwnershipValidation<SalesDbContext>();
+        services.AddTenantOwnershipSaveGuard<InventoryDbContext>();
+        services.AddTenantOwnershipSaveGuard<SalesDbContext>();
         return services;
     }
 }

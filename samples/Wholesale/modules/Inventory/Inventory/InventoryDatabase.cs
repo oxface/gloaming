@@ -13,7 +13,7 @@ public static class InventoryDatabase
     )
     {
         services.AddDbContext<InventoryDbContext>(options => Configure(options, connection));
-        return services.AddTenantOwnershipValidation<InventoryDbContext>();
+        return services.AddTenantOwnershipSaveGuard<InventoryDbContext>();
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>

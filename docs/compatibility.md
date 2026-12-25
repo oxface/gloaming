@@ -155,7 +155,7 @@ database with the same budget ([size budget](../src/Gloaming.Json/README.md#size
   collation. With SQL Server's default case-insensitive collation, agent, checkpoint and
   transcript scopes, text tenant owners and other text keys that differ only in case or trailing
   spaces match each other; the suites prove this for transcript keys and for the ownership read
-  filter, whose matched row save validation, comparing exactly, then refuses to change as
+  filter, whose matched row the save guard, comparing exactly, then refuses to change as
   foreign. A case-sensitive collation on those columns
   keeps keys that differ in case apart; keys that differ only in trailing spaces stay the
   consumer's to reject or normalize.
@@ -694,9 +694,9 @@ For each context:
 
    ```csharp
    services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
-   services.AddTenantOwnershipValidation<OrdersDbContext>();
-   services.AddAuditValidation<OrdersDbContext>();
-   services.AddPartitionedRecordsValidation<OrdersDbContext>(db => db.RequiredOrganizationKey);
+   services.AddTenantOwnershipSaveGuard<OrdersDbContext>();
+   services.AddAuditSaveGuard<OrdersDbContext>();
+   services.AddPartitionedRecordsSaveGuard<OrdersDbContext>(db => db.RequiredOrganizationKey);
    ```
 
    Options built outside the container need `UseGloamingSaveCoordinator`, with a provider that

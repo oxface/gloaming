@@ -25,7 +25,7 @@ public sealed class SaveCapabilityRegistrationTests(PostgreSqlFixture postgres)
     {
         string connection = await postgres.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
-        services.AddAuditValidation<AuditedDatabase>();
+        services.AddAuditSaveGuard<AuditedDatabase>();
         void Configure(DbContextOptionsBuilder options) => options.UseNpgsql(connection);
         _ = host switch
         {

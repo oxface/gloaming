@@ -9,8 +9,8 @@ Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 Gloaming.EntityFrameworkCore.SaveCapabilityPhase.Prepare = 1 -> Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 Gloaming.EntityFrameworkCore.SaveCapabilityPhase.Validate = 2 -> Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireKey(string! value, string! paramName) -> void
-static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireValidation(Microsoft.EntityFrameworkCore.ModelBuilder! model) -> void
-static Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireSaveGuard(Microsoft.EntityFrameworkCore.ModelBuilder! model) -> void
+static Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.EntityFrameworkCore.CapabilityConfiguration.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
 static Gloaming.EntityFrameworkCore.CapabilityConfiguration.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!
 static Gloaming.EntityFrameworkCore.CapabilityConfiguration.HasSaveCapability(this Microsoft.EntityFrameworkCore.Metadata.IMutableModel! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.Metadata.IMutableModel!

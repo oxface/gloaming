@@ -83,7 +83,7 @@ public class RelationalDocumentsContext(DbContextOptions options, string tenant)
     // The save coordinator runs the tenant guard on every save. The guard resolves no scoped
     // service, so one provider serves every context; each context installs its own coordinator.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddTenantOwnershipValidation<RelationalDocumentsContext>()
+        .AddTenantOwnershipSaveGuard<RelationalDocumentsContext>()
         .BuildServiceProvider();
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

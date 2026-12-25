@@ -44,7 +44,7 @@ public static class AuditConsumer
 {
     // The audit guard resolves no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddAuditValidation<AuditDatabase>()
+        .AddAuditSaveGuard<AuditDatabase>()
         .BuildServiceProvider();
 
     // Each context gets its own options, and so its own save coordinator.

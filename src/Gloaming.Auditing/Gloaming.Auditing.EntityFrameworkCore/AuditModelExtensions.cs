@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
-/// <summary>Editable native relational mapping of the audit record; <see cref="AuditCapabilityRegistration.AddAuditValidation{TContext}"/> registers its save guard.</summary>
+/// <summary>Editable native relational mapping of the audit record; <see cref="AuditCapabilityRegistration.AddAuditSaveGuard{TContext}"/> registers its save guard.</summary>
 public static class AuditModelExtensions
 {
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
@@ -21,7 +21,7 @@ public static class AuditModelExtensions
 
         model.HasSaveCapability(
             AuditModelMetadata.CapabilityKey,
-            nameof(AuditCapabilityRegistration.AddAuditValidation)
+            nameof(AuditCapabilityRegistration.AddAuditSaveGuard)
         );
         var row = model.Entity<AuditRecord>();
         row.ToTable(table, schema);

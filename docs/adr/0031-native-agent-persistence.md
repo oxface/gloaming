@@ -32,7 +32,7 @@ See the [contracts and proof owners](../../src/Gloaming.Agents/README.md).
 
 Each of the three EF packages maps records that implement `IPartitionedRecord`, and each mapping
 declares the one shared `partitioned-records` save capability. A single
-`AddPartitionedRecordsValidation<TContext>(partitionKey)` registers its tracked-save guard with
+`AddPartitionedRecordsSaveGuard<TContext>(partitionKey)` registers its tracked-save guard with
 the [save coordinator](../../src/Gloaming.EntityFrameworkCore/README.md) for every partitioned
 record the context maps, so a context admits one partition for all three. The save coordinator
 is their only save integration; they expose no manual validator. Each package depends on

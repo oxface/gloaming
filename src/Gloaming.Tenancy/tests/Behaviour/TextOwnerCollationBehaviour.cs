@@ -16,7 +16,7 @@ public abstract class TextOwnerCollationBehaviour(TestDatabase provider)
 
     // PostgreSQL and SQLite compare text exactly by default. SQL Server's default collation
     // ignores case, and its = ignores trailing spaces under every collation, so there a reader
-    // whose owner differs only so reads the row; save validation compares owners exactly and
+    // whose owner differs only so reads the row; the save guard compares owners exactly and
     // refuses the reader's change to it as a foreign owner's.
     [Theory]
     [InlineData("ALPHA")]
@@ -62,7 +62,7 @@ public abstract class TextOwnerCollationBehaviour(TestDatabase provider)
         : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<NoteContext>()
+            .AddTenantOwnershipSaveGuard<NoteContext>()
             .BuildServiceProvider();
 
         internal string Organization { get; } = organization;

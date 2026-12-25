@@ -104,8 +104,8 @@ creates or commits one. Shared preparation drains every downstream wave; then th
 runs the selected feature validators before one native save, after one change-detection pass when
 automatic change detection is on. With automatic detection off nothing detects a
 reaction's direct edit to a tracked entity for it: the reaction calls `DetectChanges()` itself, or
-an edit to an `Unchanged` entity is neither validated nor saved. Register the relevant tenant,
-audit and workflow validation capabilities separately.
+an edit to an `Unchanged` entity is neither validated nor saved. Register the save guards
+the context needs, such as those of tenant ownership and audit, separately.
 
 Capture order is preserved across selected sources and the operation sink; handler order is stable
 within an event. It does not infer business dependencies. Use explicit application orchestration for

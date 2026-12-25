@@ -135,7 +135,7 @@ public sealed partial class ReactionTests
         await AssertStateAsync(logins, First, false, 0, 1);
     }
 
-    // Inject faults at the actual required-handler read, before tracked-save validation.
+    // Inject faults at the actual required-handler read, before the save guards run.
     private sealed class DuringAllowanceRead(Action<SalesDbContext> action) : DbCommandInterceptor
     {
         public bool Invoked { get; private set; }

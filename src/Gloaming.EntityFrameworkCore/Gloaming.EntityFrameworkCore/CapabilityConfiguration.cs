@@ -48,7 +48,7 @@ public static class CapabilityConfiguration
     /// <param name="key">The capability's stable, feature-owned key.</param>
     /// <param name="registration">
     /// The service-collection call that registers the capability, such as
-    /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
+    /// <c>AddAuditSaveGuard</c>. A save without that registration names it in its failure.
     /// </param>
     /// <returns>The same model builder.</returns>
     public static ModelBuilder HasSaveCapability(
@@ -68,7 +68,7 @@ public static class CapabilityConfiguration
     /// <param name="key">The capability's stable, feature-owned key.</param>
     /// <param name="registration">
     /// The service-collection call that registers the capability, such as
-    /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
+    /// <c>AddAuditSaveGuard</c>. A save without that registration names it in its failure.
     /// </param>
     /// <returns>The same model.</returns>
     public static IMutableModel HasSaveCapability(

@@ -10,7 +10,7 @@ native storage keys, entities, schema, mappings, registration and saves.
 
 This package also references [Gloaming.EntityFrameworkCore](../../Gloaming.EntityFrameworkCore/README.md).
 HasTenantOwnership declares the tenant-ownership model requirement.
-`AddTenantOwnershipValidation<TContext>()` registers the guard and installs the save coordinator,
+`AddTenantOwnershipSaveGuard<TContext>()` registers the guard and installs the save coordinator,
 which runs it after all preparation. The guard reads the operation tenant from the context member the
 ownership filter reads, on the saving context, so that member may be private. The save
 coordinator is the guard's only save integration; it doesn't change filtering or transaction
@@ -65,7 +65,7 @@ needs its registration, which also installs the save coordinator from
 
 ```csharp
 services.AddDbContext<InventoryDbContext>(options => options.UseNpgsql(connection));
-services.AddTenantOwnershipValidation<InventoryDbContext>();
+services.AddTenantOwnershipSaveGuard<InventoryDbContext>();
 ```
 
 Register it after `AddDbContext` if an interceptor of yours adds or edits owned rows. Registered
@@ -75,7 +75,7 @@ Options you build by hand need
 
 The save coordinator runs the tenant guard on all four public save overloads. Where it is installed
 and the registration is missing, a save fails with `Register the 'tenant-ownership' capability for
-InventoryDbContext with services.AddTenantOwnershipValidation.`
+InventoryDbContext with services.AddTenantOwnershipSaveGuard.`
 [Some mistakes report nothing](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks).
 
 Keep the operation key fixed for the DbContext lifetime. Filtering and validation read the same
@@ -118,7 +118,7 @@ table; JSON members inherit their container. Ownership remains a directly mapped
 property on the entity, outside all complex values. Complex-only edits retain ordinary change
 detection, ownership validation and native concurrency predicates.
 Ownership conversion, inheritance, owned entity mappings, multiple entity types sharing a table,
-entity splitting and view mappings are excluded. Registration and save validation reject the
+entity splitting and view mappings are excluded. Registration and the save guard reject the
 exercised unsupported configurations. A removed ownership filter, disabled tokens, generated
 ownership and ignored insert ownership are rejected at the context's first save. So is a named
 filter replaced by one that doesn't compare the owner with a member of the DbContext instance; if
@@ -259,7 +259,7 @@ The proofs compare owners under each database's default collation. PostgreSQL an
 text exactly. SQL Server's default collation ignores case and its `=` ignores trailing spaces, so
 there a text owner's read filter, which the database evaluates, matches owners that differ only
 in case or trailing spaces. The SQL Server suite proves that an edit to a row loaded through
-that filter is refused, because save validation compares the tracked owners exactly; the
+that filter is refused, because the save guard compares the tracked owners exactly; the
 PostgreSQL and SQLite suites prove the filter hides that row
 ([database support](../../../docs/compatibility.md#database-support)). The detached stored-row
 predicate also uses the database's equality, and no proof covers a detached write whose owner
@@ -278,7 +278,7 @@ See the [ownership consumer](../samples/PersistenceDemo/README.md) for executabl
 - Automatic ownership stamping. The guard rejects absent, foreign or changed ownership and never
   fills or corrects it.
 - Tenant transfer: no operation moves a row to another owner.
-- Raw SQL, bulk writes and direct ADO.NET commands, which bypass tracked-save validation,
+- Raw SQL, bulk writes and direct ADO.NET commands, which bypass the save guard,
   including [PostgreSQL outbox and inbox storage](../../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).
   Restrict access to those tables with database grants and row-level security.
 - The excluded mapping shapes listed under
@@ -320,7 +320,7 @@ foreach (IReadOnlyEntityType entity in model.GetEntityTypes())
   ordinary, unshared single-table entity, with the exclusions listed under
   [supported configuration and limits](#supported-configuration-and-limits). It needs no
   declaration, so a provider can apply the same rule to tables it protects without ownership.
-  `HasTenantOwnership` and save validation apply the same rule. Check the completed model:
+  `HasTenantOwnership` and the save guard apply the same rule. Check the completed model:
   configuration after the declaration can change the result.
 
 The ownership filter name is an internal annotation, not provider metadata. A provider builds

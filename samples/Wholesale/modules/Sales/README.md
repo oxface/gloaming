@@ -6,7 +6,7 @@ capability explicitly and apply the module's migrations in their setup modes.
 
 | Registration | Capability | Gloaming library |
 | --- | --- | --- |
-| `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save validation; the last two add [row security](#row-security) | [Tenancy](../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md) |
+| `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save guards; the last two add [row security](#row-security) | [Tenancy](../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md) |
 | `AddCustomerProfiles` | Versioned profile edits with an audit entry | [Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | `AddDraftOrderQueries`, `AddDraftOrderCommands` | Private drafts and submission with an allowance reaction | [Event reactions](../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md), [command receipts](command-receipts.md) |
 | `AddStockReservationOrders` | The compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
@@ -51,7 +51,7 @@ restricted Sales login. The Worker's one-Organization operator roles call
 `AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
 carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
-on EF filters and save validation: the workers' finite setup on the table owner's connection and
+on EF filters and save guards: the workers' finite setup on the table owner's connection and
 their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs).
 
 `SalesRowSecurityPolicies` deploys and checks the policies, using the `TenantSetting` setting.

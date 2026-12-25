@@ -12,7 +12,7 @@ public static class AccessDatabase
     )
     {
         services.AddDbContext<AccessDbContext>(options => Configure(options, connection));
-        return services.AddAuditValidation<AccessDbContext>();
+        return services.AddAuditSaveGuard<AccessDbContext>();
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
