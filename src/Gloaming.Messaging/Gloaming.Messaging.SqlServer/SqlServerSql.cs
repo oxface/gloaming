@@ -76,6 +76,35 @@ internal static class SqlServerSql
             );
     }
 
+    // SqlClient refuses only a transaction begun through its API. Inside one begun as SQL text the
+    // dispatcher's would nest: its commit stores nothing, its rollback ends both, and the begin alone
+    // already changes the caller's isolation level. Without a table in it, the query opens no
+    // transaction under IMPLICIT_TRANSACTIONS.
+    internal static async Task RequireNoTransactionAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    )
+    {
+        const string refusal =
+            "Dispatch requires an open connection without a transaction; the dispatcher begins its own transactions on it.";
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT @@TRANCOUNT";
+        int open;
+        try
+        {
+            open = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+        }
+        // SqlClient refuses the query itself on a closed connection or beside its own transaction. It
+        // can report a cancelled command with the same type, which says nothing about a transaction.
+        catch (InvalidOperationException failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(refusal, failure);
+        }
+
+        if (open != 0)
+            throw new InvalidOperationException(refusal);
+    }
+
     // The rows the command's one statement changed. ExecuteNonQuery's count is -1 under SET
     // NOCOUNT ON, which a pooled session or the server's user options can leave on, and includes
     // the rows a trigger's statements change. @@ROWCOUNT, read in the same batch, counts the
