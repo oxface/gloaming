@@ -82,7 +82,12 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
                 "result TEXT NOT NULL, region TEXT NOT NULL",
                 "column region "
             ),
-            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new(
+                ",\n    CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0)",
+                "",
+                "check constraint",
+                "format_version"
+            ),
             new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
             new(
                 ",\n    CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'))",
