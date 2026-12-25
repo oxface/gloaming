@@ -46,7 +46,7 @@
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/Gloaming.Messaging.Recurrence.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Cronos/Gloaming.Messaging.Cronos.csproj" />
     <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />

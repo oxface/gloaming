@@ -253,7 +253,7 @@ The driver waits for the write lock synchronously, so cancelling the token doesn
 
 ## Recurrence
 
-`SqliteRecurringIntents` stores [recurring generations](../Gloaming.Messaging.Recurrence/README.md) in
+`SqliteRecurringIntents` stores [recurring generations](../docs/recurrence.md) in
 the `STRICT` table that `SqliteMessagingSchema.CreateRecurringIntentTableSql(table)` describes. It
 stages and suppresses occurrences through the module's `IDueIntents<TStore>`, so register
 `AddSqliteDueIntents` too, with a table in the same database.

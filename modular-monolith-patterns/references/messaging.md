@@ -182,7 +182,7 @@ needs retained occurrence identity, suppression and bounded outbox handoff. The 
 owns its clock, source rules, transaction, commit and polling. This finite mechanism does
 not supply a calendar, human assignment or workflow deadline policy.
 
-Select optional [recurrence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/README.md)
+Select optional [recurrence](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/docs/recurrence.md)
 when repeated technical work needs retained planning progress. Pin and verify calendar inputs,
 choose Skip/Coalesce/bounded CatchUp explicitly, and keep current-generation relevance in the
 module. The module invokes planning/stopping in fresh native transactions; recurrence does not

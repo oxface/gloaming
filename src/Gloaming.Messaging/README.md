@@ -5,7 +5,7 @@ selected sequential workers. Transport configuration and business contracts belo
 
 | Package | Responsibility |
 | --- | --- |
-| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox, inbox, [due-intent](docs/due-intents.md) and [contribution-set](docs/contributions.md) contracts keyed by a store type, the rules and interval calendar of [recurrence](Gloaming.Messaging.Recurrence/README.md), the sequences the storage packages derive with their native trace/metric instrumentation, the table identity and failure rules storage packages share, keyed handler and per-store failure-policy registration, and the definitions, contract and turn rules of [durable continuations](docs/workflows.md). References only Gloaming.Json for payload admission. |
+| [Gloaming.Messaging](Gloaming.Messaging/README.md) | Provider-free incoming/outgoing envelopes, publication interface, storage-neutral outbox, inbox, [due-intent](docs/due-intents.md) and [contribution-set](docs/contributions.md) contracts keyed by a store type, the rules and interval calendar of [recurrence](docs/recurrence.md), the sequences the storage packages derive with their native trace/metric instrumentation, the table identity and failure rules storage packages share, keyed handler and per-store failure-policy registration, and the definitions, contract and turn rules of [durable continuations](docs/workflows.md). References only Gloaming.Json for payload admission. |
 | [Gloaming.Messaging.Postgres](Gloaming.Messaging.Postgres/README.md) | PostgreSQL outbox and inbox storage over the caller's ADO.NET connection and transaction, without EF: enqueue, outbox leases, inbox deduplication, locked local processing, dead letters, retention, backlog diagnostics, due intents, contribution sets, recurrence, workflows and table DDL. References Npgsql. |
 | [Gloaming.Messaging.SqlServer](Gloaming.Messaging.SqlServer/README.md) | The same storage on SQL Server, without EF: `UPDLOCK, READPAST` claims and processing steps, `HOLDLOCK` intake, `OUTPUT`, dead letters, retention, backlog diagnostics, workflows and table DDL. Uses the base ADO.NET types and references no driver. |
 | [Gloaming.Messaging.Sqlite](Gloaming.Messaging.Sqlite/README.md) | The same roles on SQLite, under its one database writer: one dispatcher per database, and a running inbox handler blocks every other writer. Uses the base ADO.NET types and references no driver. |
@@ -13,7 +13,7 @@ selected sequential workers. Transport configuration and business contracts belo
 | [Gloaming.Messaging.EntityFrameworkCore.Postgres](Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | Optional EF mapping of the PostgreSQL tables, for migrations only: `dotnet ef migrations add` creates and alters them. The storage doesn't use it. |
 | [Gloaming.Messaging.EntityFrameworkCore.Sqlite](Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md) | The same mapping of the SQLite tables, with a call that keeps them `STRICT`. References EF's SQLite provider, without the native library. |
 | [Gloaming.Messaging.Hosting](Gloaming.Messaging.Hosting/README.md) | Optional sequential workers over consumer-registered connection and transaction sources, polling options, fresh scopes and native host supervision; no EF dependency. |
-| [Gloaming.Messaging.Recurrence](Gloaming.Messaging.Recurrence/README.md) | Optional cron calendars for recurring intents, and the guide to recurrence. References Cronos; no worker. |
+| [Gloaming.Messaging.Cronos](Gloaming.Messaging.Cronos/README.md) | Optional cron calendar for recurring intents. References Cronos; no worker. |
 | [Gloaming.Messaging.RabbitMQ](Gloaming.Messaging.RabbitMQ/README.md) | Optional native connection/channel ownership, a connection close window, terminal-shutdown waits and cleanup, and the mapping between message envelopes and AMQP properties; independent of EF/Generic Host. |
 | [Gloaming.Messaging.Kafka](Gloaming.Messaging.Kafka/README.md) | Optional mapping between message envelopes and Kafka records for the Confluent.Kafka client; no connection, loop or offset handling. |
 
@@ -47,6 +47,7 @@ executable [deployment fixtures](tests/Fixtures/README.md) belong to the tests. 
 | [Worker recovery](docs/worker-recovery.md) | RabbitMQ terminal sessions, fail-stop restart, cancellation and external supervision. |
 | [Due intents](docs/due-intents.md) | Future messages: staging, suppression, release into the outbox and retention. |
 | [Contribution sets](docs/contributions.md) | Named contributions and one completion or timeout notice. |
+| [Recurrence](docs/recurrence.md) | Calendars, planning, missed occurrences, stop and replace. |
 | [Durable continuations](docs/workflows.md) and [their deployments](docs/workflow-deployments.md) | Definitions, turns, their errors and limits, and retained-instance rollout. |
 
 ## Not supported

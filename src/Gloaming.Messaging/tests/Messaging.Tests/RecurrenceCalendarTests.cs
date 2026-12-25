@@ -2,7 +2,8 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Gloaming.Messaging.Recurrence;
+using Cronos;
+using Gloaming.Messaging.Cronos;
 
 namespace Gloaming.Messaging.Tests;
 
@@ -192,7 +193,7 @@ public sealed class RecurrenceCalendarTests
     public void Descriptor_OfEachCalendar_NamesOnlyTheCronEvaluatorsVersion()
     {
         string evaluator = JsonSerializer.Serialize(
-            typeof(Cronos.CronExpression)
+            typeof(CronExpression)
                 .Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
                 .InformationalVersion
         );

@@ -147,7 +147,7 @@ public sealed class PackageDependencyTests
         ),
         // The cron calendar. Recurrence itself is in the core and the storage packages, which stay
         // free of Cronos.
-        ["Gloaming.Messaging.Recurrence"] = Declares(
+        ["Gloaming.Messaging.Cronos"] = Declares(
             projects: ["Gloaming.Messaging"],
             packages: ["Cronos"]
         ),
