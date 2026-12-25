@@ -16,6 +16,8 @@ public interface IInboxDeadLetters<TStore>
     /// <param name="query">Page size, code filter and continuation.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A detached page.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="InvalidDataException">The stored message ID or receipt ID of a delivery on
@@ -36,6 +38,8 @@ public interface IInboxDeadLetters<TStore>
     /// <param name="messageId">The retained identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Detached metadata, or null.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="InvalidDataException">The delivery's stored receipt ID can't be read, which
@@ -59,6 +63,9 @@ public interface IInboxDeadLetters<TStore>
     /// <param name="expectedRevision">The revision the operator observed.</param>
     /// <param name="cancellationToken">Cancels the retry.</param>
     /// <returns>Whether the transition was written in the transaction.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     Task<DeadLetterRedriveResult> RetryAsync(

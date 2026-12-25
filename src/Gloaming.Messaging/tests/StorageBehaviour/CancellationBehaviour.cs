@@ -1,0 +1,157 @@
+using System.Data.Common;
+
+namespace Gloaming.Messaging.StorageBehaviour;
+
+// What a caller who cancelled receives when the database reports the cancelled statement as an
+// ordinary failure: OperationCanceledException, and no attempt is used up.
+public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
+{
+    // A fresh database with the outbox, inbox and invoices tables.
+    protected abstract Task<StorageHarness<TStore>> HarnessAsync();
+
+    [Theory]
+    [MemberData(nameof(CancelledStatement.Shapes), MemberType = typeof(CancelledStatement))]
+    public async Task InboxHandler_WhoseStatementIsCancelled_ThrowsTheCallersCancellationUncharged(
+        string shape
+    )
+    {
+        await using var harness = await HarnessAsync();
+        await ReadAsync(harness, transaction =>
+            harness.Inbox.ReceiveAsync(transaction, Subscription, Incoming(), Token)
+        );
+        var failure = CancelledStatement.Create(shape);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var handler = new InvoiceHandler<TStore>(harness)
+        {
+            AfterWrite = async (_, _) =>
+            {
+                await caller.CancelAsync();
+                throw failure;
+            },
+        };
+
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            StepAsync(harness, harness.Processor(), handler, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        await AssertDeliveryUnchargedAsync(harness);
+    }
+
+    [Theory]
+    [MemberData(nameof(CancelledStatement.Shapes), MemberType = typeof(CancelledStatement))]
+    public async Task Publisher_WhoseStatementIsCancelled_ThrowsTheCallersCancellationUncharged(
+        string shape
+    )
+    {
+        await using var harness = await HarnessAsync();
+        await EnqueueCommittedAsync(harness, Message());
+        var failure = CancelledStatement.Create(shape);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var publisher = new RecordingPublisher
+        {
+            OnPublish = async (_, _) =>
+            {
+                await caller.CancelAsync();
+                throw failure;
+            },
+        };
+
+        var connection = await harness.DispatchConnectionAsync();
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            harness.Dispatcher(publisher).DispatchNextAsync(connection, caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        await AssertMessageUnchargedAsync(harness);
+    }
+
+    protected static async Task AssertDeliveryUnchargedAsync(StorageHarness<TStore> harness) =>
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.InboxTable,
+                "failure_count = 0 AND processed_at IS NULL"
+            )
+        );
+
+    protected static async Task AssertMessageUnchargedAsync(StorageHarness<TStore> harness) =>
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                harness,
+                harness.OutboxTable,
+                "failure_count = 0 AND dispatched_at IS NULL"
+            )
+        );
+
+    // The table the operation's first statement on it reads or writes.
+    protected static string TableOf(StorageHarness<TStore> harness, string operation) =>
+        operation is "enqueue" or "dispatch" ? harness.OutboxTable : harness.InboxTable;
+
+    protected static async Task RunAsync(
+        StorageHarness<TStore> harness,
+        string operation,
+        CancellationToken caller
+    )
+    {
+        if (operation == "dispatch")
+        {
+            var connection = await harness.DispatchConnectionAsync();
+            await harness
+                .Dispatcher(new RecordingPublisher())
+                .DispatchNextAsync(connection, caller);
+            return;
+        }
+
+        await using var transaction = await harness.BeginAsync();
+        await InTransactionAsync(harness, operation, transaction.Transaction, caller);
+    }
+
+    protected static Task InTransactionAsync(
+        StorageHarness<TStore> harness,
+        string operation,
+        DbTransaction transaction,
+        CancellationToken caller
+    ) =>
+        operation switch
+        {
+            "enqueue" => harness.Outbox.EnqueueAsync(transaction, Message(), caller),
+            "receive" => harness.Inbox.ReceiveAsync(transaction, Subscription, Incoming(), caller),
+            "process" => harness
+                .Processor()
+                .ProcessNextAsync(
+                    transaction,
+                    Subscription,
+                    new RecordingHandler<TStore>(),
+                    caller
+                ),
+            "retention" => harness.DeleteProcessedAsync(
+                transaction,
+                Subscription,
+                Producer,
+                DateTimeOffset.UnixEpoch,
+                caller
+            ),
+            "list" => harness.InboxDeadLetters.ListAsync(
+                transaction,
+                Subscription,
+                Producer,
+                new DeadLetterQuery(),
+                caller
+            ),
+            "retry" => harness.InboxDeadLetters.RetryAsync(
+                transaction,
+                Subscription,
+                Producer,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                1,
+                caller
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation)),
+        };
+}

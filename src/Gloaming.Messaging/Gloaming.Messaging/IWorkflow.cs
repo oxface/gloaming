@@ -36,6 +36,9 @@ public interface IWorkflow<TStart, TState>
     /// <param name="input">The start input, retained for repeated starts.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the start, or the current progress of a repeated one.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">The workflow exists with other input, the ID is
     /// used under another tenant, or the start method returned an invalid turn.</exception>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
@@ -61,6 +64,9 @@ public interface IWorkflow<TStart, TState>
     /// <param name="reply">The admitted reply.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
     /// version is another one, the reply doesn't match the pending request, doesn't fit its bound
     /// type or conflicts with a retained outcome, or the stored state, operation ledger or pending
@@ -90,6 +96,9 @@ public interface IWorkflow<TStart, TState>
     /// <param name="signal">The admitted input.</param>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">The workflow is not waiting for this signal, or
     /// the signal method returned an invalid turn.</exception>
     /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
@@ -117,6 +126,8 @@ public interface IWorkflow<TStart, TState>
     /// <param name="key">The workflow's identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The progress, or null when no workflow exists for the key.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, or the
     /// stored state or pending request ID can no longer be read; the inner exception can then quote
     /// a fragment of the stored value.</exception>

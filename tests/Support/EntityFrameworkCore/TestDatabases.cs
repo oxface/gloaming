@@ -73,6 +73,9 @@ public sealed class PostgreSqlDatabase : TestDatabase
     public override string LockWaitSql(int milliseconds) =>
         $"SET LOCAL lock_timeout = '{milliseconds}ms'";
 
+    public override string LockTableSql(string schema, string table) =>
+        $"LOCK TABLE {Table(schema, table)} IN ACCESS EXCLUSIVE MODE";
+
     public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""
         SELECT table_name || '.' || column_name || '='
             || coalesce(character_maximum_length::text, '') AS "Value"
@@ -142,6 +145,9 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommi
 
     // Lasts for the session; sp_getapplock then returns -1 when its wait times out.
     public override string LockWaitSql(int milliseconds) => $"SET LOCK_TIMEOUT {milliseconds}";
+
+    public override string LockTableSql(string schema, string table) =>
+        $"ALTER TABLE {Table(schema, table)} SET (LOCK_ESCALATION = TABLE)";
 
     // nvarchar(max) reports a maximum length of -1.
     public override string TextColumnLengthsSql(string schema, IEnumerable<string> tables) => $"""

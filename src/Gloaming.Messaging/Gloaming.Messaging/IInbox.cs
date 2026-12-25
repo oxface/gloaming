@@ -24,6 +24,9 @@ public interface IInbox<TStore>
     /// <param name="message">The admitted incoming envelope.</param>
     /// <param name="cancellationToken">Cancels intake.</param>
     /// <returns>The provisional intake outcome.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="ArgumentException">The subscription key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the

@@ -9,7 +9,8 @@ namespace Gloaming.Messaging.WorkflowBehaviour;
 // found no row. Only a database with concurrent writers depends on them, so PostgreSQL's and SQL
 // Server's suites derive this class; SQLite's derives WorkflowBehaviour, because SQLite accepts
 // every level and its second writer waits before it reads.
-public abstract class ServerWorkflowBehaviour(TestDatabase provider) : WorkflowBehaviour(provider)
+public abstract partial class ServerWorkflowBehaviour(TestDatabase provider)
+    : WorkflowBehaviour(provider)
 {
     [Theory]
     [InlineData(IsolationLevel.ReadUncommitted)]

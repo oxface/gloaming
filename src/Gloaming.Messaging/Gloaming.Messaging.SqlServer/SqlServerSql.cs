@@ -124,11 +124,16 @@ internal static partial class SqlServerSql
         int open;
         try
         {
-            open = (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+            open = (int)
+                (
+                    await DatabaseCancellation.RunAsync(
+                        command.ExecuteScalarAsync,
+                        cancellationToken
+                    )
+                )!;
         }
-        // SqlClient refuses the query itself on a closed connection or beside its own transaction. It
-        // can report a cancelled command with the same type, which says nothing about a transaction.
-        catch (InvalidOperationException failure) when (!cancellationToken.IsCancellationRequested)
+        // SqlClient refuses the query itself on a closed connection or beside its own transaction.
+        catch (InvalidOperationException failure)
         {
             throw new InvalidOperationException(refusal, failure);
         }
@@ -147,7 +152,8 @@ internal static partial class SqlServerSql
     )
     {
         command.CommandText += ";\nSELECT @@ROWCOUNT;";
-        return (int)(await command.ExecuteScalarAsync(cancellationToken))!;
+        return (int)
+            (await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken))!;
     }
 
     // Null binds SQL NULL typed as text; callers pass null only for optional text values. Text is

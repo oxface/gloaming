@@ -26,6 +26,9 @@ public interface IInboxProcessor<TStore>
     /// <param name="handler">The handler for this subscription.</param>
     /// <param name="cancellationToken">Governs selection and the handler.</param>
     /// <returns>The outcome the caller's commit makes durable.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled during the selection or the
+    /// handler, also when the handler then threw an exception that has a <see cref="DbException"/> in
+    /// it, which is the inner exception. No failure is recorded.</exception>
     /// <exception cref="ArgumentException">The subscription key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
     /// <exception cref="InvalidDataException">The stored ID of the subscription's next delivery

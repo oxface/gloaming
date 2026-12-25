@@ -22,6 +22,9 @@ public interface IOutbox<TStore>
     /// <param name="message">The admitted outgoing envelope.</param>
     /// <param name="cancellationToken">Cancels the insert.</param>
     /// <returns>A task that completes when the row is inserted in the transaction.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     /// <exception cref="System.Text.Json.JsonException">The payload's JSON text is longer than the
     /// store's budget; nothing is written.</exception>
     Task EnqueueAsync(

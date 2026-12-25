@@ -78,15 +78,21 @@ on SQLite every step waits for the database write lock
 ([SQLite limits](../Gloaming.Messaging.Sqlite/README.md#limits)).
 
 Cancellation of the handler or its save, connection loss and process death do not guarantee a
-recorded failure. Once the handler has returned or thrown, savepoint rollback, accounting and
-completion run with `CancellationToken.None`; requested cancellation waits for these bounded
-writes instead of turning a known outcome into an uncertain one. A transaction that cannot
-recover its savepoint is disposed without another accounting write. Counts describe committed
-observations, not all handler entries/crashes. A cap limits recorded failures across
-replicas/restarts, not every execution. Noncooperative handlers can still hold locks/delay
-shutdown. Once a commit is attempted, a missing response is ambiguous. Never infer rollback or
-issue a compensating failure write; fresh storage determines completion/dead-letter
-state/eligibility.
+recorded failure. A driver can report a cancelled statement as a failure, as SqlClient does. So once
+the caller has cancelled, a handler's exception with a `DbException` in its chain is a cancellation:
+the step throws `OperationCanceledException` with it as the inner exception and records nothing.
+This has two limits. A real database error that the handler throws after the cancellation is not
+counted either. SqlClient can also, rarely, report a cancelled command as an
+`InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
+failure. Any other exception stays a failure, also after the cancellation. Once the handler has
+returned or thrown, savepoint rollback, accounting and completion run with `CancellationToken.None`;
+requested cancellation waits for these bounded writes instead of turning a known outcome into an
+uncertain one. A transaction that cannot recover its savepoint is disposed without another
+accounting write. Counts describe committed observations, not all handler entries/crashes. A cap
+limits recorded failures across replicas/restarts, not every execution. Noncooperative handlers can
+still hold locks/delay shutdown. Once a commit is attempted, a missing response is ambiguous. Never
+infer rollback or issue a compensating failure write; fresh storage determines
+completion/dead-letter state/eligibility.
 
 A handler that returns normally has an outcome even when its token was cancelled: the step
 completes the delivery with the handler's writes and returns `Processed`, on every database.

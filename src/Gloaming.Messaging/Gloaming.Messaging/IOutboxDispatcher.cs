@@ -29,6 +29,10 @@ public interface IOutboxDispatcher<TStore>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.</param>
     /// <param name="cancellationToken">Governs the claim and the publisher.</param>
     /// <returns>The durable outcome of this attempt.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled during the claim or the
+    /// publication, also when the publisher then threw an exception that has a
+    /// <see cref="DbException"/> in it, which is the inner exception. No failure is recorded; a claim
+    /// already committed expires.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the connection
     /// is not open or already has a transaction; nothing is claimed. For a transaction begun as SQL text,
     /// SQLite throws the driver's own exception instead.</exception>
