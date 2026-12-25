@@ -24,17 +24,17 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
     /// <see cref="PostgresMessagingSchema.CreateDueIntentTableSql"/>.</param>
     /// <param name="outbox">The module's outbox table in the same database, created from
     /// <see cref="PostgresMessagingSchema.CreateOutboxTableSql"/>.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
     /// have.</param>
     /// <exception cref="ArgumentException">A name is longer than 63 UTF-8 bytes.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     public PostgresDueIntents(
         StorageTable table,
         StorageTable outbox,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
-        : base(maximumPayloadBytes)
+        : base(maxPayloadBytes)
     {
         _table = PostgresSql.Quote(table);
         _outbox = PostgresSql.Quote(outbox);
@@ -121,7 +121,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     )
     {
@@ -134,7 +134,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
                 SELECT occurrence_id FROM {_table}
                 WHERE scope_key = @scope AND schedule_id = @schedule AND state = 1
                 ORDER BY due_at, occurrence_id
-                LIMIT @maximum FOR UPDATE
+                LIMIT @maxCount FOR UPDATE
             )
             UPDATE {_table} AS intent SET state = 2, closed_at = clock_timestamp()
             FROM selected
@@ -144,7 +144,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         );
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "schedule", scheduleId);
-        PostgresSql.Parameter(command, "maximum", maximum);
+        PostgresSql.Parameter(command, "maxCount", maxCount);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -175,7 +175,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     )
     {
@@ -189,7 +189,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
                 SELECT schedule_id, occurrence_id FROM {_table}
                 WHERE scope_key = @scope AND state = 1 AND due_at <= @cutoff
                 ORDER BY due_at, schedule_id, occurrence_id
-                LIMIT @maximum FOR UPDATE SKIP LOCKED
+                LIMIT @maxCount FOR UPDATE SKIP LOCKED
             ), released AS (
                 UPDATE {_table} AS intent SET state = 3, closed_at = clock_timestamp()
                 FROM selected
@@ -211,7 +211,7 @@ public sealed class PostgresDueIntents<TStore> : DueIntents<TStore>
         );
         PostgresSql.Parameter(command, "scope", scopeKey);
         PostgresSql.Parameter(command, "cutoff", cutoff);
-        PostgresSql.Parameter(command, "maximum", maximum);
+        PostgresSql.Parameter(command, "maxCount", maxCount);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         List<Guid> released = [];
         while (await reader.ReadAsync(cancellationToken))

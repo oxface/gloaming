@@ -15,7 +15,7 @@ public static class TextAdmission
     /// The most UTF-16 code units (<see cref="string.Length"/>) admitted text can have: 256. A
     /// surrogate pair counts as two, so admitted text has at most 768 bytes of UTF-8.
     /// </summary>
-    public static int MaximumLength => Length;
+    public static int MaxLength => Length;
 
     /// <summary>
     /// Admits text of at most 256 UTF-16 code units that contains no NUL character and no

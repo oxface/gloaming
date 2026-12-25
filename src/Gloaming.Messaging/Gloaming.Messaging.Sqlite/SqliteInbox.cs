@@ -17,24 +17,21 @@ namespace Gloaming.Messaging.Sqlite;
 public sealed class SqliteInbox<TStore> : IInbox<TStore>
 {
     private readonly SqliteInboxRows storage;
-    private readonly int maximumPayloadBytes;
+    private readonly int maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqliteMessagingSchema.CreateInboxTableSql"/>.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
     /// intake refuses a larger one.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
-    public SqliteInbox(
-        StorageTable table,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
-    )
+    public SqliteInbox(StorageTable table, int maxPayloadBytes = JsonAdmission.DefaultMaxBytes)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         storage = new(table);
-        this.maximumPayloadBytes = maximumPayloadBytes;
+        this.maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -51,7 +48,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
         SqliteSql.RequireTransaction(transaction, "Inbox intake");
 
         await using var insert = SqliteSql.Command(

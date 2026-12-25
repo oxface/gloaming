@@ -78,7 +78,7 @@ internal sealed class JournalStore(JournalStore.Database database, JsonElement p
     internal sealed class Database(
         DbContextOptions<Database> options,
         TestDatabase provider,
-        int maximumPayloadBytes
+        int maxPayloadBytes
     ) : DbContext(options)
     {
         protected override void OnModelCreating(ModelBuilder model)
@@ -89,7 +89,7 @@ internal sealed class JournalStore(JournalStore.Database database, JsonElement p
                     Schema = "app",
                     StreamsTable = "journal_streams",
                     EventsTable = EventsTable,
-                    MaximumPayloadBytes = maximumPayloadBytes,
+                    MaxPayloadBytes = maxPayloadBytes,
                 }
             );
             provider.MapJson(model.Entity<StoredEventRecord>().Property(row => row.Payload));

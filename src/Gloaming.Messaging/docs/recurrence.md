@@ -79,7 +79,7 @@ do
 {
     await using var transaction = await connection.BeginTransactionAsync(token);
     var plan = await recurrence.PlanAsync(
-        transaction, key, calendar, missed, now, maximumExamined: 100, Envelope, token);
+        transaction, key, calendar, missed, now, maxExamined: 100, Envelope, token);
     await transaction.CommitAsync(token);
     moreWork = plan.MoreWork;
 } while (moreWork);
@@ -88,7 +88,7 @@ IReadOnlyList<Guid> released;
 do
 {
     await using var transaction = await connection.BeginTransactionAsync(token);
-    released = await dueIntents.ReleaseAsync(transaction, key.ScopeKey, now, maximum: 100, token);
+    released = await dueIntents.ReleaseAsync(transaction, key.ScopeKey, now, maxCount: 100, token);
     await transaction.CommitAsync(token);
 } while (released.Count > 0);
 // The outbox dispatcher publishes what was released.
@@ -153,10 +153,10 @@ To change any of this, pin the data and package versions first, then
 | --- | --- |
 | `Skip` | Are omitted. One already staged is kept, even if it is overdue. |
 | `Coalesce` | Only the latest up to a cutoff is staged, after a scan has reached that cutoff. A scan can take several calls. Its cutoff stays fixed, and a later observation opens the next one. |
-| `CatchUp(maximum)` | Are staged from the earliest, at most `maximum` per call, the next future one included. |
+| `CatchUp(maxCount)` | Are staged from the earliest, at most `maxCount` per call, the next future one included. |
 
 When none is left, one future occurrence is staged, and calls before it is due stage nothing more.
-`maximumExamined` bounds the passed occurrences one call steps through. `MoreWork` asks for another
+`maxExamined` bounds the passed occurrences one call steps through. `MoreWork` asks for another
 call; it promises neither fairness nor a delay. A calendar with no occurrence left stages nothing, and
 its generation stays active.
 
@@ -166,7 +166,7 @@ due instant, so they stay the same however often an occurrence is planned. They 
 
 ## Stop and replace
 
-`StopAsync(transaction, key, maximum, token)` ends planning and suppresses up to `maximum` pending
+`StopAsync(transaction, key, maxCount, token)` ends planning and suppresses up to `maxCount` pending
 occurrences. Repeat it until `MoreWork` is false. A stopped generation cannot be started again, and a
 released occurrence cannot be recalled: its receiver checks whether the work is still relevant.
 

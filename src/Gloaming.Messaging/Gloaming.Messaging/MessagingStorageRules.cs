@@ -20,7 +20,7 @@ namespace Gloaming.Messaging;
 public static class MessagingStorageRules
 {
     /// <summary>The largest batch one retention call deletes.</summary>
-    public const int MaximumRetentionBatchSize = 1000;
+    public const int MaxRetentionBatchSize = 1000;
 
     /// <summary>Checks a dispatcher's options and copies its route selection.</summary>
     /// <param name="options">The lease, default retry delay and optional route selection.</param>
@@ -143,13 +143,13 @@ public static class MessagingStorageRules
     /// <summary>Checks a retention call's batch size.</summary>
     /// <param name="batchSize">The most rows to delete.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size is not from 1 through
-    /// <see cref="MaximumRetentionBatchSize"/>.</exception>
+    /// <see cref="MaxRetentionBatchSize"/>.</exception>
     public static void AdmitRetentionBatchSize(int batchSize)
     {
-        if (batchSize is < 1 or > MaximumRetentionBatchSize)
+        if (batchSize is < 1 or > MaxRetentionBatchSize)
             throw new ArgumentOutOfRangeException(
                 nameof(batchSize),
-                $"Use a batch size from 1 through {MaximumRetentionBatchSize}."
+                $"Use a batch size from 1 through {MaxRetentionBatchSize}."
             );
     }
 }

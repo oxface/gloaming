@@ -13,7 +13,7 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage)
     public abstract string ContributionTable { get; }
 
     public abstract IDueIntents<TStore> DueIntents(
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     );
 
     public abstract Task<int> DeleteClosedAsync(
@@ -25,8 +25,8 @@ public abstract class SchedulingHarness<TStore>(StorageHarness<TStore> storage)
 
     public abstract IContributionSets<TStore> ContributionSets(
         IOutbox<TStore> outbox,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes,
-        int maximumExpected = 100
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes,
+        int maxExpected = 100
     );
 
     // Waits until the competitor waits for another operation's open transaction, where the database

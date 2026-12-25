@@ -225,7 +225,7 @@ public abstract class RecurrenceBehaviour<TStore>
         DbTransaction transaction,
         RecurringIntentKey key,
         DateTimeOffset observedAt,
-        int maximumExamined = 100,
+        int maxExamined = 100,
         List<RecurringOccurrence>? staged = null
     ) =>
         harness.Recurrence.PlanAsync(
@@ -234,7 +234,7 @@ public abstract class RecurrenceBehaviour<TStore>
             Hourly,
             Missed,
             observedAt,
-            maximumExamined,
+            maxExamined,
             occurrence =>
             {
                 staged?.Add(occurrence);
@@ -243,9 +243,12 @@ public abstract class RecurrenceBehaviour<TStore>
             Token
         );
 
-    private static Task<RecurrenceStop> StopAsync(RecurrenceHarness<TStore> harness, int maximum) =>
+    private static Task<RecurrenceStop> StopAsync(
+        RecurrenceHarness<TStore> harness,
+        int maxCount
+    ) =>
         harness.CommitAsync(transaction =>
-            harness.Recurrence.StopAsync(transaction, Key, maximum, Token)
+            harness.Recurrence.StopAsync(transaction, Key, maxCount, Token)
         );
 
     private static OutgoingMessage Envelope(RecurringOccurrence occurrence) =>

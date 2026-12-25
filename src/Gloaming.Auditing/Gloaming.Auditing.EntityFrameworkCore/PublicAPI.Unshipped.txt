@@ -32,7 +32,7 @@ Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectKey.get -> string?
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectType.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.TenantKey.get -> string?
 Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>
-Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.EfAudit(TDbContext! database, int maximumDetailsBytes = 1048576) -> void
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.EfAudit(TDbContext! database, int maxDetailsBytes = 1048576) -> void
 Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void

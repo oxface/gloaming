@@ -12,7 +12,7 @@ JsonElement payload;
 using (var document = JsonDocument.Parse(json))
 {
     JsonAdmission.AdmitSize(
-        document.RootElement, "receipt payload", JsonAdmission.DefaultMaximumBytes);
+        document.RootElement, "receipt payload", JsonAdmission.DefaultMaxBytes);
     payload = JsonAdmission.Admit(document.RootElement, "receipt payload");
 }
 // The payload remains usable after document disposal.
@@ -24,7 +24,7 @@ using (var document = JsonDocument.Parse(json))
 It throws `JsonException` unless the value:
 
 - is standard JSON in valid UTF-8;
-- nests at most 64 containers (`JsonAdmission.MaximumDepth`);
+- nests at most 64 containers (`JsonAdmission.MaxDepth`);
 - repeats no property name within an object, compared ordinally after decoding escapes:
   `{"a":1,"\u0061":2}` is refused, `{"a":1,"A":2}` is admitted;
 - has no `\u0000` and no unpaired surrogate escape in a string or property name;
@@ -48,16 +48,16 @@ is an `ArgumentException`.
 ## Size budget
 
 How much text a store keeps is the store's own setting, not part of the rule.
-`JsonAdmission.AdmitSize(value, subject, maximumBytes)` throws `JsonException` for a value whose JSON
-text is longer than `maximumBytes` bytes of UTF-8, counted as given: whitespace, escapes and
+`JsonAdmission.AdmitSize(value, subject, maxBytes)` throws `JsonException` for a value whose JSON
+text is longer than `maxBytes` bytes of UTF-8, counted as given: whitespace, escapes and
 exponents count as written. It reads only the length. Each store checks its budget before it writes,
-1 MiB (`JsonAdmission.DefaultMaximumBytes`) unless set:
+1 MiB (`JsonAdmission.DefaultMaxBytes`) unless set:
 
 | Store | Budget |
 | --- | --- |
-| Outbox and inbox stores, due intents and contribution sets | the `maximumPayloadBytes` argument of the constructor and registration |
-| `EventStore` appends | `EventSourcingStorageOptions.MaximumPayloadBytes` of the events table |
-| `EfAudit` staging | the `maximumDetailsBytes` constructor argument |
+| Outbox and inbox stores, due intents and contribution sets | the `maxPayloadBytes` argument of the constructor and registration |
+| `EventStore` appends | `EventSourcingStorageOptions.MaxPayloadBytes` of the events table |
+| `EfAudit` staging | the `maxDetailsBytes` constructor argument |
 | `EfConversationTranscript` appends | the `maxPayloadBytes` constructor argument |
 
 Stored values are not measured when they are read, so lowering a budget leaves them readable. A
@@ -83,7 +83,7 @@ JsonElement payload = JsonElement.Parse(JsonText.Compact(reader.GetString(0)));
 ## Text admission
 
 `TextAdmission.Admit(value, paramName)` admits a key, name or other identifier of at most 256 UTF-16
-code units (`TextAdmission.MaximumLength`), so at most 768 bytes of UTF-8, with no NUL character and
+code units (`TextAdmission.MaxLength`), so at most 768 bytes of UTF-8, with no NUL character and
 no unpaired surrogate. It throws `ArgumentException` naming `paramName`, never the value. The limit
 is a constant, and text is never trimmed or rewritten. `null` is admitted and blank text is not
 checked.
@@ -107,7 +107,7 @@ containers:
 
 ```csharp
 // A retained envelope adds two objects around the admitted payload.
-var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaximumDepth + 2 };
+var options = new JsonSerializerOptions { MaxDepth = JsonAdmission.MaxDepth + 2 };
 ```
 
 ## Tests

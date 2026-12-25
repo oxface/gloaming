@@ -114,7 +114,7 @@ public sealed class BudgetTests
             JsonAdmission.AdmitSize(document.RootElement, " ", 1)
         );
         Assert.Equal(
-            "maximumBytes",
+            "maxBytes",
             Assert
                 .Throws<ArgumentOutOfRangeException>(() =>
                     JsonAdmission.AdmitSize(document.RootElement, "value", 0)

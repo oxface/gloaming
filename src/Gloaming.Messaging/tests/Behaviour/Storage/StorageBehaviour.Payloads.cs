@@ -122,7 +122,7 @@ public abstract partial class StorageBehaviour<TStore>
     )
     {
         await using var harness = await HarnessAsync();
-        int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
+        int budget = configured ?? JsonAdmission.DefaultMaxBytes;
         var outbox = configured switch
         {
             null => harness.Outbox,
@@ -181,7 +181,7 @@ public abstract partial class StorageBehaviour<TStore>
     public async Task Payload_AtTheBudget_IsHandedOnWithinTheSameBudget()
     {
         await using var harness = await HarnessAsync();
-        int budget = JsonAdmission.DefaultMaximumBytes;
+        int budget = JsonAdmission.DefaultMaxBytes;
         JsonElement payload = SeparatorHeavy(budget);
         Assert.Equal(budget, JsonMarshal.GetRawUtf8Value(payload).Length);
 

@@ -55,7 +55,7 @@ payload without the whitespace JSONB renders, but with every number in positiona
 number written with an exponent is up to 320 characters longer than measured. With headers, that
 can exceed Kafka's default record size limit of about 1 MB; such a record fails on every attempt
 until the application raises the broker, topic and producer limits or lowers the outbox's
-`maximumPayloadBytes` below the record limit, leaving room for headers and any exponent expansion.
+`maxPayloadBytes` below the record limit, leaving room for headers and any exponent expansion.
 Keep application payload admission and transport byte budgets consistent
 before durable staging; another transport contract may impose stricter consumer-owned limits.
 

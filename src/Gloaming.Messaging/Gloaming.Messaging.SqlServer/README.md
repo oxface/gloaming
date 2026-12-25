@@ -363,10 +363,10 @@ runs the shared behaviour suite through a SQL Server context, and the
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddSqlServerOutbox<TStore>(table, maximumPayloadBytes)` | `IOutbox<TStore>` | Scoped |
+| `AddSqlServerOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddSqlServerOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddSqlServerInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
+| `AddSqlServerInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddSqlServerInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddSqlServerInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
 | `AddSqlServerWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |

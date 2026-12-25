@@ -229,7 +229,7 @@ public abstract class TransactionBehaviour(TestDatabase provider)
     public async Task Details_AtTheSizeBudgetOrOneByteOver_AreStagedOnlyAtTheBudget(int? configured)
     {
         string connection = await SetupAsync();
-        int budget = configured ?? JsonAdmission.DefaultMaximumBytes;
+        int budget = configured ?? JsonAdmission.DefaultMaxBytes;
         var largest = AuditConsumer.Sized(budget);
         await using (var database = AuditDatabase.Open(provider, connection))
         {

@@ -17,10 +17,10 @@ public static class SqliteDueIntentServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="table">The due-intent table.</param>
     /// <param name="outbox">The module's outbox table in the same database.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
     /// have.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">Due intents are already registered for
     /// <typeparamref name="TStore"/>.</exception>
@@ -28,13 +28,13 @@ public static class SqliteDueIntentServiceCollectionExtensions
         this IServiceCollection services,
         StorageTable table,
         StorageTable outbox,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
     {
         ArgumentNullException.ThrowIfNull(services);
 
         // Constructing the object checks the arguments; it holds no connection or scoped state.
-        _ = new SqliteDueIntents<TStore>(table, outbox, maximumPayloadBytes);
+        _ = new SqliteDueIntents<TStore>(table, outbox, maxPayloadBytes);
         MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
@@ -47,7 +47,7 @@ public static class SqliteDueIntentServiceCollectionExtensions
         return services.AddScoped<IDueIntents<TStore>>(_ => new SqliteDueIntents<TStore>(
             table,
             outbox,
-            maximumPayloadBytes
+            maxPayloadBytes
         ));
     }
 
@@ -58,27 +58,27 @@ public static class SqliteDueIntentServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="sets">The set table.</param>
     /// <param name="contributions">The contribution table, in the same schema.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
     /// retained notice can have.</param>
-    /// <param name="maximumExpected">The most contributors a registered set can expect.</param>
+    /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <returns>The same service collection.</returns>
     /// <exception cref="ArgumentException">Both tables are the same, or their schemas
     /// differ.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> or
-    /// <paramref name="maximumExpected"/> is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or
+    /// <paramref name="maxExpected"/> is not positive.</exception>
     /// <exception cref="InvalidOperationException">Contribution sets are already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteContributionSets<TStore>(
         this IServiceCollection services,
         StorageTable sets,
         StorageTable contributions,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes,
-        int maximumExpected = 100
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes,
+        int maxExpected = 100
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumExpected);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxExpected);
 
         _ = SqliteSql.QuotePair(sets, contributions);
         MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
@@ -92,8 +92,8 @@ public static class SqliteDueIntentServiceCollectionExtensions
                 contributions,
                 provider.GetRequiredService<IOutbox<TStore>>(),
                 provider.GetRequiredService<IDueIntents<TStore>>(),
-                maximumPayloadBytes,
-                maximumExpected
+                maxPayloadBytes,
+                maxExpected
             )
         );
     }

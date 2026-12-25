@@ -210,7 +210,7 @@ package keeps its own SQL, locking and fences, and the rules never call back int
   producer keys, so a key names the same lane on every database. A refusal is an
   `ArgumentException` naming the parameter.
 - `MessagingFailureRules.AdmitCode` admits a failure code by the same text rule with at most
-  `MaximumCodeLength` (128) UTF-16 code units, and `AdmitsRetryDelay` checks that a delay is
+  `MaxCodeLength` (128) UTF-16 code units, and `AdmitsRetryDelay` checks that a delay is
   nonnegative. The bases apply both to a policy's decision before a store records it; a null
   or unknown decision, an invalid code or a negative retry delay is an `InvalidOperationException`
   that fails the accounting, so it surfaces as the `AccountingFailure` of
@@ -252,10 +252,10 @@ Construction doesn't bound the payload's size; the store that writes it does. Ev
 inbox store refuses, with `JsonException` and before any SQL, a payload whose JSON text is
 longer than its budget in UTF-8 bytes, counted as given, whitespace and escapes included
 ([size budget](../../Gloaming.Json/README.md#size-budget)). The budget is the
-`maximumPayloadBytes` argument of the store's constructor and registration, 1 MiB unless set:
+`maxPayloadBytes` argument of the store's constructor and registration, 1 MiB unless set:
 
 ```csharp
-services.AddPostgresInbox<OrdersDbContext>(inboxTable, maximumPayloadBytes: 256 * 1024);
+services.AddPostgresInbox<OrdersDbContext>(inboxTable, maxPayloadBytes: 256 * 1024);
 ```
 
 Typed and pre-serialized payloads follow the same rules. Transport adapters that parse a body

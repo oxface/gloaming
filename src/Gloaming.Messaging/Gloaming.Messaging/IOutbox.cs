@@ -15,7 +15,7 @@ public interface IOutbox<TStore>
     /// message too. An EF caller begins the transaction through its context and passes
     /// <c>GetDbTransaction()</c>. A duplicate message identity fails the insert. Each store bounds
     /// the payload's size with its own budget,
-    /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaximumBytes"/> (1 MiB of UTF-8 JSON text)
+    /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaxBytes"/> (1 MiB of UTF-8 JSON text)
     /// unless configured otherwise.
     /// </remarks>
     /// <param name="transaction">The caller's open transaction; its connection runs the insert.</param>

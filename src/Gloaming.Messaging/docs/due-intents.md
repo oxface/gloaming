@@ -64,7 +64,7 @@ another:
 the insert with the driver's unique-violation exception; roll the transaction back.
 
 Instants are UTC at whole microseconds. An offset or a finer fraction throws `ArgumentException`
-before any SQL. Staging refuses a payload longer than the store's `maximumPayloadBytes`
+before any SQL. Staging refuses a payload longer than the store's `maxPayloadBytes`
 (1 MiB by default) with `JsonException`, also before any SQL.
 
 | `SuppressAsync` result | Meaning |
@@ -74,7 +74,7 @@ before any SQL. Staging refuses a payload longer than the store's `maximumPayloa
 | `AlreadyReleased` | Its message is in the outbox and cannot be recalled. |
 | `Missing` | No visible occurrence has the key. |
 
-`SuppressPendingAsync(transaction, scopeKey, scheduleId, maximum, token)` cancels up to `maximum`
+`SuppressPendingAsync(transaction, scopeKey, scheduleId, maxCount, token)` cancels up to `maxCount`
 pending occurrences of one schedule, earliest first, and reports whether any are left.
 
 Both wait for a transaction that holds the row, then decide on what it committed. Neither reads the
@@ -85,15 +85,15 @@ envelope.
 ```csharp
 await using var transaction = await connection.BeginTransactionAsync(token);
 IReadOnlyList<Guid> released =
-    await intents.ReleaseAsync(transaction, scope, cutoff, maximum: 100, token);
+    await intents.ReleaseAsync(transaction, scope, cutoff, maxCount: 100, token);
 await transaction.CommitAsync(token);
 // The outbox dispatcher publishes them after this commit.
 ```
 
-One database step selects up to `maximum` pending occurrences due at or before `cutoff`, marks
+One database step selects up to `maxCount` pending occurrences due at or before `cutoff`, marks
 them released and copies their envelopes into the outbox, ordered by due instant, schedule and
 occurrence. The payload never leaves the database: it is not parsed, and the outbox's payload budget
-is not applied again. `maximum` is at least 1 and has no upper bound: a larger batch holds its
+is not applied again. `maxCount` is at least 1 and has no upper bound: a larger batch holds its
 locks for longer.
 
 On PostgreSQL `FOR UPDATE SKIP LOCKED` lets several releasers share a scope. An occurrence that

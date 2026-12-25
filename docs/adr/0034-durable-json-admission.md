@@ -32,7 +32,7 @@ every retained reader parses, so no setting could relax them:
 
 | Limit | Reason |
 | --- | --- |
-| 64 nested containers | The default depth of `System.Text.Json` readers. Readers of a wrapper derive theirs from `JsonAdmission.MaximumDepth`. |
+| 64 nested containers | The default depth of `System.Text.Json` readers. Readers of a wrapper derive theirs from `JsonAdmission.MaxDepth`. |
 | 131,072 integer digits, 16,383 fraction digits, an exponent of ±1,073,741,822 | PostgreSQL `numeric`, which holds every `jsonb` number. Versions before 16 refuse the next exponent. |
 | No repeated property name, after decoding escapes | `jsonb` keeps only the last. |
 | No NUL or unpaired surrogate; valid UTF-8 | PostgreSQL `text`, and Npgsql's strict UTF-8. |

@@ -19,18 +19,18 @@ namespace Gloaming.Messaging;
 /// <typeparam name="TStore">The key naming the module's registration.</typeparam>
 public abstract class DueIntents<TStore> : IDueIntents<TStore>
 {
-    private readonly int _maximumPayloadBytes;
+    private readonly int _maxPayloadBytes;
 
     /// <summary>Called by a database package's store; see the class remarks.</summary>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
     /// have.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
-    protected DueIntents(int maximumPayloadBytes)
+    protected DueIntents(int maxPayloadBytes)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
-        _maximumPayloadBytes = maximumPayloadBytes;
+        _maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -46,7 +46,7 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         ArgumentNullException.ThrowIfNull(key);
         MessagingStorageRules.AdmitInstant(dueAt, nameof(dueAt));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", _maximumPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", _maxPayloadBytes);
 
         await InsertAsync(transaction, key, dueAt, message, cancellationToken);
     }
@@ -83,21 +83,21 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         ArgumentOutOfRangeException.ThrowIfEqual(scheduleId, Guid.Empty);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
         RequireLocking(transaction);
 
         int suppressed = await CancelPendingAsync(
             transaction,
             scopeKey,
             scheduleId,
-            maximum,
+            maxCount,
             cancellationToken
         );
         // A batch can come up short because a release it waited for took a row, so its size says
@@ -113,17 +113,17 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
         MessagingStorageRules.AdmitInstant(cutoff, nameof(cutoff));
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
         RequireLocking(transaction);
 
-        return await ReleaseBatchAsync(transaction, scopeKey, cutoff, maximum, cancellationToken);
+        return await ReleaseBatchAsync(transaction, scopeKey, cutoff, maxCount, cancellationToken);
     }
 
     /// <summary>Refuses, before any statement, a transaction this database cannot suppress or
@@ -174,20 +174,20 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Marks up to <paramref name="maximum"/> pending occurrences of one schedule
+    /// <summary>Marks up to <paramref name="maxCount"/> pending occurrences of one schedule
     /// cancelled, with the database's current time as their closing time, in order of due instant and
     /// occurrence, waiting for rows another transaction holds.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
     /// <param name="scheduleId">The schedule.</param>
-    /// <param name="maximum">The most rows to change.</param>
+    /// <param name="maxCount">The most rows to change.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The number of rows changed.</returns>
     protected abstract Task<int> CancelPendingAsync(
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     );
 
@@ -205,7 +205,7 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
         CancellationToken cancellationToken
     );
 
-    /// <summary>Selects up to <paramref name="maximum"/> pending occurrences of the scope due at or
+    /// <summary>Selects up to <paramref name="maxCount"/> pending occurrences of the scope due at or
     /// before <paramref name="cutoff"/>, in order of due instant, schedule and occurrence; copies
     /// their envelope columns into the outbox table and marks exactly those released, with the
     /// database's current time as their closing time. Where the
@@ -215,14 +215,14 @@ public abstract class DueIntents<TStore> : IDueIntents<TStore>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="scopeKey">The scope.</param>
     /// <param name="cutoff">The latest eligible due instant.</param>
-    /// <param name="maximum">The most rows to release.</param>
+    /// <param name="maxCount">The most rows to release.</param>
     /// <param name="cancellationToken">The caller's token.</param>
     /// <returns>The copied delivery identities, in selection order.</returns>
     protected abstract Task<IReadOnlyList<Guid>> ReleaseBatchAsync(
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     );
 }

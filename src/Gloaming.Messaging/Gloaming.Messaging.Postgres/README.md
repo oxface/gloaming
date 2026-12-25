@@ -286,14 +286,14 @@ behaviour suite through a context.
 
 | Method | Binds | Lifetime |
 | --- | --- | --- |
-| `AddPostgresOutbox<TStore>(table, maximumPayloadBytes)` | `IOutbox<TStore>` | Scoped |
+| `AddPostgresOutbox<TStore>(table, maxPayloadBytes)` | `IOutbox<TStore>` | Scoped |
 | `AddPostgresOutboxDeadLetters<TStore>(table)` | `IOutboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresOutboxDispatcher<TStore, TPublisher>(table, options)` | `IOutboxDispatcher<TStore>` | Scoped |
-| `AddPostgresInbox<TStore>(table, maximumPayloadBytes)` | `IInbox<TStore>` | Scoped |
+| `AddPostgresInbox<TStore>(table, maxPayloadBytes)` | `IInbox<TStore>` | Scoped |
 | `AddPostgresInboxDeadLetters<TStore>(table)` | `IInboxDeadLetters<TStore>` | Scoped |
 | `AddPostgresInboxProcessor<TStore>(table, retryDelay)` | `IInboxProcessor<TStore>` | Scoped |
-| `AddPostgresDueIntents<TStore>(table, outbox, maximumPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
-| `AddPostgresContributionSets<TStore>(sets, contributions, maximumPayloadBytes, maximumExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
+| `AddPostgresDueIntents<TStore>(table, outbox, maxPayloadBytes)` | `IDueIntents<TStore>` | Scoped |
+| `AddPostgresContributionSets<TStore>(sets, contributions, maxPayloadBytes, maxExpected)` | `IContributionSets<TStore>`, over the store's registered `IOutbox` and `IDueIntents` | Scoped |
 | `AddPostgresRecurrence<TStore>(table)` | `PostgresRecurringIntents<TStore>`, over the store's registered `IDueIntents` | Scoped |
 | `AddPostgresWorkflow<TStore, TStart, TState>(table, definition)` | `IWorkflow<TStart, TState>`, over the store's registered `IOutbox` | Scoped |
 

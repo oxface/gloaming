@@ -139,7 +139,7 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// SQL Server also as a <see cref="DbUpdateException"/>.</remarks>
     /// <exception cref="System.Text.Json.JsonException">
     /// An encoded payload fails <c>Gloaming.Json</c> admission or is longer than the events
-    /// table's <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/>; nothing is tracked.
+    /// table's <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/>; nothing is tracked.
     /// </exception>
     /// <exception cref="InvalidOperationException">This store didn't load the stream in the
     /// context's open transaction or already appended to it, or the aggregate isn't the loaded one,

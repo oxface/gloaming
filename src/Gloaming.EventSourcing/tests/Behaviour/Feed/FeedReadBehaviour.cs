@@ -466,7 +466,7 @@ public abstract class FeedReadBehaviour(FeedHarness harness)
                 .Database.Use(new DbContextOptionsBuilder<JournalStore.Database>(), connection)
                 .Options,
             harness.Database,
-            maximumPayloadBytes: bytes
+            maxPayloadBytes: bytes
         );
         await harness.SqlAsync(connection, database.Database.GenerateCreateScript());
         await harness.InstallAsync(connection, [JournalStore.Source(harness.SourceSchema)]);

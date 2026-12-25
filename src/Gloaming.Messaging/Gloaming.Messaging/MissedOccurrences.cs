@@ -3,8 +3,8 @@ namespace Gloaming.Messaging;
 /// <summary>What planning does with occurrences that passed before it staged them.</summary>
 public sealed class MissedOccurrences
 {
-    private MissedOccurrences(MissedOccurrencePolicy policy, int? maximum) =>
-        (Policy, Maximum) = (policy, maximum);
+    private MissedOccurrences(MissedOccurrencePolicy policy, int? maxCount) =>
+        (Policy, MaxCount) = (policy, maxCount);
 
     /// <summary>Omits them. An occurrence that is already staged is kept.</summary>
     public static MissedOccurrences Skip { get; } = new(MissedOccurrencePolicy.Skip, null);
@@ -13,23 +13,23 @@ public sealed class MissedOccurrences
     /// it.</summary>
     public static MissedOccurrences Coalesce { get; } = new(MissedOccurrencePolicy.Coalesce, null);
 
-    /// <summary>Stages them from the earliest, at most <paramref name="maximum"/> per planning call
+    /// <summary>Stages them from the earliest, at most <paramref name="maxCount"/> per planning call
     /// including the next future occurrence.</summary>
-    /// <param name="maximum">The most occurrences one planning call stages, at least 1.</param>
+    /// <param name="maxCount">The most occurrences one planning call stages, at least 1.</param>
     /// <returns>The policy.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximum"/> is less than
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCount"/> is less than
     /// 1.</exception>
-    public static MissedOccurrences CatchUp(int maximum)
+    public static MissedOccurrences CatchUp(int maxCount)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
 
-        return new(MissedOccurrencePolicy.CatchUp, maximum);
+        return new(MissedOccurrencePolicy.CatchUp, maxCount);
     }
 
     internal MissedOccurrencePolicy Policy { get; }
 
     // The most occurrences one planning call stages, where the policy sets one.
-    internal int? Maximum { get; }
+    internal int? MaxCount { get; }
 
-    internal bool Admits(int staged) => Maximum is not { } maximum || staged < maximum;
+    internal bool Admits(int staged) => MaxCount is not { } maxCount || staged < maxCount;
 }

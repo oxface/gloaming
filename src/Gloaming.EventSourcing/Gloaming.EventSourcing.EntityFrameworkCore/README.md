@@ -306,13 +306,13 @@ longer than written: the same rule as
 applied through [Gloaming.Json](../../Gloaming.Json/README.md#admission-rule). Its JSON text can
 also be at most the events table's budget in UTF-8 bytes, counted as given, whitespace and
 escapes included ([size budget](../../Gloaming.Json/README.md#size-budget)). The budget is
-`EventSourcingStorageOptions.MaximumPayloadBytes`, 1 MiB (1,048,576 bytes) unless set; it is
+`EventSourcingStorageOptions.MaxPayloadBytes`, 1 MiB (1,048,576 bytes) unless set; it is
 recorded on the events entity type only when set to another value, so a model that keeps the
 default doesn't change:
 
 ```csharp
 model.ConfigureEventSourcingStorage<StreamRow, EventRow>(
-    new EventSourcingStorageOptions { MaximumPayloadBytes = 4 * 1024 * 1024 }
+    new EventSourcingStorageOptions { MaxPayloadBytes = 4 * 1024 * 1024 }
 );
 ```
 
@@ -537,7 +537,7 @@ retry on `DbUpdateConcurrencyException` doesn't retry a stale command; reload on
 expectation came from an earlier read rather than from the client.
 An inadmissible or over-budget payload uses `JsonException` (see
 [payload admission](#payload-admission)), and a non-positive
-`EventSourcingStorageOptions.MaximumPayloadBytes` makes `ConfigureEventSourcingStorage` throw
+`EventSourcingStorageOptions.MaxPayloadBytes` makes `ConfigureEventSourcingStorage` throw
 `ArgumentOutOfRangeException`.
 SQL conflicts use native EF/provider errors, including possible per-stream position/creation
 constraint failures before the header UPDATE. Codec errors and overflow propagate.

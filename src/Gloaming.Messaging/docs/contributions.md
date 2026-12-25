@@ -30,7 +30,7 @@ var sets = new PostgresContributionSets<Work>(
 // Or, resolved as IContributionSets<Work>:
 services.AddPostgresOutbox<Work>(outboxTable);
 services.AddPostgresDueIntents<Work>(dueIntentTable, outboxTable);
-services.AddPostgresContributionSets<Work>(setTable, contributionTable, maximumExpected: 200);
+services.AddPostgresContributionSets<Work>(setTable, contributionTable, maxExpected: 200);
 ```
 
 On SQLite the same names start with `Sqlite`, and both contribution tables have the same schema:
@@ -55,7 +55,7 @@ An EF caller passes `transaction.GetDbTransaction()` of its context's transactio
 
 The definition is stored and never changes: ordinally distinct contributors, a required count from 1
 through their number, and complete envelopes for the notices. A store accepts up to its
-`maximumExpected` contributors in one set, 100 by default, and refuses a larger definition with
+`maxExpected` contributors in one set, 100 by default, and refuses a larger definition with
 `ArgumentException`. The messages need different delivery identities, unused in the module's outbox.
 Scope and contributor keys follow the
 [key rule](../Gloaming.Messaging/README.md#shared-storage-rules).
@@ -106,7 +106,7 @@ pending is never released, so nothing then prompts the timeout.
   ReadCommitted and throw `InvalidOperationException` otherwise, before any SQL. SQLite transactions
   are serializable, so nothing is required there. Every operation refuses an ambient
   `System.Transactions` transaction.
-- Contributions and all three messages are bounded by the store's `maximumPayloadBytes` (1 MiB by
+- Contributions and all three messages are bounded by the store's `maxPayloadBytes` (1 MiB by
   default) where they enter the database. The outbox applies its own budget when a notice is
   enqueued, before the closing operation writes anything, and fails the call with `JsonException`.
   PostgreSQL renders numbers written with an exponent in positional form, up to 320 characters

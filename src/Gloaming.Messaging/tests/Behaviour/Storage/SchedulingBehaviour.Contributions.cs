@@ -424,7 +424,7 @@ public abstract partial class SchedulingBehaviour<TStore>
         var key = Set();
         await harness.CommitAsync(transaction =>
             harness
-                .ContributionSets(harness.Storage.Outbox, maximumExpected: 200)
+                .ContributionSets(harness.Storage.Outbox, maxExpected: 200)
                 .RegisterAsync(transaction, key, Expecting(150), Token)
         );
 

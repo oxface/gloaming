@@ -30,10 +30,10 @@ public sealed class StoreArgumentTests
             );
         }
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maximum", () =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maxCount", () =>
             intents.ReleaseAsync(Transaction, "billing", Due, 0, Token)
         );
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maximum", () =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maxCount", () =>
             intents.SuppressPendingAsync(Transaction, "billing", id, 0, Token)
         );
         await Assert.ThrowsAsync<ArgumentException>("scopeKey", () =>
@@ -64,7 +64,7 @@ public sealed class StoreArgumentTests
         );
 
         await Assert.ThrowsAsync<ArgumentException>("definition", () =>
-            new Sets(maximumExpected: 2).RegisterAsync(
+            new Sets(maxExpected: 2).RegisterAsync(
                 Transaction,
                 new("billing", Guid.NewGuid(), Guid.NewGuid()),
                 definition,
@@ -74,8 +74,8 @@ public sealed class StoreArgumentTests
     }
 
     [Fact]
-    public async Task Planning_WithAMaximumExaminedOfZero_IsRejectedBeforeUsingTheTransaction() =>
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maximumExamined", () =>
+    public async Task Planning_WithAMaxExaminedOfZero_IsRejectedBeforeUsingTheTransaction() =>
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("maxExamined", () =>
             new Recurrence().PlanAsync(
                 Transaction,
                 new("billing", Guid.NewGuid(), Guid.NewGuid()),
@@ -150,7 +150,7 @@ public sealed class StoreArgumentTests
             DbTransaction transaction,
             string scopeKey,
             Guid scheduleId,
-            int maximum,
+            int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
 
@@ -165,13 +165,13 @@ public sealed class StoreArgumentTests
             DbTransaction transaction,
             string scopeKey,
             DateTimeOffset cutoff,
-            int maximum,
+            int maxCount,
             CancellationToken cancellationToken
         ) => throw new NotSupportedException();
     }
 
-    private sealed class Sets(int maximumExpected)
-        : ContributionSets<Billing>(new Outbox(), new Intents(), 1024, maximumExpected)
+    private sealed class Sets(int maxExpected)
+        : ContributionSets<Billing>(new Outbox(), new Intents(), 1024, maxExpected)
     {
         protected override void RequireLocking(DbTransaction transaction) =>
             throw new NotSupportedException();

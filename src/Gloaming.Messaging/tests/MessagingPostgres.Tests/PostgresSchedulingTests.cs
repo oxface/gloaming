@@ -70,7 +70,7 @@ public sealed class PostgresSchedulingTests(PostgreSqlFixture postgres)
             {
                 ["scope"] = Scope,
                 ["cutoff"] = Due,
-                ["maximum"] = 10,
+                ["maxCount"] = 10,
             },
             Token
         );

@@ -15,7 +15,7 @@ public static class JsonAdmission
     /// The size budget a store applies unless it is configured with another: 1 MiB (1,048,576
     /// bytes) of UTF-8 JSON text.
     /// </summary>
-    public const int DefaultMaximumBytes = 1024 * 1024;
+    public const int DefaultMaxBytes = 1024 * 1024;
 
     private const int Depth = 64;
 
@@ -25,9 +25,9 @@ public static class JsonAdmission
     // The strictest number type of the supported databases, which holds every JSON number stored
     // there. It also refuses a large exponent whatever the digits; some of its versions refuse
     // the exponent after this one, others the one after that. ADR 0034 names it.
-    private const long MaximumIntegerDigits = 131_072;
-    private const long MaximumFractionDigits = 16_383;
-    private const long MaximumExponent = 1_073_741_822;
+    private const long MaxIntegerDigits = 131_072;
+    private const long MaxFractionDigits = 16_383;
+    private const long MaxExponent = 1_073_741_822;
 
     // A read-amplification limit, chosen as policy; every database stores longer numbers. It is
     // how many characters longer than its JSON text a number may be in positional form, which is
@@ -39,7 +39,7 @@ public static class JsonAdmission
     /// The most nested JSON containers an admitted value can have: 64. A reader of a stored
     /// wrapper around an admitted value allows this depth plus the wrapper's own containers.
     /// </summary>
-    public static int MaximumDepth => Depth;
+    public static int MaxDepth => Depth;
 
     /// <summary>
     /// Admits a JSON value that every supported database can store and every retained reader can
@@ -116,25 +116,25 @@ public static class JsonAdmission
     /// The caller-supplied label for a rejected value, such as "message payload". Do not
     /// include the payload or other sensitive data in this label.
     /// </param>
-    /// <param name="maximumBytes">
+    /// <param name="maxBytes">
     /// The store's budget: the most UTF-8 bytes of JSON text it writes for one value, such as
-    /// <see cref="DefaultMaximumBytes"/>.
+    /// <see cref="DefaultMaxBytes"/>.
     /// </param>
     /// <exception cref="ArgumentException">
     /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumBytes"/> is not positive.</exception>
-    /// <exception cref="JsonException">The value's JSON text is longer than <paramref name="maximumBytes"/> bytes.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is not positive.</exception>
+    /// <exception cref="JsonException">The value's JSON text is longer than <paramref name="maxBytes"/> bytes.</exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed.</exception>
-    public static void AdmitSize(JsonElement value, string subject, int maximumBytes)
+    public static void AdmitSize(JsonElement value, string subject, int maxBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(subject);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("Supply a defined JSON value.", nameof(value));
 
-        if (JsonMarshal.GetRawUtf8Value(value).Length > maximumBytes)
-            throw new JsonException($"The {subject} exceeds {maximumBytes} bytes of JSON text.");
+        if (JsonMarshal.GetRawUtf8Value(value).Length > maxBytes)
+            throw new JsonException($"The {subject} exceeds {maxBytes} bytes of JSON text.");
     }
 
     // Reads every token once. The reader enforces standard JSON and the retained readers'
@@ -247,12 +247,12 @@ public static class JsonAdmission
         long scale = Math.Max(0, fractionDigits - exponent);
         long integerPart = firstNonZero < 0 ? 0 : integerDigits + exponent - firstNonZero;
         if (
-            integerPart > MaximumIntegerDigits
-            || scale > MaximumFractionDigits
-            || Math.Abs(exponent) > MaximumExponent
+            integerPart > MaxIntegerDigits
+            || scale > MaxFractionDigits
+            || Math.Abs(exponent) > MaxExponent
         )
             throw new JsonException(
-                $"The {subject} contains a number outside the range that can be stored: more than {MaximumIntegerDigits} integer digits or {MaximumFractionDigits} fraction digits, or an exponent beyond {MaximumExponent}."
+                $"The {subject} contains a number outside the range that can be stored: more than {MaxIntegerDigits} integer digits or {MaxFractionDigits} fraction digits, or an exponent beyond {MaxExponent}."
             );
 
         // The positional text: a sign unless zero, the integer digits or "0", then the scale's digits.

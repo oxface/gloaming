@@ -122,7 +122,7 @@ caller's `JsonDocument` can be disposed.
 
 `EfAudit` checks the details' size when it stages the entry: JSON text longer than its budget in
 UTF-8 bytes, counted as given ([size budget](../../Gloaming.Json/README.md#size-budget)), throws
-`JsonException` before anything is tracked. The budget is the `maximumDetailsBytes` constructor
+`JsonException` before anything is tracked. The budget is the `maxDetailsBytes` constructor
 argument, 1 MiB (1,048,576 bytes) unless set; register a factory to set it:
 
 ```csharp
@@ -224,7 +224,7 @@ edited or deleted never blocks a later save, so a context can run several operat
 | `InvalidOperationException`: `Register the 'audit' capability for <Context> with services.AddAuditSaveGuard.` | The model calls `ConfigureAudit` but the context has no `AddAuditSaveGuard` registration. The save coordinator throws it before any capability runs, where another capability's registration or an explicit call installed it. |
 | `InvalidOperationException`: `Tracked audit records cannot be edited or deleted.` | A tracked audit is modified or deleted. |
 | `InvalidOperationException`: `Save audits in the active native transaction that staged them.` | An unsaved audit is saved outside its staging transaction: in a retry or a later operation on the same context, without a transaction, through another context, or after the native transaction ended. |
-| `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maximumDetailsBytes` is not positive. |
+| `ArgumentOutOfRangeException` from the `EfAudit` constructor | `maxDetailsBytes` is not positive. |
 | `ArgumentException` or a subclass | An `AuditEntry` value is missing, blank, out of range or JSON `null`, or text fails the text rule; the exception names the parameter. |
 | `JsonException` | `details` fails [details admission](#details-admission), or `Stage` finds its JSON text longer than the budget: `The audit details value exceeds <n> bytes of JSON text.` |
 
