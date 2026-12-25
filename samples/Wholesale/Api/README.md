@@ -206,14 +206,17 @@ Every HTTP start refuses any connection string other than `Access`, `Sales` and 
 database administrator's password in `Parameters:postgres-password`; other secret names are not
 detected. It then runs the library's [deployment
 verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-with the Sales login, checks that each login holds exactly its declared privileges, and [compares
-`sales.command_receipts`](ApiStorage.cs) with the DDL text of the Gloaming version it runs on by
-[one call](../../../src/Gloaming.StorageVerification/README.md); a failed check stops startup. That
-is the only Gloaming table this host registers. The audit tables come from the modules' EF models,
-and the worker verifies the Messaging tables. Row security enforces tenant equality only; Sales
-grants still decide which drafts a member sees. The Sales module begins and commits its own
-transactions, so the host opens none; a caller begins one only to read several things from one
-snapshot.
+with the Sales login, checks that each login holds exactly its declared privileges, and [verifies
+the Gloaming storage it registers for Sales](ApiStorage.cs) by [one
+call](../../../src/Gloaming.StorageVerification/README.md); a failed check stops startup. The one
+call compares `sales.command_receipts`, the only Gloaming table this host registers, with the DDL
+text of the Gloaming version it runs on. It also repeats the checks of the deployment verifier,
+because it covers everything registered. The sample keeps the verifier's own call for what only that
+returns: the restrictive policies, any of which Sales refuses. The audit tables come from the
+modules' EF models, and the worker verifies the Messaging tables. Row security enforces tenant
+equality only; Sales grants still decide which drafts a member sees. The Sales module begins and
+commits its own transactions, so the host opens none; a caller begins one only to read several
+things from one snapshot.
 
 ## Proofs
 

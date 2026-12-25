@@ -162,7 +162,12 @@ public sealed class PackageDependencyTests
             packages: [EfRelational]
         ),
         ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Declares(
-            projects: ["Gloaming.Persistence.EntityFrameworkCore", "Gloaming.Tenancy"],
+            projects:
+            [
+                "Gloaming.Persistence.EntityFrameworkCore",
+                StorageVerification,
+                "Gloaming.Tenancy",
+            ],
             packages: ["Npgsql", NpgsqlEf]
         ),
         // The comparison of live storage with DDL text, for the storage packages of every family. The

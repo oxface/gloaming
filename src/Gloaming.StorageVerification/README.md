@@ -5,8 +5,10 @@ The comparison of live storage with what a Gloaming version needs, and the
 registered. You get these packages transitively with the PostgreSQL, SQL Server and SQLite packages of
 [Messaging](../Gloaming.Messaging/README.md) and
 [CommandReceipts](../Gloaming.CommandReceipts/README.md), whose `Verify…TableAsync` methods use them for
-one table. This page states what every such verification [needs](#what-it-needs) and
-[reports](#what-a-verification-reports).
+one table. The PostgreSQL package of [tenant row
+security](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+brings only `Gloaming.StorageVerification`, to join the one call. This page states what every
+verification of a table [needs](#what-it-needs) and [reports](#what-a-verification-reports).
 
 | Package | Contents |
 | --- | --- |
@@ -24,7 +26,8 @@ with Gloaming's storage packages.
 ## Verify everything that is registered
 
 Each registration method of a storage package that takes a table records that table under its store
-key. One call compares all of them with what this version of Gloaming needs:
+key, and `AddPostgresTenantRowSecurity<TContext>` records the row security of that context under
+`TContext`. One call compares all of them with what this version of Gloaming needs:
 
 ```csharp
 using Gloaming.StorageVerification;
@@ -32,13 +35,20 @@ using Gloaming.StorageVerification;
 services.AddPostgresOutbox<SalesDbContext>(new("sales", "outbox"));
 services.AddPostgresInbox<SalesDbContext>(new("sales", "inbox"));
 services.AddPostgresCommandReceipts<SalesDbContext>("sales");
+services.AddPostgresTenantRowSecurity<SalesDbContext>();
 
+// The data source of the login that the Sales module runs with.
 await using var connection = await salesDataSource.OpenConnectionAsync(cancellationToken);
 var verified = await app.Services.VerifyGloamingStorageAsync<SalesDbContext>(connection, cancellationToken);
-// command-receipt table sales.command_receipts, inbox table sales.inbox, outbox table sales.outbox
+// command-receipt table sales.command_receipts, inbox table sales.inbox, outbox table sales.outbox,
+// tenant row security of Sales.SalesDbContext
 ```
 
-Without the type argument, the call verifies the tables of every store key. Use that form when all
+Pass a connection of the module's **runtime login**, not of the login that migrates or owns the
+tables. [Tenant row security](#tenant-row-security) verifies the login itself: the call fails on one
+that owns the tables or bypasses the policies, and a pass says nothing about any other login.
+
+Without the type argument, the call verifies the storage of every store key. Use that form when all
 modules share one database and one login. Otherwise make one call for each module, on its own
 connection, as the [Wholesale worker](../../samples/Wholesale/Worker/WorkerStorage.cs) does.
 
@@ -46,20 +56,41 @@ Nothing makes this call for you. Make it in a test that runs your migrations, in
 after them, or at startup, before the workers start. A host verifies what that host registers, so an
 API and a worker each make their own call. Several replicas can verify at the same time.
 
-- **Something differs:** the call goes on to the next table, and then throws one
+- **Something differs:** the call goes on with the rest, and then throws one
   `InvalidOperationException` with a line for each difference. The lines are in the order of the names,
-  so those of one table stand together.
+  so those of one table, or of one context's row security, stand together.
 - **Nothing is registered** under the key: `InvalidOperationException`, because the key is probably
   wrong.
 - **A verification can't run**, because of a missing right or a lost connection: the call ends at once
   with that failure.
-- **Nothing differs:** it returns the name of each table once, in ordinal order. Assert that list in a
-  test, so that you notice a table that was never registered. Two different tables with an equal name,
-  such as `c` in schema `a.b` and `b.c` in schema `a`, give one entry in the list, and an equal
-  difference in both gives one line.
+- **Nothing differs:** it returns the name of everything it verified once, in ordinal order. Assert
+  that list in a test, so that you notice a table that was never registered. Two different tables
+  with an equal name, such as `c` in schema `a.b` and `b.c` in schema `a`, give one entry in the
+  list, and an equal difference in both gives one line.
 
 Several registrations can name one table, such as those of the outbox, its dispatcher and its dead
 letters. The call then compares the table once for each and reports it once.
+
+### Tenant row security
+
+For a context with `AddPostgresTenantRowSecurity<TContext>`, the call makes the checks of
+[`TenantRowSecurityInventory.VerifyAsync`](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+on your connection: the policies of every table that the model selects, that row security is enabled
+and forced, and the login, with the rights that row security doesn't limit. Each violation is a line
+that names its table or role. So the call fails on the login of the migrations, on a superuser, on a
+login with `BYPASSRLS` and on a session switched to another role.
+
+Two calls stay your own:
+
+- `VerifyAsync` returns the restrictive policies and the exempt roles of each table for your review.
+  The one call accepts restrictive policies without naming them.
+- [`VerifyLaneAsync`](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)
+  verifies the login of a tenantless lane. A lane has another login and no registration.
+
+The call creates the context to read its model, in a scope of its own where no tenant is current.
+[A context that can't be created
+there](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#in-the-one-storage-verification)
+ends the call with an exception that names it.
 
 ### What it doesn't cover
 
@@ -75,8 +106,8 @@ letters. The call then compares the table once for each and reports it once.
   `Database.HasPendingModelChanges()` in a test finds a model change without a migration, and
   `Database.GetPendingMigrationsAsync()` at deployment finds a migration that was not applied. Neither
   looks at the live tables, so neither sees a change made by hand, such as a dropped index.
-- **Families other than Messaging and CommandReceipts.** Nothing records their storage. Row security has
-  [a verifier of its own](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment).
+- **Other storage.** Messaging, CommandReceipts and tenant row security record theirs. Nothing
+  records the storage of another family.
 
 ### The container
 
@@ -94,7 +125,7 @@ transaction, whether begun through the driver or with SQL text, also by SQL Serv
 before it creates anything. It refuses with `InvalidOperationException` and leaves the transaction as it
 was.
 
-Use the login that the application runs with:
+Use the login that the application runs with, which tenant row security verifies too:
 
 | Database | The login needs |
 | --- | --- |
@@ -102,8 +133,15 @@ Use the login that the application runs with:
 | SQL Server | `VIEW DEFINITION` on the table, which a restricted login often lacks |
 | SQLite | Nothing. A file opened read-only works, but `PRAGMA query_only` refuses temporary tables, and the verification fails with the driver's exception |
 
-A missing right gives an `InvalidOperationException` that names it, and so does a read-only connection on
-PostgreSQL. Any other failure is the driver's own exception.
+Tenant row security needs `TEMPORARY` too, and
+[what its verifier
+needs](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+beside it.
+
+When a right in the table above is missing, the call throws an `InvalidOperationException` that
+names it. The comparison of a table on a read-only PostgreSQL connection throws one too. When
+another right that tenant row security needs is missing, the call throws the driver's exception, as
+for any other failure.
 
 On SQL Server:
 
@@ -144,7 +182,7 @@ earlier version, and no verification reports it. Drop what a changed definition 
 | --- | --- |
 | Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
 | Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique constraint in place of a unique index, unless it is deferrable; storage parameters such as `fillfactor` |
-| Not seen | Grants, row-level security and policies, triggers and rules, rows, whether a table is `UNLOGGED`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
+| Not seen | Grants, row-level security and policies (only [a registration of tenant row security](#tenant-row-security) checks them, for the tables its model selects), triggers and rules, rows, whether a table is `UNLOGGED`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
 
 ### SQL Server
 
