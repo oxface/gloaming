@@ -49,6 +49,7 @@ operation. The list is complete, and a new owner is a decision that changes it:
 | Aggregate regeneration, `RegenerateAsync` ([0005](0005-aggregate-writes-and-rebuilding.md#regeneration-execution)) | Of the context in a fresh scope | One for each attempt. It commits only a completed rebuild, which writes its rows through EF. |
 | Row security deployment, `TenantRowSecurityInventory.ApplyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | Of the context that the caller passes | The context's current one, which the caller commits, or else one of its own. |
 | Row security verification, `TenantRowSecurityInventory.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | One it opens and closes as the runtime login, from a connection string or data source | At most two, always rolled back. |
+| Storage verification, `VerifyGloamingStorageAsync` and the storage packages' own methods for one table ([0052](0052-storage-verification.md)) | An open one that the caller passes | One for each comparison of a table and at most two for each context's row security, always rolled back. |
 
 A write of the agent stores without a current transaction is not in the list: EF commits that one row
 with its save.
@@ -56,9 +57,10 @@ with its save.
 ### The consumer owns the schema
 
 SQL-written tables come as DDL text for a migration that the consumer owns. EF-written tables are part
-of the consumer's model and migrations. Nothing creates or changes a table at startup. Before 1.0 a
-minor release may change a table without a conversion for the rows it holds
-([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
+of the consumer's model and migrations. Nothing creates or changes a table at startup. When the
+consumer asks, a [storage verification](0052-storage-verification.md) compares a live table with the DDL
+text, on a temporary table that it rolls back. Before 1.0 a minor release may change a table without a
+conversion for the rows it holds ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 
 ### One package per database
 

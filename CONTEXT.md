@@ -124,8 +124,9 @@ external effects.
 _Avoid_: Lock, exactly-once delivery
 
 **Store key**:
-The type argument (`TStore`) that names one module's outbox or inbox registration. EF consumers
-use their context type; Gloaming never resolves the key to a store.
+The type argument (`TStore`) that names one module's storage in every registration that takes one,
+such as those of the outbox, the inbox and command receipts. EF consumers use their context type, as
+tenant row security always does. A store uses the key only as a name.
 _Avoid_: Connection name, tenant key
 
 **Storage package**:
@@ -136,6 +137,12 @@ _Avoid_: Provider, driver
 **Table identity**:
 The validated schema and table name that a storage package uses in its SQL.
 _Avoid_: Store key, entity type
+
+**Storage verification**:
+The comparison of live storage with what the running Gloaming version needs, made when the application
+asks for it and changing nothing. It covers one table, or everything that the application registered:
+tables and deployed tenant row security ([contract](src/Gloaming.StorageVerification/README.md)).
+_Avoid_: Health check, migration check, schema validation
 
 **Admission**:
 A check that accepts or refuses something before any work relies on it. Always say which one:

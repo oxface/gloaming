@@ -15,7 +15,8 @@ Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 version that the advisory lists as patched, until a newer driver brings one. The `.AspNetCore`
 packages need the ASP.NET Core 11 shared framework, the `Gloaming.Agents.*` packages Microsoft
 Agent Framework 1 and `Gloaming.Evaluations` Microsoft AI Evaluation 11. Packages such as
-`Gloaming.Events.History` depend on no external package. Each package's nuspec lists its minimum
+`Gloaming.Events.History`, and the `Gloaming.StorageVerification` packages that the storage packages
+bring, depend on no external package. Each package's nuspec lists its minimum
 versions. Package selection, application composition and migration ownership remain with the
 consumer. Native MAF owns workflow scheduling, request correlation and checkpoint serialization;
 consumers compose their own native graphs.
@@ -271,7 +272,11 @@ reading can miss:
    on provided tables reach consumers this way. Update raw SQL, grants and policies that name a
    renamed column. Tables created from published DDL text and mapped by no model, such as the
    Messaging outbox, inbox, due-intent, contribution, recurrence and workflow tables, don't reach
-   this check: compare the selected release's DDL with the table your migration created.
+   this check. Run the [storage verification](../src/Gloaming.StorageVerification/README.md) after your
+   migrations, also when your model maps the Messaging tables: it lists what the selected release needs
+   and a live table lacks. It doesn't report a check or an index that is left from an older definition,
+   so drop what a changed one replaces. The committed feed has no verification: compare the selected
+   release's script with the one in your migration.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows; the audit guard reads
    none.
@@ -290,9 +295,12 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
 1. Reference `Gloaming.CommandReceipts.Postgres` (or `.SqlServer` or `.Sqlite`), construct the
    store with the table's schema and name, and pass the native transaction to `AcquireAsync`
    and `RetainAsync`; an EF caller passes `Database.CurrentTransaction.GetDbTransaction()`.
-   Remove `AddPostgresCommandReceipts`, which registered the receipt save capability,
-   `ConfigureCommandReceipts` and any `ValidateCommandReceiptChanges` call. `Retain` inserts at
-   once, so commit only when every write in the transaction succeeded.
+   Remove the old package's `AddPostgresCommandReceipts<TContext>()`, which registered the receipt
+   save capability, `ConfigureCommandReceipts` and any `ValidateCommandReceiptChanges` call. The new
+   package has another method of that name, `AddPostgresCommandReceipts<TStore>(schema, …)`. It is an
+   optional [registration](../src/Gloaming.CommandReceipts/README.md#registration) of the store. An old
+   call doesn't compile against it, because it passes no schema. `Retain` inserts at once, so commit
+   only when every write in the transaction succeeded.
 2. Keep the table in a migration you own. `ConfigureCommandReceipts` mapped it in the context's
    model; remove that mapping and the next `migrations add` drops the table. Either map the same
    six columns yourself, as Sales does, or exclude the table from the model and keep it through
@@ -301,7 +309,8 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    had renamed it to `organization_key`; the stores' SQL names `scope_key`. Rename such a column
    back in a migration, and update raw SQL, grants and row-security policies that name it. A
    table with the default names and types needs no change; its constraint names differ from
-   `CreateTableSql()`'s, which the stores don't read.
+   `CreateTableSql()`'s, which the stores don't read. The store's `VerifyTableAsync` compares the
+   table with that text and accepts other constraint names.
 4. The stores' SQL applies no EF query filter: database permissions and row security apply.
    Commands use the connection string's command timeout, not the EF context's, except on SQLite,
    where EF's `CommandTimeout` option replaces it on a connection that EF creates or that you
@@ -333,8 +342,9 @@ For each module that used the outbox or inbox:
 2. Remove `ConfigureOutbox`, `ConfigureInbox`, `ConfigurePostgresOutbox`, `ConfigurePostgresInbox`
    and any tenant ownership or query filter declared on their records; `OutboxMessageRecord` and
    `InboxMessageRecord` are gone. Review the generated migration: EF can scaffold drops for
-   tables removed from the model. If keeping the tables, remove those drops and compare the
-   deployed columns, constraints and indexes with the new DDL. A new table comes from
+   tables removed from the model. If keeping the tables, remove those drops, and let
+   `PostgresMessagingSchema.VerifyOutboxTableAsync` and `VerifyInboxTableAsync` list the columns,
+   constraints and indexes of the new DDL that the deployed tables lack. A new table comes from
    `PostgresMessagingSchema.CreateOutboxTableSql` or `CreateInboxTableSql`, copied into a
    migration you own.
 3. Replace the context extensions with static calls on the caller's ReadCommitted transaction:
@@ -447,6 +457,27 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
    passed. Pass the transaction to every call and await registration: `Register(…)` becomes
    `await RegisterAsync(transaction, …)`. No `SaveChangesAsync` is needed between the operation and
    the commit.
+
+### Registrations record storage for the one verification
+
+Since 0.4.0 the registration methods of the Messaging and command-receipt storage packages also record
+their tables, and `AddPostgresTenantRowSecurity<TContext>` the row security of its context.
+`VerifyGloamingStorageAsync` [compares everything
+recorded](../src/Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) with the
+live database ([0052](adr/0052-storage-verification.md)). Nothing makes that call for you.
+
+- **The container.** The records are keyed services, and they are added whether or not you make the call.
+  A container that replaces the platform's must support keyed services. The form of the call without a
+  type argument also needs `GetKeyedServices` with `KeyedService.AnyKey`.
+- **The connection.** Pass one of the login that the module runs with, to the database that it uses. A
+  module that registers row security fails the call on the login of its migrations.
+- **The rights.** PostgreSQL needs `TEMPORARY` on the database, which every role has by default, and a
+  connection that can write. SQL Server needs `VIEW DEFINITION` on each table, which a restricted login
+  often lacks, and compatibility level 110 or higher. SQLite needs no right
+  ([details](../src/Gloaming.StorageVerification/README.md#what-it-needs)).
+- **Later upgrades.** A later version can record more or need more of a table, so an application that
+  passed can fail the call after an upgrade. Make the call in a test that runs your migrations, to see
+  it before you deploy.
 
 ### Save capabilities run through the save coordinator
 

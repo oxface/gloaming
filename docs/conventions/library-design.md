@@ -175,8 +175,9 @@ rule; new and changed code follows it. **Check:** review.
 - **The caller owns both.** Work in the caller's transaction and on its connection. Never end that
   transaction, and never open or close a connection that was passed in.
 - **Owned transactions.** Begin a transaction only in an operation that needs several, or that is
-  itself the whole operation. The first kind takes an open connection. Only the verification of row
-  security opens its own, because it must connect as the runtime login. The second kind takes a scope
+  itself the whole operation. The first kind takes an open connection. Only
+  `TenantRowSecurityInventory.VerifyAsync` and `VerifyLaneAsync` open their own, because they must
+  connect as the login that they verify. The second kind takes a scope
   factory when it runs consumer code. Say in the name or the summary that the operation commits, and
   add it to the [list of owners](../adr/0051-persistence-model.md#operations-that-own-a-transaction).
 - **Refusals.** Check the caller's transaction before the first statement. A write refuses a missing
