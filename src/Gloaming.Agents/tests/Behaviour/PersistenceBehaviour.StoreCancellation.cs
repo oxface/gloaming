@@ -1,12 +1,12 @@
 using System.Text.Json;
-using AgentPersistenceDemo;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
-using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
+using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 

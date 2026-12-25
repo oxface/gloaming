@@ -1,5 +1,5 @@
 using Gloaming.Evaluations;
-using WorkflowEvaluationDemo;
+using Gloaming.Samples.WorkflowEvaluationDemo;
 
 // Explicit consumer registry and selection, without library-owned CLI/host discovery.
 var targets = args.Length == 0 ? Array.Empty<string>() : args;

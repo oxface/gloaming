@@ -1,4 +1,4 @@
-namespace AgentPersistenceDemo;
+namespace Gloaming.Samples.AgentPersistenceDemo;
 
 internal static class Program
 {

@@ -4,7 +4,7 @@ using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
 
-namespace AgentPersistenceDemo;
+namespace Gloaming.Samples.AgentPersistenceDemo;
 
 public sealed record DraftInput(string Text);
 

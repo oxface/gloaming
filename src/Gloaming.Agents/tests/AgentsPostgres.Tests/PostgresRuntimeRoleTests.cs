@@ -1,11 +1,11 @@
 using System.Text.Json;
-using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Npgsql;
-using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
+using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Postgres.Tests;
 

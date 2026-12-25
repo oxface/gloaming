@@ -1,7 +1,7 @@
 using System.Text.Json;
-using AgentPersistenceDemo;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,8 +1,8 @@
 using System.Text.Json;
 using Gloaming.Evaluations;
+using Gloaming.Samples.WorkflowEvaluationDemo;
 using Microsoft.Extensions.AI.Evaluation;
 using Microsoft.Extensions.Time.Testing;
-using WorkflowEvaluationDemo;
 
 namespace Gloaming.Evaluations.Tests;
 

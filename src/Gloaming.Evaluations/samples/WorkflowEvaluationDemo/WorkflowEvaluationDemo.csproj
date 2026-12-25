@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <RootNamespace>Gloaming.Samples.WorkflowEvaluationDemo</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../Gloaming.Agents/Gloaming.Agents.Workflows/Gloaming.Agents.Workflows.csproj" />

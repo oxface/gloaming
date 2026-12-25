@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <RootNamespace>Gloaming.Samples.AgentPersistenceDemo</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Agents.EntityFrameworkCore/Gloaming.Agents.EntityFrameworkCore.csproj" />
