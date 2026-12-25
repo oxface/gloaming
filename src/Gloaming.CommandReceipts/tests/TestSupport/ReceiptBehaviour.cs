@@ -104,9 +104,10 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
         var replayed = await ExecuteAsync(key, text, new(1, "second"));
         Assert.Equal(17, replayed?.FormatVersion);
         Assert.Equal(text, replayed?.Payload);
-        await Assert.ThrowsAsync<CommandReceiptConflictException>(() =>
+        var conflict = await Assert.ThrowsAsync<CommandReceiptConflictException>(() =>
             ExecuteAsync(key, text + "x", new(1, "changed"))
         );
+        Assert.Equal(key, conflict.Key);
         await AssertCountsAsync(1);
     }
 
