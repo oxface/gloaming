@@ -108,8 +108,10 @@ add before the save joins it unchecked.
 
 An explicit call to `AggregateRegenerator<TAggregate,TContext>` executes one complete operation
 over the provided rebuilder. Each attempt creates a fresh scope, resolves `TContext` and the
-rebuilder, which must use that context, rejects an ambient transaction or nonfresh context,
-begins a native transaction requesting read committed (SQLite runs it serializable and reports
+rebuilder, which must use that context, rejects an ambient transaction and a context that isn't
+fresh (it tracks something, has a transaction or is enlisted in one, or its connection is open,
+which can hold a transaction begun as SQL text that EF doesn't know of), begins a native transaction
+requesting read committed (SQLite runs it serializable and reports
 so), rebuilds, commits only that transaction and disposes. Its one dependency,
 `IServiceScopeFactory`, is where a consumer establishes authorized immutable context before native
 dependencies resolve and disposes a scope it fails to initialize; no initialization callback or

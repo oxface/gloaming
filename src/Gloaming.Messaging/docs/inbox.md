@@ -32,11 +32,12 @@ No marker/base DbContext, context discovery, automatic migrations, transport wir
 handler registry. All services are keyed by the owning store type, here the context; handler
 bindings additionally use native keyed DI by subscription. `AddInboxHandler` is in
 `Gloaming.Messaging`, so the module that owns the handler registers it; the worker comes from the
-[hosting package](../Gloaming.Messaging.Hosting/README.md), which only the worker host
-references. Each store binds one inbox
-table, created from its package's DDL. Intake, processing and recovery read and write the table
-with SQL on the caller's transaction; no EF model, query filter or save guard is involved.
-Privileged SQL and bulk writes are outside this contract.
+[hosting package](../Gloaming.Messaging.Hosting/README.md), which only the worker host references.
+Each store binds one inbox table, created from its package's DDL text or from the EF mapping of its
+database, such as [PostgreSQL's](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md).
+Intake, processing and recovery read and write the table with SQL on the caller's transaction; no EF
+model, query filter or save guard is involved. Privileged SQL and bulk writes are outside this
+contract.
 
 Subscriptions are processing lanes within that table, not separate tables or necessarily separate
 producers. Each context/subscription selects one handler, which can decode multiple configured

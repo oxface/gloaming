@@ -4,7 +4,8 @@ Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the pack
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
 Npgsql 11), `Gloaming.Messaging.EntityFrameworkCore.SqlServer` also EF Core's SQL Server provider 11
-(and with it Microsoft.Data.SqlClient), `Gloaming.CommandReceipts.Postgres` and
+(and with it Microsoft.Data.SqlClient), `Gloaming.Messaging.EntityFrameworkCore.Sqlite` also EF
+Core's SQLite provider 11, without a native SQLite library, `Gloaming.CommandReceipts.Postgres` and
 `Gloaming.Messaging.Postgres` only Npgsql 11, and `Gloaming.Messaging.Cronos` only Cronos, all
 three with no EF. `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
 and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
@@ -276,7 +277,10 @@ reading can miss:
    migrations, also when your model maps the Messaging tables: it lists what the selected release needs
    and a live table lacks. It doesn't report a check or an index that is left from an older definition,
    so drop what a changed one replaces. The committed feed has no verification: compare the selected
-   release's script with the one in your migration.
+   release's script with the one in your migration. On SQLite, EF rebuilds a table for many
+   changes, and what another process writes meanwhile can be lost: read
+   [when a migration rebuilds a table](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+   before you apply such a migration.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows; the audit guard reads
    none.
@@ -346,7 +350,8 @@ For each module that used the outbox or inbox:
    `PostgresMessagingSchema.VerifyOutboxTableAsync` and `VerifyInboxTableAsync` list the columns,
    constraints and indexes of the new DDL that the deployed tables lack. A new table comes from
    `PostgresMessagingSchema.CreateOutboxTableSql` or `CreateInboxTableSql`, copied into a
-   migration you own.
+   migration you own. To keep the tables in your model instead,
+   [map them again](#keep-the-messaging-tables-in-ef-migrations).
 3. Replace the context extensions with static calls on the caller's ReadCommitted transaction:
    `ReadPostgresOutboxBacklogAsync` with `PostgresOutboxDiagnostics.ReadBacklogAsync`,
    `DeleteCompletedPostgresOutboxBatchAsync` with
@@ -408,8 +413,10 @@ now holds an optional mapping of the tables for EF migrations. The contracts are
 `IDueIntents<TStore>` and `IContributionSets<TStore>` in `Gloaming.Messaging`, and the EF-free
 `Gloaming.Messaging.Postgres` implements them
 ([0024](adr/0024-finite-due-intent-handoff.md), [0027](adr/0027-technical-contribution-completion.md)).
-Rows stored by an earlier version are not carried over: a due intent still pending or a set still open
-at the upgrade is lost, so finish or re-create that work. For each module that used them:
+With the steps below, rows stored by an earlier version are not carried over: a due intent still
+pending or a set still open at the upgrade is lost, so finish or re-create that work. To keep the
+tables in your model instead, [map them again](#keep-the-messaging-tables-in-ef-migrations). For each
+module that used them:
 
 1. Replace the package reference with `Gloaming.Messaging.Postgres`. The keys, definitions, values
    and results are in the `Gloaming.Messaging` namespace. An EF project that got
@@ -458,6 +465,57 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
    `await RegisterAsync(transaction, …)`. No `SaveChangesAsync` is needed between the operation and
    the commit.
 
+### Keep the Messaging tables in EF migrations
+
+Since 0.4.0, `Gloaming.Messaging.EntityFrameworkCore.Postgres` holds an optional
+[mapping](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) of the
+PostgreSQL tables for EF migrations. An application whose 0.3.0 model mapped them can keep them
+there: `dotnet ef migrations add` then alters them, without the drops and DDL text of the two
+sections above, whose other steps still apply. Raising only the version of the package is not enough:
+it restores, and the 0.3.0 calls don't compile. For each context:
+
+1. Reference the package beside `Gloaming.Messaging.Postgres`.
+2. Replace each mapping call. Pass the schema and table name that the old call used, also where it
+   used its default name, such as `due_intents`.
+
+   | 0.3.0 | 0.4.0, each table as a `StorageTable` |
+   | --- | --- |
+   | `ConfigurePostgresOutbox` | `ConfigurePostgresOutboxTable` |
+   | `ConfigurePostgresInbox` | `ConfigurePostgresInboxTable` |
+   | `ConfigurePostgresDueIntents` | `ConfigurePostgresDueIntentTable` |
+   | `ConfigurePostgresContributions` | `ConfigurePostgresContributionTables` |
+   | `ConfigurePostgresRecurrence` | `ConfigurePostgresRecurringIntentTable` |
+   | `ConfigureWorkflows` | `ConfigurePostgresWorkflowTable` |
+
+3. Run `dotnet ef migrations add` and read the migration. It renames the outbox's `owner_key` to
+   `tenant_key`, `destination` in the outbox and due-intent tables to `route_key`, the inbox's
+   `quarantined_at` to `dead_lettered_at` and every workflow column to `snake_case`, such as
+   `WorkflowType` to `workflow_type`. It also changes keys, indexes and checks, and drops the
+   `revision` column of the contribution-set and recurring-intent tables, so EF warns of a possible
+   loss of data. Update raw SQL, grants and policies that name a renamed column.
+4. If the due-intent table holds released or cancelled occurrences, give them a `closed_at`. Add this
+   line, with your table's name, to the migration's `Up`, after the operation that adds `closed_at`
+   and before the one that adds `ck_due_intent_closed`:
+
+   ```csharp
+   migrationBuilder.Sql("UPDATE app.due_intents SET closed_at = clock_timestamp() WHERE state <> 1;");
+   ```
+
+   Without it the migration fails on `ck_due_intent_closed` and changes nothing. Retention counts
+   these occurrences as closed at the time of the migration.
+5. Apply the migration and run the
+   [storage verification](../src/Gloaming.StorageVerification/README.md).
+
+This was run from 0.3.0's mapping on PostgreSQL 18.6, with all six calls in one schema and the
+default table names; 0.3.0 had no Messaging storage for SQL Server or SQLite. On an empty database
+the migration applied, every table passed its verification and EF reported no pending model change.
+With the line of step 4 it applied to released and cancelled occurrences, and every table passed its
+verification. It also kept pending, finished, dead-lettered and redriven outbox and inbox rows, and
+contribution sets, recurrences and workflows. None of these rows was read back through the 0.4.0
+stores, and no run had a row-security policy. Gloaming does not promise to read rows that 0.3.0
+stored ([pre-1.0 versions](#pre-10-versions)), so finish pending work before the upgrade, and try
+the migration on a copy of your data.
+
 ### Registrations record storage for the one verification
 
 Since 0.4.0 the registration methods of the Messaging and command-receipt storage packages also record
@@ -478,6 +536,57 @@ live database ([0052](adr/0052-storage-verification.md)). Nothing makes that cal
 - **Later upgrades.** A later version can record more or need more of a table, so an application that
   passed can fail the call after an upgrade. Make the call in a test that runs your migrations, to see
   it before you deploy.
+
+### Exception types for stored data and conflicts
+
+Since 0.4.0, stored data that can no longer be read is `InvalidDataException` in the cases below. A
+`catch` of the old type still compiles and no longer matches, so search for these:
+
+| What failed | 0.3.0 | 0.4.0 |
+| --- | --- | --- |
+| A stored workflow state or ledger can't be read | `JsonException`; a `null` entry in the ledger could be a `NullReferenceException` on a reply, or pass unnoticed | `InvalidDataException` |
+| A workflow reply's payload doesn't fit its bound type, or is read as null | `JsonException` | `InvalidDataException` |
+| A stored agent checkpoint is not JSON | `JsonException`, or `ArgumentException` for half a surrogate pair, which SQL Server accepts | `InvalidDataException` |
+| A stored agent history is not a message list | `JsonException`, or `ArgumentException` for half a surrogate pair; a stored `null` or `null` message was not checked, and could fail later, such as with `NullReferenceException` | `InvalidDataException` |
+| A retained event of the committed feed can't be parsed | `JsonException` | `InvalidDataException` |
+| A projection checkpoint's stored cursor is not a v1 cursor | `FormatException`, `JsonException` or `ArgumentException` | `InvalidDataException` |
+| The history snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
+
+A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Parse` still throws
+`FormatException` for a value that you pass to it. A stored event body that can't be decoded is
+`EventDecodingException`, and an unreadable outbox or inbox row is dead-lettered.
+
+`CommandReceiptConflictException` carries the receipt's `Key`, and `ContributionConflictException`
+the set's `Key` and the `ContributorId`. Code that constructs one, such as a test double, passes
+these to the constructor.
+
+### Operations that need a closed connection
+
+Since 0.4.0, the operations below throw `InvalidOperationException` for a context whose connection
+is already open. The regenerator, inbox processor and outbox dispatcher of 0.3.0 accepted an open
+one. Don't open the context's connection in the scope that these get:
+
+- `AggregateRegenerator<TAggregate,TContext>.RegenerateAsync`, and
+  `EfInboxTransactionSource<TContext>`, which begins the inbox's transaction once you register it
+  (step 9 of the [outbox and inbox steps](#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)).
+  An open connection can hold a transaction begun as SQL text, which EF doesn't know of.
+- `EfMessaging.OpenDispatchConnectionAsync`, which `EfOutboxConnectionSource<TContext>` calls for the
+  outbox worker. EF opens the connection, so that its connection interceptors, such as tenant setup,
+  run before the dispatcher uses it.
+
+### Reads on a transaction that ended underneath EF
+
+Since 0.4.0, the reads below throw `InvalidOperationException` before any command for a context
+whose transaction ended underneath EF: committed, rolled back or disposed through ADO.NET, or its
+connection closed. The 0.3.0 readers made no such check. End the transaction through EF. A read on a
+context without a transaction works.
+[The check](../src/Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors)
+names the endings that it can't see.
+
+- `EventHistoryReader.ReadAsync` and `InlineStateReader.ReadAsync`.
+- `EfChatHistoryProvider` when it provides the history, also for a session without a snapshot.
+- `EfCheckpointStore.RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
+- `EfConversationTranscript.ReadAsync`.
 
 ### Save capabilities run through the save coordinator
 
@@ -570,9 +679,11 @@ store sets another, counted as given. Event store appends apply the same depth a
 event payloads; audit entries apply the depth limit to their details, and audit staging the size
 limit. None of these values can repeat a property name within an object or contain a number whose
 positional form is more than 320 characters longer than written, such as `1e400`; every finite
-`double` is admitted as `System.Text.Json` writes it. Readers of retained rows don't
-apply the size budget. `Gloaming.Messaging`, `Gloaming.EventSourcing.EntityFrameworkCore` and
-`Gloaming.Auditing.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
+`double` is admitted as `System.Text.Json` writes it. A conversation transcript applies only the size
+limit: it refuses a payload over its budget, 1 MiB unless set, with `JsonException`. Readers of
+retained rows don't apply the size budget. `Gloaming.Messaging`,
+`Gloaming.EventSourcing.EntityFrameworkCore`, `Gloaming.Auditing.EntityFrameworkCore` and
+`Gloaming.Conversations.EntityFrameworkCore` restore [`Gloaming.Json`](../src/Gloaming.Json/README.md)
 as a dependency; it implements these limits and does not rewrite stored JSON
 ([durable JSON admission](adr/0034-durable-json-admission.md)).
 No retained-data migration is supplied before

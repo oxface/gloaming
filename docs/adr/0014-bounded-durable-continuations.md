@@ -20,10 +20,10 @@ branching and compensation, stable wire names for reply bindings, and explicit t
 bindings for external input. Operator recovery is one consumer use of an input pause; the technical
 status does not imply business failure.
 
-A module-owned process table, which the consumer's migration creates from the storage package's
-DDL text, stores initial input, consumer state and requested operations/semantic outcomes. Its
-`(WorkflowType, Id)` primary key is globally unique within a type across tenants; optional
-TenantKey is checked on lookups and updates. Scalar Version advances once per accepted turn.
+A module-owned process table, which the consumer's migration creates, stores initial input, consumer
+state and requested operations/semantic outcomes. Its `(WorkflowType, Id)` primary key is globally
+unique within a type across tenants; optional TenantKey is checked on lookups and updates. Scalar
+Version advances once per accepted turn.
 
 A turn runs on the caller's transaction. It reads and locks the workflow's row, matches the reply
 or signal, restores detached state, executes the selected method, writes the row and then inserts

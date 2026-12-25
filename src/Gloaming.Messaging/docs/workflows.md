@@ -62,7 +62,9 @@ services.AddPostgresOutbox<OrdersDbContext>(OrdersDbContext.Outbox);
 
 `OrdersDbContext` is only the key that names the module's outbox; any type works, and the workflow
 never resolves it. The module's migration creates both tables from the storage package's text, such
-as `PostgresMessagingSchema.CreateWorkflowTableSql(OrdersDbContext.Workflows)`; nothing creates or
+as `PostgresMessagingSchema.CreateWorkflowTableSql(OrdersDbContext.Workflows)`, or from the EF
+mapping of its database, such as
+[PostgreSQL's](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md); nothing creates or
 checks them at run time. Definitions of one module can share a table, each with its own workflow
 type. A second registration for the same `TStart` and `TState` throws `InvalidOperationException`.
 Without dependency injection, construct `PostgresWorkflow<TStore,TStart,TState>` with the table, the

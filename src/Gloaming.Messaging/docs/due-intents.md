@@ -17,7 +17,8 @@ cancelled, which [retention](#retention) compares.
 ## Setup
 
 Create the table from `PostgresMessagingSchema.CreateDueIntentTableSql`, copied into a migration you
-own, in the same database as the module's outbox. Then construct the store, or register it:
+own, or from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md), in
+the same database as the module's outbox. Then construct the store, or register it:
 
 ```csharp
 var dueIntentTable = new StorageTable("personnel", "due_intents");

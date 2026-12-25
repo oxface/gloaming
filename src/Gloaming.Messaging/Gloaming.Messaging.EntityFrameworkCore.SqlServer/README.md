@@ -31,6 +31,10 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigureSqlServerInboxTable(table)` | `CreateInboxTableSql` | `Gloaming.Inbox:schema.name` |
 | `ConfigureSqlServerWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:schema.name` |
 
+Call only the mapping methods for the database that this context uses: EF does not always report one
+for another database, and can then write SQL that yours refuses, or tables that differ from the DDL
+text.
+
 Pass the `StorageTable` that you pass to the stores.
 
 The migration creates the same columns, defaults, constraints and indexes as the DDL text, under the

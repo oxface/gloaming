@@ -16,8 +16,9 @@ Every operation writes at once on the transaction the caller passes, and never c
 ## Setup
 
 Create both tables from `PostgresMessagingSchema.CreateContributionTablesSql`, copied into a
-migration you own, in the same database as the module's outbox and
-[due-intent](due-intents.md) tables. The due-intent table is needed for the timeout signal.
+migration you own, or from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
+in the same database as the module's outbox and [due-intent](due-intents.md) tables. The due-intent
+table is needed for the timeout signal.
 
 ```csharp
 var sets = new PostgresContributionSets<Work>(
