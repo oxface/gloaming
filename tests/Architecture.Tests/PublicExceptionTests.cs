@@ -43,6 +43,8 @@ public sealed class PublicExceptionTests
         ["Gloaming.Messaging.InboxFailureAccountingException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxCompletionException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxFailureAccountingException"] = typeof(Exception),
+        ["Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException"] =
+            typeof(Exception),
     };
 
     [Fact]

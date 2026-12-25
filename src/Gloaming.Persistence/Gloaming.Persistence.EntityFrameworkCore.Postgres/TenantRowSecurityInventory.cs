@@ -40,6 +40,10 @@ public static class TenantRowSecurityInventory
     /// table, column or exempt role doesn't exist or the login doesn't own a table.</exception>
     /// <exception cref="InvalidOperationException">The context's connection is not an Npgsql
     /// connection, or the transaction it runs in is not an Npgsql transaction.</exception>
+    /// <exception cref="TenantRlsCommitNotConfirmedException">The commit of its own transaction
+    /// began and was not acknowledged: the policies may or may not be deployed. Running it again is
+    /// safe. The context's execution strategy doesn't repeat that commit, and the caller's
+    /// cancellation no longer applies to it.</exception>
     public static async Task ApplyAsync<TContext>(
         TContext context,
         CancellationToken cancellationToken = default
@@ -60,15 +64,46 @@ public static class TenantRowSecurityInventory
         await database
             .CreateExecutionStrategy()
             .ExecuteAsync(
-                (database, sql),
+                (database, sql, contextType: context.GetType()),
                 static async (state, token) =>
                 {
-                    await using var transaction = await state.database.BeginTransactionAsync(token);
-                    await ApplyAsync(state.database, transaction, state.sql, token);
-                    await transaction.CommitAsync(token);
+                    var transaction = await state.database.BeginTransactionAsync(token);
+                    try
+                    {
+                        await ApplyAsync(state.database, transaction, state.sql, token);
+                        await CommitAsync(transaction, state.contextType);
+                    }
+                    catch
+                    {
+                        // Keep the deployment's failure primary if cleanup also fails: the strategy
+                        // would repeat an unconfirmed commit for a transient cleanup failure.
+                        try
+                        {
+                            await transaction.DisposeAsync();
+                        }
+                        catch (Exception) { }
+
+                        throw;
+                    }
+
+                    await transaction.DisposeAsync();
                 },
                 cancellationToken
             );
+    }
+
+    // Without the caller's token: a commit cancelled in flight leaves its outcome unknown, as one
+    // that fails does. The execution strategy doesn't repeat this exception.
+    private static async Task CommitAsync(IDbContextTransaction transaction, Type contextType)
+    {
+        try
+        {
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+        catch (Exception failure)
+        {
+            throw new TenantRlsCommitNotConfirmedException(contextType, failure);
+        }
     }
 
     /// <summary>Returns the SQL script that <see cref="ApplyAsync"/> executes for the context's
