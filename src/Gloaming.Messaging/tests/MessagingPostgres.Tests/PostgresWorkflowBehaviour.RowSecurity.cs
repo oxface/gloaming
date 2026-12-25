@@ -20,7 +20,7 @@ public sealed partial class PostgresWorkflowBehaviour
         Assert.Equal("activated", continued.ContinuationName);
         await using (var database = Context(restricted))
             Assert.Null(await Read(database, Runner(methods), foreign.Key));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Continue(restricted, methods, foreign, true)
         );
 

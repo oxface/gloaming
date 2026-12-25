@@ -365,7 +365,8 @@ public abstract class Workflow<TStore, TStart, TState> : IWorkflow<TStart, TStat
         )
             row = await LockAsync(transaction, key, cancellationToken);
 
-        return row ?? throw new InvalidDataException("No workflow exists for this admitted key.");
+        return row
+            ?? throw new InvalidOperationException("No workflow exists for this admitted key.");
     }
 
     // Checks the returned instruction and serializes everything before the first write, so a bad

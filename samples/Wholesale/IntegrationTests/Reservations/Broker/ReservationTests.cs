@@ -375,12 +375,13 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
     }
 
     [Theory]
-    [InlineData("tenant")]
-    [InlineData("producer")]
-    [InlineData("reservation")]
-    [InlineData("quantity")]
+    [InlineData("tenant", typeof(InvalidOperationException))] // No workflow is stored for that tenant.
+    [InlineData("producer", typeof(InvalidDataException))]
+    [InlineData("reservation", typeof(InvalidDataException))]
+    [InlineData("quantity", typeof(InvalidDataException))]
     public async Task Reply_WithTheWrongOrganizationProducerReservationOrQuantity_IsRejected(
-        string mismatch
+        string mismatch,
+        Type refusal
     )
     {
         await using var proof = await ProofAsync();
@@ -410,7 +411,8 @@ public sealed class ReservationTests(PostgreSqlFixture postgres, RabbitMqFixture
             invalid,
             Token
         );
-        Assert.IsType<InvalidDataException>(
+        Assert.IsType(
+            refusal,
             await RecordedFailures.OfAsync(() =>
                 proof.Workflow.ProcessAsync<SalesDbContext>(
                     StockReservationReplyAdmission.Subscription,

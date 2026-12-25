@@ -67,13 +67,12 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
-    /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
-    /// version is another one, the reply doesn't match the pending request, doesn't fit its bound
-    /// type or conflicts with a retained outcome, or the stored state, operation ledger or pending
-    /// request ID can no longer be read; the inner exception can then quote a fragment of the
-    /// payload or stored value.</exception>
-    /// <exception cref="InvalidOperationException">The continuation returned an invalid
-    /// turn.</exception>
+    /// <exception cref="InvalidDataException">The stored definition version is another one, the reply
+    /// doesn't match the pending request, doesn't fit its bound type or conflicts with a retained
+    /// outcome, or the stored state, operation ledger or pending request ID can no longer be read;
+    /// the inner exception can then quote a fragment of the payload or stored value.</exception>
+    /// <exception cref="InvalidOperationException">No workflow exists for the key, or the
+    /// continuation returned an invalid turn.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the continuation ran.</exception>
     /// <exception cref="System.Text.Json.JsonException">The state that the continuation
@@ -99,12 +98,11 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
-    /// <exception cref="InvalidOperationException">The workflow is not waiting for this signal, or
-    /// the signal method returned an invalid turn.</exception>
-    /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
-    /// version is another one, or the stored state, operation ledger or pending request ID can no
-    /// longer be read; the inner exception can then quote a fragment of the stored
-    /// value.</exception>
+    /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not waiting
+    /// for this signal, or the signal method returned an invalid turn.</exception>
+    /// <exception cref="InvalidDataException">The stored definition version is another one, or the
+    /// stored state, operation ledger or pending request ID can no longer be read; the inner
+    /// exception can then quote a fragment of the stored value.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the signal method ran.</exception>
     /// <exception cref="System.Text.Json.JsonException">The state that the signal method

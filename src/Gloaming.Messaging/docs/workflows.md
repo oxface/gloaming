@@ -198,16 +198,16 @@ equal version numbers alone do not certify compatible bindings, JSON or business
 
 ## Errors and limits
 
-Argument and definition errors use native argument exceptions. An ended transaction, any
-isolation other than ReadCommitted on PostgreSQL and SQL Server, changed start input, an ID used
-under another tenant, invalid returned instructions and unavailable operator resumption use
-InvalidOperationException. Unknown/conflicting replies, a reply whose payload does not fit its bound
-type, mismatched metadata, business-validation failure, an incompatible stored definition version
-and a stored input, state or operation ledger that can no longer be read use InvalidDataException.
-For a stored value the message names the workflow's type and ID. The inner exception is the JSON
-reader's and can quote a fragment of the value or payload. The serializer of a proposed state may
-throw JsonException. Cancellation and the driver's faults propagate; rollback is the owning
-transaction's responsibility.
+Argument and definition errors use native argument exceptions. An ended transaction, any isolation
+other than ReadCommitted on PostgreSQL and SQL Server, changed start input, an ID used under another
+tenant, a reply or signal for a workflow that isn't stored, invalid returned instructions and
+unavailable operator resumption use InvalidOperationException. Unknown/conflicting replies, a reply
+whose payload does not fit its bound type, mismatched metadata, business-validation failure, an
+incompatible stored definition version and a stored input, state or operation ledger that can no
+longer be read use InvalidDataException. For a stored value the message names the workflow's type
+and ID. The inner exception is the JSON reader's and can quote a fragment of the value or payload.
+The serializer of a proposed state may throw JsonException. Cancellation and the driver's faults
+propagate; rollback is the owning transaction's responsibility.
 
 One [behaviour suite](../tests/Behaviour/Workflow) runs on PostgreSQL, SQL Server and SQLite; the
 storage package READMEs list what differs. Consumer migrations own the table. Its check constraints
