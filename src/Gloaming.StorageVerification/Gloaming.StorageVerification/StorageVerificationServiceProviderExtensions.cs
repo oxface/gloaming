@@ -8,8 +8,9 @@ namespace Gloaming.StorageVerification;
 /// methods of Gloaming's storage packages.</summary>
 /// <remarks>
 /// <para>
-/// Each registration method that takes a table records it under its store key. Nothing calls these
-/// methods for the application: it chooses when, and with which login.
+/// Each registration method that takes a table records it under its store key, and the registration
+/// of tenant row security records its policies under the type of its context. Nothing calls these
+/// methods for the application: it chooses when.
 /// </para>
 /// <para>
 /// A store that the application constructs itself is not recorded, and its table is absent from the
@@ -19,20 +20,23 @@ namespace Gloaming.StorageVerification;
 public static class StorageVerificationServiceProviderExtensions
 {
     /// <summary>Verifies the storage registered under every store key.</summary>
-    /// <remarks>Every table must be visible on the one connection. When modules have databases or
-    /// logins of their own, call <see cref="VerifyGloamingStorageAsync{TStore}"/> once for
-    /// each.</remarks>
+    /// <remarks>Everything registered must be in the database of the one connection. When modules
+    /// have databases or logins of their own, call
+    /// <see cref="VerifyGloamingStorageAsync{TStore}"/> once for each.</remarks>
     /// <param name="services">The application's service provider.</param>
     /// <param name="connection">An open connection with no transaction on it, neither one begun
-    /// through the driver nor one begun with SQL text.</param>
+    /// through the driver nor one begun with SQL text. It is one of the login that the module runs
+    /// with, to the database and with the search path that the module uses. A pass says nothing
+    /// about another database, and tenant row security verifies the login too.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>The name of everything that was verified, such as <c>outbox table sales.outbox</c>,
     /// each once and in ordinal order.</returns>
     /// <exception cref="InvalidOperationException">Something differs, and the message lists every
-    /// difference of every table; or nothing is registered; or the service provider doesn't support
+    /// difference and violation; or nothing is registered; or the service provider doesn't support
     /// keyed services; or a verification can't run, because the connection has a transaction, an
-    /// ambient transaction is current, the connection is not open, or it lacks a right that the
-    /// message names.</exception>
+    /// ambient transaction is current, the connection is not open, it lacks a right that the
+    /// message names, or the context that selects the tables for row security can't be created
+    /// without a tenant or has a model that can't be verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     public static Task<IReadOnlyList<string>> VerifyGloamingStorageAsync(
         this IServiceProvider services,
@@ -44,15 +48,19 @@ public static class StorageVerificationServiceProviderExtensions
     /// <typeparam name="TStore">The key that the registrations name.</typeparam>
     /// <param name="services">The application's service provider.</param>
     /// <param name="connection">An open connection with no transaction on it, neither one begun
-    /// through the driver nor one begun with SQL text.</param>
+    /// through the driver nor one begun with SQL text. It is one of the login that the module runs
+    /// with, to the database and with the search path that the module uses. A pass says nothing
+    /// about another database, and tenant row security verifies the login too.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>The name of everything that was verified, such as <c>outbox table sales.outbox</c>,
     /// each once and in ordinal order.</returns>
     /// <exception cref="InvalidOperationException">Something differs, and the message lists every
-    /// difference of every table; or nothing is registered under <typeparamref name="TStore"/>; or
+    /// difference and violation; or nothing is registered under <typeparamref name="TStore"/>; or
     /// the service provider doesn't support keyed services; or a verification can't run, because the
     /// connection has a transaction, an ambient transaction is current, the connection is not open,
-    /// or it lacks a right that the message names.</exception>
+    /// it lacks a right that the message names, or the context that selects the tables for row
+    /// security can't be created without a tenant or has a model that can't be
+    /// verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
     public static Task<IReadOnlyList<string>> VerifyGloamingStorageAsync<TStore>(
         this IServiceProvider services,

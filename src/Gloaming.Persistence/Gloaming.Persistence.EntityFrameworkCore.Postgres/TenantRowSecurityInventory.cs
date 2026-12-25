@@ -259,7 +259,7 @@ public static class TenantRowSecurityInventory
         await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
     }
 
-    private static IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> SelectedTargets(
+    internal static IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> SelectedTargets(
         DbContext context
     )
     {
@@ -399,12 +399,7 @@ public static class TenantRowSecurityInventory
     {
         RlsFacts.Login login;
         var tables = new List<RlsFacts.Table>();
-        await using (
-            var transaction = await connection.BeginTransactionAsync(
-                IsolationLevel.RepeatableRead,
-                cancellationToken
-            )
-        )
+        await using (var transaction = await BeginCatalogReadAsync(connection, cancellationToken))
         {
             string[] searchPath;
             await using (
@@ -449,6 +444,27 @@ public static class TenantRowSecurityInventory
 
         await ReadExpectedAsync(connection, tables, cancellationToken);
         return new(login, tables);
+    }
+
+    private static async Task<NpgsqlTransaction> BeginCatalogReadAsync(
+        NpgsqlConnection connection,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            return await connection.BeginTransactionAsync(
+                IsolationLevel.RepeatableRead,
+                cancellationToken
+            );
+        }
+        catch (InvalidOperationException refusal)
+        {
+            throw new InvalidOperationException(
+                "Verifying tenant row security requires an open connection without a transaction; it begins its own.",
+                refusal
+            );
+        }
     }
 
     // The read-only verification transaction refuses CREATE, even for temporary tables. In a

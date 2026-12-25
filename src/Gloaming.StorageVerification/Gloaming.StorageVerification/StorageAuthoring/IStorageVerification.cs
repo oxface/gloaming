@@ -5,8 +5,8 @@ namespace Gloaming.StorageVerification.StorageAuthoring;
 /// <summary>One piece of storage that Gloaming provides, such as a table, and the comparison of the
 /// live one with what this version needs.</summary>
 /// <remarks>Gloaming's storage packages implement this interface; it is not a supported extension
-/// point. A registration method that takes a table records one for it, as a keyed singleton under the
-/// type of its store key, and
+/// point. A registration method of such a package records one for each table that it takes, or for
+/// what else it needs in the database, as a keyed singleton under the type of its store key, and
 /// <see cref="StorageVerificationServiceProviderExtensions.VerifyGloamingStorageAsync{TStore}"/> reads
 /// them back.</remarks>
 public interface IStorageVerification
@@ -18,7 +18,9 @@ public interface IStorageVerification
     /// <summary>Compares the live storage with what this version needs and changes
     /// nothing.</summary>
     /// <param name="connection">An open connection with no transaction on it, neither one begun
-    /// through the driver nor one begun with SQL text.</param>
+    /// through the driver nor one begun with SQL text. It is one of the login that the application
+    /// runs with, to the database and with the search path that the application uses. A
+    /// verification may verify that login too.</param>
     /// <param name="cancellationToken">Cancels the comparison.</param>
     /// <returns>Each difference as one line without <see cref="Name"/>; empty when nothing
     /// differs.</returns>

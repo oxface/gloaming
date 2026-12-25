@@ -11,6 +11,7 @@
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <ProjectReference Include="../Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.Data.SqlClient" />

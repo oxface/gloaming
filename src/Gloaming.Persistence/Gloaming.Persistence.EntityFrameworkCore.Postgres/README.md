@@ -19,6 +19,7 @@ and rejected alternatives behind this contract.
 | [Same-tenant adoption](#same-tenant-adoption) | `UseRls` on the adopting context's options, then `Database.UseTransaction` | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
 | [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
 | [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
+| [The one storage verification](#in-the-one-storage-verification) | `VerifyGloamingStorageAsync`, from [StorageVerification](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) | To verify the policies together with the module's other Gloaming storage | A connection of the runtime login; a registered context that can be created without a tenant |
 | [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
 
 Every option shares the [limits and consumer obligations](#limits-and-consumer-obligations).
@@ -614,6 +615,66 @@ database as selected or deliberately global stays a consumer model test, as do t
 (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) that row security governs, other credentials and
 functions or views over protected tables.
 
+### In the one storage verification
+
+`AddPostgresTenantRowSecurity<TContext>` also records these checks under `TContext`. The [one call
+that verifies a module's registered
+storage](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) then
+makes them together with the comparison of the module's outbox, inbox and receipt tables:
+
+```csharp
+using Gloaming.StorageVerification;
+
+services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
+services.AddPostgresTenantRowSecurity<NotesContext>();
+services.AddPostgresOutbox<NotesContext>(new("workspace", "outbox"));
+
+await using var connection = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
+await app.Services.VerifyGloamingStorageAsync<NotesContext>(connection, cancellationToken);
+```
+
+Every violation is a line of the one exception, beside the differences of the tables:
+
+```text
+Gloaming storage verification failed:
+- outbox table workspace.outbox: column trace_state is missing; expected text.
+- tenant row security of Notes.NotesContext: workspace.notes: policy gloaming_tenant is missing.
+```
+
+The call checks the database and the login of the connection that you pass, and compares neither
+with the context's own. So pass a connection of the runtime login, to the database and with the
+search path that the application uses. A pass on another database says nothing about the
+application's. The connection is open, without a transaction, and its role, settings and temporary
+tables are the same afterwards.
+
+The call differs from `VerifyAsync` in what it returns: only the name `tenant row security of
+Notes.NotesContext`. It names neither the restrictive policies and exempt roles that you should
+review, nor the schema in which it found a table that the model maps without one. Call `VerifyAsync`
+for those. [`VerifyLaneAsync`](#tenantless-lanes) also stays a call of its own.
+
+The call reads the tables from the context's model, and only a context can build its model. So it
+creates `TContext` from the service provider, in a scope of its own that ends before the checks. It
+opens no connection of that context. No tenant is current in that scope. The call throws
+`InvalidOperationException`, which names the context and holds the cause as its inner exception,
+when:
+
+- the context needs a tenant to be created, in its constructor, `OnConfiguring` or
+  `OnModelCreating`. Read the tenant in a member that the query filter uses, such as
+  `RequiredPartition` under [Setup once](#setup-once), and not earlier;
+- the context is not in the service provider, because the application only builds it by hand, as for
+  [same-tenant adoption](#same-tenant-adoption). Add it with `AddDbContext`, with the options that
+  decide its model;
+- the context is pooled or comes from a singleton factory, and the provider validates scopes. Row
+  security [doesn't support](#limits-and-consumer-obligations) either.
+
+While that is so, the one call fails for that store key, and so does the form without a type
+argument. If you can't change the context, verify it with `VerifyAsync` and the module's tables with
+the methods of their storage packages. The call also refuses a context that selects no tables, as
+`VerifyAsync` does, and a schema, table or policy column whose name is longer than 63 UTF-8 bytes.
+
+A model that differs between tenants, through an `IModelCacheKeyFactory`, is verified only as it is
+without a tenant. Call `VerifyAsync` with a context of each tenant instead.
+
 ## Tenantless lanes
 
 Some work deliberately crosses tenants: global maintenance, transport relays, a privileged
@@ -822,6 +883,9 @@ Proofs:
 - [Policy deployment and the migration recipes](../tests/PersistencePostgres.Tests/ApplyTests.cs)
 - [Verifier](../tests/PersistencePostgres.Tests/InventoryTests.cs) and
   [its rules](../tests/PersistencePostgres.Tests/RlsRulesTests.cs)
+- [Row security in the one storage
+  verification](../tests/PersistencePostgres.Tests/RegisteredRowSecurityTests.cs), and [together
+  with an outbox](../../../tests/StorageComposition.IntegrationTests/RowSecurityStorageTests.cs)
 - [Lanes](../tests/PersistencePostgres.Tests/LaneTests.cs) and
   [lane declarations](../tests/PersistencePostgres.Tests/LaneDeclarationTests.cs)
 

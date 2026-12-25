@@ -1,4 +1,5 @@
 using Gloaming.EntityFrameworkCore;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +14,12 @@ public static class PostgresTenantRegistration
     /// it, with the save coordinator, on the options that EF's dependency injection builds for
     /// <typeparamref name="TContext"/>, as <see cref="UseRls{TContext}"/> does on options built by
     /// hand. Register that context with scoped <c>AddDbContext</c>.</summary>
+    /// <remarks>It also records the checks of
+    /// <see cref="TenantRowSecurityInventory.VerifyAsync(DbContext, string, CancellationToken)"/>
+    /// under the key <c>typeof(TContext)</c>, so that <c>VerifyGloamingStorageAsync</c> makes them
+    /// on the connection it is given, which must be the runtime login's. That call creates a
+    /// <typeparamref name="TContext"/> in a scope of its own to read its model, and fails when the
+    /// context can't be created without a current tenant.</remarks>
     /// <param name="services">The application's services.</param>
     /// <param name="scope">Whether commands outside a transaction may use a connection EF opened
     /// for a <typeparamref name="TContext"/>. It applies to every context of that type.</param>
@@ -35,6 +42,11 @@ public static class PostgresTenantRegistration
 
         services.AddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
+        services.AddKeyedSingleton<IStorageVerification>(typeof(TContext), static (provider, _) =>
+            new TenantRowSecurityVerification<TContext>(
+                provider.GetRequiredService<IServiceScopeFactory>()
+            )
+        );
         return services
             .TryAddGloamingCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
             .ConfigureDbContext<TContext>(
