@@ -129,7 +129,7 @@ public sealed class EfCallerTests : IAsyncLifetime
         }
     }
 
-    // EF refuses the second transaction, so the source needs no check of its own.
+    // The context's own transaction keeps its connection open, which the source refuses.
     [Fact]
     public async Task TransactionSource_OnAContextWithATransaction_ThrowsAndKeepsTheCallersTransaction()
     {

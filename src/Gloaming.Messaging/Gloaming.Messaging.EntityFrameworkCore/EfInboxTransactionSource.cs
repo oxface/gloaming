@@ -9,7 +9,9 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// <remarks>
 /// Each call begins a ReadCommitted transaction through the context, so EF's transaction
 /// interceptors see the begin and the commit, and an <see cref="EfInboxHandler{TContext}"/>
-/// on the same scoped context works in it. The commit ignores cancellation. Register it with
+/// on the same scoped context works in it. The commit ignores cancellation. The context's connection
+/// must be closed: one that is already open can have a transaction begun as SQL text, which not every
+/// driver notices. Register it with
 /// <see cref="EfMessagingServiceCollectionExtensions.AddEfInboxTransactionSource{TContext}"/>.
 /// </remarks>
 /// <typeparam name="TContext">The scoped context, which is also the store key.</typeparam>
@@ -27,14 +29,24 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
     }
 
     /// <inheritdoc />
-    /// <exception cref="InvalidOperationException">The context already has a transaction.</exception>
-    public async Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken) =>
-        new ContextTransaction(
+    /// <exception cref="InvalidOperationException">The context's connection is not closed, as it is
+    /// while the context has a transaction, or the context is enlisted in one.</exception>
+    public async Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken)
+    {
+        // Inside a transaction begun as SQL text, SqlClient would nest this one: its commit stores
+        // nothing and its rollback ends both. EF itself refuses an enlisted context.
+        if (database.Database.GetDbConnection().State != ConnectionState.Closed)
+            throw new InvalidOperationException(
+                "Inbox processing begins its transaction on the context's closed connection; use a context whose connection is closed."
+            );
+
+        return new ContextTransaction(
             await database.Database.BeginTransactionAsync(
                 IsolationLevel.ReadCommitted,
                 cancellationToken
             )
         );
+    }
 
     private sealed class ContextTransaction(IDbContextTransaction transaction) : IInboxTransaction
     {
