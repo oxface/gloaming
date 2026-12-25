@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.SqlServer.IntegrationTests;
 
-public sealed class SqlServerPersistenceTests(SqlServerFixture sqlServer)
+public sealed partial class SqlServerPersistenceTests(SqlServerFixture sqlServer)
     : ServerPersistenceTests(new SqlServerDatabase(sqlServer))
 {
     // sp_getapplock reports a refused lock as a negative return value rather than an error (-1

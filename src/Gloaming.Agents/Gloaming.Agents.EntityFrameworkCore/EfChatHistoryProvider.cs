@@ -12,6 +12,8 @@ namespace Gloaming.Agents.EntityFrameworkCore;
 public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     where TContext : DbContext
 {
+    private static readonly UTF8Encoding Utf8 = new(false, throwOnInvalidBytes: true);
+
     private readonly TContext database;
     private readonly IDbContextFactory<TContext> _contexts;
     private readonly string partitionKey;
@@ -73,12 +75,16 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     public override IReadOnlyList<string> StateKeys => [state.StateKey];
 
     /// <inheritdoc />
+    /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
+    /// the inner exception can quote a fragment of it.</exception>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken = default
     ) => await ReadAsync(Restore(context.Session), cancellationToken);
 
     /// <inheritdoc />
+    /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
+    /// the inner exception can quote a fragment of it. Nothing is saved.</exception>
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
         CancellationToken cancellationToken = default
@@ -171,8 +177,37 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
             ?? throw new KeyNotFoundException(
                 "The referenced history snapshot is unavailable in this scope."
             );
-        return JsonSerializer.Deserialize<List<ChatMessage>>(payload, json)!;
+        byte[] stored;
+        try
+        {
+            stored = Utf8.GetBytes(payload);
+        }
+        // Half a surrogate pair, which SQL Server can store.
+        catch (ArgumentException error)
+        {
+            throw Unreadable(current, error);
+        }
+
+        // Only a JsonException is about the stored text here: an ArgumentException comes from a
+        // converter or type of the consumer's own options.
+        try
+        {
+            if (
+                JsonSerializer.Deserialize<List<ChatMessage>>(stored, json) is { } messages
+                && !messages.Contains(null!)
+            )
+                return messages;
+        }
+        catch (JsonException error)
+        {
+            throw Unreadable(current, error);
+        }
+
+        throw Unreadable(current, null);
     }
+
+    private static InvalidDataException Unreadable(HistoryState current, Exception? error) =>
+        new($"The stored history snapshot {current.Head} cannot be read.", error);
 
     /// <summary>Native session state stores an immutable snapshot reference, not a mutable latest-history query.</summary>
     public sealed class HistoryState

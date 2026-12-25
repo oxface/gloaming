@@ -165,6 +165,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidDataException">The stored checkpoint can no longer be read as JSON;
+    /// the inner exception can quote a fragment of it.</exception>
     public async ValueTask<JsonElement> RetrieveCheckpointAsync(
         string sessionId,
         CheckpointInfo key
@@ -177,6 +179,17 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             .Select(x => x.Payload)
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
-        return JsonElement.Parse(payload);
+        try
+        {
+            return JsonElement.Parse(payload);
+        }
+        // Text with half a surrogate pair, which SQL Server can store, is an ArgumentException.
+        catch (Exception error) when (error is ArgumentException or JsonException)
+        {
+            throw new InvalidDataException(
+                $"The stored checkpoint {key.CheckpointId} cannot be read.",
+                error
+            );
+        }
     }
 }
