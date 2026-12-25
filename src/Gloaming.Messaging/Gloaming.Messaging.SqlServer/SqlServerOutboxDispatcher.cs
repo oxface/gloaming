@@ -11,6 +11,11 @@ namespace Gloaming.Messaging.SqlServer;
 /// Server statements, each step in a ReadCommitted transaction. Construct it directly or register
 /// it with
 /// <see cref="SqlServerOutboxServiceCollectionExtensions.AddSqlServerOutboxDispatcher{TStore, TPublisher}"/>.
+/// <para>
+/// Before each of its transactions it asks the server whether one is open on the connection, and
+/// refuses it with <see cref="InvalidOperationException"/>. That includes a transaction begun as SQL
+/// text or under <c>IMPLICIT_TRANSACTIONS</c>, which SqlClient does not refuse.
+/// </para>
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
 public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
@@ -49,10 +54,18 @@ public sealed class SqlServerOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
     }
 
     /// <inheritdoc />
-    protected override ValueTask<DbTransaction> BeginTransactionAsync(
+    protected override async ValueTask<DbTransaction> BeginTransactionAsync(
         DbConnection connection,
         CancellationToken cancellationToken
-    ) => connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+    )
+    {
+        await SqlServerSql.RequireNoTransactionAsync(connection, cancellationToken);
+
+        return await connection.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted,
+            cancellationToken
+        );
+    }
 
     /// <inheritdoc />
     protected override async Task<RetainedOutgoing?> ClaimAsync(

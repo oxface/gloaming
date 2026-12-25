@@ -128,6 +128,15 @@ ReadCommitted is SqlClient's and EF's default. The ReadCommitted operations reje
 isolation level with `InvalidOperationException` before any SQL. SqlClient clears the connection
 of an ended transaction, which the operations reject with `InvalidOperationException`.
 
+The dispatcher refuses a connection that already has a transaction with
+`InvalidOperationException`, and leaves that transaction and its work as they were. SqlClient
+notices only a transaction begun through its API, so before each of its own transactions the
+dispatcher asks the server for `@@TRANCOUNT`. That also finds one begun with `BEGIN TRANSACTION`
+as SQL text or under `SET IMPLICIT_TRANSACTIONS ON`. It costs one short round trip for a dispatch
+that finds no work and two for one that claims a message. A publisher that leaves a transaction
+open on the dispatch connection makes the second check fail: the outcome isn't recorded, and the
+dispatcher throws `OutboxCompletionException` or `OutboxFailureAccountingException`.
+
 The operations hold for `READ_COMMITTED_SNAPSHOT` on and off; the suite runs its
 competing-writer proofs with both and the rest with it on. With it on, plain reads see the last
 committed rows. With it off, SQL Server's default for a new database, plain reads (dead-letter

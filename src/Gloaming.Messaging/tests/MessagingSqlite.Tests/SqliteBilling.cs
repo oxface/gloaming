@@ -85,6 +85,9 @@ public static class SqliteBilling
         public override bool IsRefusedWrite(DbException failure) =>
             failure is SqliteException { SqliteExtendedErrorCode: 1811 };
 
+        // SQLite itself refuses the second BEGIN.
+        public override Type TextualTransactionRefusal => typeof(SqliteException);
+
         public override IOutbox<TStore> Outbox { get; } =
             new SqliteOutbox<TStore>(SqliteBilling.Outbox);
 

@@ -223,6 +223,9 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // Whether the driver reports that refusal, by the code of the check that raises it.
     public abstract bool IsRefusedWrite(DbException failure);
 
+    // What refuses the dispatcher's own transaction inside one that the caller began with SQL text.
+    public virtual Type TextualTransactionRefusal => typeof(InvalidOperationException);
+
     protected async Task ExecuteAsync(string sql)
     {
         await using var command = Reads.CreateCommand();

@@ -29,6 +29,9 @@ public interface IOutboxDispatcher<TStore>
     /// <param name="connection">An open connection to the outbox's database with no transaction on it.</param>
     /// <param name="cancellationToken">Governs the claim and the publisher.</param>
     /// <returns>The durable outcome of this attempt.</returns>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, or the connection
+    /// is not open or already has a transaction; nothing is claimed. For a transaction begun as SQL text,
+    /// SQLite throws the driver's own exception instead.</exception>
     Task<OutboxDispatchResult> DispatchNextAsync(
         DbConnection connection,
         CancellationToken cancellationToken = default

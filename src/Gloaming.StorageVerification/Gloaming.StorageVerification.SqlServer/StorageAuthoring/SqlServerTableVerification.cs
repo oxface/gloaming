@@ -130,8 +130,9 @@ public sealed partial class SqlServerTableVerification : TableVerification
             if (await command.ExecuteScalarAsync(cancellationToken) is not 0)
                 throw new InvalidOperationException("@@TRANCOUNT is not 0.");
         }
-        // SqlClient refuses the query too, without a transaction of its own that is open.
-        catch (InvalidOperationException refusal)
+        // SqlClient refuses the query too, without a transaction of its own that is open. It can report
+        // a cancelled command with the same type, which says nothing about a transaction.
+        catch (InvalidOperationException refusal) when (!cancellationToken.IsCancellationRequested)
         {
             throw new InvalidOperationException(
                 "Table verification requires an open connection without a transaction; it begins its own.",
