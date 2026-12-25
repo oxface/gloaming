@@ -2,11 +2,11 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // The caller's transaction was committed underneath EF, which keeps it as the context's current
 // one.
-public abstract class EndedTransactionTests(TestDatabase provider) : SaveProof(provider)
+public abstract class EndedTransactionBehaviour(TestDatabase provider) : SaveProof(provider)
 {
     [Fact]
     public async Task PendingEvents_AfterTheTransactionEndedUnderneathEf_AreRejectedOnSaveBeforeAnyReaction()

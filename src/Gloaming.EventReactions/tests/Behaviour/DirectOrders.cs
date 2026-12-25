@@ -3,7 +3,7 @@ using Gloaming.EventReactions.ReactionFacts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // A small native EF consumer: tracked roots raise the dependency-free ReactionFacts and required
 // reactions edit other rows.

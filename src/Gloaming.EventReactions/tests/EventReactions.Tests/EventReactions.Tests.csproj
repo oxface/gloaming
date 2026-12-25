@@ -5,7 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
-    <ProjectReference Include="../TestSupport/EventReactions.TestSupport.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

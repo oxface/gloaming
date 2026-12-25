@@ -126,7 +126,7 @@ public sealed class AdoptionDependencyTests
     public void ReactionSuites_InTheirProjectFiles_DeclareOnlyReactionsTheEventModelTestSupportAndXunit()
     {
         Check(
-            "src/Gloaming.EventReactions/tests/TestSupport/EventReactions.TestSupport.csproj",
+            "src/Gloaming.EventReactions/tests/Behaviour/EventReactions.Behaviour.csproj",
             projects:
             [
                 "Gloaming.EventReactions",
@@ -138,12 +138,17 @@ public sealed class AdoptionDependencyTests
         );
         Check(
             "src/Gloaming.EventReactions/tests/EventReactions.Tests/EventReactions.Tests.csproj",
-            projects: ["EventReactions.TestSupport", "Gloaming.EventReactions"],
+            projects: ["Gloaming.EventReactions"],
+            packages: ["xunit.v3.mtp-v2"]
+        );
+        Check(
+            "src/Gloaming.EventReactions/tests/EventReactionsPostgres.Tests/EventReactionsPostgres.Tests.csproj",
+            projects: ["EventReactions.Behaviour"],
             packages: ["xunit.v3.mtp-v2"]
         );
         Check(
             "src/Gloaming.EventReactions/tests/EventReactionsSqlite.Tests/EventReactionsSqlite.Tests.csproj",
-            projects: ["EventReactions.TestSupport"],
+            projects: ["EventReactions.Behaviour"],
             packages: ["xunit.v3.mtp-v2"]
         );
 

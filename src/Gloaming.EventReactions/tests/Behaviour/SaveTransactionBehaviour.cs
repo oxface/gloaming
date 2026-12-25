@@ -1,10 +1,10 @@
 using Gloaming.Tests.Infrastructure;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
-// The package runs no SQL, so SaveTests needs one database. Whether another session sees what a
+// The package runs no SQL, so SaveBehaviour needs one database. Whether another session sees what a
 // save with reactions wrote is the server's answer, so this case runs on one.
-public abstract class SaveTransactionTests(TestDatabase provider) : SaveProof(provider)
+public abstract class SaveTransactionBehaviour(TestDatabase provider) : SaveProof(provider)
 {
     [Fact]
     public async Task CallerTransaction_AfterASaveWithReactions_IsNotCommitted()
