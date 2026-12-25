@@ -310,22 +310,22 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync<TDbContext>(
+    private static async Task<DeadLetterPage<OutboxDeadLetter>> ListAsync<TContext>(
         string connection,
         StorageTable table,
         DeadLetterQuery query
     )
-        where TDbContext : DbContext
+        where TContext : DbContext
     {
         var services = new ServiceCollection();
-        services.AddDbContext<TDbContext>(options => options.UseNpgsql(connection));
-        services.AddPostgresOutboxDeadLetters<TDbContext>(table);
+        services.AddDbContext<TContext>(options => options.UseNpgsql(connection));
+        services.AddPostgresOutboxDeadLetters<TContext>(table);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true }
         );
         await using var scope = provider.CreateAsyncScope();
         return await scope
-            .ServiceProvider.OutboxDeadLetters<TDbContext>()
+            .ServiceProvider.OutboxDeadLetters<TContext>()
             .ListAsync("exports", query, Token);
     }
 

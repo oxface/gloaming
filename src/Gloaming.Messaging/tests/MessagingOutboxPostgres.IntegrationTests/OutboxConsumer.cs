@@ -202,14 +202,14 @@ internal static class OutboxProof
 // AddPostgresOutboxDispatcher registers for the proofs' outbox table.
 internal static class RegisteredDispatcher
 {
-    internal static ContextDispatcher<TDbContext> Create<TDbContext, TPublisher>(
-        TDbContext database,
+    internal static ContextDispatcher<TContext> Create<TContext, TPublisher>(
+        TContext database,
         TPublisher publisher,
         OutboxDispatchOptions options,
-        IOutboxFailurePolicy<TDbContext>? failurePolicy = null,
+        IOutboxFailurePolicy<TContext>? failurePolicy = null,
         ILogger? logger = null
     )
-        where TDbContext : DbContext
+        where TContext : DbContext
         where TPublisher : class, IMessagePublisher
     {
         var services = new ServiceCollection().AddSingleton(database).AddSingleton(publisher);
@@ -218,9 +218,9 @@ internal static class RegisteredDispatcher
         services
             .AddSingleton<ILoggerFactory>(new SingleLoggerFactory(logger ?? NullLogger.Instance))
             .AddSingleton(typeof(ILogger<>), typeof(Logger<>));
-        services.AddPostgresOutboxDispatcher<TDbContext, TPublisher>(OutboxProof.Table, options);
+        services.AddPostgresOutboxDispatcher<TContext, TPublisher>(OutboxProof.Table, options);
         using var provider = services.BuildServiceProvider();
-        return new(database, provider.GetRequiredService<IOutboxDispatcher<TDbContext>>());
+        return new(database, provider.GetRequiredService<IOutboxDispatcher<TContext>>());
     }
 
     private sealed class SingleLoggerFactory(ILogger logger) : ILoggerFactory
@@ -235,13 +235,13 @@ internal static class RegisteredDispatcher
 
 // The registered dispatcher bound to the context it was built from: each call dispatches on that
 // context's connection, opening it through EF first, as the EF adapter's worker body does.
-internal sealed class ContextDispatcher<TDbContext>(
-    TDbContext database,
-    IOutboxDispatcher<TDbContext> dispatcher
+internal sealed class ContextDispatcher<TContext>(
+    TContext database,
+    IOutboxDispatcher<TContext> dispatcher
 )
-    where TDbContext : DbContext
+    where TContext : DbContext
 {
-    internal IOutboxDispatcher<TDbContext> Inner => dispatcher;
+    internal IOutboxDispatcher<TContext> Inner => dispatcher;
 
     internal async Task<OutboxDispatchResult> DispatchNextAsync(CancellationToken cancellationToken)
     {

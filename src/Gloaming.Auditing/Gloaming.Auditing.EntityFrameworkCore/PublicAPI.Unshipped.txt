@@ -31,10 +31,10 @@ Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Source.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectKey.get -> string?
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.SubjectType.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.TenantKey.get -> string?
-Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>
-Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.EfAudit(TDbContext! database, int maxDetailsBytes = 1048576) -> void
-Gloaming.Auditing.EntityFrameworkCore.EfAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
-Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>
-Gloaming.Auditing.EntityFrameworkCore.IAudit<TDbContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>.EfAudit(TContext! database, int maxDetailsBytes = 1048576) -> void
+Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
+Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>
+Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
 static Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration.AddAuditSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Auditing.EntityFrameworkCore.AuditModelExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!

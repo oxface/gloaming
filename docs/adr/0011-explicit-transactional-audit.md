@@ -3,7 +3,7 @@
 Date: 2026-10-09. Status: Implemented.
 
 Use an independently adoptable `Gloaming.Auditing.EntityFrameworkCore` package. Consumers
-explicitly construct AuditEntry and call typed IAudit<TDbContext>.Stage within the native
+explicitly construct AuditEntry and call typed IAudit<TContext>.Stage within the native
 transaction that owns the selected business effect. The library captures owned JSON and
 immutable ActorIdentity attribution, maps one provided row and keeps it to its staging transaction,
 without edits or deletes, in a save guard that the consumer registers and the save coordinator runs.

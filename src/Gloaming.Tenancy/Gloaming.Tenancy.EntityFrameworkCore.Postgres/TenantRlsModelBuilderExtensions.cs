@@ -38,16 +38,16 @@ public static class TenantRlsModelBuilderExtensions
     /// <summary>Declares the context's one tenant setting, which every table selected with
     /// <c>HasRls</c> or <c>HasRlsPolicy</c> uses. It selects no table by itself; a later call
     /// replaces the name.</summary>
-    /// <param name="modelBuilder">The context's model.</param>
+    /// <param name="model">The context's model.</param>
     /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
     /// <c>app.tenant_id</c>.</param>
-    public static ModelBuilder HasRlsSetting(this ModelBuilder modelBuilder, string settingName)
+    public static ModelBuilder HasRlsSetting(this ModelBuilder model, string settingName)
     {
-        ArgumentNullException.ThrowIfNull(modelBuilder);
+        ArgumentNullException.ThrowIfNull(model);
         ValidateSetting(settingName, nameof(settingName));
 
-        modelBuilder.HasAnnotation(SettingAnnotation, settingName);
-        return modelBuilder;
+        model.HasAnnotation(SettingAnnotation, settingName);
+        return model;
     }
 
     /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
