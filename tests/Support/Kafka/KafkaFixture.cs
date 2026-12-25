@@ -2,7 +2,7 @@ using Confluent.Kafka;
 using Confluent.Kafka.Admin;
 using Testcontainers.Kafka;
 
-namespace Gloaming.Messaging.Delivery.IntegrationTests.Rendering;
+namespace Gloaming.Tests.Infrastructure;
 
 public sealed class KafkaFixture : IAsyncLifetime
 {
