@@ -45,8 +45,8 @@ public abstract class CommandReceiptStore
     /// <summary>Takes the store's lock for the key, waiting for any other attempt that holds it,
     /// then compares retained input ordinally and returns the original result, or null when the
     /// caller may decide and retain. The transaction must be active and meet its store's
-    /// requirement; the caller owns authorization and commit. A driver exception propagates
-    /// unchanged.</summary>
+    /// requirement; the caller owns authorization and commit. Unless the token was cancelled, a
+    /// driver exception propagates unchanged.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
     /// <paramref name="key"/> or <paramref name="input"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="input"/> contains NUL, is not
@@ -56,6 +56,9 @@ public abstract class CommandReceiptStore
     /// did not get its lock.</exception>
     /// <exception cref="CommandReceiptConflictException">The key's retained input
     /// differs.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
     public async Task<CommandReceiptContent?> AcquireAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
@@ -75,8 +78,11 @@ public abstract class CommandReceiptStore
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
         await using var read = ReadCommand(transaction, key);
-        await using var reader = await read.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken))
+        await using var reader = await DatabaseCancellation.RunAsync(
+            read.ExecuteReaderAsync,
+            cancellationToken
+        );
+        if (!await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
             return null;
 
         // The conflict discloses neither input.
@@ -88,8 +94,8 @@ public abstract class CommandReceiptStore
 
     /// <summary>Inserts the completed receipt on the transaction that acquired the key. It
     /// commits with the caller's business writes; commit only when every write in the
-    /// transaction succeeded. A driver exception, such as a primary-key violation, propagates
-    /// unchanged.</summary>
+    /// transaction succeeded. Unless the token was cancelled, a driver exception, such as a
+    /// primary-key violation, propagates unchanged.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="transaction"/>,
     /// <paramref name="key"/>, <paramref name="input"/> or <paramref name="result"/> is
     /// null.</exception>
@@ -98,6 +104,8 @@ public abstract class CommandReceiptStore
     /// budget; refused before the insert.</exception>
     /// <exception cref="InvalidOperationException">An ambient <c>System.Transactions</c>
     /// transaction is current, or the transaction has ended.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed; the driver's exception, if it threw one, is the inner exception.</exception>
     public async Task RetainAsync(
         DbTransaction transaction,
         CommandReceiptKey key,
@@ -114,7 +122,7 @@ public abstract class CommandReceiptStore
         RequireNoAmbientTransaction();
 
         await using var insert = InsertCommand(transaction, key, input, result);
-        await insert.ExecuteNonQueryAsync(cancellationToken);
+        await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
     }
 
     /// <summary>Takes the database's lock for <paramref name="key"/>, owned by

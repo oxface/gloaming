@@ -169,8 +169,10 @@ A store refuses a transaction that has ended: Npgsql throws when the store uses 
 and Microsoft.Data.Sqlite clear the transaction's connection, which the store rejects. The
 stores classify no database error. A driver exception, such as a primary-key violation, a
 command timeout or `SQLITE_BUSY`, propagates unchanged; only a lock that `sp_getapplock` refuses
-by status becomes an `InvalidOperationException`. The stores make no retry or outcome decision
-that an error classifier would serve. On error,
+by status becomes an `InvalidOperationException`. When the caller's token is cancelled, a store
+throws `OperationCanceledException` instead and keeps the driver's exception as the inner one; on
+SQLite a wait for the write lock doesn't see the token and still ends with `SQLITE_BUSY`. The
+stores make no retry or outcome decision that an error classifier would serve. On error,
 cancellation or an uncertain commit, dispose the transaction, then reconcile from fresh state
 with the original logical ID. Cancelling a waiting caller does not cancel the holder or prove
 that its work failed. Connection or process death releases the lock and rolls back; rollback
