@@ -62,8 +62,8 @@ unproven.
 
 Native `ProviderSessionState<HistoryState>` records a session key and the exact selected snapshot
 ID under a stable agent-specific state key. Restoration loads that version within partition,
-conversation, agent and session scope. An unavailable version fails rather than
-loading latest history or silently discarding context, and
+conversation, agent and session scope. An unavailable version fails with
+`InvalidOperationException` rather than loading latest history or silently discarding context, and
 a stored snapshot that can no longer be read as messages fails with `InvalidDataException`, whose
 message names the snapshot ID. A restored earlier session may append a new branch; it cannot
 import later/abandoned messages. Different agent keys maintain separate provider state.

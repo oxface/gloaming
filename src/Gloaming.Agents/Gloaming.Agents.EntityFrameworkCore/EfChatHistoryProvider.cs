@@ -75,6 +75,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     public override IReadOnlyList<string> StateKeys => [state.StateKey];
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The snapshot that the session references does not
+    /// exist in this scope.</exception>
     /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
     /// the inner exception can quote a fragment of it.</exception>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
@@ -83,6 +85,10 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     ) => await ReadAsync(Restore(context.Session), cancellationToken);
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF, the snapshot that the session references does not exist in this scope, the store's
+    /// context factory pools its contexts, or the save guard refused the record, as for another
+    /// partition; nothing is saved.</exception>
     /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
     /// the inner exception can quote a fragment of it. Nothing is saved.</exception>
     protected override async ValueTask StoreChatHistoryAsync(
@@ -174,7 +180,8 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
             )
             .Select(x => x.Messages)
             .SingleOrDefaultAsync(cancellationToken)
-            ?? throw new KeyNotFoundException(
+            // MAF documents no exception for a history that is missing.
+            ?? throw new InvalidOperationException(
                 "The referenced history snapshot is unavailable in this scope."
             );
         byte[] stored;
