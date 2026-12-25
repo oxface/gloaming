@@ -34,7 +34,7 @@ var calendar = new CronRecurrenceCalendar(
 
 Pass it to `RegisterAsync` and `PlanAsync` of the module's recurring intents. A generation keeps its
 calendar's description, which includes a hash of the zone's rules and the Cronos version, so it is
-refused after an update changes either. [Calendars](../docs/recurrence.md#calendars) covers that, daylight
-saving time and a limit of .NET 11 time zones. The
-[calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) prove daylight saving and
-changed rules.
+refused after an update changes either.
+[Calendars](../docs/recurrence.md#calendars) covers that, daylight saving time and a limit of .NET 11
+time zones. The [calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) prove daylight
+saving and changed rules.
