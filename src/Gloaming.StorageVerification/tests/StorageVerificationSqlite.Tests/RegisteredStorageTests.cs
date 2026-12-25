@@ -3,7 +3,7 @@ using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.StorageVerification.Tests;
+namespace Gloaming.StorageVerification.Sqlite.Tests;
 
 // The one call over what was recorded in the platform's container. What each registration method
 // records is proved by the Messaging suites, on each database.
