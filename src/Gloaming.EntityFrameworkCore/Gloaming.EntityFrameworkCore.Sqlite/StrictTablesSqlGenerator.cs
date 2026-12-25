@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
-namespace Gloaming.Messaging.EntityFrameworkCore.Sqlite;
+namespace Gloaming.EntityFrameworkCore.Sqlite;
 
-// EF's own SQL for SQLite, with STRICT after each CREATE TABLE of a table that the mapping marks.
+// EF's own SQL for SQLite, with STRICT after each CREATE TABLE of a table that a mapping package marks.
 // EF has no setting for it. Every other statement stays as EF writes it.
 internal sealed class StrictTablesSqlGenerator(
     MigrationsSqlGeneratorDependencies dependencies,

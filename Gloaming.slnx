@@ -55,12 +55,14 @@
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/">
     <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/Gloaming.EntityFrameworkCore.Sqlite.csproj" />
   </Folder>
   <Folder Name="/Libraries/EntityFrameworkCore/Tests/">
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj" />
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCorePostgres.Tests/EntityFrameworkCorePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreSqlite.Tests/EntityFrameworkCoreSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreSqlServer.IntegrationTests/EntityFrameworkCoreSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCoreStrictTablesSqlite.Tests/EntityFrameworkCoreStrictTablesSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.EntityFrameworkCore/tests/TestSupport/EntityFrameworkCore.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Evaluations/">

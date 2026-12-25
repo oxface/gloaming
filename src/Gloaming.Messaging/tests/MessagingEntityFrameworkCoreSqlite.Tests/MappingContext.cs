@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.Sqlite.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -29,14 +30,13 @@ internal sealed class MappedTable
                 "Use a table name that does not start with sqlite_, which SQLite reserves.",
                 nameof(table)
             );
-        StrictTablesCall.Require(model);
 
         _table = table;
         _row = model.SharedTypeEntity<Dictionary<string, object>>(
             $"Gloaming.{kind}:main.{table.Name}"
         );
         _row.ToTable(table.Name);
-        _row.HasAnnotation(StrictTablesSqlGenerator.StrictAnnotation, true);
+        _row.HasSqliteStrictTable();
     }
 
     internal PropertyBuilder<T> Required<T>(string property, string column, string type) =>

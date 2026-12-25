@@ -1,0 +1,6 @@
+#nullable enable
+Gloaming.EntityFrameworkCore.Sqlite.CapabilityAuthoring.SqliteStrictTableEntityTypeBuilderExtensions
+Gloaming.EntityFrameworkCore.Sqlite.SqliteStrictTablesDbContextOptionsBuilderExtensions
+static Gloaming.EntityFrameworkCore.Sqlite.CapabilityAuthoring.SqliteStrictTableEntityTypeBuilderExtensions.HasSqliteStrictTable(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder! row) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder!
+static Gloaming.EntityFrameworkCore.Sqlite.SqliteStrictTablesDbContextOptionsBuilderExtensions.UseSqliteStrictTables(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.EntityFrameworkCore.Sqlite.SqliteStrictTablesDbContextOptionsBuilderExtensions.UseSqliteStrictTables<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!

@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.Sqlite;
 using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -21,6 +22,7 @@ internal sealed class OrdersDbContext(DbContextOptions<OrdersDbContext> options)
         modelBuilder.ConfigureSqliteOutboxTable(new StorageTable("main", "outbox"));
 }
 
+// `dotnet ef` builds the context here.
 internal sealed class OrdersDesignTimeFactory : IDesignTimeDbContextFactory<OrdersDbContext>
 {
     public OrdersDbContext CreateDbContext(string[] args) =>

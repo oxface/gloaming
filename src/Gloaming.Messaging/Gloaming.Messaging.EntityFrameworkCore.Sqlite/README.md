@@ -10,10 +10,11 @@ supported, and is the way for an application without EF.
 dotnet add package Gloaming.Messaging.EntityFrameworkCore.Sqlite
 ```
 
-The package references `Gloaming.Messaging` and EF's SQLite provider, because it extends the
-provider's SQL generator. No storage package references this one. It references the provider as
-`Microsoft.EntityFrameworkCore.Sqlite.Core`, which has no native SQLite library, so that you choose
-the library. An application that references `Microsoft.EntityFrameworkCore.Sqlite` has one.
+The package references `Gloaming.Messaging`, EF Core Relational and
+[Gloaming.EntityFrameworkCore.Sqlite](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md),
+which holds `UseSqliteStrictTables()` and brings EF's SQLite provider without a native SQLite
+library, so that you choose the library. An application that references
+`Microsoft.EntityFrameworkCore.Sqlite` has one. No storage package references this one.
 
 Read [when a migration rebuilds a table](#when-a-migration-rebuilds-a-table) before you apply an
 upgrade: on SQLite, EF can lose a row that another process writes meanwhile.
@@ -23,6 +24,9 @@ upgrade: on SQLite, EF can lose a row that another process writes meanwhile.
 Call one method for each table that the module uses, and `UseSqliteStrictTables()` on the options:
 
 ```csharp
+using Gloaming.EntityFrameworkCore.Sqlite;
+using Gloaming.Messaging.EntityFrameworkCore.Sqlite;
+
 protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
     optionsBuilder.UseSqlite(connectionString).UseSqliteStrictTables();
 
@@ -67,39 +71,18 @@ them that way is not supported. For a read model of your own, map a class in a s
 
 ## STRICT tables
 
-The DDL text creates [`STRICT`](https://www.sqlite.org/stricttables.html) tables, in which SQLite
-refuses a value of a wrong type. EF has no setting for that. `UseSqliteStrictTables()` replaces EF's
-`IMigrationsSqlGenerator` with one that adds the word to the mapped tables, when EF creates one and
-when it rebuilds one. Your own tables, all other SQL and the migration files stay as EF writes them.
+The DDL text creates `STRICT` tables, in which SQLite refuses a value of a wrong type. EF needs
+`UseSqliteStrictTables()` for that, and **without the call each method above throws
+`InvalidOperationException`** while EF builds the model. One call serves the tables of every
+Gloaming mapping package in the context.
+[Its page](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#where-to-make-the-call)
+says where to make it, what it means for a SQL generator of your own, and how to
+[repair a table that is not `STRICT`](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#a-table-that-is-not-strict).
 
-**Without the call, each method above throws `InvalidOperationException`** while EF builds the
-model, so `dotnet ef migrations add` stops before it writes a file. Make the call wherever you build
-options for the context: in its registration, in an `IDesignTimeDbContextFactory` and in tests. A
-context that never migrates needs it too, because EF builds its model in the same way.
-
-Two limits come from EF's `ReplaceService`, which the call uses:
-
-- EF keeps one replacement of a service. If you replace `IMigrationsSqlGenerator` too, the last
-  call wins and the other one is silently lost. To use a generator of your own, make this call
-  first and yours after it. Your generator then adds ` STRICT` to the `CREATE TABLE` of each table
-  whose entity has the annotation `Gloaming:SqliteStrict`, also when EF creates it as
-  `ef_temp_<table>`.
-- If you build EF's internal service provider yourself, with `UseInternalServiceProvider`, EF throws
-  `InvalidOperationException` when the context is first used. Use the DDL text there.
-
-A table that is not `STRICT` works, but accepts a value of a wrong type from another writer. An
-`available_at` written as a date text, for example, is never due, so that message is never sent. EF
-doesn't report such a table.
-[`Verify…TableAsync`](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables) does, as `table
-option is missing: STRICT`. To repair it, add an empty migration with one line for each table. EF
-then [rebuilds](#when-a-migration-rebuilds-a-table) the table as a `STRICT` one:
-
-```csharp
-migrationBuilder.AlterTable(name: "outbox");
-```
-
-A row with a value of a wrong type stops that migration with an error and nothing is changed.
-Correct the row and run the migration again.
+Such a table works, but an `available_at` that another writer stores as a date text, for example, is
+never due, so that message is never sent.
+[`Verify…TableAsync`](../Gloaming.Messaging.Sqlite/README.md#verifying-the-tables) reports the
+table.
 
 ## After a Gloaming update
 
@@ -116,68 +99,16 @@ indexes.
 
 ### When a migration rebuilds a table
 
-SQLite can add or rename a column and change an index in place. For any other change, such as a
-dropped column, another default or a new check, EF rebuilds the table: it creates `ef_temp_outbox`,
-copies the rows, drops `outbox` and renames the new table. The table stays `STRICT` and keeps its
-rows.
+For many changes, such as a dropped column, another default or a new check, EF rebuilds the table:
+it copies the rows to a new one and drops the old. The table stays `STRICT` and keeps its rows. **A
+rebuild is not one transaction**, so what another process writes in between is lost: a new message
+or receipt disappears, a message that was just dispatched is sent again, and an inbox message that
+was just processed is handled again.
 
-**A rebuild is not one transaction.** EF commits the copy before it drops the old table. This is so
-for every table that EF rebuilds on SQLite, not only for these:
-
-- **What another process writes in between is lost.** Its transaction commits, into the table that
-  EF then drops, and nothing reports it. A new message or receipt disappears. A changed row goes
-  back to what it was: a message that was just dispatched is sent again, and an inbox message that
-  was just processed is handled again.
-- **A process that ends in between leaves half a migration.** The next `Migrate` waits without end
-  for the lock that EF keeps in `__EFMigrationsLock`. Without that lock it can fail on what the
-  first run already changed.
-
-To see beforehand whether a migration rebuilds a table, script it and look for `ef_temp_`:
-
-```bash
-dotnet ef migrations script <last-applied-migration>
-```
-
-If it does:
-
-1. Stop every process that writes to the database, workers included. An application that migrates at
-   startup must do so before its own workers start, and in one process only. If you can't be sure
-   that every writer has stopped, [keep the database locked](#keep-the-database-locked) as well.
-2. Copy the database with SQL, on any connection: `VACUUM INTO 'copy.db'`. Don't copy the file: EF
-   creates databases in WAL mode, where committed rows can still be in `app.db-wal`.
-3. Apply the migration.
-
-If the migration is interrupted, put the copy back:
-
-1. Delete `app.db` together with `app.db-wal`, `app.db-shm` and `app.db-journal`, as far as they
-   exist. SQLite would apply a leftover one to the copy.
-2. Put the copy in place as `app.db`. A copy made this way is not in WAL mode; to have it again, run
-   `PRAGMA journal_mode = WAL` once.
-3. Apply the migration again.
-
-#### Keep the database locked
-
-Migrate from your own code on a connection that keeps the database locked. Another writer then gets
-`database is locked` instead of losing its row:
-
-```csharp
-// The connection string has Pooling=False: a pooled connection would keep the lock after its close.
-await context.Database.OpenConnectionAsync();
-await context.Database.ExecuteSqlRawAsync("PRAGMA locking_mode = EXCLUSIVE");
-await context.Database.MigrateAsync();
-await context.Database.CloseConnectionAsync();
-```
-
-In WAL mode the migration itself fails with that error, after the command timeout, while another
-connection has the database open. The lock does not help against an interrupted migration, and
-`dotnet ef database update` can't take it.
-
-#### What you added by hand
-
-EF builds the new table from the model. A column, index or trigger that you added to one of these
-tables by hand is gone after a rebuild, with the column's data. Add columns and indexes through the
-entity instead, as in `modelBuilder.Entity("Gloaming.Outbox:main.outbox")`, and create a trigger
-again in the next migration.
+[When a migration rebuilds a
+table](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+says how to see it beforehand, how to apply such a migration and what happens to what you added by
+hand.
 
 ## If you already have the tables
 

@@ -3,10 +3,9 @@
     <Description>An EF Core mapping of the SQLite outbox, inbox, due-intent, contribution-set, recurrence and workflow tables, for migrations only: EF creates and alters the STRICT tables that Gloaming.Messaging.Sqlite writes with SQL.</Description>
     <PackageTags>messaging;outbox;inbox;sqlite;efcore;migrations</PackageTags>
   </PropertyGroup>
-  <!-- The provider, because the SQL generator that writes STRICT derives from its generator. Without
-       the native SQLite library, which the application chooses. -->
   <ItemGroup>
+    <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/Gloaming.EntityFrameworkCore.Sqlite.csproj" />
     <ProjectReference Include="../Gloaming.Messaging/Gloaming.Messaging.csproj" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 </Project>
