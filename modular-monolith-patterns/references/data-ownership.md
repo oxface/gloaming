@@ -67,7 +67,11 @@ check it.
 maps an inbox and an outbox this way, in `MapTenant`, and shows that an inbox processing step then
 completes only its own tenant's delivery. A command receipts table can instead be
 [mapped in full](https://github.com/oxface/gloaming/blob/main/src/Gloaming.CommandReceipts/README.md#schema-deployment-and-result-readers),
-so that the migration takes it from the model, as Sales does in Wholesale.
+so that the migration takes it from the model, as Sales does in Wholesale. The outbox, inbox,
+due-intent, contribution, recurrence and workflow tables can also be
+[mapped with `Gloaming.Messaging.EntityFrameworkCore.Postgres`](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
+so that the migration takes them from the model and
+[the policy goes on the mapped entity](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security).
 
 A tenant policy on the outbox also applies to its dispatcher, which then needs a login that the
 policies admit: on a `UseRls` context with the default scope they hide every row, and dispatch

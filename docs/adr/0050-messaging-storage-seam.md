@@ -76,7 +76,10 @@ records the table there for [storage verification](0052-storage-verification.md)
   reads included. The caller commits.
 - **The outbox dispatcher needs several transactions** (claim, then completion or accounting).
   It takes an open `DbConnection` with no transaction on it, never opens, closes or disposes it,
-  and begins its transactions on it with ADO.NET.
+  and begins its transactions on it with ADO.NET. It refuses a connection that has a transaction,
+  also one begun as SQL text. Npgsql and Microsoft.Data.Sqlite refuse such a begin themselves.
+  SqlClient notices only a transaction begun through its API, so the SQL Server dispatcher asks the
+  server for `@@TRANCOUNT` before each of its transactions.
 - **The verification of a table** takes an open `DbConnection` with no transaction on it, and begins
   and rolls back its own ([0052](0052-storage-verification.md)).
 - **The inbox processing step runs in the caller's transaction.** It locks one delivery, sets a
@@ -273,6 +276,10 @@ twice. The commit goes through the source's object, so a context-backed source c
 EF and its transaction interceptors still run. The sources use BCL types only and live in
 `Gloaming.Messaging`, so the EF adapter implements them without referencing Hosting. The step
 takes its handler as an argument; the worker resolves the subscription's keyed handler from DI.
+The EF adapter's two sources take a context whose connection is closed and refuse an open one. The
+inbox source does so because an open one can hold a transaction begun as SQL text, which EF doesn't
+know of. The outbox source does so that EF opens the connection and its connection interceptors run
+before the dispatcher uses it.
 The registration helpers `AddOutboxFailurePolicy`, `AddInboxFailurePolicy` and `AddInboxHandler`
 live in `Gloaming.Messaging` beside the roles they key on, so a module that owns a handler or
 policy references no worker package. They cost no package dependency: the dependency injection
@@ -289,10 +296,17 @@ abstractions are part of the .NET 11 shared framework.
 | [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, `Gloaming.StorageVerification.Sqlite` | Everything the PostgreSQL package has, for SQLite, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, `Gloaming.EntityFrameworkCore`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
+| [`Gloaming.Messaging.EntityFrameworkCore.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md) | `Gloaming.Messaging`, EF Core Relational | An optional mapping of the PostgreSQL tables, for EF migrations only. |
+| [`Gloaming.Messaging.EntityFrameworkCore.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.SqlServer/README.md) | `Gloaming.Messaging`, EF Core's SQL Server provider | The same for the SQL Server outbox, inbox and workflow tables. The provider, because only it describes clustered indexes, nonclustered keys and included columns. |
+| [`Gloaming.Messaging.EntityFrameworkCore.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md) | `Gloaming.Messaging`, EF Core's SQLite provider without the native library | The same for SQLite, with `UseSqliteStrictTables()`. The provider, because the SQL generator that writes `STRICT` derives from its generator. |
 
 The storage packages reference no EF package, `Gloaming.Messaging` and Hosting name no EF package
 or driver, and no package depends on Dapper: a Dapper caller uses its own extension methods on
 the same connection. `tests/Architecture.Tests/PackageDependencyTests.cs` enforces these rules.
+
+The three mappings have no row class and no `DbSet`, the stores don't use them and no other package
+references them. The DDL text stays the reference: a table that a mapping creates passes the same
+verification as one created from the text.
 
 Workflows take the consumer's `IOutbox<TStore>` and recurrence its `IDueIntents<TStore>`; both call
 it on the transaction their caller passes. Each of the three storage packages stores workflows.
@@ -328,11 +342,12 @@ for f in '*OutboxDispatcher.cs *InboxProcessor.cs' '*.cs'; do
 done)
 ```
 
-**Schema.** Each database package publishes its DDL as SQL text for a table identity. The
-consumer puts the literal SQL into a migration it owns: `migrationBuilder.Sql(...)` for EF, or a
-DbUp or plain SQL script. The function exists to generate that text, not to run at startup. A
-`Verify…TableAsync` method beside it compares a live table with the text, on a temporary table that it
-rolls back ([0052](0052-storage-verification.md)).
+**Schema.** Each database package publishes its DDL as SQL text for a table identity. The consumer
+puts the literal SQL into a migration it owns: `migrationBuilder.Sql(...)` for EF, or a DbUp or
+plain SQL script. An EF application can instead map the tables with the optional package above and
+let its migrations create them. The function exists to generate the text, not to run at startup. A
+`Verify…TableAsync` method beside it compares a live table with the text, on a temporary table that
+it rolls back ([0052](0052-storage-verification.md)).
 
 ### The save guard without EF
 
@@ -400,7 +415,12 @@ Every package that issues raw SQL follows these rules:
    milliseconds, which SQLite keeps constant within one statement step.
 7. **Type mapping stays in the database package.** Microsoft.Data.Sqlite binds `Guid` as TEXT,
    so SQLite ids are lowercase TEXT in `STRICT` tables; a `BLOB` id column fails. JSON is text
-   with `json_valid` on SQLite and `ISJSON` on SQL Server, and `jsonb` on PostgreSQL.
+   with `json_valid` on SQLite and `ISJSON` on SQL Server, and `jsonb` on PostgreSQL. The SQLite
+   tables of Messaging and of command receipts also refuse an identifier in another form than the
+   stores write, such as upper case, with a check, because the stores find a row by the text of its
+   identifier and would miss such a row. `uuid` on PostgreSQL and `uniqueidentifier` on SQL Server
+   compare the value, so those tables need no check. A stored identifier that Messaging or the event
+   feed can't parse on SQLite is `InvalidDataException`.
 8. **Isolation is the package's own rule**, checked on the base API where it matters. PostgreSQL
    and SQL Server require `ReadCommitted` for inbox intake, one inbox processing step, retention
    batches, the outbox backlog read, receipt acquire and workflow turns, and PostgreSQL also for
@@ -597,8 +617,9 @@ opened a closed connection themselves, so the open-connection rule rests on the 
 
 ## Consequences
 
-- Messaging storage depends on no EF mapping. Consumers apply the published DDL in their own
-  migrations and own any EF mappings they keep for read views or policy metadata. The
+- Messaging storage depends on no EF mapping. Consumers create the tables in their own migrations,
+  from the published DDL text or through the optional mapping, and own the EF mappings that they
+  write themselves, for read views or policy metadata. The
   [migration steps](../compatibility.md#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)
   list what an EF consumer changes.
 - Dead-letter reads are SQL under the caller's database visibility: EF query filters don't

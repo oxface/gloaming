@@ -41,6 +41,10 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigureSqliteRecurringIntentTable(table)` | `CreateRecurringIntentTableSql` | `Gloaming.RecurringIntent:main.name` |
 | `ConfigureSqliteWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:main.name` |
 
+Call only the mapping methods for the database that this context uses, and `UseSqliteStrictTables()`
+only when that is SQLite: EF does not always report either mistake, and can then write SQL that your
+database refuses, or tables that differ from the DDL text.
+
 Pass the `StorageTable` that you pass to the stores. Its schema must be `main`, because EF's SQLite
 provider has no schemas; for a table in an attached database, use the DDL text. A name that starts
 with `sqlite_` is reserved by SQLite. Both throw `ArgumentException`.

@@ -211,7 +211,8 @@ words is reported, so keep the wording of the DDL text.
 
 A storage package gives its DDL text, written for a temporary table. The verification begins a
 transaction, creates the temporary table, reads both tables from the catalog, compares them and rolls
-back. So the DDL text is the only description of a table, and nothing is left behind.
+back. So a verification compares with the DDL text and no other description of a table, and nothing is
+left behind.
 
 ```csharp
 var verification = new PostgresTableVerification(

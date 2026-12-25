@@ -43,7 +43,7 @@ operation. The list is complete, and a new owner is a decision that changes it:
 
 | Operation | Connection | Transaction |
 | --- | --- | --- |
-| Outbox dispatch, `DispatchNextAsync` ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)) | An open one that the caller passes | Commits short ones: the claim and, for a claimed message, its completion or recorded failure. |
+| Outbox dispatch, `DispatchNextAsync` ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)) | An open one that the caller passes, without a transaction | Commits short ones: the claim and, for a claimed message, its completion or recorded failure. |
 | The inbox worker of `Gloaming.Messaging.Hosting` | From the transaction source that the consumer registers | One for each attempt, begun and committed through that source. |
 | The EF projection runner, `ProjectNextAsync` and `ActivateAsync` ([0028](0028-committed-feed-and-projection-generations.md)) | Of the context in a fresh scope | One for each call. It commits only an applied turn or a completed activation. |
 | Aggregate regeneration, `RegenerateAsync` ([0005](0005-aggregate-writes-and-rebuilding.md#regeneration-execution)) | Of the context in a fresh scope | One for each attempt. It commits only a completed rebuild, which writes its rows through EF. |
@@ -51,14 +51,24 @@ operation. The list is complete, and a new owner is a decision that changes it:
 | Row security verification, `TenantRowSecurityInventory.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | One it opens and closes as the runtime login, from a connection string or data source | At most two, always rolled back. |
 | Storage verification, `VerifyGloamingStorageAsync` and the storage packages' own methods for one table ([0052](0052-storage-verification.md)) | An open one that the caller passes | One for each comparison of a table and at most two for each context's row security, always rolled back. |
 
+The EF projection runner, regeneration and the EF adapter's inbox transaction source require the
+context's connection to be closed: an open one can hold a transaction begun as SQL text, which EF
+doesn't know of. The dispatcher refuses a passed connection that has a transaction, also one begun
+as SQL text ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)).
+
 A write of the agent stores without a current transaction is not in the list: EF commits that one row
 with its save.
 
 ### The consumer owns the schema
 
-SQL-written tables come as DDL text for a migration that the consumer owns. EF-written tables are part
-of the consumer's model and migrations. Nothing creates or changes a table at startup. When the
-consumer asks, a [storage verification](0052-storage-verification.md) compares a live table with the DDL
+SQL-written tables come as DDL text for a migration that the consumer owns. For the Messaging
+tables, an application with EF can instead use an optional
+[mapping](0050-messaging-storage-seam.md#packages-one-storage-package-per-database-one-thin-ef-adapter),
+so that its EF migrations create and alter them; SQLite's also needs `UseSqliteStrictTables()` on
+the context's options and throws without it. The DDL text stays the reference, and a mapping doesn't
+change who writes the rows. EF-written tables are part of the consumer's model and migrations.
+Nothing creates or changes a table at startup. When the consumer asks, a [storage
+verification](0052-storage-verification.md) compares a live table with the DDL
 text, on a temporary table that it rolls back. Before 1.0 a minor release may change a table without a
 conversion for the rows it holds ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 

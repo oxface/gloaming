@@ -19,9 +19,8 @@ no evidence against the envelope.
 
 ### Ownership and intake before acknowledgement
 
-Each receiving module owns its store key, its inbox table (from its storage package's DDL, in its
-own migrations) and, for the hosting worker, explicitly keyed handler registrations. Intake, processing
-and hosting are
+Each receiving module owns its store key, its inbox table (created by its own migrations) and, for
+the hosting worker, explicitly keyed handler registrations. Intake, processing and hosting are
 selected independently; an inbox-only consumer needs no outbox, publisher, event sourcing, tenancy
 or actor package. The packages and their transaction rules are the
 [Messaging storage seam](0050-messaging-storage-seam.md).

@@ -394,7 +394,9 @@ EF mappings, ownership filters or save guards, so EF filters never scope it. Bef
 tenant-scoped recovery on a shared table, install and verify equivalent PostgreSQL row
 policies under the actual recovery login, or use separate tenant stores. A route or subscription
 key alone does not restrict an inspection to one tenant. An EF consumer whose policies are
-deployed from its model can map the tenant column read-only and exclude it from migrations.
+deployed from its model can map the tenant column read-only and exclude it from migrations; one
+that maps the table with the optional package gives
+[that entity the policy](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md#row-security).
 Intake, processing and dead-letter reads under row security need the delivery visible to the
 login; a hidden retained key makes intake throw `DBConcurrencyException`.
 

@@ -25,8 +25,9 @@ current instant and owns the transaction.
 ## Setup
 
 Create the generation table from `PostgresMessagingSchema.CreateRecurringIntentTableSql`, copied into
-a migration you own, in the same database as the module's due-intent and outbox tables. Then construct
-the store, or register it:
+a migration you own, or from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
+in the same database as the module's due-intent and outbox tables. Then construct the store, or
+register it:
 
 ```csharp
 var generationTable = new StorageTable("maintenance", "recurring_intents");

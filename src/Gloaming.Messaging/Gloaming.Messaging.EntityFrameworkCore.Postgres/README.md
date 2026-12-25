@@ -36,6 +36,10 @@ protected override void OnModelCreating(ModelBuilder modelBuilder)
 | `ConfigurePostgresRecurringIntentTable(table)` | `CreateRecurringIntentTableSql` | `Gloaming.RecurringIntent:schema.name` |
 | `ConfigurePostgresWorkflowTable(table)` | `CreateWorkflowTableSql` | `Gloaming.Workflow:schema.name` |
 
+Call only the mapping methods for the database that this context uses: EF does not always report one
+for another database, and can then write SQL that yours refuses, or tables that differ from the DDL
+text.
+
 Pass the `StorageTable` that you pass to the stores. The
 [Exports sample](../samples/Delivery/Exports/ExportDbContext.cs) creates its outbox this way.
 
@@ -74,7 +78,8 @@ Another schema is a move that EF writes correctly.
 ## If you already have the tables
 
 EF compares the model with its own snapshot, not with the database. An application whose tables came
-from the DDL text starts with an emptied migration:
+from the DDL text starts with an emptied migration (for tables that 0.3.0's mapping created, see the
+[upgrade steps](../../../docs/compatibility.md#keep-the-messaging-tables-in-ef-migrations)):
 
 1. Check that each table is the one of this version, with
    [`Verify…TableAsync`](../Gloaming.Messaging.Postgres/README.md#verifying-the-tables), and change

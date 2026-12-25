@@ -17,15 +17,15 @@ while provider, storage and commit failures are no evidence against the envelope
 
 ### Module-owned enqueue
 
-Each module owns its store key, its outbox table (from its storage package's DDL, in its own
-migrations), its business contracts and its transactions. Enqueue inserts the row at once on the
-transaction the caller passes, so business changes, events and required aggregate state where
-applicable, and outgoing work share one commit; the caller commits only when every write
-succeeded. No Gloaming unit of work, DbContext or event package is required. Modules commit
-independently, keeping a future service boundary open without a distributed transaction.
-Contracts, storage packages, the EF adapter and Hosting form the
-[Messaging storage seam](0050-messaging-storage-seam.md); there is no SQL dialect, lease repository
-or provider interface. Transports, routes, confirmations and acknowledgements are consumer source.
+Each module owns its store key, its outbox table (created by its own migrations), its business
+contracts and its transactions. Enqueue inserts the row at once on the transaction the caller
+passes, so business changes, events and required aggregate state where applicable, and outgoing work
+share one commit; the caller commits only when every write succeeded. No Gloaming unit of work,
+DbContext or event package is required. Modules commit independently, keeping a future service
+boundary open without a distributed transaction. Contracts, storage packages, the EF adapter and
+Hosting form the [Messaging storage seam](0050-messaging-storage-seam.md); there is no SQL dialect,
+lease repository or provider interface. Transports, routes, confirmations and acknowledgements are
+consumer source.
 
 ### Claim, publish, complete
 
