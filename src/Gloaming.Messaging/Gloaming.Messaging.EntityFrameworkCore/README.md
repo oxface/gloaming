@@ -2,9 +2,9 @@
 
 The thin EF Core adapter for the storage-neutral roles in
 [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). References Gloaming.Messaging,
-Gloaming.EntityFrameworkCore for its check of the caller's transaction, and native EF Core
-Relational. It uses no save coordinator. No Npgsql, broker, Hosting, Events, EventSourcing
-or Tenancy dependency. Optional workers live in
+Gloaming.EntityFrameworkCore for its check of the caller's transaction and its translation of a
+cancellation, and native EF Core Relational. It uses no save coordinator. No Npgsql, broker, Hosting,
+Events, EventSourcing or Tenancy dependency. Optional workers live in
 [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md), which this package does not
 reference; its connection and transaction sources are what those workers resolve for a
 context-backed store.
@@ -57,6 +57,12 @@ ReadCommitted transaction through the context, so EF's transaction interceptors 
 the commit; its commit ignores cancellation, and disposal without a commit rolls back. It throws
 `InvalidOperationException` when the context's connection is not closed, as it is while the context
 has a transaction, because an open one can have a transaction begun as SQL text that EF doesn't know.
+
+When the caller cancels, both sources throw `OperationCanceledException` with the caller's token, on
+every database, so a worker that is stopped there ends without logging an error. The exception of EF or
+the driver, if there was one, is the inner exception. Two waits outlast the cancellation. On SQLite the
+transaction waits for the write lock until the command timeout. Npgsql waits until the connection
+timeout for a server that accepted the connection and doesn't answer.
 
 ```csharp
 services.AddEfOutboxConnectionSource<ExportDbContext>();

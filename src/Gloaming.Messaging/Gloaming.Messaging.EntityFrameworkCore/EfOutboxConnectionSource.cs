@@ -28,6 +28,9 @@ public sealed class EfOutboxConnectionSource<TContext> : IOutboxConnectionSource
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The connection is not closed, as it is while the
     /// context has a transaction.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the connection was
+    /// open, as <see cref="EfMessaging.OpenDispatchConnectionAsync(DbContext, CancellationToken)"/>
+    /// reports it.</exception>
     public Task<DbConnection> OpenAsync(CancellationToken cancellationToken) =>
         database.OpenDispatchConnectionAsync(cancellationToken);
 }
