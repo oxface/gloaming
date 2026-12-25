@@ -1,5 +1,5 @@
 using System.Linq.Expressions;
-using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 

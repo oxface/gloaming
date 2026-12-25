@@ -15,7 +15,7 @@ Select a compatible native PostgreSQL EF provider and pin its version in the app
 | --- | --- |
 | Actor and tenant values/accessors | `Gloaming.ActorIdentity`, `Gloaming.Tenancy` |
 | Native HTTP context establishment | `Gloaming.ActorIdentity.AspNetCore`, `Gloaming.Tenancy.AspNetCore` |
-| EF tenant ownership mapping and its save guard | `Gloaming.Persistence.EntityFrameworkCore` |
+| EF tenant ownership mapping and its save guard | `Gloaming.Tenancy.EntityFrameworkCore` |
 | Explicit transactional audit | `Gloaming.Auditing.EntityFrameworkCore` |
 | Native PostgreSQL persistence | `Npgsql.EntityFrameworkCore.PostgreSQL` |
 
@@ -37,11 +37,11 @@ the wiring from it, [not the structure](gloaming.md#reference-application).
 | Permission check in the operation's transaction | [`DraftOrderStaging`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Sales/Sales/DraftOrders/DraftOrderStaging.cs) |
 | Rollback of business change and audit | [`ProfileAuditTests`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/Tests/Api/ProfileAuditTests.cs) |
 | Context without tenant ownership | [`AccessDatabase`](https://github.com/oxface/gloaming/blob/main/samples/Wholesale/modules/Access/Access/Persistence/AccessDatabase.cs) |
-| Separate schemas and migration histories | [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/samples/PersistenceDemo/README.md) |
+| Separate schemas and migration histories | [Ownership example](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/samples/PersistenceDemo/README.md) |
 
 ### Without tenants
 
-An application without tenants leaves out the two Tenancy packages, the Persistence package,
+An application without tenants leaves out the three Tenancy packages,
 `UseHttpTenantContext`, `HasTenantOwnership` and `AddTenantOwnershipValidation`. Actor, audit,
 transaction and permission checks stay as described. In an application with tenants, a module can
 still own global data: its context maps no tenant ownership and registers only the audit guard, as
@@ -93,7 +93,7 @@ For the first path, register the save guards for the owning context:
   rejects a save whose model declares a capability left unregistered.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,
   substituting the owning context type. Ownership mapping and its guard are described in the
-  [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md);
+  [ownership contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md);
   audit setup is in the
   [audit contract](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md).
 

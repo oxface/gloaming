@@ -36,7 +36,7 @@ reservation rules. A `// Composes:` comment, a `// Protects:` comment, or both, 
 test class:
 
 ```csharp
-// Composes: ActorIdentity, Tenancy and Persistence RLS.
+// Composes: ActorIdentity and Tenancy with RLS.
 // Protects: draft-order queries.
 public sealed partial class QueryTests(...)
 ```
@@ -48,11 +48,11 @@ them.
 | Folder | Project | Families composed |
 | --- | --- | --- |
 | `Journeys` | Tests | One main path per module, as listed above. |
-| `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and Persistence RLS for Sales. |
+| `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and tenant RLS for Sales. |
 | `Api` | IntegrationTests | The Api's finite setup command, as a process. |
 | `Domain` | Tests | None: Sales profile and reservation-state rules, in memory. |
-| `DraftOrders`, `Queries` | Tests | ActorIdentity, Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
-| `Reactions` | Both | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts, Tenancy ownership validation and Persistence RLS. Tests holds the domain rules, IntegrationTests the saves and the crash cuts. |
+| `DraftOrders`, `Queries` | Tests | ActorIdentity, Tenancy with RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
+| `Reactions` | Both | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts, Tenancy ownership validation and RLS. Tests holds the domain rules, IntegrationTests the saves and the crash cuts. |
 | `EventPersistence` | Both | EventSourcing with Events serialization, Tenancy and the Messaging outbox. IntegrationTests holds stock regeneration. |
 | `Reservations/Broker` | IntegrationTests | Messaging workflows, inbox, outbox and RabbitMQ with EventSourcing, on the worker's restricted logins. |
 | `Reservations/Local` | Both | The same reservation flow without a broker. IntegrationTests adds CommandReceipts for operator signals, process recovery and the worker's login check. |

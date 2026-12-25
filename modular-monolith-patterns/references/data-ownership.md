@@ -58,7 +58,7 @@ as a literal. The text of a later release then
 
 EF's query filters and save checks do not see rows written with SQL; database grants and row
 security do. Gloaming derives a
-[tenant policy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)
+[tenant policy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)
 from the EF model, and a table written with SQL is not in it. When such a table needs the policy,
 map only its key and its tenant column, exclude it from migrations, and select the policy with
 `WithRlsPolicy`. A table that is not selected gets no policy, and the policy verification does not
@@ -111,14 +111,14 @@ CREATE POLICY reporting_read ON stock.items FOR SELECT TO reporting USING (true)
 
 Tables that use Gloaming's PostgreSQL row security need another form, because its verifier refuses
 additional permissive policies. Declare the role there as an
-[exempt role](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes).
+[exempt role](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes).
 That policy covers every command, so only the grants keep the role to reading.
 
 ## No transaction across modules
 
 One transaction never spans two modules, also when their schemas share a database. Same-process
 calls that commit independently do not create atomicity. Gloaming's
-[same-tenant adoption](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#same-tenant-adoption)
+[same-tenant adoption](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#same-tenant-adoption)
 joins two contexts in one transaction. It is meant for contexts of one module and is not the way to
 write across modules.
 

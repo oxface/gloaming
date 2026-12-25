@@ -22,7 +22,6 @@ public sealed class PackageDependencyTests
     private const string Events = "Gloaming.Events";
     private const string EventSourcing = "Gloaming.EventSourcing";
     private const string Messaging = "Gloaming.Messaging";
-    private const string Persistence = "Gloaming.Persistence";
     private const string StorageVerification = "Gloaming.StorageVerification";
     private const string Tenancy = "Gloaming.Tenancy";
 
@@ -157,19 +156,6 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Cronos"]
         ),
-        ["Gloaming.Persistence.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
-            packages: [EfRelational]
-        ),
-        ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Declares(
-            projects:
-            [
-                "Gloaming.Persistence.EntityFrameworkCore",
-                StorageVerification,
-                "Gloaming.Tenancy",
-            ],
-            packages: ["Npgsql", NpgsqlEf]
-        ),
         // The comparison of live storage with DDL text, for the storage packages of every family. The
         // database packages use the base ADO.NET types; the caller's connection supplies the driver.
         [StorageVerification] = Declares(),
@@ -181,6 +167,19 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Tenancy"],
             frameworks: [AspNetCore]
         ),
+        ["Gloaming.Tenancy.EntityFrameworkCore"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore"],
+            packages: [EfRelational]
+        ),
+        ["Gloaming.Tenancy.EntityFrameworkCore.Postgres"] = Declares(
+            projects:
+            [
+                "Gloaming.Tenancy.EntityFrameworkCore",
+                StorageVerification,
+                "Gloaming.Tenancy",
+            ],
+            packages: ["Npgsql", NpgsqlEf]
+        ),
     };
 
     // Boundaries a reviewed row must not cross, so editing a project file and its row together
@@ -190,12 +189,12 @@ public sealed class PackageDependencyTests
         StringComparer.Ordinal
     )
     {
-        [ActorIdentity] = [Tenancy, Persistence, Auditing],
-        [Auditing] = [Tenancy, Persistence, Events, EventSourcing, Messaging],
-        ["Gloaming.CommandReceipts"] = [ActorIdentity, Tenancy, Persistence, Messaging],
-        [Events] = [ActorIdentity, Tenancy, Persistence, Auditing, EventSourcing, Messaging],
-        [EventSourcing] = [ActorIdentity, Tenancy, Persistence, Auditing, Messaging],
-        [Messaging] = [ActorIdentity, Tenancy, Persistence, Auditing, Events, EventSourcing],
+        [ActorIdentity] = [Tenancy, Auditing],
+        [Auditing] = [Tenancy, Events, EventSourcing, Messaging],
+        ["Gloaming.CommandReceipts"] = [ActorIdentity, Tenancy, Messaging],
+        [Events] = [ActorIdentity, Tenancy, Auditing, EventSourcing, Messaging],
+        [EventSourcing] = [ActorIdentity, Tenancy, Auditing, Messaging],
+        [Messaging] = [ActorIdentity, Tenancy, Auditing, Events, EventSourcing],
         // Every storage family can use these packages, so they use none.
         [StorageVerification] =
         [
@@ -211,10 +210,9 @@ public sealed class PackageDependencyTests
             EventSourcing,
             "Gloaming.Json",
             Messaging,
-            Persistence,
             Tenancy,
         ],
-        [Tenancy] = [ActorIdentity, Persistence, Auditing],
+        [Tenancy] = [ActorIdentity, Auditing],
     };
 
     // Each package keeps the listed families, packages and third-party prefixes (declared
@@ -278,11 +276,12 @@ public sealed class PackageDependencyTests
         ["Gloaming.StorageVerification.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient"]
         ),
-        // Ownership requires neither context family; its PostgreSQL policies need Tenancy core only.
-        ["Gloaming.Persistence.EntityFrameworkCore"] = Excludes(
-            families: [ActorIdentity, Tenancy, Auditing]
+        // Ownership requires neither context core; its PostgreSQL policies need Tenancy core only.
+        ["Gloaming.Tenancy.EntityFrameworkCore"] = Excludes(
+            families: [ActorIdentity, Auditing],
+            packages: [Tenancy, "Gloaming.Tenancy.AspNetCore"]
         ),
-        ["Gloaming.Persistence.EntityFrameworkCore.Postgres"] = Excludes(
+        ["Gloaming.Tenancy.EntityFrameworkCore.Postgres"] = Excludes(
             families: [ActorIdentity, Auditing, Messaging],
             packages: ["Gloaming.Tenancy.AspNetCore"]
         ),
@@ -331,7 +330,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Messaging.RabbitMQ",
         "Gloaming.Messaging.Sqlite",
         "Gloaming.Messaging.SqlServer",
-        "Gloaming.Persistence.EntityFrameworkCore.Postgres",
+        "Gloaming.Tenancy.EntityFrameworkCore.Postgres",
     ];
 
     // A database's or broker's code lives in a package named for it; every other package is neutral,

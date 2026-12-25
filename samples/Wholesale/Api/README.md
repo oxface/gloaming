@@ -10,11 +10,11 @@ on its own. [ServiceDefaults](../ServiceDefaults/README.md) adds telemetry and t
 | --- | --- |
 | [ApplicationActorResolver](HttpIntegration/ApplicationActorResolver.cs) maps one issuer/subject pair to an Access user | [Actor identity for ASP.NET Core](../../../src/Gloaming.ActorIdentity/Gloaming.ActorIdentity.AspNetCore/README.md) |
 | [OrganizationTenantResolver](HttpIntegration/OrganizationTenantResolver.cs) admits the selected Organization | [HTTP tenant establishment](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md) |
-| Inventory and Sales rows carry tenant ownership | [EF tenant ownership](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
+| Inventory and Sales rows carry tenant ownership | [EF tenant ownership](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md) |
 | Accepted profile edits stage an audit entry | [Transactional audit](../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | Draft creation and submission accept an `operationId` | [Sales command receipts](../modules/Sales/command-receipts.md) |
 | Submission reserves the customer allowance before commit | [Event reactions](../../../src/Gloaming.EventReactions/README.md) |
-| [Sales row security](#restricted-logins-and-sales-row-security) on the Sales login | [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md) |
+| [Sales row security](#restricted-logins-and-sales-row-security) on the Sales login | [PostgreSQL row security](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) |
 
 ## Configure and initialize
 
@@ -182,7 +182,7 @@ BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; none
 schema or the database, or holds `CREATE` on the database or its schemas. All keep `PUBLIC`'s
 `TEMPORARY`; the Sales login needs it for the deployment verifier's probe and for the comparison of
 the receipt table. Sales is registered with [PostgreSQL row
-security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+security](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
 which supplies the admitted tenant before the first protected statement; its eight tables below each
 have a tenant-equality policy.
 
@@ -196,7 +196,7 @@ have a tenant-equality policy.
 | Inventory: `stock_availability` | SELECT; no row security |
 
 `--initialize-demo` migrates and seeds as the table owner, applies the Sales HTTP policies with
-[`ApplyAsync`](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
+[`ApplyAsync`](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify),
 then [creates each missing login](ApiLogins.cs) and grants its privileges in one transaction
 through the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs).
 A failed grant leaves the policies applied and no new login. An existing role is never altered, and
@@ -205,7 +205,7 @@ passwords are not rotated. The ordinary Sales migrations stay policy-free.
 Every HTTP start refuses any connection string other than `Access`, `Sales` and `Inventory`, and the
 database administrator's password in `Parameters:postgres-password`; other secret names are not
 detected. It then runs the library's [deployment
-verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+verifier](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 with the Sales login, checks that each login holds exactly its declared privileges, and [verifies
 the Gloaming storage it registers for Sales](ApiStorage.cs) by [one
 call](../../../src/Gloaming.StorageVerification/README.md); a failed check stops startup. The one

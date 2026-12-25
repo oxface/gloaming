@@ -3,8 +3,8 @@
 The thin EF Core adapter for the storage-neutral roles in
 [Gloaming.Messaging](../Gloaming.Messaging/README.md#role-contracts). References Gloaming.Messaging,
 Gloaming.EntityFrameworkCore for its check of the caller's transaction, and native EF Core
-Relational. It uses no save coordinator. No Npgsql, broker, Hosting, Events, EventSourcing,
-Persistence or Tenancy dependency. Optional workers live in
+Relational. It uses no save coordinator. No Npgsql, broker, Hosting, Events, EventSourcing
+or Tenancy dependency. Optional workers live in
 [Gloaming.Messaging.Hosting](../Gloaming.Messaging.Hosting/README.md), which this package does not
 reference; its connection and transaction sources are what those workers resolve for a
 context-backed store.

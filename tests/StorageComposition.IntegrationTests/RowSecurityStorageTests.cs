@@ -1,7 +1,7 @@
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
-using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.StorageVerification;
+using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

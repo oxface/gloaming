@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Tests.Queries;
 
-// Composes: Tenancy and Persistence RLS.
+// Composes: Tenancy with RLS.
 // Protects: caller-owned query snapshots.
 public sealed partial class QueryTests
 {

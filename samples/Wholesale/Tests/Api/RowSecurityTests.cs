@@ -15,7 +15,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
 
-// Composes: Persistence RLS, Tenancy, ActorIdentity, Auditing and CommandReceipts.
+// Composes: Tenancy with RLS, ActorIdentity, Auditing and CommandReceipts.
 // Protects: the restricted Sales HTTP login.
 public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
 {

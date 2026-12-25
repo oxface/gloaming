@@ -49,7 +49,7 @@ guard rejects tracked retained-row edits/deletions and foreign-partition inserts
 guard arbitrary SQL or forged caller keys. The mapping names every column in `snake_case`. Under a
 PostgreSQL row-level security policy on the partition column, `partition_key`, write exactly the
 tenant setting's value
-([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 ## Ordering, writes and recovery
 

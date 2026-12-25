@@ -1,8 +1,8 @@
 using Gloaming.Messaging;
-using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Tests.Scenarios.EventPersistence;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

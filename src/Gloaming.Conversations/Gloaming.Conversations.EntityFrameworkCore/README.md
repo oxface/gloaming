@@ -59,7 +59,7 @@ needs no transaction, but on a context whose transaction was ended underneath EF
 Scope keys are trusted opaque strings: non-blank and at most 200 characters; they grant no
 authorization. The mapping names every column in `snake_case`. Under a PostgreSQL row-level
 security policy on the partition column, `partition_key`, write exactly the tenant setting's value
-([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 The transcript rejects a blank or longer key with an `ArgumentException` naming
 the parameter.
 Consumer filters can be composed through the returned native entity builder. PostgreSQL, SQL

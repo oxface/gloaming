@@ -102,7 +102,7 @@ The reason code is an optional business explanation, distinct from the outcome: 
 filtered without reading the details. The tenant key is an opaque exact string, and `null` does not
 mean every tenant. Under a PostgreSQL row-level security policy on `tenant_key`, a null tenant key
 can be neither inserted nor read from a tenant context
-([policy-only tables](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+([policy-only tables](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
 Attribution keeps Human and System kinds distinct even with equal keys, and an explicit Anonymous
 actor differs from an absent initiator. The library accepts any representable attribution,

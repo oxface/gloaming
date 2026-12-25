@@ -24,7 +24,7 @@ A test project's name selects its suite:
 | `.SystemTests` | Wholesale | Aspire, real OIDC and Chromium end to end. | Same as Fast. |
 
 A suite name also shows its owner. A family's test project is named `<Family>[Area].<Suite>`,
-for example `PersistencePostgres.Tests` under `src/Gloaming.Persistence/tests`, and its
+for example `TenancyPostgres.Tests` under `src/Gloaming.Tenancy/tests`, and its
 namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`; Wholesale's are `Wholesale.<Suite>`
 and `Gloaming.Samples.Wholesale.<Suite>`. Root cross-family suites name no family.
 

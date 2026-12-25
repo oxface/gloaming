@@ -1,6 +1,6 @@
 using System.Linq.Expressions;
 using Gloaming.EventSourcing.EntityFrameworkCore;
-using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Inventory.StockPositions;

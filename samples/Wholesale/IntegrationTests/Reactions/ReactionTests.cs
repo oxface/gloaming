@@ -9,8 +9,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: EventReactions with the EntityFrameworkCore save coordinator, Tenancy and
-// Persistence RLS.
+// Composes: EventReactions with the EntityFrameworkCore save coordinator and
+// Tenancy with RLS.
 // Protects: required allowance reservation.
 public sealed partial class ReactionTests(PostgreSqlFixture postgres)
 {

@@ -1,0 +1,41 @@
+#nullable enable
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.Transaction = 1 -> Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.TransactionOrConnection = 2 -> Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.ContextType.get -> System.Type!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.TenantRlsCommitNotConfirmedException(System.Type! contextType, System.Exception! commitFailure) -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityExtensions
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.<Clone>$() -> Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Column.get -> string!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Column.init -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Deconstruct(out string! Table, out string! Column, out string! Setting, out System.Collections.Generic.IReadOnlyList<string!>! RestrictivePolicies, out System.Collections.Generic.IReadOnlyList<string!>! ExemptRoles) -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Equals(Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable? other) -> bool
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.ExemptRoles.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.ExemptRoles.init -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.RestrictivePolicies.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.RestrictivePolicies.init -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Setting.get -> string!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Setting.init -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Table.get -> string!
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Table.init -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.TenantRowSecurityTable(string! Table, string! Column, string! Setting, System.Collections.Generic.IReadOnlyList<string!>! RestrictivePolicies, System.Collections.Generic.IReadOnlyList<string!>! ExemptRoles) -> void
+override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.Equals(object? obj) -> bool
+override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.GetHashCode() -> int
+override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.ToString() -> string!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration.AddPostgresTenantRowSecurity<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope scope = Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.Transaction) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration.UseRls<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityExtensions.HasRlsSetting(this Microsoft.EntityFrameworkCore.ModelBuilder! modelBuilder, string! settingName) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityExtensions.WithRls<TEntity>(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>! entity, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityExtensions.WithRlsPolicy(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder! entity, string! propertyName, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.ApplyAsync<TContext>(TContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.GenerateApplyScript(Microsoft.EntityFrameworkCore.DbContext! context) -> string!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.VerifyAsync(Microsoft.EntityFrameworkCore.DbContext! context, Npgsql.NpgsqlDataSource! runtimeDataSource, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable!>!>!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.VerifyAsync(Microsoft.EntityFrameworkCore.DbContext! context, string! runtimeConnection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable!>!>!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.VerifyLaneAsync(Npgsql.NpgsqlDataSource! laneDataSource, string! exemptRole, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityInventory.VerifyLaneAsync(string! laneConnection, string! exemptRole, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.operator !=(Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable? left, Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable? right) -> bool
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable.operator ==(Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable? left, Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRowSecurityTable? right) -> bool

@@ -1,0 +1,373 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using Gloaming.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Npgsql;
+
+namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
+
+/// <summary>Declares optional tenant row security for consumer-owned tables.
+/// <see cref="TenantRowSecurityInventory"/> deploys and verifies the declared policies.</summary>
+public static class TenantRowSecurityExtensions
+{
+    internal const string CapabilityKey = "postgres-tenant-rls";
+    internal const string SettingAnnotation = "Gloaming:PostgresTenantRlsSetting";
+    internal const string SelectedAnnotation = "Gloaming:PostgresTenantRls";
+    internal const string PolicyPropertyAnnotation = "Gloaming:PostgresTenantRlsPolicyProperty";
+    internal const string ExemptRolesAnnotation = "Gloaming:PostgresTenantRlsExemptRoles";
+    internal const string Policy = "gloaming_tenant";
+    internal const string ExemptPolicy = "gloaming_tenant_exempt";
+    private static readonly ConditionalWeakTable<IModel, Selection> Selections = new();
+
+    private sealed record Selection(string? Setting, IReadOnlyList<PolicyTarget> Targets);
+
+    // One selected table of a completed model, as the deployed-policy verifier expects it.
+    // ExemptRoles are distinct and in ordinal order.
+    internal sealed record PolicyTarget(
+        string? Schema,
+        string Table,
+        string Column,
+        string Setting,
+        TenantColumnType ColumnType,
+        IReadOnlyList<string> ExemptRoles,
+        string Entity
+    );
+
+    /// <summary>Declares the context's one tenant setting, which every table selected with
+    /// <c>WithRls</c> or <c>WithRlsPolicy</c> uses. It selects no table by itself; a later call
+    /// replaces the name.</summary>
+    /// <param name="modelBuilder">The context's model.</param>
+    /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
+    /// <c>app.tenant_id</c>.</param>
+    public static ModelBuilder HasRlsSetting(this ModelBuilder modelBuilder, string settingName)
+    {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
+        ValidateSetting(settingName, nameof(settingName));
+
+        modelBuilder.HasAnnotation(SettingAnnotation, settingName);
+        return modelBuilder;
+    }
+
+    /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
+    /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>, under the
+    /// setting that <see cref="HasRlsSetting"/> declares. Deploy its policy with
+    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
+    /// <param name="entity">The tenant-owned entity.</param>
+    /// <param name="exemptRoles">Optional roles whose separate <c>gloaming_tenant_exempt</c>
+    /// policy lets a tenantless lane read and write every row: unquoted lowercase PostgreSQL role
+    /// names, each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
+    /// deployed-policy verifier then expects that policy and fails when the runtime login is a
+    /// member of any of these roles. Null or empty declares no exempt policy.</param>
+    public static EntityTypeBuilder<TEntity> WithRls<TEntity>(
+        this EntityTypeBuilder<TEntity> entity,
+        IReadOnlyCollection<string>? exemptRoles = null
+    )
+        where TEntity : class
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
+        ValidateOwnership(entity.Metadata);
+        Select(entity, roles);
+        return entity;
+    }
+
+    /// <summary>Selects a table that only its deployed policy scopes, by a <c>string</c> property on
+    /// <c>text</c>/<c>varchar</c> or a <c>Guid</c> property on <c>uuid</c>; either may be nullable,
+    /// and NULL rows are invisible. Use it on entities another package configures, such as audit
+    /// history, without <c>HasTenantOwnership</c>. Like
+    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>, it
+    /// uses the setting that <see cref="HasRlsSetting"/> declares and selects runtime setup.
+    /// Deploy its policy with <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
+    /// <param name="entity">The entity whose table the policy scopes.</param>
+    /// <param name="propertyName">The mapped policy property.</param>
+    /// <param name="exemptRoles">Optional roles of a tenantless lane, as for
+    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
+    public static EntityTypeBuilder WithRlsPolicy(
+        this EntityTypeBuilder entity,
+        string propertyName,
+        IReadOnlyCollection<string>? exemptRoles = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(propertyName);
+        string[] roles = ValidateExemptRoles(exemptRoles ?? [], nameof(exemptRoles));
+        ValidatePolicyProperty(entity.Metadata, propertyName);
+        Select(entity, roles);
+        entity.HasAnnotation(PolicyPropertyAnnotation, propertyName);
+        return entity;
+    }
+
+    internal static string? Setting(IModel model) => Selected(model).Setting;
+
+    internal static IReadOnlyList<PolicyTarget> Targets(IModel model) => Selected(model).Targets;
+
+    // Enables and forces RLS and creates the policies. Exempt roles add the lane's policy after
+    // gloaming_tenant.
+    private static string EnableSql(
+        string target,
+        string predicate,
+        IReadOnlyCollection<string> exemptRoles
+    )
+    {
+        string sql = $"""
+            ALTER TABLE {target} ENABLE ROW LEVEL SECURITY;
+            ALTER TABLE {target} FORCE ROW LEVEL SECURITY;
+            {CreatePolicy(target, predicate)}
+            """;
+        return exemptRoles.Count == 0
+            ? sql
+            : $"{sql}\n{CreateExemptPolicy(target, Roles(exemptRoles))}";
+    }
+
+    // The deployment of one selected table: the reserved policies are dropped if they exist and
+    // created again from the model, after RLS is enabled and forced, so a repeated run leaves the
+    // same catalog state.
+    internal static string ApplySql(PolicyTarget target)
+    {
+        string table =
+            (target.Schema is null ? "" : RlsCommands.Quote(target.Schema) + ".")
+            + RlsCommands.Quote(target.Table);
+        string predicate = Predicate(target.Column, target.Setting, target.ColumnType);
+        return $"{DropPolicySql(table)}\n{EnableSql(table, predicate, target.ExemptRoles)}";
+    }
+
+    // Drops both reserved policies if they exist, whatever roles the exempt one names.
+    private static string DropPolicySql(string target) => $"""
+        DROP POLICY IF EXISTS {ExemptPolicy} ON {target};
+        DROP POLICY IF EXISTS {Policy} ON {target};
+        """;
+
+    // The deployed statement. The verifier also creates it on a temporary probe table, so that
+    // PostgreSQL deparses the expected policy the same way it deparses the deployed one.
+    internal static string CreatePolicy(string target, string predicate) => $"""
+        CREATE POLICY {Policy} ON {target} FOR ALL TO PUBLIC
+            USING ({predicate}) WITH CHECK ({predicate});
+        """;
+
+    // The lane's policy. Permissive policies combine with OR, so a session holding one of these
+    // roles' privileges sees and writes every row, and every other session keeps gloaming_tenant
+    // only. `roles` is a quoted role list; the verifier's probe passes PUBLIC because the role
+    // list doesn't affect how PostgreSQL deparses the clauses.
+    internal static string CreateExemptPolicy(string target, string roles) => $"""
+        CREATE POLICY {ExemptPolicy} ON {target} FOR ALL TO {roles}
+            USING (true) WITH CHECK (true);
+        """;
+
+    // Unquoted lowercase identifiers only. PostgreSQL treats even a quoted "public" in a role
+    // list as PUBLIC, which would exempt every session, and reserves "none" and pg_ roles.
+    internal static void ValidateRole(string? role, string parameterName)
+    {
+        if (
+            string.IsNullOrEmpty(role)
+            || Encoding.UTF8.GetByteCount(role) > 63
+            || !(char.IsAsciiLetterLower(role[0]) || role[0] == '_')
+            || role.Any(character =>
+                !(
+                    char.IsAsciiLetterLower(character)
+                    || char.IsAsciiDigit(character)
+                    || character == '_'
+                )
+            )
+            || role is "public" or "none"
+            || role.StartsWith("pg_", StringComparison.Ordinal)
+        )
+            throw new ArgumentException(
+                "Use an unquoted lowercase PostgreSQL role name other than public, none or a pg_ role.",
+                parameterName
+            );
+    }
+
+    internal static string[] ValidateExemptRoles(
+        IReadOnlyCollection<string> roles,
+        string parameterName
+    )
+    {
+        var distinct = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string role in roles)
+        {
+            ValidateRole(role, parameterName);
+            if (!distinct.Add(role))
+                throw new ArgumentException(
+                    $"Exempt role '{role}' is listed more than once.",
+                    parameterName
+                );
+        }
+
+        return [.. distinct];
+    }
+
+    private static string Roles(IEnumerable<string> roles) =>
+        string.Join(", ", roles.Select(RlsCommands.Quote));
+
+    // Both policy clauses use this predicate. The setting name is validated and the column is
+    // quoted, so the text is safe to embed in DDL.
+    internal static string Predicate(string tenantColumn, string settingName, TenantColumnType type)
+    {
+        string column = RlsCommands.Quote(tenantColumn);
+        string current = $"NULLIF(current_setting('{settingName}', true), '')";
+        return type switch
+        {
+            TenantColumnType.Text => $"{column} COLLATE \"C\" = {current}",
+            // PostgreSQL rejects COLLATE on uuid; casting the setting keeps the column's index usable.
+            TenantColumnType.Uuid => $"{column} = {current}::uuid",
+            _ => throw new ArgumentOutOfRangeException(nameof(type)),
+        };
+    }
+
+    private static Selection Selected(IModel model)
+    {
+        return Selections.GetValue(model, Validate);
+
+        static Selection Validate(IModel model)
+        {
+            var targets = SelectedTables(model);
+            return new(targets.FirstOrDefault()?.Setting, targets);
+        }
+    }
+
+    private static void Select(EntityTypeBuilder entity, string[] exemptRoles)
+    {
+        if (entity.Metadata.FindAnnotation(SelectedAnnotation) is not null)
+            throw new InvalidOperationException("RLS is already declared for this entity.");
+
+        entity.HasAnnotation(SelectedAnnotation, true);
+        if (exemptRoles.Length > 0)
+            entity.HasAnnotation(ExemptRolesAnnotation, exemptRoles);
+
+        entity.Metadata.Model.RequireGloamingCapability(
+            CapabilityKey,
+            nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)
+        );
+    }
+
+    // Validation of every selected table of a completed model, shared by runtime setup,
+    // ApplyAsync and the verifier.
+    private static List<PolicyTarget> SelectedTables(IModel model)
+    {
+        var targets = new List<PolicyTarget>();
+        foreach (var entity in model.GetEntityTypes())
+        {
+            if (entity.FindAnnotation(SelectedAnnotation) is null)
+                continue;
+
+            if (model.FindAnnotation(SettingAnnotation)?.Value is not string setting)
+                throw new InvalidOperationException(
+                    "Declare the context's RLS setting with modelBuilder.HasRlsSetting."
+                );
+
+            ValidateSetting(setting, nameof(setting));
+            var property = entity.FindAnnotation(PolicyPropertyAnnotation)?.Value
+                is string policyProperty
+                ? ValidatePolicyProperty(entity, policyProperty)
+                : ValidateOwnership(entity);
+            var columnType = ColumnType(property);
+            string table = entity.GetTableName()!;
+            string? schema = entity.GetSchema();
+            string column = property.GetColumnName(StoreObjectIdentifier.Table(table, schema))
+                ?? throw new InvalidOperationException(
+                    $"RLS policy property '{property.Name}' has no mapped column on table '{table}'."
+                );
+            string[] exemptRoles = ValidateExemptRoles(
+                entity.FindAnnotation(ExemptRolesAnnotation)?.Value as string[] ?? [],
+                ExemptRolesAnnotation
+            );
+            targets.Add(
+                new(schema, table, column, setting, columnType, exemptRoles, entity.DisplayName())
+            );
+        }
+
+        return targets;
+    }
+
+    private static IReadOnlyProperty ValidateOwnership(IReadOnlyEntityType entity)
+    {
+        var property = entity.FindTenantOwnershipProperty();
+        if (
+            property is null
+            || (property.ClrType != typeof(string) && property.ClrType != typeof(Guid))
+            || property.IsNullable
+            || !property.IsConcurrencyToken
+            || property.ValueGenerated != ValueGenerated.Never
+            || property.GetValueConverter() is not null
+            || property.GetProviderClrType() is not null
+            || !entity.SupportsTenantOwnership()
+        )
+            throw new InvalidOperationException(
+                "RLS requires HasTenantOwnership on an ordinary, unshared text-key or uuid-key table without converters."
+            );
+
+        return property;
+    }
+
+    private static IReadOnlyProperty ValidatePolicyProperty(
+        IReadOnlyEntityType entity,
+        string propertyName
+    )
+    {
+        var property = entity.FindProperty(propertyName);
+        var type = property is null
+            ? null
+            : Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+        if (
+            property is null
+            || (type != typeof(string) && type != typeof(Guid))
+            || property.GetValueConverter() is not null
+            || property.GetProviderClrType() is not null
+            || !entity.SupportsTenantOwnership()
+        )
+            throw new InvalidOperationException(
+                "An RLS policy requires a mapped string or Guid property without converters on an ordinary, unshared table."
+            );
+
+        return property;
+    }
+
+    // Completed-model check of the policy column for either declaration.
+    private static TenantColumnType ColumnType(IReadOnlyProperty property)
+    {
+        var type =
+            (Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType) == typeof(Guid)
+                ? TenantColumnType.Uuid
+                : TenantColumnType.Text;
+        string store = property.GetRelationalTypeMapping().StoreTypeNameBase;
+        if (
+            property.GetTypeMapping().Converter is not null
+            || !(
+                type == TenantColumnType.Uuid
+                    ? store is "uuid"
+                    : store is "text" or "character varying" or "varchar"
+            )
+        )
+            throw new InvalidOperationException(
+                "RLS supports only unconverted PostgreSQL text or character varying string ownership, or uuid Guid ownership."
+            );
+
+        return type;
+    }
+
+    internal static void ValidateSetting(string setting, string parameterName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(setting, parameterName);
+        var parts = setting.Split('.');
+        if (
+            parts.Length < 2
+            || parts.Any(part =>
+                part.Length == 0
+                || !(char.IsAsciiLetterLower(part[0]) || part[0] == '_')
+                || part.Any(character =>
+                    !(
+                        char.IsAsciiLetterLower(character)
+                        || char.IsAsciiDigit(character)
+                        || character == '_'
+                    )
+                )
+            )
+        )
+            throw new ArgumentException(
+                "Use a qualified lowercase PostgreSQL custom setting name.",
+                parameterName
+            );
+    }
+}

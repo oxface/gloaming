@@ -27,7 +27,7 @@ public sealed class PublicExceptionTests
             typeof(InvalidOperationException),
         ["Gloaming.Messaging.ContributionConflictException"] = typeof(InvalidOperationException),
         ["Gloaming.Messaging.InboxMessageConflictException"] = typeof(InvalidOperationException),
-        ["Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException"] =
+        ["Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException"] =
             typeof(InvalidOperationException),
         ["Gloaming.Tenancy.TenantRequiredException"] = typeof(InvalidOperationException),
         // Input or stored data that is not valid.
@@ -43,7 +43,7 @@ public sealed class PublicExceptionTests
         ["Gloaming.Messaging.InboxFailureAccountingException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxCompletionException"] = typeof(Exception),
         ["Gloaming.Messaging.OutboxFailureAccountingException"] = typeof(Exception),
-        ["Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException"] =
+        ["Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException"] =
             typeof(Exception),
     };
 

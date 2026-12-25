@@ -6,7 +6,7 @@ registered. You get these packages transitively with the PostgreSQL, SQL Server 
 [Messaging](../Gloaming.Messaging/README.md) and
 [CommandReceipts](../Gloaming.CommandReceipts/README.md), whose `Verify…TableAsync` methods use them for
 one table. The PostgreSQL package of [tenant row
-security](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+security](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 brings only `Gloaming.StorageVerification`, to join the one call. This page states what every
 verification of a table [needs](#what-it-needs) and [reports](#what-a-verification-reports).
 
@@ -74,7 +74,7 @@ letters. The call then compares the table once for each and reports it once.
 ### Tenant row security
 
 For a context with `AddPostgresTenantRowSecurity<TContext>`, the call makes the checks of
-[`TenantRowSecurityInventory.VerifyAsync`](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+[`TenantRowSecurityInventory.VerifyAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 on your connection: the policies of every table that the model selects, that row security is enabled
 and forced, and the login, with the rights that row security doesn't limit. Each violation is a line
 that names its table or role. So the call fails on the login of the migrations, on a superuser, on a
@@ -84,12 +84,12 @@ Two calls stay your own:
 
 - `VerifyAsync` returns the restrictive policies and the exempt roles of each table for your review.
   The one call accepts restrictive policies without naming them.
-- [`VerifyLaneAsync`](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)
+- [`VerifyLaneAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)
   verifies the login of a tenantless lane. A lane has another login and no registration.
 
 The call creates the context to read its model, in a scope of its own where no tenant is current.
 [A context that can't be created
-there](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#in-the-one-storage-verification)
+there](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#in-the-one-storage-verification)
 ends the call with an exception that names it.
 
 ### What it doesn't cover
@@ -135,7 +135,7 @@ Use the login that the application runs with, which tenant row security verifies
 
 Tenant row security needs `TEMPORARY` too, and
 [what its verifier
-needs](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+needs](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 beside it.
 
 When a right in the table above is missing, the call throws an `InvalidOperationException` that

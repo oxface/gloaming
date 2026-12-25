@@ -226,7 +226,7 @@ _Avoid_: BYPASSRLS session, missing tenant
 **Exempt role**:
 A PostgreSQL role that a tenant context's model declares for a table, whose deployed exempt
 policy lets it read and write every row of that table
-([contract](src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
+([contract](src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
 _Avoid_: Superuser, BYPASSRLS, privileged role in general
 
 **Actor**:

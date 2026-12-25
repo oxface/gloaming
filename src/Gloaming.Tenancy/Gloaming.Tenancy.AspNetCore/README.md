@@ -201,6 +201,6 @@ composes both adapters with Organization admission and guarded Inventory reads.
 - A route/host/claim fallback chain or a live strategy switch.
 - Unicode/IDN host conversion, custom domains and multiple base domains; supply a custom resolver.
 - Tenant-value stamping, which
-  [ownership validation](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md#not-supported)
+  [ownership validation](../Gloaming.Tenancy.EntityFrameworkCore/README.md#not-supported)
   never does either, and anything the [core limits](../Gloaming.Tenancy/README.md#not-supported)
   exclude: successful HTTP admission adds none of it.

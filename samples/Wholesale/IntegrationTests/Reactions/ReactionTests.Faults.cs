@@ -8,8 +8,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: EventReactions with the EntityFrameworkCore save coordinator, Tenancy and
-// Persistence RLS.
+// Composes: EventReactions with the EntityFrameworkCore save coordinator and
+// Tenancy with RLS.
 // Protects: allowance concurrency and failure classification.
 public sealed partial class ReactionTests
 {
@@ -126,7 +126,7 @@ public sealed partial class ReactionTests
         Assert.IsType<DraftOrderChangeResult.Changed>(
             await Commands(scope).SubmitAsync(new(First, 1), Token)
         );
-        await Assert.ThrowsAsync<Gloaming.Persistence.EntityFrameworkCore.TenantOwnershipException>(
+        await Assert.ThrowsAsync<Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException>(
             () =>
                 database.SaveChangesAsync(Token)
         );

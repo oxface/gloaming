@@ -102,7 +102,7 @@ a test or a deployment step also when EF creates your tables.
 ## Row security
 
 The entity takes a policy through
-[`WithRlsPolicy`](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+[`WithRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
 which is in a package that you reference yourself. Take the entity by its name; its properties are
 named like the columns, in PascalCase:
 
