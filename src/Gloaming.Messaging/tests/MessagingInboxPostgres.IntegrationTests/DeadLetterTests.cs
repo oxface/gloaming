@@ -334,12 +334,12 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static Func<DeadLetterQuery, Task<DeadLetterPage<InboxDeadLetter>>> List<TDbContext>(
+    private static Func<DeadLetterQuery, Task<DeadLetterPage<InboxDeadLetter>>> List<TContext>(
         IServiceProvider services
     )
-        where TDbContext : DbContext
+        where TContext : DbContext
     {
-        var letters = services.InboxDeadLetters<TDbContext>();
+        var letters = services.InboxDeadLetters<TContext>();
         return query => letters.ListAsync("render", "exports", query, Token);
     }
 

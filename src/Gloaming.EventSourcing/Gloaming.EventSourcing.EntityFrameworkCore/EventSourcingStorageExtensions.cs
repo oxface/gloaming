@@ -29,13 +29,13 @@ public static class EventSourcingStorageExtensions
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
     /// </exception>
-    public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
+    public static ModelBuilder ConfigureEventSourcingStorage<TStreamRecord, TStoredEventRecord>(
         this ModelBuilder model,
         EventSourcingStorageOptions? options = null
     )
-        where TStream : class, IEventStreamRecord
-        where TEvent : class, IStoredEventRecord =>
-        model.ConfigureEventSourcingStorage<TStream, TEvent>(
+        where TStreamRecord : class, IEventStreamRecord
+        where TStoredEventRecord : class, IStoredEventRecord =>
+        model.ConfigureEventSourcingStorage<TStreamRecord, TStoredEventRecord>(
             row => row.Id,
             row => row.EventId,
             row => row.StreamId,
@@ -53,15 +53,15 @@ public static class EventSourcingStorageExtensions
     /// <exception cref="ArgumentOutOfRangeException">
     /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
     /// </exception>
-    public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
+    public static ModelBuilder ConfigureEventSourcingStorage<TStreamRecord, TStoredEventRecord>(
         this ModelBuilder model,
-        Expression<Func<TStream, object?>> streamKey,
-        Expression<Func<TEvent, object?>> eventKey,
-        Expression<Func<TEvent, object?>> eventStreamKey,
+        Expression<Func<TStreamRecord, object?>> streamKey,
+        Expression<Func<TStoredEventRecord, object?>> eventKey,
+        Expression<Func<TStoredEventRecord, object?>> eventStreamKey,
         EventSourcingStorageOptions? options = null
     )
-        where TStream : class, IEventStreamRecord
-        where TEvent : class, IStoredEventRecord
+        where TStreamRecord : class, IEventStreamRecord
+        where TStoredEventRecord : class, IStoredEventRecord
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(streamKey);
@@ -73,14 +73,17 @@ public static class EventSourcingStorageExtensions
         if (options.Schema is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(options.Schema);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxPayloadBytes);
-        if (options.StreamsTable == options.EventsTable || typeof(TStream) == typeof(TEvent))
+        if (
+            options.StreamsTable == options.EventsTable
+            || typeof(TStreamRecord) == typeof(TStoredEventRecord)
+        )
             throw new ArgumentException(
                 "Use distinct stream/event row types and tables.",
                 nameof(options)
             );
 
-        var stream = model.Entity<TStream>();
-        var stored = model.Entity<TEvent>();
+        var stream = model.Entity<TStreamRecord>();
+        var stored = model.Entity<TStoredEventRecord>();
         if (
             !StreamModel.IsOrdinaryEntity(stream.Metadata)
             || !StreamModel.IsOrdinaryEntity(stored.Metadata)
@@ -97,11 +100,16 @@ public static class EventSourcingStorageExtensions
             )
             || !IsAsFirstConfigured(
                 stored.Metadata,
-                new EventRows(typeof(TStream), options, Names(eventKey), Names(eventStreamKey))
+                new EventRows(
+                    typeof(TStreamRecord),
+                    options,
+                    Names(eventKey),
+                    Names(eventStreamKey)
+                )
             )
         )
             throw new InvalidOperationException(
-                $"An earlier ConfigureEventSourcingStorage call configured {typeof(TStream).Name} or {typeof(TEvent).Name} with other options, keys or row types. Give the final ones in one call."
+                $"An earlier ConfigureEventSourcingStorage call configured {typeof(TStreamRecord).Name} or {typeof(TStoredEventRecord).Name} with other options, keys or row types. Give the final ones in one call."
             );
 
         stream.ToTable(options.StreamsTable, options.Schema, table =>
@@ -156,7 +164,7 @@ public static class EventSourcingStorageExtensions
         RequireIdentity(headerKey.Properties, nameof(IEventStreamRecord.Id));
         RequireIdentity(envelopeKey.Properties, nameof(IStoredEventRecord.EventId));
         var relationship = stored
-            .HasOne<TStream>()
+            .HasOne<TStreamRecord>()
             .WithMany()
             .HasForeignKey(eventStreamKey)
             .OnDelete(DeleteBehavior.Restrict)

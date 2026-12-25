@@ -1,9 +1,9 @@
 # Gloaming.Auditing.EntityFrameworkCore
 
-`IAudit<TDbContext>.Stage(AuditEntry)` tracks an explicitly selected audit entry in the same
+`IAudit<TContext>.Stage(AuditEntry)` tracks an explicitly selected audit entry in the same
 typed EF context and active native transaction as its business change, so the entry commits or
 rolls back with that change. It performs no I/O, save, commit, retry or publication;
-`EfAudit<TDbContext>` implements it. A save guard rejects a save that edits or deletes a tracked
+`EfAudit<TContext>` implements it. A save guard rejects a save that edits or deletes a tracked
 audit, or writes one outside the transaction that staged it.
 
 Dependencies are `Gloaming.ActorIdentity`, `Gloaming.EntityFrameworkCore`, `Gloaming.Json` and EF

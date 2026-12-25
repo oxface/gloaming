@@ -5,10 +5,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
 /// <summary>Associates an explicitly selected audit with its owning native context and transaction.</summary>
-public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
-    where TDbContext : DbContext
+public sealed class EfAudit<TContext> : IAudit<TContext>
+    where TContext : DbContext
 {
-    private readonly TDbContext database;
+    private readonly TContext database;
     private readonly int maxDetailsBytes;
 
     /// <summary>Requires explicit model configuration; opens no connection.</summary>
@@ -19,7 +19,7 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
     /// record.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDetailsBytes"/> is not
     /// positive.</exception>
-    public EfAudit(TDbContext database, int maxDetailsBytes = JsonAdmission.DefaultMaxBytes)
+    public EfAudit(TContext database, int maxDetailsBytes = JsonAdmission.DefaultMaxBytes)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDetailsBytes);
