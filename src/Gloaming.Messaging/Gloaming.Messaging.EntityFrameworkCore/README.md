@@ -54,8 +54,9 @@ long form, `AddScoped<IOutboxConnectionSource<TStore>, …>` and its inbox count
 source of your own, with or without EF. The connection source opens the attempt scope's context
 connection with `OpenDispatchConnectionAsync` as above. The transaction source begins a
 ReadCommitted transaction through the context, so EF's transaction interceptors see the begin and
-the commit; its commit ignores cancellation, and disposal without a commit rolls back. EF throws
-`InvalidOperationException` when the context already has a transaction.
+the commit; its commit ignores cancellation, and disposal without a commit rolls back. It throws
+`InvalidOperationException` when the context's connection is not closed, as it is while the context
+has a transaction, because an open one can have a transaction begun as SQL text that EF doesn't know.
 
 ```csharp
 services.AddEfOutboxConnectionSource<ExportDbContext>();
