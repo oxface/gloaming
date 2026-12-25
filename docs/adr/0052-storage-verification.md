@@ -51,7 +51,7 @@ visible to the connection.
 ### One call verifies everything that is registered
 
 Each registration method that takes a table records it under the method's store key.
-`AddPostgresTenantRowSecurity<TContext>` records the row security of that context under `TContext`. A
+`AddPostgresTenantRls<TContext>` records the row security of that context under `TContext`. A
 record is a keyed service of the platform's dependency injection; Gloaming has no registry of its own.
 `VerifyGloamingStorageAsync<TStore>` runs what is recorded under one key, and the form without a type
 argument what is recorded under every key.
@@ -108,7 +108,7 @@ limit of the current version.
 | --- | --- | --- |
 | Tables that Gloaming writes through EF, in the application's own model: audit entries, events, agent history and checkpoints, conversations | Decision | The application may rename them, so only its model says what is right. EF Core has two checks: `HasPendingModelChanges` finds a model change without a migration, and `GetPendingMigrationsAsync` a migration that was not applied. Neither looks at the live tables, so neither sees a change made by hand. |
 | The login of a [tenantless lane](0041-postgres-tenant-row-security-scope.md#tenantless-lanes-with-exempt-role-policies) | Decision | A worker lane has another login and no registration. `VerifyLaneAsync` stays a call of its own. |
-| Restrictive policies and exempt roles, for review | Decision | They are not wrong. `TenantRowSecurityInventory.VerifyAsync` returns them. |
+| Restrictive policies and exempt roles, for review | Decision | They are not wrong. `TenantRls.VerifyAsync` returns them. |
 | A store that the application constructs itself | Limit | Registration is optional, and nothing else records a table. The storage package's own method verifies that table. |
 | On a table: grants, triggers, rows, and a check or unique index that is left from an older definition | Limit | The comparison looks from the DDL text to the table, and the text has none of them. A leftover can still refuse a write, so the consumer drops what a changed definition replaces. |
 | The committed feed | Limit | It has no verification and no registration that could record one. Both follow in a later version. |

@@ -23,7 +23,7 @@ internal sealed class AuditHistoryDatabase(DbContextOptions<AuditHistoryDatabase
     {
         var history = modelBuilder.ConfigureAudit("workspace", "history");
         history.Property(row => row.TenantKey).HasMaxLength(200);
-        history.WithRlsPolicy(nameof(AuditRecord.TenantKey));
+        history.HasRlsPolicy(nameof(AuditRecord.TenantKey));
         modelBuilder.HasRlsSetting(Setting);
     }
 
@@ -51,7 +51,7 @@ internal sealed class AuditHistoryDatabase(DbContextOptions<AuditHistoryDatabase
             """,
             token
         );
-        await TenantRowSecurityInventory.ApplyAsync(database, token);
+        await TenantRls.ApplyAsync(database, token);
     }
 }
 
@@ -69,7 +69,7 @@ internal sealed class AuditHistoryOperation : IAsyncDisposable
             provider.GetRequiredService<TenantContextAccessor>()
         );
         services.AddAuditSaveGuard<AuditHistoryDatabase>();
-        services.AddPostgresTenantRowSecurity<AuditHistoryDatabase>();
+        services.AddPostgresTenantRls<AuditHistoryDatabase>();
         services.AddDbContext<AuditHistoryDatabase>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }

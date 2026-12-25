@@ -61,7 +61,7 @@ security do. Gloaming derives a
 [tenant policy](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)
 from the EF model, and a table written with SQL is not in it. When such a table needs the policy,
 map only its key and its tenant column, exclude it from migrations, and select the policy with
-`WithRlsPolicy`. A table that is not selected gets no policy, and the policy verification does not
+`HasRlsPolicy`. A table that is not selected gets no policy, and the policy verification does not
 check it.
 [`RlsContextProcessingTests`](https://github.com/oxface/gloaming/blob/main/tests/ContextComposition.Tests/RlsContextProcessingTests.cs)
 maps an inbox and an outbox this way, in `MapTenant`, and shows that an inbox processing step then

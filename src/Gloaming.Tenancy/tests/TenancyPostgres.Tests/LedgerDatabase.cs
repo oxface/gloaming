@@ -35,11 +35,11 @@ internal sealed class LedgerDatabase(
         entries.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         entries.Property(row => row.Owner).HasColumnName("Owner\"Id");
         entries.Property(row => row.Body).HasColumnName("body");
-        entries.HasTenantOwnership(row => row.Owner, () => RequiredTenant, "OwnerScope").WithRls();
+        entries.HasTenantOwnership(row => row.Owner, () => RequiredTenant, "OwnerScope").HasRls();
         modelBuilder.HasRlsSetting(Setting);
 
         // Not tenant-owned in EF: like Gloaming audit history, only its deployed text policy
-        // scopes it, which WithRlsPolicy declares for the verifier. It matches only the exact
+        // scopes it, which HasRlsPolicy declares for the verifier. It matches only the exact
         // tenant spelling; NULL rows are invisible.
         var audits = modelBuilder.Entity<LedgerAudit>();
         audits.ToTable("ledger_audit", "workspace");
@@ -47,7 +47,7 @@ internal sealed class LedgerDatabase(
         audits.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         audits.Property(row => row.TenantKey).HasColumnName("tenant_key");
         audits.Property(row => row.Action).HasColumnName("action");
-        audits.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+        audits.HasRlsPolicy(nameof(LedgerAudit.TenantKey));
     }
 
     internal static Task<ProofDatabase> CreateProofAsync(
@@ -80,7 +80,7 @@ internal sealed class LedgerDatabase(
             """,
             token
         );
-        await TenantRowSecurityInventory.ApplyAsync(database, token);
+        await TenantRls.ApplyAsync(database, token);
     }
 }
 
@@ -121,7 +121,7 @@ internal sealed class LedgerOperation : IAsyncDisposable
             options.UseNpgsql(connection);
             configure?.Invoke(options);
         });
-        services.AddPostgresTenantRowSecurity<LedgerDatabase>();
+        services.AddPostgresTenantRls<LedgerDatabase>();
         if (validateWrites)
             services.AddTenantOwnershipSaveGuard<LedgerDatabase>();
         else

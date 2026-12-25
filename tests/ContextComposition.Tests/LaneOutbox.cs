@@ -15,7 +15,7 @@ namespace Gloaming.ContextCompositionTests;
 internal sealed class DispatchLane(DbContextOptions<DispatchLane> options) : DbContext(options);
 
 // One outbox table from the package DDL under tenant row security, with the policies
-// TenantRowSecurityInventory.ApplyAsync deploys for a text tenant column that names one exempt
+// TenantRls.ApplyAsync deploys for a text tenant column that names one exempt
 // role. Also the exempt role, a lane login that inherits it and a runtime login that doesn't.
 // Roles are cluster-wide, so every name is unique to the instance; disposal drops the database
 // first, so the roles hold no privileges when they are dropped.

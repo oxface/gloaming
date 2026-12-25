@@ -9,7 +9,7 @@ namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 /// <param name="ExemptRoles">The roles of the table's deployed <c>gloaming_tenant_exempt</c>
 /// policy, in ordinal order, which matched the roles the model declares. Sessions holding their
 /// privileges read and write every row. Empty when the model declares none.</param>
-public sealed record TenantRowSecurityTable(
+public sealed record TenantRlsTable(
     string Table,
     string Column,
     string Setting,

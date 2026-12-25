@@ -101,17 +101,17 @@ a test or a deployment step also when EF creates your table.
 ## Row security
 
 The entity takes a policy through
-[`WithRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
+[`HasRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
 which is in a package that you reference yourself. Take the entity by its name; its properties are
 named like the columns, in PascalCase:
 
 ```csharp
 modelBuilder.HasRlsSetting("app.tenant_id");
 modelBuilder.ConfigurePostgresCommandReceiptTable("app");
-modelBuilder.Entity("Gloaming.CommandReceipt:app.command_receipts").WithRlsPolicy("ScopeKey");
+modelBuilder.Entity("Gloaming.CommandReceipt:app.command_receipts").HasRlsPolicy("ScopeKey");
 ```
 
 The policy compares the setting with the whole scope key, so it fits a store whose scope key is the
-tenant's key. `TenantRowSecurityInventory.ApplyAsync` deploys the policy after the migrations, as
+tenant's key. `TenantRls.ApplyAsync` deploys the policy after the migrations, as
 for any table. A [test](../../../tests/ContextComposition.Tests/MappedReceiptsPolicyTests.cs) runs
 this on PostgreSQL.

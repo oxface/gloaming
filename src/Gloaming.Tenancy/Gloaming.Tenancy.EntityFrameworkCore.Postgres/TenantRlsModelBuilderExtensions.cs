@@ -9,8 +9,8 @@ using Npgsql;
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
 /// <summary>Declares optional tenant row security for consumer-owned tables.
-/// <see cref="TenantRowSecurityInventory"/> deploys and verifies the declared policies.</summary>
-public static class TenantRowSecurityExtensions
+/// <see cref="TenantRls"/> deploys and verifies the declared policies.</summary>
+public static class TenantRlsModelBuilderExtensions
 {
     internal const string CapabilityKey = "postgres-tenant-rls";
     internal const string SettingAnnotation = "Gloaming:PostgresTenantRlsSetting";
@@ -36,7 +36,7 @@ public static class TenantRowSecurityExtensions
     );
 
     /// <summary>Declares the context's one tenant setting, which every table selected with
-    /// <c>WithRls</c> or <c>WithRlsPolicy</c> uses. It selects no table by itself; a later call
+    /// <c>HasRls</c> or <c>HasRlsPolicy</c> uses. It selects no table by itself; a later call
     /// replaces the name.</summary>
     /// <param name="modelBuilder">The context's model.</param>
     /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
@@ -53,14 +53,14 @@ public static class TenantRowSecurityExtensions
     /// <summary>Selects automatic transaction-local context for an explicitly tenant-owned table:
     /// a <c>string</c> on <c>text</c>/<c>varchar</c> or a <c>Guid</c> on <c>uuid</c>, under the
     /// setting that <see cref="HasRlsSetting"/> declares. Deploy its policy with
-    /// <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
+    /// <see cref="TenantRls.ApplyAsync"/>.</summary>
     /// <param name="entity">The tenant-owned entity.</param>
     /// <param name="exemptRoles">Optional roles whose separate <c>gloaming_tenant_exempt</c>
     /// policy lets a tenantless lane read and write every row: unquoted lowercase PostgreSQL role
     /// names, each listed once. <c>public</c>, <c>none</c> and <c>pg_</c> roles are refused. The
     /// deployed-policy verifier then expects that policy and fails when the runtime login is a
     /// member of any of these roles. Null or empty declares no exempt policy.</param>
-    public static EntityTypeBuilder<TEntity> WithRls<TEntity>(
+    public static EntityTypeBuilder<TEntity> HasRls<TEntity>(
         this EntityTypeBuilder<TEntity> entity,
         IReadOnlyCollection<string>? exemptRoles = null
     )
@@ -77,14 +77,14 @@ public static class TenantRowSecurityExtensions
     /// <c>text</c>/<c>varchar</c> or a <c>Guid</c> property on <c>uuid</c>; either may be nullable,
     /// and NULL rows are invisible. Use it on entities another package configures, such as audit
     /// history, without <c>HasTenantOwnership</c>. Like
-    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>, it
+    /// <see cref="HasRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>, it
     /// uses the setting that <see cref="HasRlsSetting"/> declares and selects runtime setup.
-    /// Deploy its policy with <see cref="TenantRowSecurityInventory.ApplyAsync"/>.</summary>
+    /// Deploy its policy with <see cref="TenantRls.ApplyAsync"/>.</summary>
     /// <param name="entity">The entity whose table the policy scopes.</param>
     /// <param name="propertyName">The mapped policy property.</param>
     /// <param name="exemptRoles">Optional roles of a tenantless lane, as for
-    /// <see cref="WithRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
-    public static EntityTypeBuilder WithRlsPolicy(
+    /// <see cref="HasRls{TEntity}(EntityTypeBuilder{TEntity}, IReadOnlyCollection{string})"/>.</param>
+    public static EntityTypeBuilder HasRlsPolicy(
         this EntityTypeBuilder entity,
         string propertyName,
         IReadOnlyCollection<string>? exemptRoles = null
@@ -238,7 +238,7 @@ public static class TenantRowSecurityExtensions
 
         entity.Metadata.Model.HasSaveCapability(
             CapabilityKey,
-            nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)
+            nameof(PostgresTenantRegistration.AddPostgresTenantRls)
         );
     }
 

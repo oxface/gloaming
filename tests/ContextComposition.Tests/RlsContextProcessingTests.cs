@@ -143,7 +143,7 @@ internal sealed class TenantInbox : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<TenantInboxDatabase>();
+        services.AddPostgresTenantRls<TenantInboxDatabase>();
         services.AddDbContext<TenantInboxDatabase>(options => options.UseNpgsql(runtime));
         services.AddPostgresOutbox<TenantInboxDatabase>(Outbox);
         services.AddPostgresInboxProcessor<TenantInboxDatabase>(Inbox, TimeSpan.FromSeconds(30));
@@ -185,7 +185,7 @@ internal sealed class TenantInbox : IAsyncDisposable
             """,
             token
         );
-        await TenantRowSecurityInventory.ApplyAsync(owner, token);
+        await TenantRls.ApplyAsync(owner, token);
         await ReceiveAsync(admin, "beta", token);
         await ReceiveAsync(admin, "alpha", token);
         string runtime = new NpgsqlConnectionStringBuilder(admin)
@@ -402,7 +402,7 @@ internal sealed class TenantInboxDatabase(DbContextOptions<TenantInboxDatabase> 
         note.ToTable("note", "receiver");
         note.Property(row => row.Id).HasColumnName("id");
         note.Property(row => row.TenantKey).HasColumnName("tenant_key");
-        note.WithRlsPolicy(nameof(Note.TenantKey));
+        note.HasRlsPolicy(nameof(Note.TenantKey));
         MapTenant(modelBuilder.Entity<InboxTenant>(), TenantInbox.Inbox);
         MapTenant(modelBuilder.Entity<OutboxTenant>(), TenantInbox.Outbox);
     }
@@ -414,6 +414,6 @@ internal sealed class TenantInboxDatabase(DbContextOptions<TenantInboxDatabase> 
         row.HasKey(message => message.MessageId);
         row.Property(message => message.MessageId).HasColumnName("message_id");
         row.Property(message => message.TenantKey).HasColumnName("tenant_key");
-        row.WithRlsPolicy(nameof(MessageTenant.TenantKey));
+        row.HasRlsPolicy(nameof(MessageTenant.TenantKey));
     }
 }

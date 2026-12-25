@@ -21,11 +21,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         // The deployment check the host runs with the lane's connection string.
-        await TenantRowSecurityInventory.VerifyLaneAsync(
-            proof.Lane,
-            AccountsDatabase.LaneRole,
-            Token
-        );
+        await TenantRls.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token);
         await using (var lane = new LaneOperation(proof.Lane))
         {
             Assert.Equal(
@@ -127,9 +123,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
 
         // The verifier certifies the same deployment and reports the table's exempt role.
         await using var model = Model(proof);
-        var table = Assert.Single(
-            await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-        );
+        var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
         Assert.Equal(Accounts, table.Table);
         Assert.Equal([AccountsDatabase.LaneRole], table.ExemptRoles);
     }
@@ -355,7 +349,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
         // the role.
         await proof.Database.AdminSqlAsync($"ALTER ROLE \"{proof.LaneLogin}\" BYPASSRLS", Token);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
+            TenantRls.VerifyLaneAsync(proof.Lane, "missing_lane", Token)
         );
         Assert.Contains(proof.LaneLogin, failure.Message, StringComparison.Ordinal);
         Assert.Contains("missing_lane", failure.Message, StringComparison.Ordinal);
@@ -368,11 +362,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LaneProof.CreateAsync(postgres, Token);
         await using var dataSource = NpgsqlDataSource.Create(proof.Lane);
-        await TenantRowSecurityInventory.VerifyLaneAsync(
-            dataSource,
-            AccountsDatabase.LaneRole,
-            Token
-        );
+        await TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token);
 
         // Two violations, so a report that lost one would differ.
         await proof.Database.AdminSqlAsync(
@@ -383,10 +373,10 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
             Token
         );
         var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
+            TenantRls.VerifyLaneAsync(proof.Lane, AccountsDatabase.LaneRole, Token)
         );
         var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
+            TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
         );
         Assert.Contains(proof.LaneLogin, byString.Message, StringComparison.Ordinal);
         Assert.Contains(proof.LaneLogin, byDataSource.Message, StringComparison.Ordinal);
@@ -442,16 +432,12 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
 
         Task RefusesLaneAsync(NpgsqlDataSource dataSource) =>
             Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRowSecurityInventory.VerifyLaneAsync(
-                    dataSource,
-                    AccountsDatabase.LaneRole,
-                    Token
-                )
+                TenantRls.VerifyLaneAsync(dataSource, AccountsDatabase.LaneRole, Token)
             );
 
         Task RefusesAsync() =>
             Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRowSecurityInventory.VerifyAsync(model, superuser, Token)
+                TenantRls.VerifyAsync(model, superuser, Token)
             );
     }
 
@@ -468,11 +454,7 @@ public sealed class LaneTests(PostgreSqlFixture postgres)
     {
         await using var connection = new NpgsqlConnection(login);
         await connection.OpenAsync(Token);
-        return await TenantRowSecurityInventory.CheckLaneSessionAsync(
-            connection,
-            exemptRole,
-            Token
-        );
+        return await TenantRls.CheckLaneSessionAsync(connection, exemptRole, Token);
     }
 
     private static string Exempt(string definition) => $"""

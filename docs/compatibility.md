@@ -555,7 +555,7 @@ the migration on a copy of your data.
 ### Registrations record storage for the one verification
 
 Since 0.4.0 the registration methods of the Messaging and command-receipt storage packages also record
-their tables, and `AddPostgresTenantRowSecurity<TContext>` the row security of its context.
+their tables, and `AddPostgresTenantRls<TContext>` the row security of its context.
 `VerifyGloamingStorageAsync` [compares everything
 recorded](../src/Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) with the
 live database ([0052](adr/0052-storage-verification.md)). Nothing makes that call for you.
@@ -720,7 +720,7 @@ For each context:
 
    Options used only to migrate, such as design-time factories and setup that calls
    `MigrateAsync`, need no save coordinator. A context registered with
-   `AddPostgresTenantRowSecurity` must migrate with options built by hand: resolved from the
+   `AddPostgresTenantRls` must migrate with options built by hand: resolved from the
    container it fails with `Tenant context has not been initialized.`
    ([deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
    EF applies every `AddDbContext` and `ConfigureDbContext` configuration of a context in

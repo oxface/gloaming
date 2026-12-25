@@ -7,9 +7,9 @@ using Npgsql;
 
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
-// The checks of TenantRowSecurityInventory.VerifyAsync as one of the registered storage
+// The checks of TenantRls.VerifyAsync as one of the registered storage
 // verifications, on the connection that the application passes to the one call.
-internal sealed class TenantRowSecurityVerification<TContext>(IServiceScopeFactory scopes)
+internal sealed class TenantRlsVerification<TContext>(IServiceScopeFactory scopes)
     : IStorageVerification
     where TContext : DbContext
 {
@@ -32,18 +32,16 @@ internal sealed class TenantRowSecurityVerification<TContext>(IServiceScopeFacto
             );
 
         var targets = await ReadTargetsAsync();
-        var (violations, _) = await TenantRowSecurityInventory.CheckSessionAsync(
-            native,
-            targets,
-            cancellationToken
-        );
+        var (violations, _) = await TenantRls.CheckSessionAsync(native, targets, cancellationToken);
         return violations;
     }
 
     // Only a context can build its model, and its options decide what the model selects. So the
     // container creates one as it does for the application, in a scope that ends before the checks
     // and in which nothing established a tenant.
-    private async Task<IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget>> ReadTargetsAsync()
+    private async Task<
+        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget>
+    > ReadTargetsAsync()
     {
         await using var scope = scopes.CreateAsyncScope();
         TContext context;
@@ -62,7 +60,7 @@ internal sealed class TenantRowSecurityVerification<TContext>(IServiceScopeFacto
 
         try
         {
-            return TenantRowSecurityInventory.SelectedTargets(context);
+            return TenantRls.SelectedTargets(context);
         }
         catch (ArgumentException failure)
         {

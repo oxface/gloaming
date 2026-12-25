@@ -28,7 +28,7 @@ already begins and ends that transaction, so the package needs no transaction ow
 
 ### `Guid` ownership on `uuid` columns
 
-`WithRls` also accepts `Guid` ownership mapped to PostgreSQL `uuid`, and transaction setup adds
+`HasRls` also accepts `Guid` ownership mapped to PostgreSQL `uuid`, and transaction setup adds
 no runtime tenant-format rule
 ([policy shape and spelling](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
 
@@ -91,16 +91,16 @@ Rejected alternatives:
 
 ### Policy-only tables and a deployed-policy verifier
 
-`entity.WithRlsPolicy(propertyName)` selects a table that only its deployed policy scopes, on
+`entity.HasRlsPolicy(propertyName)` selects a table that only its deployed policy scopes, on
 any `EntityTypeBuilder`. A consumer applies it to entities that other Gloaming packages
 configure, so those packages need no dependency on the RLS package
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
 
-`TenantRowSecurityInventory.VerifyAsync` certifies a deployment against PostgreSQL's own
+`TenantRls.VerifyAsync` certifies a deployment against PostgreSQL's own
 rendering of the expected policy, so the comparison doesn't depend on one server version's
 deparser output
 ([checks and requirements](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
-`AddPostgresTenantRowSecurity<TContext>` also records these checks for the one [storage
+`AddPostgresTenantRls<TContext>` also records these checks for the one [storage
 verification](0052-storage-verification.md), which makes them on a connection that the application
 passes.
 
@@ -109,7 +109,7 @@ Rejected alternative: hard-coding one reference expression per column type. That
 
 ### Policy deployment from the model
 
-Policies are deployed from the completed model by `TenantRowSecurityInventory.ApplyAsync`, not
+Policies are deployed from the completed model by `TenantRls.ApplyAsync`, not
 written into migrations
 ([contract and costs](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
 
@@ -151,7 +151,7 @@ model
 
 - The exempt policy is visible per table in the deployed policies and checked by the verifier.
 - The lane's login is checked at deployment, not at runtime:
-  `TenantRowSecurityInventory.VerifyLaneAsync` certifies that the exempt role exists and that the
+  `TenantRls.VerifyLaneAsync` certifies that the exempt role exists and that the
   login holds its privileges and is neither a superuser nor `BYPASSRLS`. The lane is an ordinary
   context; Gloaming installs nothing on it.
 - No ownership or core Tenancy change is required: `TenantContext.Tenantless()` already

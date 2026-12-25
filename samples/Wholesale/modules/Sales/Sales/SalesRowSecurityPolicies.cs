@@ -25,13 +25,13 @@ public static class SalesRowSecurityPolicies
 
         using var tenancy = new TenantContextAccessor();
         await using var sales = Selected(ownerConnection, tenancy);
-        await TenantRowSecurityInventory.ApplyAsync(sales, cancellationToken);
+        await TenantRls.ApplyAsync(sales, cancellationToken);
     }
 
     /// <summary>Certifies the HTTP policies and the restricted runtime login against the model
     /// that <see cref="SalesDatabase.AddSalesHttpDatabase"/> selects. A restrictive
     /// policy on a selected table also fails verification.</summary>
-    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyHttpAsync(
+    public static async Task<IReadOnlyList<TenantRlsTable>> VerifyHttpAsync(
         string runtimeConnection,
         CancellationToken cancellationToken
     )
@@ -40,7 +40,7 @@ public static class SalesRowSecurityPolicies
 
         using var tenancy = new TenantContextAccessor();
         await using var model = Selected(runtimeConnection, tenancy);
-        IReadOnlyList<TenantRowSecurityTable> tables = await TenantRowSecurityInventory.VerifyAsync(
+        IReadOnlyList<TenantRlsTable> tables = await TenantRls.VerifyAsync(
             model,
             runtimeConnection,
             cancellationToken

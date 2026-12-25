@@ -40,9 +40,9 @@ public sealed class MappedOutboxPolicyTests(PostgreSqlFixture postgres)
         await EnqueueAsync(owner, "beta");
         Assert.Equal(2L, await ExecuteAsync(runtime, MappedOutboxDatabase.CountAsAlpha));
 
-        await TenantRowSecurityInventory.ApplyAsync(owner, Token);
+        await TenantRls.ApplyAsync(owner, Token);
 
-        await TenantRowSecurityInventory.VerifyAsync(owner, runtime, Token);
+        await TenantRls.VerifyAsync(owner, runtime, Token);
         Assert.Equal(1L, await ExecuteAsync(runtime, MappedOutboxDatabase.CountAsAlpha));
     }
 
@@ -82,6 +82,6 @@ internal sealed class MappedOutboxDatabase(DbContextOptions<MappedOutboxDatabase
     {
         modelBuilder.HasRlsSetting("app.tenant_id");
         modelBuilder.ConfigurePostgresOutboxTable(Outbox);
-        modelBuilder.Entity("Gloaming.Outbox:messaging.outbox").WithRlsPolicy("TenantKey");
+        modelBuilder.Entity("Gloaming.Outbox:messaging.outbox").HasRlsPolicy("TenantKey");
     }
 }

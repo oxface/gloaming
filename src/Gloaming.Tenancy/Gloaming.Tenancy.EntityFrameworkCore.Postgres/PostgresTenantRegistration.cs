@@ -15,7 +15,7 @@ public static class PostgresTenantRegistration
     /// <typeparamref name="TContext"/>, as <see cref="UseRls{TContext}"/> does on options built by
     /// hand. Register that context with scoped <c>AddDbContext</c>.</summary>
     /// <remarks>It also records the checks of
-    /// <see cref="TenantRowSecurityInventory.VerifyAsync(DbContext, string, CancellationToken)"/>
+    /// <see cref="TenantRls.VerifyAsync(DbContext, string, CancellationToken)"/>
     /// under the key <c>typeof(TContext)</c>, so that <c>VerifyGloamingStorageAsync</c> makes them
     /// on the connection it is given, which must be the runtime login's. That call creates a
     /// <typeparamref name="TContext"/> in a scope of its own to read its model, and fails when the
@@ -25,7 +25,7 @@ public static class PostgresTenantRegistration
     /// for a <typeparamref name="TContext"/>. It applies to every context of that type.</param>
     /// <exception cref="InvalidOperationException">Row security is already registered for
     /// <typeparamref name="TContext"/>.</exception>
-    public static IServiceCollection AddPostgresTenantRowSecurity<TContext>(
+    public static IServiceCollection AddPostgresTenantRls<TContext>(
         this IServiceCollection services,
         RlsScope scope = RlsScope.Transaction
     )
@@ -37,15 +37,13 @@ public static class PostgresTenantRegistration
         // A dropped second call would hide another scope.
         if (services.Any(item => item.ServiceType == typeof(PostgresTenantInterceptor<TContext>)))
             throw new InvalidOperationException(
-                $"{nameof(AddPostgresTenantRowSecurity)}<{typeof(TContext)}> was already called; register row security once per context."
+                $"{nameof(AddPostgresTenantRls)}<{typeof(TContext)}> was already called; register row security once per context."
             );
 
         services.AddScoped(provider => new PostgresTenantInterceptor<TContext>(provider, scope));
         services.TryAddScoped<RlsTransactionLifetimes>();
         services.AddKeyedSingleton<IStorageVerification>(typeof(TContext), static (provider, _) =>
-            new TenantRowSecurityVerification<TContext>(
-                provider.GetRequiredService<IServiceScopeFactory>()
-            )
+            new TenantRlsVerification<TContext>(provider.GetRequiredService<IServiceScopeFactory>())
         );
         return services
             .AddSaveCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
@@ -58,7 +56,7 @@ public static class PostgresTenantRegistration
         : ISaveCapability<TContext>
         where TContext : DbContext
     {
-        public string Key => TenantRowSecurityExtensions.CapabilityKey;
+        public string Key => TenantRlsModelBuilderExtensions.CapabilityKey;
 
         public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
@@ -67,12 +65,12 @@ public static class PostgresTenantRegistration
 
     /// <summary>Installs the native transaction/connection/command interceptor and existing save
     /// capabilities with the scope that
-    /// <see cref="AddPostgresTenantRowSecurity{TContext}(IServiceCollection, RlsScope)"/>
+    /// <see cref="AddPostgresTenantRls{TContext}(IServiceCollection, RlsScope)"/>
     /// registered. That registration already installs it on the options EF's dependency injection
     /// builds, so only options built by hand need this call, including for a context built on
     /// another context's connection. Use scoped, unpooled options with the operation's provider.
     /// Repeated installation is idempotent.
-    /// <para>A context whose model selects tables with <c>WithRls</c> or <c>WithRlsPolicy</c>
+    /// <para>A context whose model selects tables with <c>HasRls</c> or <c>HasRlsPolicy</c>
     /// may adopt, through <c>UseTransaction</c>, the open transaction that another selected
     /// context in the same operation scope began and initialized for this context's setting and
     /// the operation tenant, while the transaction's setting still equals that tenant. The

@@ -177,7 +177,7 @@ rule; new and changed code follows it. **Check:** review.
   transaction, and never open or close a connection that was passed in.
 - **Owned transactions.** Begin a transaction only in an operation that needs several, or that is
   itself the whole operation. The first kind takes an open connection. Only
-  `TenantRowSecurityInventory.VerifyAsync` and `VerifyLaneAsync` open their own, because they must
+  `TenantRls.VerifyAsync` and `VerifyLaneAsync` open their own, because they must
   connect as the login that they verify. The second kind takes a scope
   factory when it runs consumer code. Say in the name or the summary that the operation commits, and
   add it to the [list of owners](../adr/0051-persistence-model.md#operations-that-own-a-transaction).

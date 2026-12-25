@@ -148,7 +148,7 @@ internal sealed class TenantOutboxDatabase(DbContextOptions<TenantOutboxDatabase
         outbox.HasKey(row => row.MessageId);
         outbox.Property(row => row.MessageId).HasColumnName("message_id");
         outbox.Property(row => row.TenantKey).HasColumnName("tenant_key");
-        outbox.WithRlsPolicy(nameof(OutboxView.TenantKey));
+        outbox.HasRlsPolicy(nameof(OutboxView.TenantKey));
         modelBuilder.HasRlsSetting(LaneOutbox.Setting);
     }
 }
@@ -166,7 +166,7 @@ internal sealed class TenantScope : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<TenantOutboxDatabase>(scope);
+        services.AddPostgresTenantRls<TenantOutboxDatabase>(scope);
         services.AddDbContext<TenantOutboxDatabase>(options =>
             options.UseNpgsql(connection).AddInterceptors(Transactions)
         );

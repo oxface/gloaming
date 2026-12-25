@@ -23,7 +23,7 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
             new CommitFault { Before = cancellation.CancelAsync }
         );
 
-        await TenantRowSecurityInventory.ApplyAsync(deployment, cancellation.Token);
+        await TenantRls.ApplyAsync(deployment, cancellation.Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await ApplyTests.CatalogAsync(proof));
     }
@@ -60,7 +60,7 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.First(proof.Admin, fault, retryingStrategy);
 
         var uncertain = await Assert.ThrowsAsync<TenantRlsCommitNotConfirmedException>(() =>
-            TenantRowSecurityInventory.ApplyAsync(deployment, Token)
+            TenantRls.ApplyAsync(deployment, Token)
         );
 
         Assert.Equal(deployment.GetType(), uncertain.ContextType);
@@ -72,7 +72,7 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
         );
 
         fault.Before = fault.After = null;
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await ApplyTests.CatalogAsync(proof));
     }
@@ -98,7 +98,7 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.First(proof.Admin, fault, retryingStrategy);
 
         var uncertain = await Assert.ThrowsAsync<TenantRlsCommitNotConfirmedException>(() =>
-            TenantRowSecurityInventory.ApplyAsync(deployment, Token)
+            TenantRls.ApplyAsync(deployment, Token)
         );
 
         fault.After = fault.Closing = null;
@@ -118,9 +118,7 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
         await using var transaction = await deployment.Database.BeginTransactionAsync(Token);
         Exception? refusal;
         using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
-            refusal = await Record.ExceptionAsync(() =>
-                TenantRowSecurityInventory.ApplyAsync(deployment, Token)
-            );
+            refusal = await Record.ExceptionAsync(() => TenantRls.ApplyAsync(deployment, Token));
 
         await transaction.CommitAsync(Token);
 

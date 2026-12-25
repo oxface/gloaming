@@ -24,7 +24,7 @@ public sealed class MappingBoundaryTests
         var services = new ServiceCollection();
         // Deliberately omit the base guard: the RLS adapter must enforce its own model boundary.
         services.AddSaveCapability<GraphContext, OmittedOwnershipGuard<GraphContext>>();
-        services.AddPostgresTenantRowSecurity<GraphContext>();
+        services.AddPostgresTenantRls<GraphContext>();
         using var provider = services.BuildServiceProvider();
         using var connection = new NpgsqlConnection("Host=127.0.0.1;Port=1;Database=unused");
         var options = new DbContextOptionsBuilder()
@@ -33,9 +33,7 @@ public sealed class MappingBoundaryTests
         options.UseRls<GraphContext>(provider);
         await using var context = new GraphContext(options.Options, collection, selectRlsFirst);
         // Only the model rule refuses here; the save below also lacks a transaction.
-        Assert.Throws<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.GenerateApplyScript(context)
-        );
+        Assert.Throws<InvalidOperationException>(() => TenantRls.GenerateApplyScript(context));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             asynchronous
                 ? context.SaveChangesAsync(TestContext.Current.CancellationToken)
@@ -60,7 +58,7 @@ public sealed class MappingBoundaryTests
             row.Ignore(x => x.Children);
             row.HasTenantOwnership(x => x.Tenant, () => RequiredTenant, "Scope");
             if (selectRlsFirst)
-                row.WithRls();
+                row.HasRls();
 
             if (collection)
                 row.OwnsMany(
@@ -76,7 +74,7 @@ public sealed class MappingBoundaryTests
                 row.OwnsOne(x => x.Detail, detail => detail.ToTable("graph_details"));
 
             if (!selectRlsFirst)
-                row.WithRls();
+                row.HasRls();
 
             modelBuilder.HasRlsSetting("graph.tenant");
         }

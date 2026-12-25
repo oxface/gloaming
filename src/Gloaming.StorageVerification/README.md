@@ -26,7 +26,7 @@ with Gloaming's storage packages.
 ## Verify everything that is registered
 
 Each registration method of a storage package that takes a table records that table under its store
-key, and `AddPostgresTenantRowSecurity<TContext>` records the row security of that context under
+key, and `AddPostgresTenantRls<TContext>` records the row security of that context under
 `TContext`. One call compares all of them with what this version of Gloaming needs:
 
 ```csharp
@@ -35,7 +35,7 @@ using Gloaming.StorageVerification;
 services.AddPostgresOutbox<SalesDbContext>(new("sales", "outbox"));
 services.AddPostgresInbox<SalesDbContext>(new("sales", "inbox"));
 services.AddPostgresCommandReceipts<SalesDbContext>("sales");
-services.AddPostgresTenantRowSecurity<SalesDbContext>();
+services.AddPostgresTenantRls<SalesDbContext>();
 
 // The data source of the login that the Sales module runs with.
 await using var connection = await salesDataSource.OpenConnectionAsync(cancellationToken);
@@ -73,8 +73,8 @@ letters. The call then compares the table once for each and reports it once.
 
 ### Tenant row security
 
-For a context with `AddPostgresTenantRowSecurity<TContext>`, the call makes the checks of
-[`TenantRowSecurityInventory.VerifyAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+For a context with `AddPostgresTenantRls<TContext>`, the call makes the checks of
+[`TenantRls.VerifyAsync`](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
 on your connection: the policies of every table that the model selects, that row security is enabled
 and forced, and the login, with the rights that row security doesn't limit. Each violation is a line
 that names its table or role. So the call fails on the login of the migrations, on a superuser, on a

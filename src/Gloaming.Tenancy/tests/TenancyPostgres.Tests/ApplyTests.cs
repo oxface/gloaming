@@ -23,10 +23,10 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.First(proof.Admin);
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));
 
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        var tables = await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token);
+        var tables = await TenantRls.VerifyAsync(deployment, proof.Runtime, Token);
         Assert.Equal(
             [
                 ("public.plain_notes", "tenant_key", ""),
@@ -52,7 +52,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        string script = TenantRowSecurityInventory.GenerateApplyScript(deployment);
+        string script = TenantRls.GenerateApplyScript(deployment);
 
         await using (var connection = new NpgsqlConnection(proof.Admin))
         {
@@ -62,10 +62,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         }
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        Assert.Equal(
-            4,
-            (await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // Npgsql's own trace of the commands ApplyAsync sends, so a second rendering of the
@@ -90,10 +87,10 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         };
         ActivitySource.AddActivityListener(listener);
 
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(
-            [TenantRowSecurityInventory.GenerateApplyScript(deployment)],
+            [TenantRls.GenerateApplyScript(deployment)],
             executed.Where(text => text?.Contains("POLICY", StringComparison.Ordinal) == true)
         );
     }
@@ -103,17 +100,14 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
         string applied = await CatalogAsync(proof);
 
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(applied, await CatalogAsync(proof));
         Assert.Equal(DeploymentDatabase.Protected, applied);
-        Assert.Equal(
-            4,
-            (await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // The reserved policies are rebuilt from the model whatever state they drifted into; the
@@ -123,7 +117,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
         await proof.AdminSqlAsync(
             $"""
             ALTER POLICY gloaming_tenant ON {Notes} USING (true) WITH CHECK (true);
@@ -153,14 +147,14 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
 
         // The refusal names every table to repair, not only the first.
         var drifted = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)
+            TenantRls.VerifyAsync(deployment, proof.Runtime, Token)
         );
         Assert.All(
             ["workspace.accounts", "workspace.history", "public.plain_notes", Notes],
             table => Assert.Contains(table, drifted.Message, StringComparison.Ordinal)
         );
 
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(
             DeploymentDatabase.Protected.Replace(
@@ -170,7 +164,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             ),
             await CatalogAsync(proof)
         );
-        var tables = await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token);
+        var tables = await TenantRls.VerifyAsync(deployment, proof.Runtime, Token);
         Assert.Equal(
             ["consumer_review"],
             tables.Single(table => table.Table == Notes).RestrictivePolicies
@@ -184,10 +178,10 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using (var first = DeploymentDatabase.First(proof.Admin))
-            await TenantRowSecurityInventory.ApplyAsync(first, Token);
+            await TenantRls.ApplyAsync(first, Token);
 
         await using var second = DeploymentDatabase.Second(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(second, Token);
+        await TenantRls.ApplyAsync(second, Token);
 
         string catalog = await CatalogAsync(proof);
         Assert.Contains(
@@ -206,7 +200,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             catalog,
             StringComparison.Ordinal
         );
-        var tables = await TenantRowSecurityInventory.VerifyAsync(second, proof.Runtime, Token);
+        var tables = await TenantRls.VerifyAsync(second, proof.Runtime, Token);
         Assert.Equal(
             ["public.plain_notes", "workspace.\"Deployed {Notes}\"", "workspace.accounts"],
             tables.Select(table => table.Table).Order()
@@ -220,14 +214,14 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.First(proof.Admin);
         await using (var transaction = await deployment.Database.BeginTransactionAsync(Token))
         {
-            await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+            await TenantRls.ApplyAsync(deployment, Token);
             await transaction.RollbackAsync(Token);
         }
 
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));
         await using (var transaction = await deployment.Database.BeginTransactionAsync(Token))
         {
-            await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+            await TenantRls.ApplyAsync(deployment, Token);
             await transaction.CommitAsync(Token);
         }
 
@@ -243,7 +237,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.WithMissingRole(proof.Admin);
 
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            TenantRowSecurityInventory.ApplyAsync(deployment, Token)
+            TenantRls.ApplyAsync(deployment, Token)
         );
 
         Assert.Equal(PostgresErrorCodes.UndefinedObject, failure.SqlState);
@@ -265,7 +259,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using var deployment = DeploymentDatabase.First(proof.Admin);
         if (deployed)
         {
-            await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+            await TenantRls.ApplyAsync(deployment, Token);
             var refused = await Assert.ThrowsAsync<PostgresException>(() =>
                 proof.AdminSqlAsync(
                     "ALTER TABLE workspace.history ALTER COLUMN tenant_key TYPE varchar(300)",
@@ -290,13 +284,10 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             ),
             await CatalogAsync(proof)
         );
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
 
         Assert.Equal(DeploymentDatabase.Protected, await CatalogAsync(proof));
-        Assert.Equal(
-            4,
-            (await TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(4, (await TenantRls.VerifyAsync(deployment, proof.Runtime, Token)).Count);
     }
 
     // The README's cleanup for a table the model stops selecting replays on a fresh database,
@@ -311,7 +302,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         if (deployed)
             await using (var first = DeploymentDatabase.First(proof.Admin))
-                await TenantRowSecurityInventory.ApplyAsync(first, Token);
+                await TenantRls.ApplyAsync(first, Token);
 
         await proof.AdminSqlAsync(
             """
@@ -323,7 +314,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             Token
         );
         await using var second = DeploymentDatabase.Second(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(second, Token);
+        await TenantRls.ApplyAsync(second, Token);
 
         string catalog = await CatalogAsync(proof);
         Assert.Contains(
@@ -332,10 +323,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("workspace.history gloaming_", catalog, StringComparison.Ordinal);
-        Assert.Equal(
-            3,
-            (await TenantRowSecurityInventory.VerifyAsync(second, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(3, (await TenantRls.VerifyAsync(second, proof.Runtime, Token)).Count);
     }
 
     [Fact]
@@ -346,8 +334,8 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
             new DbContextOptionsBuilder<UnselectedDatabase>().UseNpgsql(proof.Admin).Options
         );
 
-        Assert.Empty(TenantRowSecurityInventory.GenerateApplyScript(unselected));
-        await TenantRowSecurityInventory.ApplyAsync(unselected, Token);
+        Assert.Empty(TenantRls.GenerateApplyScript(unselected));
+        await TenantRls.ApplyAsync(unselected, Token);
 
         Assert.Equal(DeploymentDatabase.Unprotected, await CatalogAsync(proof));
     }
@@ -376,7 +364,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
         await using (var exclusive = new NpgsqlCommand($"LOCK TABLE {Notes}", holder, transaction))
             await exclusive.ExecuteNonQueryAsync(Token);
 
-        var apply = TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        var apply = TenantRls.ApplyAsync(deployment, Token);
         await WaitLockedAsync(proof.Admin);
         await Task.Delay(TimeSpan.FromSeconds(2), Token);
         await transaction.CommitAsync(Token);
@@ -407,9 +395,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
                 await exclusive.ExecuteNonQueryAsync(Token);
 
             var failure = await Assert.ThrowsAsync<NpgsqlException>(() =>
-                TenantRowSecurityInventory
-                    .ApplyAsync(deployment, Token)
-                    .WaitAsync(TimeSpan.FromSeconds(15), Token)
+                TenantRls.ApplyAsync(deployment, Token).WaitAsync(TimeSpan.FromSeconds(15), Token)
             );
             Assert.IsType<TimeoutException>(failure.InnerException);
         }
@@ -588,18 +574,18 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         if (Version == 2)
             notes
                 .HasTenantOwnership(row => row.OwnerKey, () => RequiredTenant, "TenantScope")
-                .WithRls();
+                .HasRls();
         else
             notes
                 .HasTenantOwnership(row => row.TenantKey, () => RequiredTenant, "TenantScope")
-                .WithRls();
+                .HasRls();
 
         modelBuilder.HasRlsSetting(Setting);
         var accounts = modelBuilder.Entity<DeployedAccount>();
         accounts.ToTable("accounts", "workspace");
         accounts.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         accounts.Property(row => row.TenantId).HasColumnName("tenant_id");
-        accounts.WithRlsPolicy(
+        accounts.HasRlsPolicy(
             nameof(DeployedAccount.TenantId),
             Version switch
             {
@@ -614,13 +600,13 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
         history.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         history.Property(row => row.TenantKey).HasColumnName("tenant_key").HasMaxLength(200);
         if (Version != 2)
-            history.WithRlsPolicy(nameof(DeployedHistory.TenantKey));
+            history.HasRlsPolicy(nameof(DeployedHistory.TenantKey));
 
         var plain = modelBuilder.Entity<DeployedPlainNote>();
         plain.ToTable("plain_notes");
         plain.Property(row => row.Id).HasColumnName("id").ValueGeneratedNever();
         plain.Property(row => row.TenantKey).HasColumnName("tenant_key");
-        plain.WithRlsPolicy(nameof(DeployedPlainNote.TenantKey));
+        plain.HasRlsPolicy(nameof(DeployedPlainNote.TenantKey));
 
         var settings = modelBuilder.Entity<DeployedSetting>();
         settings.ToTable("settings", "workspace");

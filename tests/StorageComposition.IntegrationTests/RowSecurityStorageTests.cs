@@ -70,7 +70,7 @@ public sealed class RowSecurityStorageTests(PostgreSqlFixture postgres)
         )
         {
             await ExecuteAsync(owner, sales.Database.GenerateCreateScript());
-            await TenantRowSecurityInventory.ApplyAsync(sales, Token);
+            await TenantRls.ApplyAsync(sales, Token);
         }
 
         await ExecuteAsync(
@@ -96,7 +96,7 @@ public sealed class RowSecurityStorageTests(PostgreSqlFixture postgres)
     {
         var services = new ServiceCollection();
         services.AddDbContext<SalesDatabase>(options => options.UseNpgsql());
-        services.AddPostgresTenantRowSecurity<SalesDatabase>();
+        services.AddPostgresTenantRls<SalesDatabase>();
         services.AddPostgresOutbox<SalesDatabase>(SalesOutbox);
         return services.BuildServiceProvider(validateScopes: true);
     }
@@ -123,7 +123,7 @@ public sealed class RowSecurityStorageTests(PostgreSqlFixture postgres)
             modelBuilder
                 .Entity<Order>()
                 .ToTable("orders", "public")
-                .WithRlsPolicy(nameof(Order.TenantKey));
+                .HasRlsPolicy(nameof(Order.TenantKey));
         }
     }
 
