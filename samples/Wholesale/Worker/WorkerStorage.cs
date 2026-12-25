@@ -5,9 +5,10 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Worker;
 
-// The run role of either transport compares each module's Messaging tables with the DDL text of its
-// Gloaming version before it starts the workers, and stops when they differ. The modules have
-// databases and logins of their own, so each is one call under its store key.
+// The run role of either transport compares each module's registered Gloaming tables with the DDL text
+// of its Gloaming version before it starts the workers, and stops when they differ: the Messaging
+// tables of both modules and the Sales command receipts. The modules have databases and logins of
+// their own, so each is one call under its store key.
 internal static class WorkerStorage
 {
     internal static async Task VerifyAsync(

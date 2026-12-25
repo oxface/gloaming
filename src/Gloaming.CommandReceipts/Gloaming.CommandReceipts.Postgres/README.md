@@ -3,14 +3,27 @@
 Logical-command receipts on PostgreSQL over the caller's Npgsql transaction. The
 [family contract](../README.md) states the operation, identity, retention, authorization and
 deployment obligations; this page adds what is specific to PostgreSQL. The package references
-`Gloaming.CommandReceipts` and Npgsql, and no EF.
+`Gloaming.CommandReceipts`, `Gloaming.StorageVerification.Postgres` and Npgsql, and no EF.
 
 ## Setup
 
 ```csharp
 var receipts = new PostgresCommandReceipts("orders", "command_results");
 string ddl = receipts.CreateTableSql(); // copy into a migration you own
+await receipts.VerifyTableAsync(connection, cancellationToken); // after the migration
 ```
+
+Or [register the store](../README.md#registration) under a store key, and [verify its
+table](../README.md#verifying-the-table) together with everything else registered there:
+
+```csharp
+services.AddPostgresCommandReceipts<OrdersDbContext>("orders", "command_results");
+
+await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cancellationToken);
+```
+
+Both verifications need the `TEMPORARY` privilege on the database, which PostgreSQL grants to
+every role by default, and no right on the table.
 
 The schema and table names are quoted identifiers. Each must be nonblank, contain no NUL and
 have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would alias
@@ -48,8 +61,9 @@ changes it.
 
 ## Proofs
 
-The [PostgreSQL suite](../tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj)
-runs the shared behaviour suite and checks the V1 vector by holding the literal lock and
-observing that an acquisition waits for it. It also checks that cancelling a waiting attempt
-faults only that attempt while the holder still commits, the isolation and identifier rules, and
-an EF caller that saves business changes on the context's transaction.
+The [PostgreSQL
+suite](../tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj) runs the
+shared behaviour, verification and registration suites and checks the V1 vector by holding the
+literal lock and observing that an acquisition waits for it. It also checks that cancelling a
+waiting attempt faults only that attempt while the holder still commits, the isolation and
+identifier rules, and an EF caller that saves business changes on the context's transaction.

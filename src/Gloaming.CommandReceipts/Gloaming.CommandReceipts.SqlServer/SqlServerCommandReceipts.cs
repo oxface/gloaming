@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.StorageVerification.StorageAuthoring;
 
 namespace Gloaming.CommandReceipts.SqlServer;
 
@@ -10,6 +11,9 @@ namespace Gloaming.CommandReceipts.SqlServer;
 /// requires an active ReadCommitted transaction.</summary>
 public sealed class SqlServerCommandReceipts : CommandReceiptStore
 {
+    private readonly string _schema;
+    private readonly string _table;
+
     /// <summary>Binds the store to one table. Each name must be nonblank, contain no NUL and
     /// have at most 128 characters, SQL Server's identifier limit.</summary>
     /// <param name="schema">The table's schema.</param>
@@ -24,7 +28,11 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         string table = "command_receipts",
         int maxTextBytes = DefaultMaxTextBytes
     )
-        : base(Quote(schema, table), maxTextBytes) { }
+        : base(Quote(schema, table), maxTextBytes)
+    {
+        _schema = schema;
+        _table = table;
+    }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The schema
     /// must already exist. Binary collation keeps key equality ordinal.</summary>
@@ -39,6 +47,26 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
             PRIMARY KEY (scope_key, operation, operation_id)
         );
         """;
+
+    /// <summary>Verifies that the live table has everything the DDL of
+    /// <see cref="CreateTableSql"/> gives it, and changes nothing.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction or is not open; or the login lacks
+    /// <c>VIEW DEFINITION</c> on the table; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    public Task VerifyTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [SqlServerCommandReceiptsTable.Verification(_schema, _table)],
+            connection,
+            cancellationToken
+        );
 
     /// <inheritdoc />
     protected override async Task LockAsync(

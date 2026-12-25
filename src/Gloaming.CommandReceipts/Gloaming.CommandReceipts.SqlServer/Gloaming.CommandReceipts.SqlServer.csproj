@@ -6,5 +6,6 @@
   <!-- Base ADO.NET types only: the caller's SqlClient connection supplies the driver. -->
   <ItemGroup>
     <ProjectReference Include="../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <ProjectReference Include="../../Gloaming.StorageVerification/Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
   </ItemGroup>
 </Project>

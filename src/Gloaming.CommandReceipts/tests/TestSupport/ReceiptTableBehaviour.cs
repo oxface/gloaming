@@ -1,0 +1,119 @@
+using System.Data.Common;
+using System.Text.RegularExpressions;
+
+namespace Gloaming.CommandReceipts.TestSupport;
+
+/// <summary>What every store's <c>VerifyTableAsync</c> finds in its receipt table. The connection
+/// rules and the comparison itself are shared with the Messaging tables, whose suites prove
+/// them.</summary>
+public abstract class ReceiptTableBehaviour(ReceiptHarness harness) : IAsyncLifetime
+{
+    private static readonly string[] Columns =
+    [
+        "scope_key",
+        "operation",
+        "operation_id",
+        "format_version",
+        "input",
+        "result",
+    ];
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    /// <inheritdoc />
+    public async ValueTask InitializeAsync() => await harness.CreateDatabaseAsync(Token);
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        return harness.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task LiveTable_FromTheStoresText_PassesVerification()
+    {
+        await using var connection = await harness.OpenAsync(Token);
+
+        await harness.VerifyTableAsync(connection, Token);
+    }
+
+    [Fact]
+    public async Task LiveTable_ThatDoesNotExist_FailsVerificationByItsName()
+    {
+        await using var connection = await harness.OpenAsync(Token);
+        await ExecuteAsync(connection, $"DROP TABLE {harness.ReceiptTable}");
+
+        Assert.Single(await DifferencesAsync(connection));
+    }
+
+    // Every column is required, so the one that took its place is reported too.
+    [Fact]
+    public async Task AnyColumn_UnderAnotherName_FailsVerificationByBothNames()
+    {
+        await using var connection = await harness.OpenAsync(Token);
+        foreach (string column in Columns)
+        {
+            await RecreateAsync(
+                connection,
+                Regex.Replace(harness.Receipts.CreateTableSql(), $@"\b{column}\b", column + "_old")
+            );
+
+            var differences = await DifferencesAsync(connection);
+
+            Assert.Contains(differences, line => Names(line, $"column {column} "));
+            Assert.Contains(differences, line => Names(line, $"column {column}_old "));
+        }
+    }
+
+    [Fact]
+    public async Task LiveTable_BrokenInAnyListedWay_FailsVerificationByThatDifference()
+    {
+        await using var connection = await harness.OpenAsync(Token);
+        Assert.NotEmpty(harness.BrokenTables);
+        foreach (var broken in harness.BrokenTables)
+        {
+            string text = harness.Receipts.CreateTableSql();
+            string sql = broken.Apply(text);
+            Assert.NotEqual(text, sql);
+            await RecreateAsync(connection, sql);
+
+            var differences = await DifferencesAsync(connection);
+
+            Assert.True(
+                differences.Length == 1 && broken.Names.All(name => Names(differences[0], name)),
+                $"{broken} gave {string.Join('\n', differences)}"
+            );
+        }
+    }
+
+    // The reported differences, each of which names the table; none when the verification passes.
+    private async Task<string[]> DifferencesAsync(DbConnection connection)
+    {
+        try
+        {
+            await harness.VerifyTableAsync(connection, Token);
+            return [];
+        }
+        catch (InvalidOperationException failure)
+        {
+            string[] differences = failure.Message.Split('\n')[1..];
+            Assert.NotEmpty(differences);
+            Assert.All(differences, line => Assert.True(Names(line, harness.VerifiedName), line));
+            return differences;
+        }
+    }
+
+    private Task RecreateAsync(DbConnection connection, string sql) =>
+        ExecuteAsync(connection, $"DROP TABLE {harness.ReceiptTable};\n{sql}");
+
+    private static async Task ExecuteAsync(DbConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Token);
+    }
+
+    private static bool Names(string line, string name) =>
+        line.Contains(name, StringComparison.Ordinal);
+}

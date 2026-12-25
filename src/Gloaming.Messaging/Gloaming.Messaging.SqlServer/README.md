@@ -85,48 +85,22 @@ await SqlServerMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, can
 ```
 
 Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table:
+message lists every difference of that table. Gloaming calls none of them. Call them in a test that
+runs your migrations against a real SQL Server, in a deployment step after the migrations, or at
+startup, so that a worker stops instead of running on a table it can't use.
 
-```text
-Gloaming storage verification failed:
-- outbox table billing.outbox: column last_redriven_at is missing; expected datetimeoffset(7).
-- outbox table billing.outbox: index is missing: NONCLUSTERED (available_at, queued_at, message_id) INCLUDE (dead_lettered_at, dispatched_at, lease_until, route_key) WHERE ([dispatched_at] IS NULL AND [dead_lettered_at] IS NULL).
-```
+[What a verification
+reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports), accepts and
+doesn't see, and [what the connection and the login
+need](../../Gloaming.StorageVerification/README.md#what-it-needs), are the same for every storage
+package. On SQL Server the login needs `VIEW DEFINITION` on each table. Messaging's own rules are:
 
-Gloaming calls none of them. Call them in a test that runs your migrations against a real SQL
-Server, in a deployment step after the migrations, or at startup, so that a worker stops instead of
-running on a table it can't use. Several replicas can verify at the same time. A verification waits
-while an uncommitted migration changes its table, and not for one that changes other tables.
+- A `tenant_key` tightened to `NOT NULL` is accepted.
+- The inbox's index `ix_pending` must have that name, because the processing step names it.
+- A masked column is accepted, but with a mask on one such as `payload`, a worker whose login lacks
+  `UNMASK` would publish or process masked data.
 
-A missing column together with a column that is not in the DDL text usually means a rename: rename
-the old column and keep its data.
-
-The method looks in one direction, from the DDL text to the live table:
-
-| | |
-| --- | --- |
-| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, check or index, including its included columns, its filter and whether it is clustered; a check that is disabled or not trusted; a disabled index; a key or unique index with `IGNORE_DUP_KEY = ON`, which drops a duplicate row instead of refusing it; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints, also a `rowversion` or `IDENTITY` column; other names for constraints and indexes, except the inbox's `ix_pending`, which the processing step names; a `tenant_key` tightened to `NOT NULL`; a masked column |
-| Not seen | Grants, security policies, triggers, rows, and index options such as `FILLFACTOR` and compression. A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an earlier version, and the method doesn't report it; drop what a changed definition replaces. With a mask on a column such as `payload`, a login without `UNMASK` reads masked data, and a worker would publish or process that |
-
-A column for which the DDL text states no collation is compared with the database's default
-collation, whatever `tempdb` uses.
-
-It reads the catalog, not the rows, so its cost doesn't grow with the table. It creates a temporary
-table from the DDL text in a transaction that it always rolls back, and changes nothing in your
-schema. The connection must have no transaction, whether begun through SqlClient or with SQL text,
-also by `SET IMPLICIT_TRANSACTIONS ON`, and no ambient transaction may be current; the method
-refuses them with `InvalidOperationException` and leaves the transaction as it was. Any login may
-create a temporary table, but reading a table's definition needs more than `SELECT`: grant
-`VIEW DEFINITION` on the table. Without it, SQL Server hides the text of checks, defaults and index
-filters, and the method throws `InvalidOperationException` naming the permission instead of
-comparing what it can't see. A login with no permission on a table, or with `VIEW DEFINITION`
-denied, can't see that the table exists, so the method reports the table as not found. It follows no
-synonym and reports one as not found too. Any other failure is SqlClient's own exception.
-
-The database needs compatibility level 110 or higher for a verification, because it uses
-`STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error. The tables and the
-stores work at every level.
+The tables and the stores work at every compatibility level. Only the verification needs level 110.
 
 ## Identifiers
 

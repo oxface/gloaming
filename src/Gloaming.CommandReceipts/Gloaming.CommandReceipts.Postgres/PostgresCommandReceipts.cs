@@ -3,6 +3,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Cryptography;
 using System.Text;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Npgsql;
 
 namespace Gloaming.CommandReceipts.Postgres;
@@ -50,6 +51,26 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
             PRIMARY KEY (scope_key, operation, operation_id)
         );
         """;
+
+    /// <summary>Verifies that the live table has everything the DDL of
+    /// <see cref="CreateTableSql"/> gives it, and changes nothing.</summary>
+    /// <param name="connection">An open connection with no transaction on it, neither one begun
+    /// through the driver nor one begun with SQL text.</param>
+    /// <param name="cancellationToken">Cancels the comparison.</param>
+    /// <returns>A task that completes when the table lacks nothing.</returns>
+    /// <exception cref="InvalidOperationException">The table differs, and the message lists every
+    /// difference; or the connection has a transaction, is not open, is read-only or lacks
+    /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
+    /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    public Task VerifyTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken = default
+    ) =>
+        StorageVerifications.VerifyAsync(
+            [PostgresCommandReceiptsTable.Verification(schema, table)],
+            connection,
+            cancellationToken
+        );
 
     /// <inheritdoc />
     protected override async Task LockAsync(

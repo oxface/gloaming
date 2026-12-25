@@ -2,6 +2,7 @@ using System.Data.Common;
 using Gloaming.CommandReceipts.Postgres;
 using Gloaming.CommandReceipts.TestSupport;
 using Gloaming.Tests.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.CommandReceipts.Postgres.Tests;
@@ -51,6 +52,66 @@ internal sealed class PostgresHarness(PostgreSqlFixture postgres) : ReceiptHarne
 
     public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
         new PostgresCommandReceipts("receipt\"proof", "results", maxTextBytes);
+
+    public override string TableName => "results";
+
+    public override string VerifiedName => "command-receipt table receipt\"proof.results";
+
+    public override IReadOnlyList<BrokenReceiptTable> BrokenTables =>
+        [
+            new(
+                "scope_key character varying(256)",
+                "scope_key character varying(128)",
+                "column scope_key "
+            ),
+            new(
+                "operation character varying(128) COLLATE \"C\"",
+                "operation character varying(128)",
+                "column operation "
+            ),
+            new("operation_id uuid", "operation_id text", "column operation_id "),
+            new(
+                "format_version integer NOT NULL",
+                "format_version integer",
+                "column format_version "
+            ),
+            new("input text NOT NULL", "input text NOT NULL DEFAULT ''", "column input "),
+            new(
+                "result text NOT NULL",
+                "result text NOT NULL, region text NOT NULL",
+                "column region "
+            ),
+            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
+            new(
+                "CHECK (format_version > 0)",
+                "CHECK (format_version > 0) NOT ENFORCED",
+                "check constraint",
+                "format_version"
+            ),
+            new(" CHECK (format_version > 0)", "", "check constraint", "format_version")
+            {
+                Statement = $"ALTER TABLE {ReceiptTable} ADD CHECK (format_version > 0) NOT VALID",
+            },
+            new("PRIMARY KEY", "UNIQUE", "primary key", "scope_key", "operation_id"),
+            new(
+                "(scope_key, operation, operation_id)",
+                "(operation_id, operation, scope_key)",
+                "primary key",
+                "scope_key"
+            ),
+        ];
+
+    public override Task VerifyTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) => Store.VerifyTableAsync(connection, cancellationToken);
+
+    public override void Register<TStore>(
+        IServiceCollection services,
+        string table,
+        int maxTextBytes = CommandReceiptStore.DefaultMaxTextBytes
+    ) => services.AddPostgresCommandReceipts<TStore>("receipt\"proof", table, maxTextBytes);
 
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>
         WaitForLockWaiterAsync(connectionString, cancellationToken);

@@ -2,6 +2,8 @@
   <!-- One receipt behaviour suite as abstract xUnit classes; each database suite derives it. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <ProjectReference Include="../../../Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.assert" />
     <PackageReference Include="xunit.v3.extensibility.core" />
     <Using Include="Xunit" />

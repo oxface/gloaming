@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
 using Gloaming.ActorIdentity;
+using Gloaming.CommandReceipts;
 using Gloaming.EventReactions;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Sales.DraftOrders;
 
@@ -15,7 +17,8 @@ internal sealed class DraftOrderStaging(
     IActorContextAccessor actor,
     DraftOrderAuthorization authorization,
     IStockCatalog catalog,
-    IEventSink<SalesModule> events
+    IEventSink<SalesModule> events,
+    [FromKeyedServices(typeof(SalesDbContext))] CommandReceiptStore receipts
 )
 {
     public async Task<DraftOrderChangeResult> CreateNewAsync(
@@ -78,6 +81,7 @@ internal sealed class DraftOrderStaging(
             }
         );
         var receipt = await SalesCommandReceipts.AcquireAsync<DraftOrder>(
+            receipts,
             database,
             $"create-draft:v1:{creatorHash}",
             request.OperationId,
@@ -240,6 +244,7 @@ internal sealed class DraftOrderStaging(
         string input = SalesCommandReceipts.Input(new { request.Id, request.ExpectedVersion });
         var receipt = request.OperationId is { } operationId
             ? await SalesCommandReceipts.AcquireAsync<DraftOrder>(
+                receipts,
                 database,
                 operation,
                 operationId,

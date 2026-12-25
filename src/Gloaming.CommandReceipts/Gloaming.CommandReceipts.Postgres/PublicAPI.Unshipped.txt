@@ -1,4 +1,7 @@
 #nullable enable
 Gloaming.CommandReceipts.Postgres.PostgresCommandReceipts
 Gloaming.CommandReceipts.Postgres.PostgresCommandReceipts.PostgresCommandReceipts(string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> void
+Gloaming.CommandReceipts.Postgres.PostgresCommandReceipts.VerifyTableAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.CommandReceipts.Postgres.PostgresCommandReceiptsServiceCollectionExtensions
 override Gloaming.CommandReceipts.Postgres.PostgresCommandReceipts.CreateTableSql() -> string!
+static Gloaming.CommandReceipts.Postgres.PostgresCommandReceiptsServiceCollectionExtensions.AddPostgresCommandReceipts<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

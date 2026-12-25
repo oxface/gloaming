@@ -33,8 +33,8 @@ Inventory operations and stock regeneration take only those logins (broker roles
 refuses any other connection string and the PostgreSQL administrator password, and each login's
 grants are verified before any business work.
 
-The `run` role of either transport also [compares both modules' Messaging tables](WorkerStorage.cs)
-with the DDL text of the Gloaming version it runs on, by
+The `run` role of either transport also [compares both modules' Messaging tables and the Sales command
+receipts](WorkerStorage.cs) with the DDL text of the Gloaming version it runs on, by
 [one call per module](../../../src/Gloaming.StorageVerification/README.md), and stops when a table
 differs. Both logins need the `TEMPORARY` privilege on their database for this, which PostgreSQL
 grants to every role by default.
