@@ -99,11 +99,24 @@ with `Gloaming.Samples.Wholesale.<Suite>`. Root suites in `tests/` name no famil
 **Check:** the [suite tests](../eng/repository/test-suites.test.ts) check the family and the suffix
 in a family suite's name and its root namespace; review checks the rest.
 
-### One class for a whole suite
+### Split a large test class
 
-By default xUnit runs the cases of one class one after another. When one class sets the time of its
-suite, let all cases of that suite run in parallel, with
-`[assembly: Parallelization(Mode = ParallelMode.All)]`, and measure that it helps.
+Split a test class that has grown hard to read into several classes, by subject. Part files do not
+split it: a class spread over part files is still one class. No count of lines decides a split, and
+no file or class has a line limit, but do not make a habit of classes of a thousand lines and more.
+
+Split a shared test body the same way, and derive each part in the suite of each database that runs
+it. A second run can then derive only the parts that use code of its own, which helps it meet
+[Second runs](#second-runs).
+
+xUnit runs the cases of one class one after another and different classes side by side, unless a
+`[Collection]` or the suite's `AssemblyInfo.cs` says otherwise, so a split can also shorten a suite
+whose time one class sets. All classes of a suite share a container that `AssemblyInfo.cs` declares;
+a class fixture starts once for each class that declares it.
+
+Split first, run cases in parallel second: set
+`[assembly: Parallelization(Mode = ParallelMode.All)]` only for a suite whose cases cannot be
+separated into classes, and measure that it helps.
 
 ### A broker or a process is the last choice
 
