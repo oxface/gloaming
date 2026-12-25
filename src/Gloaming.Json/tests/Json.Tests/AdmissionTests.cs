@@ -5,6 +5,15 @@ namespace Gloaming.Json.Tests;
 
 public sealed class AdmissionTests
 {
+    // Consumers use the fixed limits where C# asks for a constant, as this attribute does.
+    [Theory]
+    [InlineData(JsonAdmission.MaxDepth, 64)]
+    [InlineData(TextAdmission.MaxLength, 256)]
+    public void FixedLimit_UsedAsAConstant_IsTheDocumentedValue(int limit, int documented)
+    {
+        Assert.Equal(documented, limit);
+    }
+
     [Theory]
     [InlineData(64)]
     [InlineData(65)]
@@ -13,7 +22,6 @@ public sealed class AdmissionTests
         string json = new string('[', depth) + "1" + new string(']', depth);
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 128 });
 
-        Assert.Equal(64, JsonAdmission.MaxDepth);
         if (depth > 64)
         {
             Assert.ThrowsAny<JsonException>(() =>

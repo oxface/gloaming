@@ -6,8 +6,6 @@ namespace Gloaming.Json;
 /// </summary>
 public static class TextAdmission
 {
-    private const int Length = 256;
-
     private const char SurrogateFirst = '\ud800';
     private const char SurrogateLast = '\udfff';
 
@@ -15,7 +13,7 @@ public static class TextAdmission
     /// The most UTF-16 code units (<see cref="string.Length"/>) admitted text can have: 256. A
     /// surrogate pair counts as two, so admitted text has at most 768 bytes of UTF-8.
     /// </summary>
-    public static int MaxLength => Length;
+    public const int MaxLength = 256;
 
     /// <summary>
     /// Admits text of at most 256 UTF-16 code units that contains no NUL character and no
@@ -46,7 +44,7 @@ public static class TextAdmission
             return;
 
         // Checked first, so an oversized value is never scanned.
-        if (value.Length > Length)
+        if (value.Length > MaxLength)
             throw new ArgumentException("Text cannot exceed 256 UTF-16 code units.", paramName);
 
         if (value.Contains('\0', StringComparison.Ordinal))

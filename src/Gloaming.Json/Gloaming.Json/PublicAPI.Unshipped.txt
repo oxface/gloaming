@@ -1,11 +1,11 @@
 #nullable enable
 const Gloaming.Json.JsonAdmission.DefaultMaxBytes = 1048576 -> int
+const Gloaming.Json.JsonAdmission.MaxDepth = 64 -> int
+const Gloaming.Json.TextAdmission.MaxLength = 256 -> int
 Gloaming.Json.JsonAdmission
 Gloaming.Json.JsonText
 Gloaming.Json.TextAdmission
 static Gloaming.Json.JsonAdmission.Admit(System.Text.Json.JsonElement value, string! subject) -> System.Text.Json.JsonElement
 static Gloaming.Json.JsonAdmission.AdmitSize(System.Text.Json.JsonElement value, string! subject, int maxBytes) -> void
-static Gloaming.Json.JsonAdmission.MaxDepth.get -> int
 static Gloaming.Json.JsonText.Compact(string! json) -> string!
 static Gloaming.Json.TextAdmission.Admit(string? value, string! paramName) -> void
-static Gloaming.Json.TextAdmission.MaxLength.get -> int

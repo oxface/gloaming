@@ -17,8 +17,6 @@ public static class JsonAdmission
     /// </summary>
     public const int DefaultMaxBytes = 1024 * 1024;
 
-    private const int Depth = 64;
-
     // Any larger exponent is outside the numeric range; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
@@ -39,7 +37,7 @@ public static class JsonAdmission
     /// The most nested JSON containers an admitted value can have: 64. A reader of a stored
     /// wrapper around an admitted value allows this depth plus the wrapper's own containers.
     /// </summary>
-    public static int MaxDepth => Depth;
+    public const int MaxDepth = 64;
 
     /// <summary>
     /// Admits a JSON value that every supported database can store and every retained reader can
@@ -95,7 +93,7 @@ public static class JsonAdmission
         {
             return JsonElement.Parse(
                 utf8,
-                new JsonDocumentOptions { MaxDepth = Depth, AllowDuplicateProperties = false }
+                new JsonDocumentOptions { MaxDepth = MaxDepth, AllowDuplicateProperties = false }
             );
         }
         catch (JsonException)
@@ -143,7 +141,7 @@ public static class JsonAdmission
     // it, before the parser compares repeated names.
     private static void RequireStorableTokens(ReadOnlySpan<byte> utf8, string subject)
     {
-        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = Depth });
+        var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaxDepth });
         while (reader.Read())
         {
             if (reader.TokenType is JsonTokenType.PropertyName or JsonTokenType.String)
