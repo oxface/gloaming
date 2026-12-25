@@ -105,8 +105,7 @@ rebuild is not one transaction**, so what another process writes in between is l
 or receipt disappears, a message that was just dispatched is sent again, and an inbox message that
 was just processed is handled again.
 
-[When a migration rebuilds a
-table](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+[When a migration rebuilds a table](../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
 says how to see it beforehand, how to apply such a migration and what happens to what you added by
 hand.
 

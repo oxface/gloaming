@@ -14,6 +14,7 @@ protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
 You don't install this package yourself. These mapping packages bring it, and one call serves all of
 their tables in a context:
 
+- [Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite](../../Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md)
 - [Gloaming.Messaging.EntityFrameworkCore.Sqlite](../../Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md)
 
 The package references EF's SQLite provider, because it extends the provider's SQL generator, and no
