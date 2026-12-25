@@ -276,6 +276,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.StorageVerification.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient"]
         ),
+        // HTTP admission needs no EF ownership.
+        ["Gloaming.Tenancy.AspNetCore"] = Excludes(
+            packages: ["Gloaming.Tenancy.EntityFrameworkCore"]
+        ),
         // Ownership requires neither context core; its PostgreSQL policies need Tenancy core only.
         ["Gloaming.Tenancy.EntityFrameworkCore"] = Excludes(
             families: [ActorIdentity, Auditing],
