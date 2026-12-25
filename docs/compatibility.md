@@ -23,8 +23,8 @@ consumers compose their own native graphs.
 
 The 0.x line is under active development: minor releases may change public interfaces or
 supported native dependencies. Patch releases are intended for compatible repairs. Review the
-[changelog](../CHANGELOG.md) for every upgrade: its breaking changes describe each change, and
-no separate migration notes exist. Pin exact package versions and retain dependency locks.
+[changelog](../CHANGELOG.md) for every upgrade: its breaking changes describe each change. Then
+follow [Upgrades](#upgrades). Pin exact package versions and retain dependency locks.
 Published versions claim no compatibility with unpublished development snapshots. CLR
 AssemblyVersion remains 1.0.0.0 for the reasons below; it does not promise product maturity.
 
@@ -475,10 +475,10 @@ For each context:
    on the options the container builds:
 
    ```csharp
-   services.AddDbContext<HiringDbContext>(options => options.UseNpgsql(connection));
-   services.AddTenantOwnershipValidation<HiringDbContext>();
-   services.AddAuditValidation<HiringDbContext>();
-   services.AddPartitionedRecordsValidation<HiringDbContext>(db => db.RequiredOrganizationKey);
+   services.AddDbContext<OrdersDbContext>(options => options.UseNpgsql(connection));
+   services.AddTenantOwnershipValidation<OrdersDbContext>();
+   services.AddAuditValidation<OrdersDbContext>();
+   services.AddPartitionedRecordsValidation<OrdersDbContext>(db => db.RequiredOrganizationKey);
    ```
 
    Options built outside the container need `ConfigureGloamingCapabilities`, with a provider that
@@ -487,14 +487,14 @@ For each context:
    transaction, so the context keeps the caller's connection and transaction:
 
    ```csharp
-   // In AbsenceReportingWriter.RecordAsync, using the injected operation provider:
+   // In OrderWriter.RecordAsync, using the injected operation provider:
    var connection = transaction.Connection
-       ?? throw new InvalidOperationException("Absence reporting requires an active transaction.");
-   var options = new DbContextOptionsBuilder<TimeReportingDbContext>()
+       ?? throw new InvalidOperationException("Recording an order requires an active transaction.");
+   var options = new DbContextOptionsBuilder<OrdersDbContext>()
        .UseNpgsql(connection)
-       .ConfigureGloamingCapabilities<TimeReportingDbContext>(services)
+       .ConfigureGloamingCapabilities<OrdersDbContext>(services)
        .Options;
-   await using var db = new TimeReportingDbContext(options, tenants);
+   await using var db = new OrdersDbContext(options, tenants);
    await db.Database.UseTransactionAsync(transaction, cancellationToken);
    // … stage changes, then save; the caller commits.
    await db.SaveChangesAsync(cancellationToken);
@@ -526,20 +526,7 @@ capability runs with
 save override has already run by then. Options without the save coordinator get no coordinator
 validation: no registration check and no registered guard. That is so for options built by hand
 without the call and for a context with no capability registered, so check every place that builds
-options and every context. Umbrine's ten contexts need:
-
-| Context | Registrations | Options that save |
-| --- | --- | --- |
-| `AccessDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessPersistence` |
-| `OrganizationAvailabilityDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddAccessOperations` |
-| `OrganizationOperationsDbContext` | `AddAuditValidation` | `AddDbContextFactory` in `AddOperationsPersistence`, which both `AddAccessModule` (Server) and `AddAccessOperations` (Operator) call; register beside it there |
-| `GrowthDbContext` | `AddTenantOwnershipValidation<GrowthDbContext>()`, `AddAuditValidation`, and `AddPartitionedRecordsValidation(db => db.RequiredOrganizationKey)`, which covers agent checkpoints, agent history and the conversation transcript | `AddDbContext` in `GrowthRegistration` |
-| `HiringDbContext` | the three registrations in the example above | `AddDbContext` in `HiringRegistration` |
-| `HandbookDbContext` | `AddTenantOwnershipValidation<HandbookDbContext>()`, `AddAuditValidation` | `AddDbContext` in `HandbookRegistration` |
-| `PersonnelDbContext` | `AddTenantOwnershipValidation<PersonnelDbContext>()`, `AddAuditValidation` | `AddDbContext` in `PersonnelRegistration` |
-| `ProjectsDbContext` | `AddTenantOwnershipValidation<ProjectsDbContext>()`, `AddAuditValidation` | `AddDbContext` in `ProjectsRegistration` |
-| `TimeReportingDbContext` | `AddTenantOwnershipValidation<TimeReportingDbContext>()`, `AddAuditValidation` | `AddDbContext` in `TimeReportingRegistration`; the options `AbsenceReportingWriter` builds on its caller's transaction |
-| `InferenceUsageDbContext` | `AddAuditValidation` | `AddDbContext` in `AllowanceAdministrationRegistration`, `InferenceRegistration` and the integration-test `FoundationFixture`; the options the allowance tests build directly |
+options and every context.
 
 Preserve original fixtures and verify native readers and provider behavior after dependency
 updates, even when the Gloaming implementation is unchanged. Regenerate fixtures only for a
