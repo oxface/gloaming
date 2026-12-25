@@ -45,6 +45,10 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     /// <summary>Reads positions 1 through the requested version, bounded by the observed stream.</summary>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
+    /// timeout passes.</exception>
     public async Task<IReadOnlyList<ReplayedEvent<TEvent>>> ReadAsync(
         TStreamRecord observedStream,
         long? throughVersion = null,
@@ -70,13 +74,16 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
             );
 
         var prefix = CapturedPrefix.Capture(observedStream, targetVersion);
-        var rows = await database
-            .Set<TStoredEventRecord>()
-            .AsNoTracking()
-            .Where(MatchesStream(observedStream))
-            .Where(record => record.StreamVersion <= targetVersion)
-            .OrderBy(record => record.StreamVersion)
-            .ToArrayAsync(cancellationToken);
+        var rows = await CallerCancellation.AwaitAndTranslateAsync(
+            database
+                .Set<TStoredEventRecord>()
+                .AsNoTracking()
+                .Where(MatchesStream(observedStream))
+                .Where(record => record.StreamVersion <= targetVersion)
+                .OrderBy(record => record.StreamVersion)
+                .ToArrayAsync(cancellationToken),
+            cancellationToken
+        );
 
         // Validate metadata before decoding any payload. Never conceal a missing tail.
         prefix.Validate(

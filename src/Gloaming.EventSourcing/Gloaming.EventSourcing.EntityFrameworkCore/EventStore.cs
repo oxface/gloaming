@@ -57,10 +57,13 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
         Guid id,
         CancellationToken cancellationToken
     ) =>
-        database
-            .Set<TStreamRecord>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        CallerCancellation.AwaitAndTranslateAsync(
+            database
+                .Set<TStreamRecord>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(row => row.Id == id, cancellationToken),
+            cancellationToken
+        );
 
     // Encodes what an inline state store writes beside the events, without tracking anything, and
     // returns the step that tracks it.
@@ -75,6 +78,11 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     /// <exception cref="InvalidOperationException">The context has no open transaction, its
     /// transaction ended or was replaced during the load, or it already tracks the
     /// stream.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the load completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
+    /// timeout passes. <see cref="LoadAggregateAsync"/> is the consumer's code, and a cancellation
+    /// there is reported as its own queries report it.</exception>
     public async Task<TAggregate?> GetForWritingAsync(
         Guid id,
         long? expectedVersion = null,
@@ -127,6 +135,8 @@ public abstract class EventStore<TAggregate, TEvent, TStreamRecord, TStoredEvent
     }
 
     /// <summary>Proposes the aggregate accepted pending batch, stream metadata and, in an inline state store, the state against its observed version; does not save or commit.</summary>
+    /// <remarks>It runs no SQL. The caller's own save does, and reports a cancellation as EF does: on
+    /// SQL Server also as a <see cref="DbUpdateException"/>.</remarks>
     /// <exception cref="System.Text.Json.JsonException">
     /// An encoded payload fails <c>Gloaming.Json</c> admission or is longer than the events
     /// table's <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/>; nothing is tracked.

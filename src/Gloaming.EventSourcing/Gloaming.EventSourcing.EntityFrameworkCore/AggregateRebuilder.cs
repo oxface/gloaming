@@ -55,6 +55,10 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     /// </remarks>
     /// <exception cref="InvalidOperationException">The context has no open transaction, or it
     /// tracks entities; nothing is read.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the rebuild completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
+    /// of a save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.</exception>
     public async Task<AggregateRebuildResult?> RebuildAsync(
         Guid id,
         CancellationToken cancellationToken = default
@@ -131,7 +135,10 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         observedStream.ConcurrencyStamp = Guid.NewGuid();
         database.Entry(observedStream).DetectChanges();
         var state = writer.AddOrUpdate(persistedStateRow, candidate);
-        await database.SaveChangesAsync(cancellationToken);
+        await CallerCancellation.AwaitAndTranslateAsync(
+            database.SaveChangesAsync(cancellationToken),
+            cancellationToken
+        );
         database.Entry(observedStream).State = EntityState.Detached;
         database.Entry(state).State = EntityState.Detached;
         return new(observedStream.Version, observedStream.UpdatedAt);
