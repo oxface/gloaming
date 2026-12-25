@@ -50,6 +50,18 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
         );
     }
 
+    // The driver clears the connection of a committed transaction, so the operation refuses it by
+    // name. Npgsql keeps that connection and refuses the transaction itself.
+    [Fact]
+    public async Task StorageOperations_AfterTheirTransactionEnded_AreRefusedByName()
+    {
+        await using var harness = await HarnessAsync();
+        await using var ended = await harness.BeginAsync();
+        await ended.CommitAsync();
+
+        await AssertRefusedByNameAsync(harness, ended.Transaction);
+    }
+
     // CompetingWriterBehaviour's proof for the servers. The dispatchers hold no transaction while they
     // publish, so it holds here too, where the driver polls for the write lock.
     [Fact]

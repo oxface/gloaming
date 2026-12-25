@@ -46,7 +46,7 @@ public sealed class PostgresEventFeed : EventFeed
             || transaction.IsolationLevel != IsolationLevel.ReadCommitted
         )
             throw new InvalidOperationException(
-                "Feed turns and activation require the caller's open ReadCommitted Npgsql transaction."
+                "A feed turn or activation requires the caller's open ReadCommitted Npgsql transaction without an ambient transaction."
             );
     }
 

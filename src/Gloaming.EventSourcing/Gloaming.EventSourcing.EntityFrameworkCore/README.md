@@ -369,8 +369,8 @@ await transaction.CommitAsync(token);
 ~~~
 
 `RebuildAsync` saves its own repair inside the caller's transaction, and the caller commits or
-rolls back. It requires a transaction begun through the context ("Rebuild inside the caller's
-transaction.") and a context that tracks no entities ("Rebuild in a context that tracks no
+rolls back. It requires a transaction begun through the context ("A rebuild requires the caller's
+open transaction.") and a context that tracks no entities ("Rebuild in a context that tracks no
 entities."), because its save writes everything the context tracks. It returns null for a missing
 filtered stream.
 It validates prefix length/order/UTC endpoints and reconstructed identity/version/no pending

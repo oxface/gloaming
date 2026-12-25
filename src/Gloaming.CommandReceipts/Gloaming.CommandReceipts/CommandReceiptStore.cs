@@ -11,6 +11,9 @@ namespace Gloaming.CommandReceipts;
 /// packages.</remarks>
 public abstract class CommandReceiptStore
 {
+    private const string TransactionRefusal =
+        "A command receipt requires the caller's open transaction without an ambient transaction.";
+
     private readonly int _maxTextBytes;
 
     /// <summary>Called by a database package's store; see the class remarks.</summary>
@@ -69,11 +72,7 @@ public abstract class CommandReceiptStore
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         ValidateInput(input);
-        RequireNoAmbientTransaction();
-
-        // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction.
-        // Refuse it before the lock step, which uses the connection.
-        _ = Connection(transaction);
+        RequireTransaction(transaction);
         await LockAsync(transaction, key, cancellationToken);
 
         // The read is a new statement after the lock, so it sees the previous holder's commit.
@@ -119,7 +118,7 @@ public abstract class CommandReceiptStore
         ValidateInput(input);
         ArgumentNullException.ThrowIfNull(result);
         CommandReceiptRules.RequireWithin(result.Payload, _maxTextBytes, nameof(result));
-        RequireNoAmbientTransaction();
+        RequireTransaction(transaction);
 
         await using var insert = InsertCommand(transaction, key, input, result);
         await DatabaseCancellation.RunAsync(insert.ExecuteNonQueryAsync, cancellationToken);
@@ -212,17 +211,16 @@ public abstract class CommandReceiptStore
 
     // The caller's transaction isn't part of an ambient one: after the ambient transaction rolled
     // back, the receipt would stay, and a retry would replay a result whose other writes are gone.
-    private static void RequireNoAmbientTransaction()
+    private static void RequireTransaction(DbTransaction transaction)
     {
         if (System.Transactions.Transaction.Current is not null)
-            throw new InvalidOperationException(
-                "A command receipt requires the caller's open transaction without an ambient transaction."
-            );
+            throw new InvalidOperationException(TransactionRefusal);
+
+        _ = Connection(transaction);
     }
 
     // SqlClient and Microsoft.Data.Sqlite clear the connection of a completed transaction; Npgsql
     // keeps it and refuses the transaction's commands itself.
     private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The command receipt transaction has ended.");
+        transaction.Connection ?? throw new InvalidOperationException(TransactionRefusal);
 }

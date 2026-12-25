@@ -85,7 +85,7 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
         // previous holder's commit. A transaction snapshot could predate it.
         if (transaction.IsolationLevel != IsolationLevel.ReadCommitted)
             throw new InvalidOperationException(
-                "Acquire a command receipt in a ReadCommitted transaction."
+                "A command receipt requires the caller's open ReadCommitted transaction without an ambient transaction."
             );
 
         await using var command = transaction.Connection!.CreateCommand();

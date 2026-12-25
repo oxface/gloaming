@@ -23,10 +23,11 @@ public sealed class EndedTransactionTests(SqliteFixture sqlite)
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         await transaction.GetDbTransaction().CommitAsync(Token);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             new LedgerStore(database).GetForWritingAsync(id, cancellationToken: Token)
         );
 
+        Assert.Contains("event stream", refused.Message);
         Assert.Empty(commands.Commands);
     }
 

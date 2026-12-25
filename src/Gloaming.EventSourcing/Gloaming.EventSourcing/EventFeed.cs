@@ -72,7 +72,13 @@ public abstract class EventFeed
         if (after.FeedId != Location.FeedId)
             throw new ArgumentException("The cursor belongs to another feed.", nameof(after));
 
-        if (transaction is not null && Connection(transaction) != connection)
+        // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
+        // keeps it and refuses the transaction's commands itself.
+        if (transaction is { Connection: null })
+            throw new InvalidOperationException(
+                "A feed read requires the caller's transaction to be open, or none."
+            );
+        if (transaction is not null && transaction.Connection != connection)
             throw new InvalidOperationException(
                 "The caller's transaction belongs to another connection."
             );
@@ -406,22 +412,19 @@ public abstract class EventFeed
 
     private DbConnection Begin(DbTransaction transaction, CancellationToken cancellationToken)
     {
-        if (System.Transactions.Transaction.Current is not null)
+        // An ended transaction has no connection, as in ReadAsync.
+        if (
+            System.Transactions.Transaction.Current is not null
+            || transaction.Connection is not { } connection
+        )
             throw new InvalidOperationException(
-                "Feed turns and activation run on the caller's transaction; ambient transactions are unsupported."
+                "A feed turn or activation requires the caller's open transaction without an ambient transaction."
             );
 
-        var connection = Connection(transaction);
         RequireTransaction(transaction);
         cancellationToken.ThrowIfCancellationRequested();
         return connection;
     }
-
-    // SqlClient and Microsoft.Data.Sqlite clear the connection of an ended transaction; Npgsql
-    // keeps it and refuses the transaction's commands itself.
-    private static DbConnection Connection(DbTransaction transaction) =>
-        transaction.Connection
-        ?? throw new InvalidOperationException("The caller's transaction has ended.");
 
     private async Task<(string Definition, FeedCursor Cursor)> CheckpointAsync(
         DbTransaction transaction,
