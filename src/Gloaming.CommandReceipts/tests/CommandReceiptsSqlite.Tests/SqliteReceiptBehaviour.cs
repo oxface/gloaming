@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Gloaming.CommandReceipts.TestSupport;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
 
@@ -61,6 +62,50 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
 
     public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
         new SqliteCommandReceipts("main", "receipt\"results", maxTextBytes);
+
+    public override string TableName => "receipt\"results";
+
+    public override string VerifiedName => "command-receipt table main.receipt\"results";
+
+    public override IReadOnlyList<BrokenReceiptTable> BrokenTables =>
+        [
+            new("result TEXT NOT NULL", "result TEXT NOT NULL COLLATE NOCASE", "column result "),
+            new("operation_id TEXT", "operation_id BLOB", "column operation_id "),
+            new(
+                "format_version INTEGER NOT NULL",
+                "format_version INTEGER",
+                "column format_version "
+            ),
+            new("input TEXT NOT NULL", "input TEXT NOT NULL DEFAULT ''", "column input "),
+            new(
+                "result TEXT NOT NULL",
+                "result TEXT NOT NULL, region TEXT NOT NULL",
+                "column region "
+            ),
+            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
+            new("PRIMARY KEY", "UNIQUE", "primary key", "scope_key", "operation_id"),
+            new(
+                "(scope_key, operation, operation_id)",
+                "(operation_id, operation, scope_key)",
+                "primary key",
+                "scope_key"
+            ),
+            new("operation_id)", "operation_id) ON CONFLICT REPLACE", "primary key", "scope_key"),
+            new(") STRICT;", ");", "STRICT"),
+            new(") STRICT;", ") STRICT, WITHOUT ROWID;", "ROWID"),
+        ];
+
+    public override Task VerifyTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) => Store.VerifyTableAsync(connection, cancellationToken);
+
+    public override void Register<TStore>(
+        IServiceCollection services,
+        string table,
+        int maxTextBytes = CommandReceiptStore.DefaultMaxTextBytes
+    ) => services.AddSqliteCommandReceipts<TStore>("main", table, maxTextBytes);
 
     // SQLite exposes no lock waits; a blocked writer stays blocked, so a short wait shows it.
     public override Task WaitForLockWaiterAsync(CancellationToken cancellationToken) =>

@@ -180,10 +180,11 @@ draft currency." Both roll back. Grants, queries and limits are described in the
 The HTTP host runs only on the Access, Sales and Inventory logins. None is a superuser, has
 BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION, or belongs to another role; none owns a table, a
 schema or the database, or holds `CREATE` on the database or its schemas. All keep `PUBLIC`'s
-`TEMPORARY`; the Sales login needs it for the deployment verifier's probe. Sales is registered
-with [PostgreSQL row security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
-which supplies the admitted tenant before the first protected statement; its eight tables below
-each have a tenant-equality policy.
+`TEMPORARY`; the Sales login needs it for the deployment verifier's probe and for the comparison of
+the receipt table. Sales is registered with [PostgreSQL row
+security](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md),
+which supplies the admitted tenant before the first protected statement; its eight tables below each
+have a tenant-equality policy.
 
 | Login and table | Runtime privileges |
 | --- | --- |
@@ -201,14 +202,18 @@ through the sample's one [provisioning helper](../modules/Sales/Sales/RowSecurit
 A failed grant leaves the policies applied and no new login. An existing role is never altered, and
 passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
-Every HTTP start refuses any connection string other than `Access`, `Sales` and `Inventory`, and
-the database administrator's password in `Parameters:postgres-password`; other secret names are
-not detected. It then runs the library's
-[deployment verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-with the Sales login and checks that each login holds exactly its declared privileges; a failed
-check stops startup. Row security enforces tenant equality only; Sales grants still decide which
-drafts a member sees. The Sales module begins and commits its own transactions, so the host opens
-none; a caller begins one only to read several things from one snapshot.
+Every HTTP start refuses any connection string other than `Access`, `Sales` and `Inventory`, and the
+database administrator's password in `Parameters:postgres-password`; other secret names are not
+detected. It then runs the library's [deployment
+verifier](../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
+with the Sales login, checks that each login holds exactly its declared privileges, and [compares
+`sales.command_receipts`](ApiStorage.cs) with the DDL text of the Gloaming version it runs on by
+[one call](../../../src/Gloaming.StorageVerification/README.md); a failed check stops startup. That
+is the only Gloaming table this host registers. The audit tables come from the modules' EF models,
+and the worker verifies the Messaging tables. Row security enforces tenant equality only; Sales
+grants still decide which drafts a member sees. The Sales module begins and commits its own
+transactions, so the host opens none; a caller begins one only to read several things from one
+snapshot.
 
 ## Proofs
 

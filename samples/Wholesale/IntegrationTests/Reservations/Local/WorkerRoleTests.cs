@@ -131,18 +131,30 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
         );
     }
 
-    // One module at a time lacks its outbox's claim index. The login check passes, because the table
-    // is there with its grants.
+    // One table at a time differs. The login check passes, because the table is there with its grants.
     [Theory(Timeout = 60_000)]
-    [InlineData("sales")]
-    [InlineData("inventory")]
-    public async Task RunRole_WithAModulesOutboxThatLacksAnIndex_ExitsNamingTheTable(string module)
+    [InlineData(
+        "sales.outbox_messages",
+        "DROP INDEX sales.outbox_messages_available_at_queued_at_message_id_idx"
+    )]
+    [InlineData(
+        "sales.command_receipts",
+        "ALTER TABLE sales.command_receipts DROP CONSTRAINT ck_command_receipt_format"
+    )]
+    [InlineData(
+        "inventory.outbox_messages",
+        "DROP INDEX inventory.outbox_messages_available_at_queued_at_message_id_idx"
+    )]
+    public async Task RunRole_WithAGloamingTableThatDiffers_ExitsNamingTheTable(
+        string table,
+        string change
+    )
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
         await Sql.ExecuteAsync(
-            module == "sales" ? proof.Sales : proof.Inventory,
-            $"DROP INDEX {module}.outbox_messages_available_at_queued_at_message_id_idx",
+            table.StartsWith("sales.", StringComparison.Ordinal) ? proof.Sales : proof.Inventory,
+            change,
             token
         );
         await using var child = new ChildHost(
@@ -153,7 +165,7 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
         );
 
         Assert.NotEqual(0, await child.WaitForExitAsync(token));
-        Assert.Contains($"{module}.outbox_messages", child.Output, StringComparison.Ordinal);
+        Assert.Contains(table, child.Output, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 60_000)]

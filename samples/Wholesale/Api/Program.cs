@@ -25,6 +25,11 @@ await ApiLogins.VerifyAsync(
     builder.Configuration.GetConnectionString("Inventory")!,
     CancellationToken.None
 );
+await ApiStorage.VerifyAsync(
+    app.Services,
+    builder.Configuration.GetConnectionString("Sales")!,
+    CancellationToken.None
+);
 
 DemoComposition.ConfigureHttp(app);
 RuntimeHealthEndpoints.Map(app);

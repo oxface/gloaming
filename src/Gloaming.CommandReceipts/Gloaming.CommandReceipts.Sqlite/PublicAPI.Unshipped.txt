@@ -1,4 +1,7 @@
 #nullable enable
 Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts
 Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.SqliteCommandReceipts(string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> void
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.VerifyTableAsync(System.Data.Common.DbConnection! connection, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Gloaming.CommandReceipts.Sqlite.SqliteCommandReceiptsServiceCollectionExtensions
 override Gloaming.CommandReceipts.Sqlite.SqliteCommandReceipts.CreateTableSql() -> string!
+static Gloaming.CommandReceipts.Sqlite.SqliteCommandReceiptsServiceCollectionExtensions.AddSqliteCommandReceipts<TStore>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, string! schema, string! table = "command_receipts", int maxTextBytes = 1048576) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

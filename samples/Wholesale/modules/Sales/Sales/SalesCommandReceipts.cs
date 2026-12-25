@@ -3,7 +3,6 @@ using System.Linq.Expressions;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Gloaming.CommandReceipts;
-using Gloaming.CommandReceipts.Postgres;
 using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -14,8 +13,6 @@ namespace Gloaming.Samples.Wholesale.Sales;
 // Sales owns its payload meanings/readers and translates the technical conflict at its Contract boundary.
 internal static class SalesCommandReceipts
 {
-    internal static readonly PostgresCommandReceipts Receipts = new("sales");
-
     private static readonly JsonSerializerOptions Json = new()
     {
         RespectRequiredConstructorParameters = true,
@@ -31,6 +28,7 @@ internal static class SalesCommandReceipts
     // Runs on the transaction the caller began through the context, so the receipt commits and
     // rolls back with the saved business changes and the row-security setting applies to it.
     internal static async Task<SalesCommandReceipt<TResult>> AcquireAsync<TResult>(
+        CommandReceiptStore receipts,
         SalesDbContext database,
         string operation,
         Guid operationId,
@@ -46,8 +44,8 @@ internal static class SalesCommandReceipts
         var key = new CommandReceiptKey(database.RequiredOrganizationKey, operation, operationId);
         try
         {
-            var retained = await Receipts.AcquireAsync(transaction, key, input, cancellationToken);
-            return new(transaction, key, input, retained);
+            var retained = await receipts.AcquireAsync(transaction, key, input, cancellationToken);
+            return new(receipts, transaction, key, input, retained);
         }
         catch (Gloaming.CommandReceipts.CommandReceiptConflictException)
         {
@@ -58,17 +56,20 @@ internal static class SalesCommandReceipts
     internal sealed class SalesCommandReceipt<TResult>
         where TResult : class
     {
+        private readonly CommandReceiptStore receipts;
         private readonly DbTransaction transaction;
         private readonly CommandReceiptKey key;
         private readonly string input;
 
         internal SalesCommandReceipt(
+            CommandReceiptStore receipts,
             DbTransaction transaction,
             CommandReceiptKey key,
             string input,
             CommandReceiptContent? retained
         )
         {
+            this.receipts = receipts;
             this.transaction = transaction;
             this.key = key;
             this.input = input;
@@ -89,7 +90,7 @@ internal static class SalesCommandReceipts
         internal TResult? Result { get; }
 
         internal Task RetainAsync(TResult result, CancellationToken cancellationToken) =>
-            Receipts.RetainAsync(
+            receipts.RetainAsync(
                 transaction,
                 key,
                 input,
@@ -100,7 +101,7 @@ internal static class SalesCommandReceipts
 }
 
 // Sales maps the receipt table in its own model only so that its migration creates the table and
-// its row-security selection covers it. The columns are those of Receipts.CreateTableSql(); no
+// its row-security selection covers it. The columns are those of the store's CreateTableSql(); no
 // Sales code reads or writes the rows through EF.
 internal sealed class SalesCommandReceiptRow
 {

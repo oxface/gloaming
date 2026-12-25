@@ -4,8 +4,8 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Api;
 
-// Composes: the Api's one restricted login per module.
-// Protects: the schema boundary between those logins and their check at start.
+// Composes: the Api's one restricted login per module, and the storage verification of the receipts.
+// Protects: the schema boundary between those logins, and what the Api checks at start.
 public sealed partial class RowSecurityTests
 {
     [Fact]
@@ -55,6 +55,30 @@ public sealed partial class RowSecurityTests
             await using var restarted = await proof.RestartAsync(postgres);
         });
         Assert.Contains(proof.InventoryRole, failure.Message, StringComparison.Ordinal);
+    }
+
+    // The policies and every grant are as they should be, so only the comparison of the table refuses.
+    [Fact]
+    public async Task ReceiptTable_WithoutItsFormatCheck_IsRefusedOnStartup()
+    {
+        await using var proof = await StartRowSecurityAsync();
+        await Sql.ExecuteAsync(
+            proof.OwnerConnection,
+            "ALTER TABLE sales.command_receipts DROP CONSTRAINT ck_command_receipt_format",
+            Token
+        );
+        await ApiLogins.VerifyAsync(
+            proof.AccessConnection,
+            proof.SalesConnection,
+            proof.InventoryConnection,
+            Token
+        );
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        {
+            await using var restarted = await proof.RestartAsync(postgres);
+        });
+        Assert.Contains("sales.command_receipts", failure.Message, StringComparison.Ordinal);
     }
 
     // Each fault gives Access one right that nothing else in the check refuses.

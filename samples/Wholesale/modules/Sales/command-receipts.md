@@ -38,8 +38,11 @@ policies protect `sales.command_receipts`, because the operator roles carry the 
 
 ## Composition and authorization
 
-Sales registers nothing for receipts. [SalesCommandReceipts](Sales/SalesCommandReceipts.cs) runs
-the store on the transaction the module's command began through `SalesDbContext`, so the tenant setting of
+[Sales registers its receipts](Sales/SalesDatabase.cs) under `SalesDbContext`, for every host that adds the
+module, so the one storage verification that the [API](../../Api/ApiStorage.cs) and the
+[worker](../../Worker/WorkerStorage.cs) run at startup covers the table. The operator roles, such as
+`retry-compensation`, verify no table. [SalesCommandReceipts](Sales/SalesCommandReceipts.cs) runs the
+store on the transaction the module's command began through `SalesDbContext`, so the tenant setting of
 the row-security transaction applies to its SQL. The Sales model maps `sales.command_receipts` with
 the store's columns and Sales tenant ownership on `scope_key`, only so that the Sales migration
 creates the table and the HTTP row-security selection covers it; no Sales code reads or writes it

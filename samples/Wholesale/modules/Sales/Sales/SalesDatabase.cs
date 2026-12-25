@@ -1,4 +1,5 @@
 using Gloaming.Auditing.EntityFrameworkCore;
+using Gloaming.CommandReceipts.Postgres;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Messaging.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore;
@@ -67,6 +68,7 @@ public static class SalesDatabase
     {
         services.AddTenantOwnershipValidation<SalesDbContext>();
         services.AddAuditValidation<SalesDbContext>();
+        services.AddPostgresCommandReceipts<SalesDbContext>("sales");
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<
                 DraftOrders.DraftSubmitted,

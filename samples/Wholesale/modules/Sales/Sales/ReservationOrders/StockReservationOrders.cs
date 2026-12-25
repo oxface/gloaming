@@ -1,8 +1,10 @@
 using Gloaming.ActorIdentity;
+using Gloaming.CommandReceipts;
 using Gloaming.Messaging;
 using Gloaming.Samples.Wholesale.Access.Contracts;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using OrderView = Gloaming.Samples.Wholesale.Sales.Contracts.StockReservationOrder;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
@@ -11,7 +13,8 @@ internal sealed class StockReservationOrders(
     AdmittedOrganizations organizations,
     SalesDbContext database,
     IActorContextAccessor actor,
-    IWorkflow<StartStockReservationOrder, ReservationState> workflow
+    IWorkflow<StartStockReservationOrder, ReservationState> workflow,
+    [FromKeyedServices(typeof(SalesDbContext))] CommandReceiptStore receipts
 ) : IStockReservationOrders
 {
     public async Task<OrderView> StartAsync(
@@ -72,6 +75,7 @@ internal sealed class StockReservationOrders(
         const string operation = "retry-reservation-compensation";
         string input = SalesCommandReceipts.Input(new { OrderId = orderId });
         var receipt = await SalesCommandReceipts.AcquireAsync<OrderView>(
+            receipts,
             database,
             operation,
             operationId,

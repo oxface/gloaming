@@ -56,7 +56,7 @@ old actions would be forbidden. Result format/readers and sensitive-data policy 
 The library owns same-key serialization, comparison and the receipt insert. Consumers own
 authentication and authorization, logical identity, payload meaning, result readers,
 connections and transactions, credentials, migrations, commit and failure reconciliation. There
-is no handler runtime, chosen serializer, registration, mandatory host or Messaging dependency.
+is no handler runtime, chosen serializer, required registration, mandatory host or Messaging dependency.
 
 Retain writes at once rather than staging a tracked row for a later save, so no save guard
 checks the receipt: a caller that commits after a failed business save commits the receipt

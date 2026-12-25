@@ -2,6 +2,7 @@ using System.Data.Common;
 using Gloaming.CommandReceipts.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 
 [assembly: AssemblyFixture(typeof(SqlServerFixture))]
 
@@ -61,6 +62,78 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
 
     public override CommandReceiptStore BudgetedReceipts(int maxTextBytes) =>
         new SqlServerCommandReceipts("receipt]proof", "results", maxTextBytes);
+
+    public override string TableName => "results";
+
+    public override string VerifiedName => "command-receipt table receipt]proof.results";
+
+    public override IReadOnlyList<BrokenReceiptTable> BrokenTables =>
+        [
+            new("scope_key nvarchar(256)", "scope_key nvarchar(128)", "column scope_key "),
+            new(
+                "operation nvarchar(128) COLLATE Latin1_General_100_BIN2",
+                "operation nvarchar(128)",
+                "column operation "
+            ),
+            new(
+                "operation_id uniqueidentifier",
+                "operation_id nvarchar(36)",
+                "column operation_id "
+            ),
+            new("format_version int NOT NULL", "format_version int", "column format_version "),
+            new(
+                "input nvarchar(max) NOT NULL",
+                "input nvarchar(max) NOT NULL DEFAULT ''",
+                "column input "
+            ),
+            new(
+                "result nvarchar(max) NOT NULL",
+                "result nvarchar(max) NOT NULL, region int NOT NULL",
+                "column region "
+            ),
+            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
+            new("", "", "check constraint", "format_version")
+            {
+                Statement = $"ALTER TABLE {ReceiptTable} NOCHECK CONSTRAINT ALL",
+            },
+            new("", "", "check constraint", "format_version")
+            {
+                Statement =
+                    $"ALTER TABLE {ReceiptTable} NOCHECK CONSTRAINT ALL; ALTER TABLE {ReceiptTable} CHECK CONSTRAINT ALL",
+            },
+            new("PRIMARY KEY", "UNIQUE", "primary key", "scope_key", "operation_id"),
+            new(
+                "PRIMARY KEY",
+                "PRIMARY KEY NONCLUSTERED",
+                "primary key",
+                "scope_key",
+                "operation_id"
+            ),
+            new(
+                "(scope_key, operation, operation_id)",
+                "(operation_id, operation, scope_key)",
+                "primary key",
+                "scope_key"
+            ),
+            new(
+                "operation_id)",
+                "operation_id) WITH (IGNORE_DUP_KEY = ON)",
+                "primary key",
+                "scope_key"
+            ),
+        ];
+
+    public override Task VerifyTableAsync(
+        DbConnection connection,
+        CancellationToken cancellationToken
+    ) => Store.VerifyTableAsync(connection, cancellationToken);
+
+    public override void Register<TStore>(
+        IServiceCollection services,
+        string table,
+        int maxTextBytes = CommandReceiptStore.DefaultMaxTextBytes
+    ) => services.AddSqlServerCommandReceipts<TStore>("receipt]proof", table, maxTextBytes);
 
     public override async Task WaitForLockWaiterAsync(CancellationToken cancellationToken)
     {

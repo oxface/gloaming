@@ -5,7 +5,8 @@ return the original business result; different comparison input under the same l
 conflicts. Each store serializes attempts on one key, compares retained input and inserts the
 completed receipt, all on the caller's ADO.NET transaction. The consumer owns admission,
 identity, codecs, schema, migrations and commit. The packages have no EF, Messaging, actor,
-tenancy, HTTP or Hosting dependency.
+tenancy, HTTP or Hosting dependency. Each database package brings the
+[storage verification](../Gloaming.StorageVerification/README.md) of its database.
 
 | Package | Store | Serializes attempts with |
 | --- | --- | --- |
@@ -18,9 +19,9 @@ Every lock releases when the caller's transaction commits or rolls back.
 
 ## Operation
 
-A store is a plain object bound to one table; nothing is registered. Every store derives
-`CommandReceiptStore`, so module code can take that type and leave the database to its
-composition. The base is not an extension point for other databases: its protected steps may
+A store is a plain object bound to one table. Construct it, or [register it](#registration). Every
+store derives `CommandReceiptStore`, so module code can take that type and leave the database to
+its composition. The base is not an extension point for other databases: its protected steps may
 change in any release. After authenticating and admitting the operation and checking current
 resource permission:
 
@@ -63,6 +64,56 @@ database's primary-key violation.
 The returned result is not proof of a new commit. An equal replay returns the **original**
 outcome, possibly older than current business state; query current state separately when
 needed.
+
+## Registration
+
+Each database package has one registration method. It takes the constructor's arguments, with the
+same defaults, and a store key: a type that names the module, such as its `DbContext`:
+
+```csharp
+services.AddPostgresCommandReceipts<OrdersDbContext>("orders", "command_results");
+
+public sealed class SubmitOrder(
+    [FromKeyedServices(typeof(OrdersDbContext))] CommandReceiptStore receipts)
+```
+
+| Method | Binds | Lifetime |
+| --- | --- | --- |
+| `AddPostgresCommandReceipts<TStore>(schema, table, maxTextBytes)` | `CommandReceiptStore` under the key `typeof(TStore)` | Singleton |
+| `AddSqlServerCommandReceipts<TStore>(schema, table, maxTextBytes)` | The same | Singleton |
+| `AddSqliteCommandReceipts<TStore>(schema, table, maxTextBytes)` | The same | Singleton |
+
+The store keeps nothing between calls, so all scopes share one. A name or budget that the
+constructor rejects is rejected at registration, and so is a second registration for one store
+key, with `InvalidOperationException`, because one of the two tables would never be used.
+Registration creates no table and starts nothing.
+
+It also records the table under `TStore` for the one call that [verifies everything
+registered](#verifying-the-table). A store that you construct yourself is not recorded.
+
+## Verifying the table
+
+A receipt table with a mistake in it can still accept receipts. Without its primary key, it no
+longer refuses a second receipt for one key. Under a case-insensitive collation, it takes the
+scopes `Tenant` and `tenant` for one. Two methods compare the live table with the table that this
+version's `CreateTableSql()` creates, and throw one `InvalidOperationException` that lists every
+difference:
+
+```csharp
+// Every table registered under the key: receipts, and for example an outbox and an inbox.
+await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cancellationToken);
+
+// One table, also of a store that you constructed.
+await receipts.VerifyTableAsync(connection, cancellationToken);
+```
+
+`VerifyTableAsync` is a method of each database's store, not of `CommandReceiptStore`. Gloaming
+calls neither. Call one in a test that runs your migrations, in a deployment step after them, or
+at startup. The [storage verification](../Gloaming.StorageVerification/README.md) page states what
+the [one call](../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
+returns, what [the connection and the login
+need](../Gloaming.StorageVerification/README.md#what-it-needs) and what is [reported, accepted and
+not seen](../Gloaming.StorageVerification/README.md#what-a-verification-reports).
 
 ## Identity, concurrency and atomicity
 
@@ -152,12 +203,12 @@ SQL, bulk writes and policy bypasses remain consumer responsibilities.
 
 Each store's `CreateTableSql()` returns the table's DDL for its database. Copy the literal SQL
 into a migration you own (`migrationBuilder.Sql(...)`, a DbUp script or plain SQL); no operation
-migrates or provisions anything. An EF consumer may instead map the same columns in its own model
-so that its migrations create the table, as
-[Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for row security. The
-columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive), `input` and
-`result`, with the full key as primary key. The stores' SQL names these columns, so a mapping
-can't rename them.
+migrates or provisions anything. [Verify the table](#verifying-the-table) after your migrations.
+An EF consumer may instead map the same columns in its own model so that its migrations create the
+table, as [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for row
+security. The columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive),
+`input` and `result`, with the full key as primary key. The stores' SQL names these columns, so a
+mapping can't rename them.
 
 `CommandReceiptContent.FormatVersion` identifies the **consumer's** opaque result format; the
 library does not decode it. Keep old readers and comparison encodings until their retained
@@ -185,7 +236,12 @@ transaction are refused. It runs on
 [SQLite](tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) with deferred and
 immediate caller transactions, and on
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
-with `READ_COMMITTED_SNAPSHOT` off and on. Each suite adds what only its store does: the
+with `READ_COMMITTED_SNAPSHOT` off and on. Two more shared suites cover the
+[verification](tests/TestSupport/ReceiptTableBehaviour.cs), which passes on a table from the store's text
+and names each difference of a broken one, and the
+[registration](tests/TestSupport/ReceiptRegistrationBehaviour.cs).
+[Outbox and receipts under one key](../../tests/StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs)
+are verified by the one call on each database. Each suite adds what only its store does: the
 PostgreSQL V1 lock vector, a cancelled waiter beside a holder that still commits, isolation and
 identifier rules and an EF caller; the SQL Server
 isolation and identifier rules and one lock for every spelling of a table; SQLite's identifier

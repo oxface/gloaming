@@ -3,15 +3,28 @@
 Logical-command receipts on SQLite over the caller's Microsoft.Data.Sqlite transaction. The
 [family contract](../README.md) states the operation, identity, retention, authorization and
 deployment obligations; this page adds what is specific to SQLite. The package references only
-`Gloaming.CommandReceipts`: it uses the base ADO.NET types, and the caller's connection supplies
-the driver, so your project references `Microsoft.Data.Sqlite` itself. It references no EF.
+`Gloaming.CommandReceipts` and `Gloaming.StorageVerification.Sqlite`: it uses the base ADO.NET
+types, and the caller's connection supplies the driver, so your project references
+`Microsoft.Data.Sqlite` itself. It references no EF.
 
 ## Setup
 
 ```csharp
 var receipts = new SqliteCommandReceipts("main", "command_results");
 string ddl = receipts.CreateTableSql(); // copy into a migration you own
+await receipts.VerifyTableAsync(connection, cancellationToken); // after the migration
 ```
+
+Or [register the store](../README.md#registration) under a store key, and [verify its
+table](../README.md#verifying-the-table) together with everything else registered there:
+
+```csharp
+services.AddSqliteCommandReceipts<OrdersDbContext>("main", "command_results");
+
+await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cancellationToken);
+```
+
+Both verifications also work on a file opened read-only.
 
 The schema is `main` or an attached database. The names are quoted with double quotes; each must
 be nonblank and contain no NUL. The DDL creates a `STRICT` table; the operation ID is stored as
@@ -52,10 +65,11 @@ Limits that follow from the single writer:
 
 ## Proofs
 
-The [SQLite suite](../tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj)
-needs no container. It runs the shared behaviour suite with deferred and with immediate caller
-transactions on a WAL database file. SQLite exposes no lock waits, so the shared waiting case
-only waits a fixed time; the suite adds a deterministic one: while a deferred holder has
-acquired but written nothing, a deferred competitor fails with `SQLITE_BUSY` after a one-second
-busy timeout instead of reading past it, and a new transaction replays the holder's receipt
-after the commit. It also checks the stale-read failure and the identifier rule.
+The [SQLite suite](../tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj) needs
+no container. It runs the shared behaviour suite with deferred and with immediate caller
+transactions on a WAL database file, and the verification and registration suites once. SQLite
+exposes no lock waits, so the shared waiting case only waits a fixed time; the suite adds a
+deterministic one: while a deferred holder has acquired but written nothing, a deferred competitor
+fails with `SQLITE_BUSY` after a one-second busy timeout instead of reading past it, and a new
+transaction replays the holder's receipt after the commit. It also checks the stale-read failure
+and the identifier rule.

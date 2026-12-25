@@ -1,18 +1,32 @@
 # Gloaming.CommandReceipts.SqlServer
 
-Logical-command receipts on SQL Server over the caller's Microsoft.Data.SqlClient transaction.
-The [family contract](../README.md) states the operation, identity, retention, authorization and
-deployment obligations; this page adds what is specific to SQL Server. The package references
-only `Gloaming.CommandReceipts`: it uses the base ADO.NET types, and the caller's
-`Microsoft.Data.SqlClient` connection supplies the driver, so your project references SqlClient
-itself. It references no EF.
+Logical-command receipts on SQL Server over the caller's Microsoft.Data.SqlClient transaction. The
+[family contract](../README.md) states the operation, identity, retention, authorization and
+deployment obligations; this page adds what is specific to SQL Server. The package references only
+`Gloaming.CommandReceipts` and `Gloaming.StorageVerification.SqlServer`: it uses the base ADO.NET
+types, and the caller's `Microsoft.Data.SqlClient` connection supplies the driver, so your project
+references SqlClient itself. It references no EF.
 
 ## Setup
 
 ```csharp
 var receipts = new SqlServerCommandReceipts("orders", "command_results");
 string ddl = receipts.CreateTableSql(); // copy into a migration you own
+await receipts.VerifyTableAsync(connection, cancellationToken); // after the migration
 ```
+
+Or [register the store](../README.md#registration) under a store key, and [verify its
+table](../README.md#verifying-the-table) together with everything else registered there:
+
+```csharp
+services.AddSqlServerCommandReceipts<OrdersDbContext>("orders", "command_results");
+
+await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cancellationToken);
+```
+
+Both verifications need `VIEW DEFINITION` on the table, which a login with only SELECT and INSERT
+lacks. They accept a masked column, but with a mask on `input` or `result`, a login without
+`UNMASK` would compare or return masked text.
 
 The schema and table names are quoted with brackets. Each must be nonblank, contain no NUL and
 have at most 128 characters; the constructor rejects any other name with an `ArgumentException`
@@ -68,10 +82,11 @@ disposes the transaction.
 
 ## Proofs
 
-The [SQL Server suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
-runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and checks the
-isolation and identifier rules and the cached plans that receipts of different lengths share.
-It also holds an acquisition that has inserted nothing and
-checks that a second caller using `[Results]`, `[results]` or `[Results ]` times out on the same
-lock, and that the alias replays the holder's receipt after the commit. It starts one
-SQL Server 2022 container, which needs about 2 GB of memory, so it is a Library suite.
+The [SQL Server
+suite](../tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
+runs the shared behaviour suite twice, with `READ_COMMITTED_SNAPSHOT` off and on, and the
+verification and registration suites once. It checks the isolation and identifier rules and the
+cached plans that receipts of different lengths share. It also holds an acquisition that has
+inserted nothing and checks that a second caller using `[Results]`, `[results]` or `[Results ]`
+times out on the same lock, and that the alias replays the holder's receipt after the commit. It
+starts one SQL Server 2022 container, which needs about 2 GB of memory, so it is a Library suite.

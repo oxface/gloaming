@@ -90,45 +90,21 @@ await PostgresMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, canc
 ```
 
 It returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table:
+message lists every difference of that table. `VerifyDueIntentTableAsync`,
+`VerifyContributionTablesAsync`, `VerifyRecurringIntentTableAsync` and `VerifyWorkflowTableAsync` do
+the same for the other tables. [What a verification reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports),
+accepts and doesn't see, and
+[what the connection and the login need](../../Gloaming.StorageVerification/README.md#what-it-needs),
+are the same for every storage package.
+Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 
-```text
-Gloaming storage verification failed:
-- outbox table billing.outbox: column last_redriven_at is missing; expected timestamp with time zone.
-- outbox table billing.outbox: index is missing: USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL)).
-```
-
-`VerifyDueIntentTableAsync`, `VerifyContributionTablesAsync`, `VerifyRecurringIntentTableAsync` and
-`VerifyWorkflowTableAsync` do the same for the other tables. Gloaming calls none of them. You choose
-where to:
+Gloaming calls none of the methods. You choose where to:
 
 - **In a test** that runs your migrations against a real PostgreSQL. An upgrade that needs a table
   change then fails there.
 - **In a deployment step**, after the migrations and before the new version starts.
 - **At startup**, so that a worker stops instead of running on a table it can't use. The
-  [Delivery worker](../samples/Delivery/Worker/WorkerSetup.cs) does this. Several replicas can
-  verify at the same time. A verification waits while an uncommitted migration changes its table.
-
-A missing column together with a column that is not in the DDL text usually means a rename: rename
-the old column and keep its data.
-
-The method looks in one direction, from the DDL text to the live table:
-
-| | |
-| --- | --- |
-| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
-| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a `tenant_key` tightened to `NOT NULL`; a unique constraint in place of the unique index, unless it is deferrable; storage parameters such as `fillfactor` |
-| Not seen | Grants, row-level security and policies, triggers and rules, rows, whether a table is `UNLOGGED`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable. A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an earlier version, and the method doesn't report it; drop what a changed definition replaces |
-
-It reads the catalog, not the rows, so its cost doesn't grow with the table. It creates a temporary
-table from the DDL text in a transaction that it always rolls back, and changes nothing in your
-schema. The connection must have no transaction, whether begun through Npgsql or with SQL text, and
-no ambient transaction may be current; the method refuses both with `InvalidOperationException` and
-leaves the transaction as it was. The login needs the `TEMPORARY` privilege on the database, which
-PostgreSQL grants to every role by default. It needs no `CREATE` on a schema and no right on the
-table itself. Without `TEMPORARY`, or on a read-only connection such as one to a hot standby, it
-throws `InvalidOperationException`, whose message names what is missing. Any other failure is
-Npgsql's own exception.
+  [Delivery worker](../samples/Delivery/Worker/WorkerSetup.cs) does this.
 
 ## Identifiers
 

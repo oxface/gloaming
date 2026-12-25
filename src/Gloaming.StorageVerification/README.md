@@ -2,9 +2,11 @@
 
 The comparison of live storage with what a Gloaming version needs, and the
 [one call](#verify-everything-that-is-registered) that makes it for everything an application
-registered. You get these packages transitively, for example with
-[`Gloaming.Messaging.Postgres`](../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#verifying-the-tables),
-whose `Verify…TableAsync` methods use them for one table.
+registered. You get these packages transitively with the PostgreSQL, SQL Server and SQLite packages of
+[Messaging](../Gloaming.Messaging/README.md) and
+[CommandReceipts](../Gloaming.CommandReceipts/README.md), whose `Verify…TableAsync` methods use them for
+one table. This page states what every such verification [needs](#what-it-needs) and
+[reports](#what-a-verification-reports).
 
 | Package | Contents |
 | --- | --- |
@@ -29,10 +31,11 @@ using Gloaming.StorageVerification;
 
 services.AddPostgresOutbox<SalesDbContext>(new("sales", "outbox"));
 services.AddPostgresInbox<SalesDbContext>(new("sales", "inbox"));
+services.AddPostgresCommandReceipts<SalesDbContext>("sales");
 
 await using var connection = await salesDataSource.OpenConnectionAsync(cancellationToken);
 var verified = await app.Services.VerifyGloamingStorageAsync<SalesDbContext>(connection, cancellationToken);
-// inbox table sales.inbox, outbox table sales.outbox
+// command-receipt table sales.command_receipts, inbox table sales.inbox, outbox table sales.outbox
 ```
 
 Without the type argument, the call verifies the tables of every store key. Use that form when all
@@ -41,7 +44,7 @@ connection, as the [Wholesale worker](../../samples/Wholesale/Worker/WorkerStora
 
 Nothing makes this call for you. Make it in a test that runs your migrations, in a deployment step
 after them, or at startup, before the workers start. A host verifies what that host registers, so an
-API and a worker each make their own call.
+API and a worker each make their own call. Several replicas can verify at the same time.
 
 - **Something differs:** the call goes on to the next table, and then throws one
   `InvalidOperationException` with a line for each difference. The lines are in the order of the names,
@@ -72,27 +75,99 @@ letters. The call then compares the table once for each and reports it once.
   `Database.HasPendingModelChanges()` in a test finds a model change without a migration, and
   `Database.GetPendingMigrationsAsync()` at deployment finds a migration that was not applied. Neither
   looks at the live tables, so neither sees a change made by hand, such as a dropped index.
-- **Families other than Messaging**, such as command receipts and row security. Nothing records their
-  storage.
+- **Families other than Messaging and CommandReceipts.** Nothing records their storage. Row security has
+  [a verifier of its own](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment).
 
-### What it needs
-
-The connection is open and has no transaction, whether begun through the driver or with SQL text, and
-no ambient transaction is current. The call itself checks none of this. Each verification does, before
-it creates anything, and refuses with `InvalidOperationException`. Use the login that the application
-runs with:
-
-| Database | The login needs |
-| --- | --- |
-| PostgreSQL | `TEMPORARY` on the database, which every role has by default, and a connection that can write. No `CREATE` on a schema and no right on the tables |
-| SQL Server | `VIEW DEFINITION` on each table, which a restricted login often lacks |
-| SQLite | Nothing. A file opened read-only works, but `PRAGMA query_only` doesn't |
+### The container
 
 The registrations are keyed services of the platform's dependency injection. A container that replaces
 the platform's must support keyed services, and for the form without a type argument also
 `GetKeyedServices` with `KeyedService.AnyKey`, which returns the services of every key. The call is
 tested with the platform's container only. A container that doesn't know `AnyKey` and returns nothing
 for it fails the call as if nothing were registered.
+
+## What it needs
+
+This holds for the one call and for a storage package's own method. The connection is open and has no
+transaction, whether begun through the driver or with SQL text, also by SQL Server's
+`SET IMPLICIT_TRANSACTIONS ON`, and no ambient transaction is current. Each verification checks this
+before it creates anything. It refuses with `InvalidOperationException` and leaves the transaction as it
+was.
+
+Use the login that the application runs with:
+
+| Database | The login needs |
+| --- | --- |
+| PostgreSQL | `TEMPORARY` on the database, which every role has by default, and a connection that can write, so not one to a hot standby. No `CREATE` on a schema and no right on the table |
+| SQL Server | `VIEW DEFINITION` on the table, which a restricted login often lacks |
+| SQLite | Nothing. A file opened read-only works, but `PRAGMA query_only` refuses temporary tables, and the verification fails with the driver's exception |
+
+A missing right gives an `InvalidOperationException` that names it, and so does a read-only connection on
+PostgreSQL. Any other failure is the driver's own exception.
+
+On SQL Server:
+
+- Without `VIEW DEFINITION`, the server hides the text of checks, defaults and index filters, so the
+  verification refuses to run.
+- A login with no permission on a table, or with `VIEW DEFINITION` denied, can't see that the table exists,
+  and the verification reports the table as not found. It follows no synonym and reports one as not found
+  too.
+- The database needs compatibility level 110 or higher, because the verification uses
+  `STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error.
+
+A verification reads the catalog, not the rows, so its cost doesn't grow with the table. It changes
+nothing in your schema. On PostgreSQL and SQL Server it waits while an uncommitted migration changes its
+table, and on SQL Server not for one that changes other tables. On SQLite it waits for no writer and holds none up.
+
+## What a verification reports
+
+A difference is one line of the exception's message:
+
+```text
+Gloaming storage verification failed:
+- outbox table billing.outbox: column last_redriven_at is missing; expected timestamp with time zone.
+- outbox table billing.outbox: index is missing: USING btree (available_at, queued_at, message_id) WHERE ((dispatched_at IS NULL) AND (dead_lettered_at IS NULL)).
+```
+
+A missing column together with a column that is not in the DDL text usually means a rename: rename the
+old column and keep its data.
+
+A verification looks in one direction, from the DDL text to the live table. The lists below hold for every
+family. A family's page adds what it accepts or requires beyond them.
+
+A unique index, check, trigger or policy can refuse a write, whether it is your own or one left from an
+earlier version, and no verification reports it. Drop what a changed definition replaces.
+
+### PostgreSQL
+
+| | |
+| --- | --- |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, foreign key, check or index; a check that is `NOT VALID` or `NOT ENFORCED`; an invalid index; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique constraint in place of a unique index, unless it is deferrable; storage parameters such as `fillfactor` |
+| Not seen | Grants, row-level security and policies, triggers and rules, rows, whether a table is `UNLOGGED`, and a column of your own whose domain is `NOT NULL` without a default, which PostgreSQL's catalog calls nullable |
+
+### SQL Server
+
+| | |
+| --- | --- |
+| Reported | A missing table or column; another type, length, collation, nullability or default; a missing or different primary key, check or index, including its included columns, its filter and whether it is clustered; a check that is disabled or not trusted; a disabled index; a key or unique index with `IGNORE_DUP_KEY = ON`, which drops a duplicate row instead of refusing it; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints, also a `rowversion` or `IDENTITY` column; other names for constraints and indexes; a masked column, from which a login without `UNMASK` reads masked data |
+| Not seen | Grants, security policies, triggers, rows, and index options such as `FILLFACTOR` and compression |
+
+A column for which the DDL text states no collation is compared with the database's default collation,
+whatever `tempdb` uses.
+
+### SQLite
+
+| | |
+| --- | --- |
+| Reported | A missing table or column; another type, collation, nullability or default; a missing or different primary key, foreign key, check or index; a primary key or unique constraint declared `ON CONFLICT` with another action than `ABORT`, which changes what a duplicate does; a table that isn't `STRICT` or is `WITHOUT ROWID`; a column of your own that is `NOT NULL` without a default, because the stores' inserts leave it out |
+| Accepted | Your other columns, indexes and constraints; other names for constraints and indexes; a unique index in place of a unique constraint, because SQLite can't add a constraint to an existing table |
+| Not seen | Triggers, rows, an `ON CONFLICT` clause on `NOT NULL`, and `PRAGMA` settings such as `foreign_keys` and `journal_mode` |
+
+SQLite stores a check or an index predicate only as the text it was written in. The verification compares
+that text without regard to case, quotes, spacing and comments. A check rewritten to mean the same in other
+words is reported, so keep the wording of the DDL text.
 
 ## How a table is verified
 
@@ -112,14 +187,8 @@ await StorageVerifications.VerifyAsync([verification], connection, cancellationT
 ```
 
 It refuses a connection that has a transaction, so the rollback never ends the caller's work.
-
-It looks from the DDL text to the live table. It reports what the text has and the table lacks or has
-differently. Of what the table has in addition, it reports only a column that is `NOT NULL` without a
-default, because the stores' inserts leave it out.
-The [PostgreSQL](../Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md#verifying-the-tables),
-[SQL Server](../Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#verifying-the-tables) and
-[SQLite](../Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#verifying-the-tables) pages of
-Messaging list what is reported, accepted and not seen on each database, and what the login needs.
+`TightenableColumns`, and `NamedIndex` on SQL Server, hold what differs from
+[the lists above](#what-a-verification-reports) for one table.
 
 `StorageVerifications.VerifyAsync` runs each verification in turn on one connection. When any finds a
 difference, it throws one `InvalidOperationException` that lists all of them, one per line. It runs a

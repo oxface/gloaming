@@ -62,11 +62,15 @@ public sealed class PackageDependencyTests
         // connection supplies the driver.
         ["Gloaming.CommandReceipts"] = Declares(),
         ["Gloaming.CommandReceipts.Postgres"] = Declares(
-            projects: ["Gloaming.CommandReceipts"],
+            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.Postgres"],
             packages: ["Npgsql"]
         ),
-        ["Gloaming.CommandReceipts.Sqlite"] = Declares(projects: ["Gloaming.CommandReceipts"]),
-        ["Gloaming.CommandReceipts.SqlServer"] = Declares(projects: ["Gloaming.CommandReceipts"]),
+        ["Gloaming.CommandReceipts.Sqlite"] = Declares(
+            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.Sqlite"]
+        ),
+        ["Gloaming.CommandReceipts.SqlServer"] = Declares(
+            projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.SqlServer"]
+        ),
         // Transcript payloads are held to their budget with the shared JSON rule (ADR 0034).
         ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
             projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Json"],
