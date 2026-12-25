@@ -123,6 +123,12 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: ["Microsoft.EntityFrameworkCore.Sqlite.Core"]
         ),
+        // The mapping of the SQL Server tables. The relational API has no clustered index,
+        // nonclustered key or included columns, so it needs the provider.
+        ["Gloaming.Messaging.EntityFrameworkCore.SqlServer"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["Microsoft.EntityFrameworkCore.SqlServer"]
+        ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
         // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Declares(
@@ -313,6 +319,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Messaging.Cronos",
         "Gloaming.Messaging.EntityFrameworkCore.Postgres",
         "Gloaming.Messaging.EntityFrameworkCore.Sqlite",
+        "Gloaming.Messaging.EntityFrameworkCore.SqlServer",
         Hosting,
         "Gloaming.Messaging.Kafka",
         "Gloaming.Messaging.Postgres",
