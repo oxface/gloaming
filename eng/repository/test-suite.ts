@@ -80,11 +80,8 @@ const args = [
 ];
 if (reports) {
   mkdirSync(reports, { recursive: true });
-  args.push(
-    `--results-directory=${reports}`,
-    "--report-xunit-trx",
-    "--report-xunit-markdown",
-  );
+  // nx.json names each project's reports after it, so suites can share the folder.
+  args.push(`--results-directory=${reports}`);
   // The Wholesale host keeps AppHost state and recent logs here as well.
   if (name === "system") env.WHOLESALE_RUNTIME_RESULTS = reports;
 }

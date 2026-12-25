@@ -19,7 +19,11 @@
               "--show-stdout",
               "Failed",
               "--show-stderr",
-              "Failed"
+              "Failed",
+              "--report-xunit-trx",
+              "--report-xunit-trx-filename={projectName}.trx",
+              "--report-xunit-markdown",
+              "--report-xunit-markdown-filename={projectName}.md"
             ]
           }
         }
