@@ -4,10 +4,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // Ad hoc event sources.
-public abstract class AdHocSourceTests(TestDatabase provider)
+public abstract class AdHocSourceBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

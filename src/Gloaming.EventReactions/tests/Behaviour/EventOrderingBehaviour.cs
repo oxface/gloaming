@@ -4,10 +4,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // Event ordering across tracked roots.
-public abstract class EventOrderingTests(TestDatabase provider)
+public abstract class EventOrderingBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

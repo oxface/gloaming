@@ -1,7 +1,7 @@
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // One seeded draft order, and what its database holds as another context reads it.
 public abstract class SaveProof(TestDatabase provider)

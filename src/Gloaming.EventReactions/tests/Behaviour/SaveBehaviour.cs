@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // Native EF save integration. Wholesale adds the consumer composition with CommandReceipts and
 // Tenancy ownership validation.
-public abstract class SaveTests(TestDatabase provider) : SaveProof(provider)
+public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
 {
     [Theory]
     [InlineData("sync")]

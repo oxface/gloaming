@@ -4,10 +4,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventReactions.TestSupport;
+namespace Gloaming.EventReactions.Behaviour;
 
 // Registration; no database is opened.
-public abstract class RegistrationTests(TestDatabase database)
+public abstract class RegistrationBehaviour(TestDatabase database)
 {
     private sealed class FirstModule { }
 
