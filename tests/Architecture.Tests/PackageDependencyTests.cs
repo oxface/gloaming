@@ -84,6 +84,11 @@ public sealed class PackageDependencyTests
             packages: [EfRelational]
         ),
         ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef]),
+        // The STRICT call that the SQLite mapping packages share. Its SQL generator derives from the
+        // provider's. The application chooses the native SQLite library.
+        ["Gloaming.EntityFrameworkCore.Sqlite"] = Declares(
+            packages: ["Microsoft.EntityFrameworkCore.Sqlite.Core"]
+        ),
         ["Gloaming.Evaluations"] = Declares(packages: ["Microsoft.Extensions.AI.Evaluation"]),
         ["Gloaming.EventReactions"] = Declares(),
         ["Gloaming.EventReactions.EntityFrameworkCore"] = Declares(
@@ -124,11 +129,10 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: [EfRelational]
         ),
-        // The mapping of the SQLite tables for migrations. Its SQL generator, which writes STRICT,
-        // derives from the provider's. The application chooses the native SQLite library.
+        // The mapping of the SQLite tables for migrations, with the shared STRICT call.
         ["Gloaming.Messaging.EntityFrameworkCore.Sqlite"] = Declares(
-            projects: ["Gloaming.Messaging"],
-            packages: ["Microsoft.EntityFrameworkCore.Sqlite.Core"]
+            projects: ["Gloaming.EntityFrameworkCore.Sqlite", "Gloaming.Messaging"],
+            packages: [EfRelational]
         ),
         // The mapping of the SQL Server tables. The relational API has no clustered index,
         // nonclustered key or included columns, so it needs the provider.
@@ -254,6 +258,10 @@ public sealed class PackageDependencyTests
         ["Gloaming.CommandReceipts.Sqlite"] = Excludes(prefixes: [Ef, "Microsoft.Data.Sqlite"]),
         ["Gloaming.CommandReceipts.SqlServer"] = Excludes(
             prefixes: [Ef, "Microsoft.Data.SqlClient"]
+        ),
+        // An application takes it for one mapping package, so it brings no save capability.
+        ["Gloaming.EntityFrameworkCore.Sqlite"] = Excludes(
+            packages: ["Gloaming.EntityFrameworkCore"]
         ),
         // The evaluation runner needs no EF.
         ["Gloaming.Evaluations"] = Excludes(prefixes: [Ef]),

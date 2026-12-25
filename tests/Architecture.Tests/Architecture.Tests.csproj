@@ -28,6 +28,7 @@
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
     <ProjectReference Include="../../src/Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/Gloaming.Conversations.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/Gloaming.EntityFrameworkCore.Sqlite.csproj" />
     <ProjectReference Include="../../src/Gloaming.Evaluations/Gloaming.Evaluations/Gloaming.Evaluations.csproj" />
     <ProjectReference Include="../../src/Gloaming.EventReactions/Gloaming.EventReactions/Gloaming.EventReactions.csproj" />
     <ProjectReference Include="../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/Gloaming.EventReactions.EntityFrameworkCore.csproj" />

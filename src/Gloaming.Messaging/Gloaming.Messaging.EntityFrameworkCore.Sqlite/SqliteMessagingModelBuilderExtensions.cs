@@ -1,3 +1,4 @@
+using Gloaming.EntityFrameworkCore.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore.Sqlite;
@@ -10,7 +11,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.Sqlite;
 /// writing the rows with SQL on the caller's transaction. Each method describes the table that
 /// <c>SqliteMessagingSchema</c> of <c>Gloaming.Messaging.Sqlite</c> returns as DDL text, down to
 /// the names of its indexes. EF writes no <c>STRICT</c> of its own, so the context's options need
-/// <see cref="SqliteMessagingDbContextOptionsBuilderExtensions.UseSqliteStrictTables(DbContextOptionsBuilder)"/>,
+/// <see cref="SqliteStrictTablesDbContextOptionsBuilderExtensions.UseSqliteStrictTables(DbContextOptionsBuilder)"/>,
 /// and each method throws without it.
 /// </para>
 /// <para>

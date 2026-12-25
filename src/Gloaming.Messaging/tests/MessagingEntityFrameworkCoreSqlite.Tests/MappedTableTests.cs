@@ -199,6 +199,22 @@ public sealed class MappedTableTests
 
     [Theory]
     [MemberData(nameof(Roles))]
+    public void MappedTable_InAContextWithoutUseSqliteStrictTables_IsRejected(string role)
+    {
+        StorageTable first = new("main", "work"),
+            second = new("main", "parts");
+        using var context = MappingContext.Create(
+            model => MappedDdl.Of(role).Map(model, first, second),
+            _ => { }
+        );
+
+        var failure = Assert.Throws<InvalidOperationException>(() => context.Model);
+
+        Assert.Contains("UseSqliteStrictTables()", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [MemberData(nameof(Roles))]
     public async Task MappedTable_CreatedByAMigration_PassesVerification(string role)
     {
         var ddl = MappedDdl.Of(role);
@@ -314,6 +330,48 @@ public sealed class MappedTableTests
 
         await SqliteMessagingSchema.VerifyOutboxTableAsync(connection, table, Token);
         Assert.Equal(["orders"], connection.Read("SELECT route_key FROM work"));
+    }
+
+    // EF drops the old table of the sets, to which the contributions refer.
+    [Fact]
+    public async Task ContributionSets_RebuiltByAMigration_PassVerificationWithTheirContributions()
+    {
+        const string workId = "b7ad6b71-6920-4331-8c5b-1f0e2d3c4b5a";
+        const string generationId = "0af76519-16cd-43dd-8448-eb211c80319c";
+        StorageTable sets = new("main", "sets"),
+            parts = new("main", "parts");
+        Action<ModelBuilder> newer = model => model.ConfigureSqliteContributionTables(sets, parts);
+        Action<ModelBuilder> older = model =>
+        {
+            newer(model);
+            model
+                .Entity("Gloaming.ContributionSet:main.sets")
+                .Metadata.RemoveCheckConstraint("ck_contribution_set_state");
+        };
+        using var context = MappingContext.Create(older);
+        await using var connection = TestDatabase.Create(context.Database.GenerateCreateScript());
+        connection.Execute(
+            $$"""
+            INSERT INTO sets (scope_key, work_id, generation_id, expected, completion, state)
+            VALUES ('s', '{{workId}}', '{{generationId}}', '[]', '{}', 1);
+            INSERT INTO parts
+                (scope_key, work_id, generation_id, contributor_id, name, schema_version, payload)
+            VALUES ('s', '{{workId}}', '{{generationId}}', 'c', 'n', 1, '{}');
+            """
+        );
+
+        connection.Upgrade(older, newer);
+
+        await SqliteMessagingSchema.VerifyContributionTablesAsync(connection, sets, parts, Token);
+        Assert.Equal(
+            [$"s {workId} {generationId} c"],
+            connection.Read(
+                """
+                SELECT concat_ws(' ', scope_key, work_id, generation_id, contributor_id)
+                FROM sets JOIN parts USING (scope_key, work_id, generation_id)
+                """
+            )
+        );
     }
 
     private static IEnumerable<string> Marks(IEntityType entity) =>

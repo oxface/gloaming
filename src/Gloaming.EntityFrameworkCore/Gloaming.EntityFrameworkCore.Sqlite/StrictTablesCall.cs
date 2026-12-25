@@ -1,11 +1,11 @@
-using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions;
 using Microsoft.EntityFrameworkCore.Metadata.Conventions.Infrastructure;
 
-namespace Gloaming.Messaging.EntityFrameworkCore.Sqlite;
+namespace Gloaming.EntityFrameworkCore.Sqlite;
 
-// Shows the mapping that the context's options have UseSqliteStrictTables. EF runs the first
+// Shows a mapping package that the context's options have UseSqliteStrictTables. EF runs the first
 // convention before OnModelCreating and the second after it, so the mark exists only while the
 // application configures its model and reaches no migration.
 internal sealed class StrictTablesCall
@@ -15,13 +15,13 @@ internal sealed class StrictTablesCall
 {
     private const string Mark = "Gloaming:SqliteStrictTablesCall";
 
-    internal static void Require(ModelBuilder model)
+    internal static void Require(IReadOnlyModel model)
     {
-        if (model.Model.FindAnnotation(Mark) is null)
+        if (model.FindAnnotation(Mark) is null)
             throw new InvalidOperationException(
                 "Call UseSqliteStrictTables() after UseSqlite(...) wherever the options of this "
                     + "context are built, an IDesignTimeDbContextFactory included. Without it, EF "
-                    + "migrations create the Messaging tables without STRICT."
+                    + "migrations create the tables that Gloaming maps without STRICT."
             );
     }
 
