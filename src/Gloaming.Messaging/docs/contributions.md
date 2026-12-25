@@ -77,8 +77,8 @@ locks the set, waiting for another operation on it (on SQLite, for any other wri
 
 Content is equal when its name, version and JSON value are: object property order and number
 spelling don't matter, array order does. Different content from the same contributor throws
-`ContributionConflictException`, also after the set closed. A contributor the set doesn't expect
-throws `ArgumentException`.
+`ContributionConflictException`, with the set's `Key` and the `ContributorId`, also after the set
+closed. A contributor the set doesn't expect throws `ArgumentException`.
 
 ## Time out
 

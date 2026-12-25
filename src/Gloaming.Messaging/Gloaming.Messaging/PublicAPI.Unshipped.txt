@@ -48,7 +48,9 @@ Gloaming.Messaging.AccountedFailure.Equals(Gloaming.Messaging.AccountedFailure o
 Gloaming.Messaging.AccountedFailure.RetryDelay.get -> System.TimeSpan?
 Gloaming.Messaging.AccountedFailure.RetryDelay.init -> void
 Gloaming.Messaging.ContributionConflictException
-Gloaming.Messaging.ContributionConflictException.ContributionConflictException() -> void
+Gloaming.Messaging.ContributionConflictException.ContributionConflictException(Gloaming.Messaging.ContributionSetKey! key, string! contributorId) -> void
+Gloaming.Messaging.ContributionConflictException.ContributorId.get -> string!
+Gloaming.Messaging.ContributionConflictException.Key.get -> Gloaming.Messaging.ContributionSetKey!
 Gloaming.Messaging.ContributionResult
 Gloaming.Messaging.ContributionResult.Accepted = 1 -> Gloaming.Messaging.ContributionResult
 Gloaming.Messaging.ContributionResult.AlreadyCompleted = 4 -> Gloaming.Messaging.ContributionResult

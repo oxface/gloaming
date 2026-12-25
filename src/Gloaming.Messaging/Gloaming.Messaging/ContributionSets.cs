@@ -128,7 +128,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         if (previous is not null)
             return previous.Rebuild().HasSameContent(value)
                 ? ContributionResult.Duplicate
-                : throw new ContributionConflictException();
+                : throw new ContributionConflictException(key, contributorId);
 
         if (retained.State == ContributionSetState.Completed)
             return ContributionResult.AlreadyCompleted;
