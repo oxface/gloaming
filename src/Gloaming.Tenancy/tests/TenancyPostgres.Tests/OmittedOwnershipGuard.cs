@@ -10,7 +10,7 @@ internal sealed class OmittedOwnershipGuard<TContext> : ISaveCapability<TContext
 {
     public string Key => "tenant-ownership";
 
-    public CapabilityPhase Phase => CapabilityPhase.Validate;
+    public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
     public void Run(TContext context) { }
 }

@@ -125,7 +125,7 @@ public sealed class PartitionedRecordsTests
                 .ImplementationInstance
         );
         Assert.Equal("partitioned-records", guard.Key);
-        Assert.Equal(CapabilityPhase.Validate, guard.Phase);
+        Assert.Equal(SaveCapabilityPhase.Validate, guard.Phase);
         return guard;
     }
 

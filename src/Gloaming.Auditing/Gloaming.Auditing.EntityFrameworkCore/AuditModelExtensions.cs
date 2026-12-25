@@ -19,7 +19,7 @@ public static class AuditModelExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
         ArgumentException.ThrowIfNullOrWhiteSpace(table);
 
-        model.RequireGloamingCapability(
+        model.HasSaveCapability(
             AuditModelMetadata.CapabilityKey,
             nameof(AuditCapabilityRegistration.AddAuditValidation)
         );

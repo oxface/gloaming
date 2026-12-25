@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Gloaming.EntityFrameworkCore;
 
 /// <summary>Selects preparation before change detection or validation before native saving.</summary>
-public enum CapabilityPhase
+public enum SaveCapabilityPhase
 {
     /// <summary>
     /// Runs selected preparation before the save coordinator's change-detection pass, which runs
@@ -51,7 +51,7 @@ public static class CapabilityConfiguration
     /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
     /// </param>
     /// <returns>The same model builder.</returns>
-    public static ModelBuilder RequireGloamingCapability(
+    public static ModelBuilder HasSaveCapability(
         this ModelBuilder model,
         string key,
         string registration
@@ -59,7 +59,7 @@ public static class CapabilityConfiguration
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        model.Model.RequireGloamingCapability(key, registration);
+        model.Model.HasSaveCapability(key, registration);
         return model;
     }
 
@@ -70,11 +70,7 @@ public static class CapabilityConfiguration
     /// The service-collection call that registers the capability, such as
     /// <c>AddAuditValidation</c>. A save without that registration names it in its failure.
     /// </param>
-    public static void RequireGloamingCapability(
-        this IMutableModel model,
-        string key,
-        string registration
-    )
+    public static void HasSaveCapability(this IMutableModel model, string key, string registration)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -86,8 +82,8 @@ public static class CapabilityConfiguration
     /// <summary>Returns whether the model declares the save capability.</summary>
     /// <param name="model">The context's model.</param>
     /// <param name="key">The capability's key.</param>
-    /// <returns><see langword="true"/> when <see cref="RequireGloamingCapability(IMutableModel, string, string)"/> declared it.</returns>
-    public static bool RequiresGloamingCapability(this IReadOnlyModel model, string key)
+    /// <returns><see langword="true"/> when <see cref="HasSaveCapability(IMutableModel, string, string)"/> declared it.</returns>
+    public static bool IsSaveCapabilityRequired(this IReadOnlyModel model, string key)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -122,7 +118,7 @@ public static class CapabilityConfiguration
     /// see the rows that those interceptors add or edit.
     /// </para>
     /// </remarks>
-    public static IServiceCollection TryAddGloamingCapability<TContext, TCapability>(
+    public static IServiceCollection AddSaveCapability<TContext, TCapability>(
         this IServiceCollection services,
         ServiceLifetime lifetime = ServiceLifetime.Singleton
     )
@@ -372,7 +368,8 @@ public static class CapabilityConfiguration
             {
                 if (
                     string.IsNullOrWhiteSpace(capability.Key)
-                    || capability.Phase is not (CapabilityPhase.Prepare or CapabilityPhase.Validate)
+                    || capability.Phase
+                        is not (SaveCapabilityPhase.Prepare or SaveCapabilityPhase.Validate)
                 )
                     throw new InvalidOperationException(
                         $"Give the {capability.GetType().Name} capability for {typeof(TContext).Name} a nonblank key and a defined phase."
@@ -401,8 +398,8 @@ public static class CapabilityConfiguration
                 .ToLookup(capability => capability.Phase);
             plan = new(
                 model,
-                [.. selected[CapabilityPhase.Prepare]],
-                [.. selected[CapabilityPhase.Validate]]
+                [.. selected[SaveCapabilityPhase.Prepare]],
+                [.. selected[SaveCapabilityPhase.Validate]]
             );
             Volatile.Write(ref _plan, plan);
             return plan;

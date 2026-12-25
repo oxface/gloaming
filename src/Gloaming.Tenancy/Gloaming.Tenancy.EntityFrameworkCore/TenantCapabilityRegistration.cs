@@ -21,14 +21,14 @@ public static class TenantCapabilityRegistration
         this IServiceCollection services
     )
         where TContext : DbContext =>
-        services.TryAddGloamingCapability<TContext, OwnershipGuard<TContext>>();
+        services.AddSaveCapability<TContext, OwnershipGuard<TContext>>();
 
     private sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
         where TContext : DbContext
     {
         public string Key => TenantOwnershipMetadata.CapabilityKey;
 
-        public CapabilityPhase Phase => CapabilityPhase.Validate;
+        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
         public void Run(TContext context) => context.ValidateTenantChanges();
     }
