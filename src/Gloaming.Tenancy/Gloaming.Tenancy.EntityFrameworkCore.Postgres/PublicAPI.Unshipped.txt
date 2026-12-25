@@ -1,11 +1,13 @@
 #nullable enable
-Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRlsServiceCollectionExtensions
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRlsDbContextOptionsBuilderExtensions
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.Transaction = 1 -> Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.TransactionOrConnection = 2 -> Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.ContextType.get -> System.Type!
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.TenantRlsCommitNotConfirmedException(System.Type! contextType, System.Exception! commitFailure) -> void
+Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsEntityTypeBuilderExtensions
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsModelBuilderExtensions
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRls
 Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable
@@ -26,11 +28,11 @@ Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable.TenantRlsTable(stri
 override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable.Equals(object? obj) -> bool
 override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable.GetHashCode() -> int
 override Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable.ToString() -> string!
-static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration.AddPostgresTenantRls<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope scope = Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.Transaction) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRegistration.UseRls<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRlsServiceCollectionExtensions.AddPostgresTenantRls<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope scope = Gloaming.Tenancy.EntityFrameworkCore.Postgres.RlsScope.Transaction) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.PostgresTenantRlsDbContextOptionsBuilderExtensions.UseRls<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
 static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsModelBuilderExtensions.HasRlsSetting(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! settingName) -> Microsoft.EntityFrameworkCore.ModelBuilder!
-static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsModelBuilderExtensions.HasRls<TEntity>(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>! entity, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>!
-static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsModelBuilderExtensions.HasRlsPolicy(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder! entity, string! propertyName, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsEntityTypeBuilderExtensions.HasRls<TEntity>(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>! entity, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>!
+static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsEntityTypeBuilderExtensions.HasRlsPolicy(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder! entity, string! propertyName, System.Collections.Generic.IReadOnlyCollection<string!>? exemptRoles = null) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder!
 static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRls.ApplyAsync<TContext>(TContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRls.GenerateApplyScript(Microsoft.EntityFrameworkCore.DbContext! context) -> string!
 static Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRls.VerifyAsync(Microsoft.EntityFrameworkCore.DbContext! context, Npgsql.NpgsqlDataSource! runtimeDataSource, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Gloaming.Tenancy.EntityFrameworkCore.Postgres.TenantRlsTable!>!>!

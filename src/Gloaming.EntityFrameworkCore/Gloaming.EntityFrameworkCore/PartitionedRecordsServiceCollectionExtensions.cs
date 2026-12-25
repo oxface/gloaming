@@ -8,7 +8,7 @@ namespace Gloaming.EntityFrameworkCore;
 /// Registers the save guard for partitioned records, such as agent history, agent checkpoints and
 /// conversation transcripts, with the save coordinator.
 /// </summary>
-public static class PartitionedRecordsCapabilityRegistration
+public static class PartitionedRecordsServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the save guard of every tracked <see cref="IPartitionedRecord"/> for one context

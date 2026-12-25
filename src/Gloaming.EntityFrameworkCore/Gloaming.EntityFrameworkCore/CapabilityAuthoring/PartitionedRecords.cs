@@ -10,7 +10,7 @@ namespace Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 /// are never edited or deleted through the change tracker, and a context inserts records only into
 /// the partition it admitted. A mapping of an <see cref="IPartitionedRecord"/> calls
 /// <see cref="RequireSaveGuard"/>, and the consumer registers
-/// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard"/> once per
+/// <see cref="PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard"/> once per
 /// context, whose save guard rejects a tracked record that is modified or deleted, and an inserted
 /// one whose partition isn't the admitted one.
 /// </remarks>
@@ -23,14 +23,14 @@ public static class PartitionedRecords
 
     /// <summary>
     /// Declares that the model's saves require
-    /// <see cref="PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard"/>.
+    /// <see cref="PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard"/>.
     /// Repeated calls declare it once.
     /// </summary>
     /// <param name="model">The model that maps a partitioned record.</param>
     public static void RequireSaveGuard(ModelBuilder model) =>
         model.HasSaveCapability(
             CapabilityKey,
-            nameof(PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard)
+            nameof(PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard)
         );
 
     /// <summary>Requires a nonblank storage key of at most <see cref="MaxKeyLength"/> characters.</summary>

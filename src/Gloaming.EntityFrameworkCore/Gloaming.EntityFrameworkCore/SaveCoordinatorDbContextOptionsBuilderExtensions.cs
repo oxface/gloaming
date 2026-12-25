@@ -5,29 +5,12 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EntityFrameworkCore;
 
-/// <summary>Selects preparation before change detection or validation before native saving.</summary>
-public enum SaveCapabilityPhase
-{
-    /// <summary>
-    /// Runs selected preparation before the save coordinator's change-detection pass, which runs
-    /// only when a Validate binding is selected and automatic detection is on.
-    /// </summary>
-    Prepare = 1,
-
-    /// <summary>
-    /// Checks the native proposal before EF executes the save: the detected one with automatic
-    /// detection on, otherwise the states the tracker holds.
-    /// </summary>
-    Validate = 2,
-}
-
 /// <summary>
-/// The save coordinator: declares the save capabilities a model requires, registers their
-/// implementations per context type, and installs the native EF interceptor that runs them.
+/// Installs the save coordinator: the native EF interceptor that runs the save capabilities a model
+/// requires.
 /// </summary>
 /// <remarks>
 /// The save coordinator is Gloaming's installed integration with the consumer's
@@ -38,135 +21,8 @@ public enum SaveCapabilityPhase
 /// that declares a capability with no registration for that context throws before any capability
 /// runs. It never begins, commits or rolls back a transaction.
 /// </remarks>
-public static class CapabilityConfiguration
+public static class SaveCoordinatorDbContextOptionsBuilderExtensions
 {
-    private const string Prefix = "Gloaming:Requires:";
-    private const string RequiredAnnotation = "Gloaming:RequiredCapabilities";
-
-    /// <summary>Declares a save capability the model requires.</summary>
-    /// <param name="model">The model being built.</param>
-    /// <param name="key">The capability's stable, feature-owned key.</param>
-    /// <param name="registration">
-    /// The service-collection call that registers the capability, such as
-    /// <c>AddAuditSaveGuard</c>. A save without that registration names it in its failure.
-    /// </param>
-    /// <returns>The same model builder.</returns>
-    public static ModelBuilder HasSaveCapability(
-        this ModelBuilder model,
-        string key,
-        string registration
-    )
-    {
-        ArgumentNullException.ThrowIfNull(model);
-
-        model.Model.HasSaveCapability(key, registration);
-        return model;
-    }
-
-    /// <summary>Declares a save capability the model requires.</summary>
-    /// <param name="model">The model being built.</param>
-    /// <param name="key">The capability's stable, feature-owned key.</param>
-    /// <param name="registration">
-    /// The service-collection call that registers the capability, such as
-    /// <c>AddAuditSaveGuard</c>. A save without that registration names it in its failure.
-    /// </param>
-    /// <returns>The same model.</returns>
-    public static IMutableModel HasSaveCapability(
-        this IMutableModel model,
-        string key,
-        string registration
-    )
-    {
-        ArgumentNullException.ThrowIfNull(model);
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-        ArgumentException.ThrowIfNullOrWhiteSpace(registration);
-
-        model.SetAnnotation(Prefix + key, registration);
-        return model;
-    }
-
-    /// <summary>Returns whether the model declares the save capability.</summary>
-    /// <param name="model">The context's model.</param>
-    /// <param name="key">The capability's key.</param>
-    /// <returns><see langword="true"/> when <see cref="HasSaveCapability(IMutableModel, string, string)"/> declared it.</returns>
-    public static bool IsSaveCapabilityRequired(this IReadOnlyModel model, string key)
-    {
-        ArgumentNullException.ThrowIfNull(model);
-        ArgumentException.ThrowIfNullOrWhiteSpace(key);
-
-        return model.FindAnnotation(Prefix + key)?.Value is string;
-    }
-
-    /// <summary>
-    /// Registers a save capability for one context type and installs the save coordinator that runs
-    /// it.
-    /// </summary>
-    /// <typeparam name="TContext">The saving context type.</typeparam>
-    /// <typeparam name="TCapability">The capability, constructed by the service provider.</typeparam>
-    /// <param name="services">The application's service collection.</param>
-    /// <param name="lifetime">
-    /// The capability's lifetime: singleton for a stateless capability, scoped for one that takes
-    /// scoped services.
-    /// </param>
-    /// <returns><paramref name="services"/>.</returns>
-    /// <exception cref="InvalidOperationException"><typeparamref name="TCapability"/> is already
-    /// registered for <typeparamref name="TContext"/> with another lifetime.</exception>
-    /// <remarks>
-    /// Registers <typeparamref name="TCapability"/> as <see cref="ISaveCapability{TContext}"/> with
-    /// <c>TryAddEnumerable</c>: registering the same capability type again for the context with the
-    /// same lifetime is ignored. Two capability types of one context with the same key fail every
-    /// save of a model that declares a capability.
-    /// <para>
-    /// The save coordinator is installed through EF's <c>ConfigureDbContext</c>, so it applies to
-    /// <c>AddDbContext</c>, a pool or a factory of <typeparamref name="TContext"/>, but not to options
-    /// built elsewhere. EF applies configurations in registration order: register the capability after
-    /// <c>AddDbContext</c> to run it after the interceptors added there. Registered before, it doesn't
-    /// see the rows that those interceptors add or edit.
-    /// </para>
-    /// </remarks>
-    public static IServiceCollection AddSaveCapability<TContext, TCapability>(
-        this IServiceCollection services,
-        ServiceLifetime lifetime = ServiceLifetime.Singleton
-    )
-        where TContext : DbContext
-        where TCapability : class, ISaveCapability<TContext>
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        if (!Enum.IsDefined(lifetime))
-            throw new ArgumentOutOfRangeException(nameof(lifetime));
-        // TryAddEnumerable would drop the other lifetime.
-        if (
-            services.Any(item =>
-                item.ServiceType == typeof(ISaveCapability<TContext>)
-                && !item.IsKeyedService
-                && item.ImplementationType == typeof(TCapability)
-                && item.Lifetime != lifetime
-            )
-        )
-            throw new InvalidOperationException(
-                $"{typeof(ISaveCapability<TContext>)} is already registered by {typeof(TCapability)} with another lifetime; register it once."
-            );
-
-        services.TryAddEnumerable(
-            ServiceDescriptor.Describe(
-                typeof(ISaveCapability<TContext>),
-                typeof(TCapability),
-                lifetime
-            )
-        );
-        return services.InstallSaveCoordinator<TContext>();
-    }
-
-    // Installs the save coordinator on the options EF's DI builds for the context, in the order of
-    // the registrations. A repeated installation adds no second coordinator.
-    internal static IServiceCollection InstallSaveCoordinator<TContext>(
-        this IServiceCollection services
-    )
-        where TContext : DbContext =>
-        services.ConfigureDbContext<TContext>(
-            (provider, options) => options.UseGloamingSaveCoordinator<TContext>(provider)
-        );
-
     /// <summary>
     /// Installs the save coordinator on options that no capability registration configures.
     /// </summary>
@@ -213,27 +69,6 @@ public static class CapabilityConfiguration
         ((DbContextOptionsBuilder)options).UseGloamingSaveCoordinator<TContext>(provider);
         return options;
     }
-
-    // The model's declarations, read once per model and cached on it as a runtime annotation.
-    private static KeyValuePair<string, string>[] Required(IModel model) =>
-        model.GetOrAddRuntimeAnnotationValue(
-            RequiredAnnotation,
-            static model =>
-                model!
-                    .GetAnnotations()
-                    .Where(annotation =>
-                        annotation.Name.StartsWith(Prefix, StringComparison.Ordinal)
-                        && annotation.Value is string
-                    )
-                    .Select(annotation =>
-                        KeyValuePair.Create(
-                            annotation.Name[Prefix.Length..],
-                            (string)annotation.Value!
-                        )
-                    )
-                    .ToArray(),
-            model
-        );
 
     // One interceptor serves every context built from its options, so it keeps each context
     // lease's operation apart: a factory or pool shares the options of all its contexts.
@@ -355,7 +190,7 @@ public static class CapabilityConfiguration
         private Plan Select(TContext context, InterceptionResult<int> result)
         {
             var model = context.Model;
-            var required = Required(model);
+            var required = model.RequiredSaveCapabilities();
             if (required.Length == 0)
                 return new(model, [], []);
 

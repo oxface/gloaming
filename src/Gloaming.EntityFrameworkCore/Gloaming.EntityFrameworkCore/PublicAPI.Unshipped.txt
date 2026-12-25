@@ -3,25 +3,28 @@ const Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.MaxKey
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.IPartitionedRecord
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.IPartitionedRecord.PartitionKey.get -> string!
-Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration
-Gloaming.EntityFrameworkCore.CapabilityConfiguration
+Gloaming.EntityFrameworkCore.PartitionedRecordsServiceCollectionExtensions
+Gloaming.EntityFrameworkCore.SaveCoordinatorDbContextOptionsBuilderExtensions
+Gloaming.EntityFrameworkCore.SaveCapabilityModelBuilderExtensions
+Gloaming.EntityFrameworkCore.SaveCapabilityModelExtensions
+Gloaming.EntityFrameworkCore.SaveCapabilityServiceCollectionExtensions
 Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 Gloaming.EntityFrameworkCore.SaveCapabilityPhase.Prepare = 1 -> Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 Gloaming.EntityFrameworkCore.SaveCapabilityPhase.Validate = 2 -> Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireKey(string! value, string! paramName) -> void
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.PartitionedRecords.RequireSaveGuard(Microsoft.EntityFrameworkCore.ModelBuilder! model) -> void
-static Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.HasSaveCapability(this Microsoft.EntityFrameworkCore.Metadata.IMutableModel! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.Metadata.IMutableModel!
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.HasSaveCapability(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.ModelBuilder!
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.IsSaveCapabilityRequired(this Microsoft.EntityFrameworkCore.Metadata.IReadOnlyModel! model, string! key) -> bool
+static Gloaming.EntityFrameworkCore.PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<TContext!, string!>! partitionKey) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.EntityFrameworkCore.SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.EntityFrameworkCore.SaveCoordinatorDbContextOptionsBuilderExtensions.UseGloamingSaveCoordinator<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options, System.IServiceProvider! provider) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!
+static Gloaming.EntityFrameworkCore.SaveCapabilityModelExtensions.HasSaveCapability(this Microsoft.EntityFrameworkCore.Metadata.IMutableModel! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.Metadata.IMutableModel!
+static Gloaming.EntityFrameworkCore.SaveCapabilityModelBuilderExtensions.HasSaveCapability(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! key, string! registration) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.EntityFrameworkCore.SaveCapabilityModelExtensions.IsSaveCapabilityRequired(this Microsoft.EntityFrameworkCore.Metadata.IReadOnlyModel! model, string! key) -> bool
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.Key.get -> string!
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.Phase.get -> Gloaming.EntityFrameworkCore.SaveCapabilityPhase
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.RunAsync(TContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Gloaming.EntityFrameworkCore.ISaveCapability<TContext>.Run(TContext! context) -> void
-static Gloaming.EntityFrameworkCore.CapabilityConfiguration.AddSaveCapability<TContext, TCapability>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.EntityFrameworkCore.SaveCapabilityServiceCollectionExtensions.AddSaveCapability<TContext, TCapability>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, Microsoft.Extensions.DependencyInjection.ServiceLifetime lifetime = Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerTransaction
 static Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerTransaction.FindOpen(Microsoft.EntityFrameworkCore.DbContext! database) -> Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?
 Gloaming.EntityFrameworkCore.CapabilityAuthoring.CallerCancellation

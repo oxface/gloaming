@@ -405,7 +405,7 @@ For each module that used the outbox or inbox:
    of the EF context's timeout. Table names longer than 63 UTF-8 bytes now fail at construction
    or registration.
 7. The dispatcher begins its transactions with ADO.NET, so EF transaction interceptors no longer
-   run for them. Open its connection with `EfMessaging.OpenDispatchConnectionAsync`, which runs
+   run for them. Open its connection with `OpenDispatchConnectionAsync`, which runs
    EF's connection interceptors.
 8. A retained row whose envelope can no longer be rebuilt, because its stored values fail JSON
    decoding or the current `OutgoingMessage` or `IncomingMessage` rules, is dead-lettered with
@@ -606,7 +606,7 @@ one. Don't open the context's connection in the scope that these get:
   `EfInboxTransactionSource<TContext>`, which begins the inbox's transaction once you register it
   (step 9 of the [outbox and inbox steps](#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)).
   An open connection can hold a transaction begun as SQL text, which EF doesn't know of.
-- `EfMessaging.OpenDispatchConnectionAsync`, which `EfOutboxConnectionSource<TContext>` calls for the
+- `OpenDispatchConnectionAsync`, which `EfOutboxConnectionSource<TContext>` calls for the
   outbox worker. EF opens the connection, so that its connection interceptors, such as tenant setup,
   run before the dispatcher uses it.
 

@@ -352,7 +352,7 @@ runs the shared behaviour suite this way, with no `DbContext` and nothing regist
 ## With EF
 
 Begin the transaction through the context so EF's transaction interceptors run, and pass
-`GetDbTransaction()`; open the dispatch connection with `EfMessaging.OpenDispatchConnectionAsync`.
+`GetDbTransaction()`; open the dispatch connection with `OpenDispatchConnectionAsync`.
 [`EfContextStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
 runs the shared behaviour suite through a SQL Server context, and the
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an

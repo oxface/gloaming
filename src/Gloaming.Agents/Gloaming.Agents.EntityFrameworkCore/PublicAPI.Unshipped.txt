@@ -1,5 +1,5 @@
 #nullable enable
-Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelExtensions
+Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelBuilderExtensions
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentHistorySnapshot() -> void
 Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot.AgentKey.get -> string!
@@ -29,4 +29,4 @@ Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.SessionKey.get -> string!
 Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.HistoryState.SessionKey.set -> void
 override Gloaming.Agents.EntityFrameworkCore.EfChatHistoryProvider<TContext>.StateKeys.get -> System.Collections.Generic.IReadOnlyList<string!>!
-static Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelExtensions.ConfigureAgentHistory(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_history") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot!>!
+static Gloaming.Agents.EntityFrameworkCore.AgentHistoryModelBuilderExtensions.ConfigureAgentHistory(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_history") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.EntityFrameworkCore.AgentHistorySnapshot!>!

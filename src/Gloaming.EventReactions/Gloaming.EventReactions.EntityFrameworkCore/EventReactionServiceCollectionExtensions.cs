@@ -6,14 +6,10 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EventReactions.EntityFrameworkCore;
 
-/// <summary>Context-typed dependency registration and model selection for local reactions run by the save coordinator.</summary>
+/// <summary>Context-typed dependency registration for local reactions run by the save coordinator.</summary>
 public static class EventReactionServiceCollectionExtensions
 {
-    private const string CapabilityKey = "event-reactions";
-
-    /// <summary>Marks this native model as requiring the event-reactions capability, which AddEventReactions registers with the save coordinator.</summary>
-    public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
-        model.HasSaveCapability(CapabilityKey, nameof(AddEventReactions));
+    internal const string CapabilityKey = "event-reactions";
 
     /// <summary>Registers scoped reactions and explicit sources for one typed context/module, and installs the save coordinator that dispatches to them.</summary>
     public static IServiceCollection AddEventReactions<TContext, TModule>(

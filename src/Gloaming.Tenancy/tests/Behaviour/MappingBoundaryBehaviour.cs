@@ -33,7 +33,7 @@ public abstract class MappingBoundaryBehaviour(TestDatabase provider)
         Assert.Null(entity.FindTenantOwnershipProperty());
         Assert.True(entity.SupportsTenantOwnership());
         Assert.Throws<ArgumentNullException>(() =>
-            TenantOwnershipExtensions.SupportsTenantOwnership(null!)
+            TenantOwnershipEntityTypeExtensions.SupportsTenantOwnership(null!)
         );
     }
 

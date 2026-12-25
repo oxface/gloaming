@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -6,8 +5,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Explicit service and pipeline setup for HTTP tenant establishment.</summary>
-public static class HttpTenantContextExtensions
+/// <summary>Explicit service setup for HTTP tenant establishment.</summary>
+public static class HttpTenantContextServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the scoped tenant holder, validated HTTP options and the routing guard.
@@ -150,21 +149,4 @@ public static class HttpTenantContextExtensions
             CancellationToken cancellationToken
         ) => resolver.ResolveAsync(select(httpContext), httpContext, cancellationToken);
     }
-
-    /// <summary>Adds tenant establishment after native authorization and any actor completion.</summary>
-    public static IApplicationBuilder UseHttpTenantContext(this IApplicationBuilder app)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        return app.UseMiddleware<TenantContextMiddleware>();
-    }
-
-    /// <summary>Requires a selected tenant independently of native authorization policies.</summary>
-    public static TBuilder RequireTenant<TBuilder>(this TBuilder builder)
-        where TBuilder : IEndpointConventionBuilder =>
-        builder.WithMetadata(new TenantRequirementAttribute(TenantRequirement.Required));
-
-    /// <summary>Permits explicit tenantless execution while retaining a successfully selected tenant.</summary>
-    public static TBuilder AllowTenantless<TBuilder>(this TBuilder builder)
-        where TBuilder : IEndpointConventionBuilder =>
-        builder.WithMetadata(new TenantRequirementAttribute(TenantRequirement.TenantlessAllowed));
 }

@@ -53,9 +53,10 @@ this filter never reads the tenant of the context that built the model.
 This call configures a non-null, consumer-populated property with `ValueGenerated.Never`,
 before-save behavior `Save`, a named equality filter, ownership annotations and a native
 concurrency token. It returns the native builder. Entity registration, keys, relationships and
-schema stay consumer choices. The filter is named `TenantOwnershipExtensions.DefaultFilterName`
-(`"TenantOwnership"`) unless the call passes a `filterName`; a query leaves out only that filter with
-`IgnoreQueryFilters([TenantOwnershipExtensions.DefaultFilterName])`.
+schema stay consumer choices. The filter is named
+`TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName` (`"TenantOwnership"`) unless the call
+passes a `filterName`; a query leaves out only that filter with
+`IgnoreQueryFilters([TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName])`.
 
 ## Save wiring
 

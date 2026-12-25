@@ -27,7 +27,7 @@ public sealed partial class PublicApiShapeTests
     {
         // Gloaming.EntityFrameworkCore
         [
-            "Delegates: Gloaming.EntityFrameworkCore.PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsSaveGuard<TContext>(services, partitionKey) parameter partitionKey: delegate"
+            "Delegates: Gloaming.EntityFrameworkCore.PartitionedRecordsServiceCollectionExtensions.AddPartitionedRecordsSaveGuard<TContext>(services, partitionKey) parameter partitionKey: delegate"
         ] = Selector,
         // Gloaming.Evaluations
         [

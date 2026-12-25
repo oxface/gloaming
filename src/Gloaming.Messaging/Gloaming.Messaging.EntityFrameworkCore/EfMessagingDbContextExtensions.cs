@@ -14,7 +14,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore;
 /// Hosting workers, register <see cref="EfOutboxConnectionSource{TContext}"/> and
 /// <see cref="EfInboxTransactionSource{TContext}"/>.
 /// </remarks>
-public static class EfMessaging
+public static class EfMessagingDbContextExtensions
 {
     /// <summary>Opens the context's closed connection through EF for one outbox dispatch call.</summary>
     /// <remarks>

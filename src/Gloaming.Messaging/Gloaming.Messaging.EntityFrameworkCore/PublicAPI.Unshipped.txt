@@ -7,11 +7,11 @@ Gloaming.Messaging.EntityFrameworkCore.EfInboxHandler<TContext>.HandleAsync(Gloa
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>.BeginAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.Messaging.IInboxTransaction!>!
 Gloaming.Messaging.EntityFrameworkCore.EfInboxTransactionSource<TContext>.EfInboxTransactionSource(TContext! database) -> void
-Gloaming.Messaging.EntityFrameworkCore.EfMessaging
+Gloaming.Messaging.EntityFrameworkCore.EfMessagingDbContextExtensions
 Gloaming.Messaging.EntityFrameworkCore.EfMessagingServiceCollectionExtensions
 Gloaming.Messaging.EntityFrameworkCore.EfOutboxConnectionSource<TContext>
 Gloaming.Messaging.EntityFrameworkCore.EfOutboxConnectionSource<TContext>.EfOutboxConnectionSource(TContext! database) -> void
 Gloaming.Messaging.EntityFrameworkCore.EfOutboxConnectionSource<TContext>.OpenAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
 static Gloaming.Messaging.EntityFrameworkCore.EfMessagingServiceCollectionExtensions.AddEfInboxTransactionSource<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Gloaming.Messaging.EntityFrameworkCore.EfMessagingServiceCollectionExtensions.AddEfOutboxConnectionSource<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Messaging.EntityFrameworkCore.EfMessaging.OpenDispatchConnectionAsync(this Microsoft.EntityFrameworkCore.DbContext! database, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!
+static Gloaming.Messaging.EntityFrameworkCore.EfMessagingDbContextExtensions.OpenDispatchConnectionAsync(this Microsoft.EntityFrameworkCore.DbContext! database, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Data.Common.DbConnection!>!

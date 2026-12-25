@@ -595,7 +595,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         );
 
         Assert.Contains(
-            $"{nameof(PostgresTenantRegistration.AddPostgresTenantRls)}<{typeof(ConsumerDatabase).FullName}>",
+            $"{nameof(PostgresTenantRlsServiceCollectionExtensions.AddPostgresTenantRls)}<{typeof(ConsumerDatabase).FullName}>",
             refusal.Message
         );
         Assert.Equal(registered, services);
