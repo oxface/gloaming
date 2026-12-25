@@ -4,7 +4,7 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../TestSupport/EntityFrameworkCore.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/EntityFrameworkCore.Behaviour.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

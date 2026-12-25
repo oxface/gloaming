@@ -4,11 +4,11 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.EntityFrameworkCore.TestSupport;
+namespace Gloaming.EntityFrameworkCore.Behaviour;
 
 // What each driver still tells of a transaction that ended underneath EF; each database suite
 // derives it once.
-public abstract class CallerTransactionTests(TestDatabase provider)
+public abstract class CallerTransactionBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 

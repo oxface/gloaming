@@ -62,7 +62,7 @@ public abstract partial class PersistenceBehaviour
     }
 
     // The partition rule is proven without a database in PartitionedRecordsTests, the
-    // coordinator's two save paths in DatabaseBehaviourTests and each mapping's demand for the
+    // coordinator's two save paths in DatabaseBehaviour and each mapping's demand for the
     // guard in RecordMappingTests. One record type shows the registered guard at work.
     [Theory]
     [InlineData(false)]
