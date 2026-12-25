@@ -10,8 +10,9 @@ namespace Gloaming.StorageVerification.StorageAuthoring;
 /// catalog.</summary>
 /// <remarks>
 /// <para>
-/// The DDL text is the only description of a table: it runs against a temporary table, the database
-/// describes both, and the transaction is never committed, so nothing is left behind.
+/// A verification compares with the DDL text only and does not read an optional EF mapping of the
+/// table: the text runs against a temporary table, the database describes both, and the transaction
+/// is never committed, so nothing is left behind.
 /// </para>
 /// <para>
 /// It looks from the text to the live table. What the live table has in addition is accepted, except
