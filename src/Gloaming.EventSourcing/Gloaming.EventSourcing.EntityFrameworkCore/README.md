@@ -444,7 +444,8 @@ factory. Context establishment grants no authority.
 Options default to one attempt and zero delay. MaxAttempts must be positive; RetryDelay is a
 constant nonnegative interval within native Task.Delay's supported range. Invalid arguments
 throw before an attempt. Ambient transactions and nonfresh contexts are rejected; there is no
-adoption of another operation's transaction.
+adoption of another operation's transaction. A context is fresh when it tracks nothing, has no
+transaction and its connection is closed, so a scope factory must not open the connection first.
 
 | Result status | Meaning |
 | --- | --- |
