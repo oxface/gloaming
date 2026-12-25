@@ -5,7 +5,7 @@ using Gloaming.Conversations.EntityFrameworkCore;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
-namespace AgentPersistenceDemo;
+namespace Gloaming.Samples.AgentPersistenceDemo;
 
 public static class AdoptionJourney
 {

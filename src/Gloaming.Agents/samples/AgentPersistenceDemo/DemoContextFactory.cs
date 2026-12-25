@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace AgentPersistenceDemo;
+namespace Gloaming.Samples.AgentPersistenceDemo;
 
 // The stores write through contexts of their own. These have the consumer context's options and
 // partition, as contexts from a scoped factory in the same dependency-injection scope would.

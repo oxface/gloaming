@@ -1,6 +1,6 @@
 using System.Text.Json;
-using AgentPersistenceDemo;
 using Gloaming.Conversations.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Behaviour;

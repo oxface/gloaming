@@ -10,7 +10,7 @@ using Microsoft.Extensions.AI.Evaluation.Reporting;
 using Microsoft.Extensions.AI.Evaluation.Reporting.Formats.Html;
 using Microsoft.Extensions.AI.Evaluation.Reporting.Formats.Json;
 
-namespace WorkflowEvaluationDemo;
+namespace Gloaming.Samples.WorkflowEvaluationDemo;
 
 public sealed record DocumentInput(string Title);
 

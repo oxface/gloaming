@@ -1,6 +1,6 @@
-using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.SqlServer.IntegrationTests;

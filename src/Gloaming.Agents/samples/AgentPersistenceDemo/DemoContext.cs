@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace AgentPersistenceDemo;
+namespace Gloaming.Samples.AgentPersistenceDemo;
 
 public sealed class DemoContext(DbContextOptions<DemoContext> options, string partition = "demo")
     : DbContext(options)

@@ -1,6 +1,6 @@
 using System.Data.Common;
-using AgentPersistenceDemo;
 using Gloaming.Agents.Behaviour;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 

@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
-using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
+using Gloaming.Samples.AgentPersistenceDemo;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
