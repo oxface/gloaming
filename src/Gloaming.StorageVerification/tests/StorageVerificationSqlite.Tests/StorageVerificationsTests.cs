@@ -4,7 +4,7 @@ using Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Data.Sqlite;
 
-namespace Gloaming.StorageVerification.Tests;
+namespace Gloaming.StorageVerification.Sqlite.Tests;
 
 // Several verifications in one call. What a table comparison finds on each database is proved by
 // the Messaging suites, on the tables that Gloaming ships.
