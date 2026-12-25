@@ -52,15 +52,22 @@ internal static class OwnedTransaction
             )
                 throw new InvalidOperationException(staleRefusal);
 
-            transaction = await database.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
+            // Not around the commit: once it has begun, a failure means not confirmed.
+            outcome = await DatabaseCancellation.RunAsync(
+                async caller =>
+                {
+                    transaction = await database.Database.BeginTransactionAsync(
+                        IsolationLevel.ReadCommitted,
+                        caller
+                    );
+                    return await operation(database, transaction, caller);
+                },
                 token
             );
-            outcome = await operation(database, transaction, token);
             // The operation can end without observing the token, whatever its outcome.
             token.ThrowIfCancellationRequested();
             if (outcome.Commit)
-                await CommitAsync(transaction, notConfirmed);
+                await CommitAsync(transaction!, notConfirmed);
         }
         catch
         {

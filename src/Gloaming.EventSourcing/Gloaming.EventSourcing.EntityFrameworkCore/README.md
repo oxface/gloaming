@@ -466,8 +466,12 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 Cancellation requested once commit has begun is not observed: the commit runs to its outcome. The
 driver's own timeout bounds it, on PostgreSQL the connection string's `Command Timeout`, and the
 operation then throws `CommitNotConfirmedException`.
-Earlier cancellation surfaces as the provider reports it: on SQL Server, a save cancelled while it
-waits on a lock can throw SqlClient's DbUpdateException instead of OperationCanceledException.
+Earlier cancellation throws `OperationCanceledException` on every database. SqlClient can report a
+cancelled statement as a failure, such as `DbUpdateException`; that failure is then the inner
+exception. The operation recognizes it by the `DbException` in its chain, so with the token
+cancelled a real database error is reported as a cancellation too. Outside the rebuild's own reads
+and save, an `InvalidOperationException` without one is thrown as it is, also when it is SqlClient's
+rare report of a cancelled command.
 
 The result carries Attempts, CapturedHead once Completed, and CleanupFailure. The executor attempts
 both transaction and scope disposal, and failed cleanup prevents automatic retry. After an
@@ -665,7 +669,9 @@ own fan-out; page limits do not bound how many output rows a reducer stages.
 
 Poison input, native constraint, checkpoint or save failures and other exceptions are thrown as they
 occurred, once the transaction and scope are disposed, and so is cancellation before commit,
-including cancellation requested before a turn or activation that commits nothing has ended. Once
+including cancellation requested before a turn or activation that commits nothing has ended. A
+database error after the caller cancelled is reported as the cancellation, as in a
+[regeneration](#complete-regeneration-operations). Once
 commit starts, cancellation no longer applies, and a missing acknowledgment throws
 `CommitNotConfirmedException`, whose `ProjectionName` and `Generation` name what was being
 committed and whose InnerException is what the commit threw. Inspect retained state before
