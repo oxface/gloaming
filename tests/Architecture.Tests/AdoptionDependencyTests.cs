@@ -179,6 +179,7 @@ public sealed class AdoptionDependencyTests
     // walk covers every project they reference.
     [Theory]
     [InlineData("Messaging.Tests")]
+    [InlineData("MessagingEntityFrameworkCoreSqlite.Tests")]
     [InlineData("MessagingSqlite.Tests")]
     public void MessagingSuiteWithoutAServer_InItsProjectClosure_HasNoServerStoreDriverOrContainer(
         string suite

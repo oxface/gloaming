@@ -35,6 +35,9 @@ DDL as text: one `STRICT` table with its check constraints, followed by three pa
 pending work, dead-letter reads and retention, named after the table with the suffixes
 `_pending`, `_dead_letters` and `_completed` or `_processed`. Nothing runs it: copy the literal
 text into a migration you own (`migrationBuilder.Sql(...)`, a DbUp script or a plain SQL file).
+Or map the tables with the optional
+[Gloaming.Messaging.EntityFrameworkCore.Sqlite](../Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md),
+and EF writes the migrations.
 
 ```csharp
 Console.WriteLine(SqliteMessagingSchema.CreateOutboxTableSql(new StorageTable("main", "outbox")));

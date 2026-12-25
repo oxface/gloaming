@@ -6,8 +6,8 @@ application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 Npgsql 11), `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
 and `Gloaming.Messaging.Recurrence` only Cronos, all three with no EF.
 `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
-and `.Sqlite` packages of command receipts and Messaging bring no driver: they use the caller's
-connection, so your project references the driver itself. They are proven with
+and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
+caller's connection, so your project references the driver itself. They are proven with
 Microsoft.Data.SqlClient 8 and Microsoft.Data.Sqlite 11. SqlClient 8 brings a
 `Microsoft.Bcl.Cryptography` with a known advisory
 ([GHSA-jhxf-6qff-p2jg](https://github.com/advisories/GHSA-jhxf-6qff-p2jg)), so also reference a

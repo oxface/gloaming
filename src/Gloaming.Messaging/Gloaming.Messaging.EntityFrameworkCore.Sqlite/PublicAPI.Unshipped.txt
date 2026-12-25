@@ -1,0 +1,11 @@
+#nullable enable
+Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingDbContextOptionsBuilderExtensions
+Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingDbContextOptionsBuilderExtensions.UseSqliteStrictTables(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder! options) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingDbContextOptionsBuilderExtensions.UseSqliteStrictTables<TContext>(this Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>! options) -> Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<TContext!>!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteContributionTables(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! sets, Gloaming.Messaging.StorageTable! contributions) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteDueIntentTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteInboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteOutboxTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteRecurringIntentTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.Messaging.EntityFrameworkCore.Sqlite.SqliteMessagingModelBuilderExtensions.ConfigureSqliteWorkflowTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, Gloaming.Messaging.StorageTable! table) -> Microsoft.EntityFrameworkCore.ModelBuilder!
