@@ -8,7 +8,7 @@ namespace Gloaming.Auditing.EntityFrameworkCore;
 public static class AuditCapabilityRegistration
 {
     /// <summary>Registers the audit save guard for one context and installs the save coordinator that runs it.</summary>
-    public static IServiceCollection AddAuditValidation<TContext>(this IServiceCollection services)
+    public static IServiceCollection AddAuditSaveGuard<TContext>(this IServiceCollection services)
         where TContext : DbContext => services.AddSaveCapability<TContext, AuditGuard<TContext>>();
 
     private sealed class AuditGuard<TContext> : ISaveCapability<TContext>

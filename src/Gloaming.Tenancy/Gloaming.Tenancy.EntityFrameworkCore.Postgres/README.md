@@ -13,7 +13,7 @@ and rejected alternatives behind this contract.
 | Feature | API | When to use | Cost or obligation |
 | --- | --- | --- | --- |
 | [Tenant-owned tables](#setup-once) | `HasRlsSetting`, `HasTenantOwnership(...).WithRls()`, `AddPostgresTenantRowSecurity` | A table with EF tenant ownership: `string` on `text`/`varchar` or `Guid` on `uuid` | Protects nothing in the database until its policies are deployed |
-| [Policy-only tables](#policy-only-tables) | `WithRlsPolicy(propertyName)` | Tables another Gloaming package configures: audit, agent and conversation history | No EF filter or save validation; NULL rows are hidden; text columns must hold the exact tenant text |
+| [Policy-only tables](#policy-only-tables) | `WithRlsPolicy(propertyName)` | Tables another Gloaming package configures: audit, agent and conversation history | No EF filter or save guard; NULL rows are hidden; text columns must hold the exact tenant text |
 | [Transaction-local context](#existing-operation-owner-begins-the-transaction) | Default: `RlsScope.Transaction` | The operation owner begins a transaction around the work | Every command on a selected context, reads included, needs that transaction |
 | [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
 | [Same-tenant adoption](#same-tenant-adoption) | `UseRls` on the adopting context's options, then `Database.UseTransaction` | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
@@ -63,7 +63,7 @@ ledger.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScop
 
 An ordinary selected entity may contain native EF scalar/nested/optional complex values in
 ordinary columns alongside JSON complex values/collections on its own table. Complex-only
-changes use the existing save validator, ownership concurrency predicate and database policy.
+changes use the existing save guard, ownership concurrency predicate and database policy.
 Shared/inherited/split entity mappings and owned entities remain rejected. The
 [base relational contract](../Gloaming.Tenancy.EntityFrameworkCore/README.md#native-relational-complex-value-setup)
 and [JSON contract](../Gloaming.Tenancy.EntityFrameworkCore/README.md#native-json-value-setup-and-compatibility)
@@ -78,7 +78,7 @@ Register the capability, which also installs its native interceptor:
 
 ```csharp
 services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
-services.AddTenantOwnershipValidation<NotesContext>();
+services.AddTenantOwnershipSaveGuard<NotesContext>();
 services.AddPostgresTenantRowSecurity<NotesContext>();
 ```
 
@@ -114,7 +114,7 @@ modelBuilder.ConfigureAgentHistory("workspace")
 `WithRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property is an
 unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
 nullable. The entity must be an ordinary, unshared single-table mapping, the shape the public
-`SupportsTenantOwnership()` accepts for ownership. It adds no EF filter or save validation. The
+`SupportsTenantOwnership()` accepts for ownership. It adds no EF filter or save guard. The
 table uses the context's one setting and, like `WithRls`, selects the context for runtime
 setup, so a context whose only selected tables are policy-only also fails closed on reads
 without a transaction unless it opts in to [connection scope](#opt-in-connection-scope).
@@ -263,7 +263,7 @@ Register the adopting type at startup, along with the owning type's usual regist
 
 ```csharp
 services.AddPostgresTenantRowSecurity<JournalContext>();
-services.AddTenantOwnershipValidation<JournalContext>();
+services.AddTenantOwnershipSaveGuard<JournalContext>();
 ```
 
 In the established tenant operation, with `provider` the operation's scoped service provider:

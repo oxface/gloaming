@@ -42,7 +42,7 @@ public static class TenantOwnershipExtensions
     /// complex values that are neither mapped to JSON nor stored as columns of the entity's table.
     /// </summary>
     /// <remarks>
-    /// <see cref="HasTenantOwnership{TEntity, TTenant}"/> and save validation apply this rule.
+    /// <see cref="HasTenantOwnership{TEntity, TTenant}"/> and the save guard apply this rule.
     /// A row-level security provider applies it to every table it protects, with or without an
     /// ownership declaration, so that the provider and the declaration accept the same tables.
     /// The result describes the current mapping; call it again on the completed model.
@@ -159,7 +159,7 @@ public static class TenantOwnershipExtensions
         entity.HasQueryFilter(filterName, predicate);
         entity.Metadata.Model.HasSaveCapability(
             TenantOwnershipMetadata.CapabilityKey,
-            nameof(TenantCapabilityRegistration.AddTenantOwnershipValidation)
+            nameof(TenantCapabilityRegistration.AddTenantOwnershipSaveGuard)
         );
         entity.HasAnnotation(TenantOwnershipMetadata.PropertyAnnotation, member.Name);
         entity.HasAnnotation(TenantOwnershipMetadata.FilterAnnotation, filterName);

@@ -13,7 +13,7 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
 {
     // The partitioned-records guard resolves no scoped service, so one provider serves every context.
     private static readonly ServiceProvider Capabilities = new ServiceCollection()
-        .AddPartitionedRecordsValidation<DemoContext>(database => database.Partition)
+        .AddPartitionedRecordsSaveGuard<DemoContext>(database => database.Partition)
         .BuildServiceProvider();
 
     public string Partition { get; } = partition;

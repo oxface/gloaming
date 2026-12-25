@@ -17,7 +17,7 @@ modelBuilder.ConfigureAgentHistory("documents");
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
 // Registers the partitioned-records guard once for this context and installs the save coordinator:
-services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
 // db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var history = new EfChatHistoryProvider<DocumentsDbContext>(

@@ -24,9 +24,9 @@ partial class SalesDbContextModelSnapshot : ModelSnapshot
 #pragma warning disable 612, 618
         modelBuilder
             .HasDefaultSchema("sales")
-            .HasAnnotation("Gloaming:Requires:audit", "AddAuditValidation")
+            .HasAnnotation("Gloaming:Requires:audit", "AddAuditSaveGuard")
             .HasAnnotation("Gloaming:Requires:event-reactions", "AddEventReactions")
-            .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipValidation")
+            .HasAnnotation("Gloaming:Requires:tenant-ownership", "AddTenantOwnershipSaveGuard")
             .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 

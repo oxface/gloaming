@@ -203,7 +203,7 @@ public sealed class DeclarationTests
     {
         var services = new ServiceCollection();
         services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
-        services.AddTenantOwnershipValidation<UndeclaredDatabase>();
+        services.AddTenantOwnershipSaveGuard<UndeclaredDatabase>();
         using var provider = services.BuildServiceProvider();
         using var connection = new NpgsqlConnection("Host=127.0.0.1;Port=1;Database=unused");
         var options = new DbContextOptionsBuilder<UndeclaredDatabase>().UseNpgsql(connection);

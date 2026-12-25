@@ -42,7 +42,7 @@ the wiring from it, [not the structure](gloaming.md#reference-application).
 ### Without tenants
 
 An application without tenants leaves out the three Tenancy packages,
-`UseHttpTenantContext`, `HasTenantOwnership` and `AddTenantOwnershipValidation`. Actor, audit,
+`UseHttpTenantContext`, `HasTenantOwnership` and `AddTenantOwnershipSaveGuard`. Actor, audit,
 transaction and permission checks stay as described. In an application with tenants, a module can
 still own global data: its context maps no tenant ownership and registers only the audit guard, as
 Access does, and an endpoint that needs no tenant declares `AllowTenantless()`.
@@ -87,8 +87,8 @@ For the first path, register the save guards for the owning context:
   Supply owner values and complete tenant-bearing keys/relationships in the module.
 - Map history through `ConfigureAudit`, select PostgreSQL `jsonb` for `Details`, and configure
   tenant visibility for audit reads explicitly. Audit mapping supplies no tenant query filter.
-- Register `AddTenantOwnershipValidation<ModuleDbContext>()`, which checks writes against the
-  tenant getter the ownership filter reads, and `AddAuditValidation<ModuleDbContext>()`, both after
+- Register `AddTenantOwnershipSaveGuard<ModuleDbContext>()`, which checks writes against the
+  tenant getter the ownership filter reads, and `AddAuditSaveGuard<ModuleDbContext>()`, both after
   `AddDbContext`. Each also installs the save coordinator, which runs both guards on every save and
   rejects a save whose model declares a capability left unregistered.
 - Register `IAudit<ModuleDbContext>` with `EfAudit<ModuleDbContext>` in native scoped DI,

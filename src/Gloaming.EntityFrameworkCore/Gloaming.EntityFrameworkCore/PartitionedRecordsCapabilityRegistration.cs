@@ -11,8 +11,8 @@ namespace Gloaming.EntityFrameworkCore;
 public static class PartitionedRecordsCapabilityRegistration
 {
     /// <summary>
-    /// Registers validation of every tracked <see cref="IPartitionedRecord"/> for one context and
-    /// installs the save coordinator that runs it.
+    /// Registers the save guard of every tracked <see cref="IPartitionedRecord"/> for one context
+    /// and installs the save coordinator that runs it.
     /// </summary>
     /// <remarks>
     /// Every partitioned record the context inserts must belong to the one partition
@@ -26,9 +26,9 @@ public static class PartitionedRecordsCapabilityRegistration
     /// <see cref="PartitionedRecords.RequireKey"/>.
     /// </param>
     /// <returns><paramref name="services"/>.</returns>
-    /// <exception cref="InvalidOperationException">The validation is already registered for
+    /// <exception cref="InvalidOperationException">The save guard is already registered for
     /// <typeparamref name="TContext"/>.</exception>
-    public static IServiceCollection AddPartitionedRecordsValidation<TContext>(
+    public static IServiceCollection AddPartitionedRecordsSaveGuard<TContext>(
         this IServiceCollection services,
         Func<TContext, string> partitionKey
     )

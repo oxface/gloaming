@@ -14,7 +14,7 @@ public static class SalesDatabase
 {
     /// <summary>Registers Sales without row security, for trusted hosts such as the workflow
     /// workers' finite setup (on the table owner's connection) and cross-Organization <c>run</c>
-    /// role, which rely on EF filters and save validation, without database tenant
+    /// role, which rely on EF filters and save guards, without database tenant
     /// enforcement.</summary>
     public static IServiceCollection AddSalesDatabase(
         this IServiceCollection services,
@@ -66,8 +66,8 @@ public static class SalesDatabase
 
     private static IServiceCollection AddCapabilities(IServiceCollection services)
     {
-        services.AddTenantOwnershipValidation<SalesDbContext>();
-        services.AddAuditValidation<SalesDbContext>();
+        services.AddTenantOwnershipSaveGuard<SalesDbContext>();
+        services.AddAuditSaveGuard<SalesDbContext>();
         services.AddPostgresCommandReceipts<SalesDbContext>("sales");
         return services.AddEventReactions<SalesDbContext, SalesModule>(events =>
             events.AddReaction<

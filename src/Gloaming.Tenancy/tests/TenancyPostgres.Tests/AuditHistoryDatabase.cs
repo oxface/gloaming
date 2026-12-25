@@ -68,7 +68,7 @@ internal sealed class AuditHistoryOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddAuditValidation<AuditHistoryDatabase>();
+        services.AddAuditSaveGuard<AuditHistoryDatabase>();
         services.AddPostgresTenantRowSecurity<AuditHistoryDatabase>();
         services.AddDbContext<AuditHistoryDatabase>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(

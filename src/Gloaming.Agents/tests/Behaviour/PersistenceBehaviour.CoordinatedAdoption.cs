@@ -367,9 +367,7 @@ public abstract partial class PersistenceBehaviour
             options => provider.Use(options, connection),
             ServiceLifetime.Scoped
         );
-        services.AddPartitionedRecordsValidation<CoordinatedContext>(database =>
-            database.Partition
-        );
+        services.AddPartitionedRecordsSaveGuard<CoordinatedContext>(database => database.Partition);
 
         var built = services.BuildServiceProvider(validateScopes: true);
         try

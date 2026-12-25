@@ -112,7 +112,7 @@ public abstract class UnsupportedMappingBehaviour(TestDatabase provider)
         internal Guid RequiredOwner => _owner;
 
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<ShapeContext>()
+            .AddTenantOwnershipSaveGuard<ShapeContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>

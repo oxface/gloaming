@@ -13,7 +13,7 @@ modelBuilder.ConfigureConversationTranscript("documents");
 services.AddDbContextFactory<DocumentsDbContext>(
     options => options.UseNpgsql(connection), ServiceLifetime.Scoped);
 // Registers the partitioned-records guard once for this context and installs the save coordinator:
-services.AddPartitionedRecordsValidation<DocumentsDbContext>(db => db.AdmittedPartitionKey);
+services.AddPartitionedRecordsSaveGuard<DocumentsDbContext>(db => db.AdmittedPartitionKey);
 
 // db is the injected DocumentsDbContext, contexts the injected IDbContextFactory<DocumentsDbContext>.
 var transcript = new EfConversationTranscript<DocumentsDbContext>(
@@ -92,7 +92,7 @@ transcript's write; set them in the options the factory uses. When the context a
 an append also dispatches the events waiting in the operation sink or in a `CollectSources` source.
 Events of entities that `db` tracks (`CollectFrom`) wait for the caller's own save.
 
-Tracked-save validation rejects retained modifications/deletions and foreign-partition inserts.
+The save guard rejects retained modifications/deletions and foreign-partition inserts.
 The mapping declares the `partitioned-records` save capability, which agent history and agent
 checkpoints share. Register the capability once per context; without it
 [a save may run no guard](../../Gloaming.EntityFrameworkCore/README.md#saves-that-no-guard-checks). The guard resolves the partition key

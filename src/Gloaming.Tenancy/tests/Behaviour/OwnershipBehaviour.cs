@@ -422,7 +422,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
 
     // The save coordinator runs the guard for the customized context, resolving its workspace.
     private static readonly ServiceProvider CustomizedCapabilities = new ServiceCollection()
-        .AddTenantOwnershipValidation<CustomizedContext>()
+        .AddTenantOwnershipSaveGuard<CustomizedContext>()
         .BuildServiceProvider();
 
     private sealed class CustomizedContext(DbContextOptions options, Guid workspace)
@@ -458,7 +458,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
         : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<SecondSourceContext>()
+            .AddTenantOwnershipSaveGuard<SecondSourceContext>()
             .BuildServiceProvider();
 
         public DbSet<AccountReference> Accounts => Set<AccountReference>();
@@ -497,7 +497,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
     ) : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<ReplacedMemberContext>()
+            .AddTenantOwnershipSaveGuard<ReplacedMemberContext>()
             .BuildServiceProvider();
 
         private Guid Configured => configured;
@@ -522,7 +522,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
     private sealed class ForeignModelContext(DbContextOptions options) : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<ForeignModelContext>()
+            .AddTenantOwnershipSaveGuard<ForeignModelContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
@@ -537,7 +537,7 @@ public abstract class OwnershipBehaviour(TestDatabase provider)
     ) : DbContext(options)
     {
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<MixedKeyContext>()
+            .AddTenantOwnershipSaveGuard<MixedKeyContext>()
             .BuildServiceProvider();
 
         private readonly string? _organization = organization;

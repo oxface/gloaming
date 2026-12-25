@@ -92,9 +92,9 @@ internal sealed class AdoptionOperation : IAsyncDisposable
             provider.GetRequiredService<TenantContextAccessor>()
         );
         services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
-        services.AddTenantOwnershipValidation<ConsumerDatabase>();
+        services.AddTenantOwnershipSaveGuard<ConsumerDatabase>();
         services.AddPostgresTenantRowSecurity<JournalDatabase>();
-        services.AddTenantOwnershipValidation<JournalDatabase>();
+        services.AddTenantOwnershipSaveGuard<JournalDatabase>();
         services.AddPostgresTenantRowSecurity<LedgerDatabase>();
         services.AddPostgresTenantRowSecurity<PlainDatabase>();
         services.AddDbContext<ConsumerDatabase>(options => options.UseNpgsql(proof.Runtime));

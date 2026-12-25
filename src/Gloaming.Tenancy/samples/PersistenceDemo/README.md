@@ -1,7 +1,7 @@
 # Tenant ownership example
 
 Two native DbContexts own separate schemas and migration histories in one PostgreSQL database.
-Each uses the optional ownership mapping and explicit native save validation, with a scoped
+Each uses the optional ownership mapping and registers its save guard explicitly, with a scoped
 Tenancy accessor. The application supplies owner values, migrations, transaction boundaries,
 SaveChanges and commits. It references neither ActorIdentity nor the Wholesale application.
 

@@ -101,7 +101,7 @@ public abstract class MappingBoundaryBehaviour(TestDatabase provider)
         internal string RequiredTenant => _tenant;
 
         private static readonly ServiceProvider Capabilities = new ServiceCollection()
-            .AddTenantOwnershipValidation<GraphContext>()
+            .AddTenantOwnershipSaveGuard<GraphContext>()
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

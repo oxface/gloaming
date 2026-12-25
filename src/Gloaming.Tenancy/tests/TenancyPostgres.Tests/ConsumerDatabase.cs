@@ -118,7 +118,7 @@ internal sealed class Operation : IAsyncDisposable
             services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
 
         if (validateWrites)
-            services.AddTenantOwnershipValidation<ConsumerDatabase>();
+            services.AddTenantOwnershipSaveGuard<ConsumerDatabase>();
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
             services.AddSaveCapability<ConsumerDatabase, OmittedOwnershipGuard<ConsumerDatabase>>();
