@@ -135,12 +135,12 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
         return command;
     }
 
-    private static InboxDeadLetter Read(DbDataReader reader) =>
+    private InboxDeadLetter Read(DbDataReader reader) =>
         new(
             reader.GetString(0),
             reader.GetString(1),
-            SqliteSql.Id(reader, 2),
-            SqliteSql.Id(reader, 3),
+            SqliteSql.Id(reader, 2, table),
+            SqliteSql.Id(reader, 3, table),
             reader.GetString(4),
             reader.GetInt32(5),
             reader.GetInt64(6),

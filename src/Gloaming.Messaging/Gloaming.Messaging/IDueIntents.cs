@@ -108,6 +108,10 @@ public interface IDueIntents<TStore>
     /// offset or a fraction of a microsecond.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximum"/> is less than
     /// 1.</exception>
+    /// <exception cref="InvalidDataException">The stored delivery identity of a selected occurrence
+    /// can't be read, which can happen only where the database stores it as text. The envelopes can
+    /// already be copied, so roll the transaction back. Every release that selects that occurrence
+    /// throws until its row is corrected or removed.</exception>
     Task<IReadOnlyList<Guid>> ReleaseAsync(
         DbTransaction transaction,
         string scopeKey,

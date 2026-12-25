@@ -194,8 +194,9 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
             await using var reader = await insert.ExecuteReaderAsync(cancellationToken);
             // The envelopes are copied and the lock is held, so nothing below can wait. A token
             // cancelled by now must not leave them beside occurrences that are still pending.
+            // The insert returns the message ids it copied from this table.
             while (await reader.ReadAsync(CancellationToken.None))
-                released.Add((SqliteSql.Id(reader, 0), reader.GetInt64(1)));
+                released.Add((SqliteSql.Id(reader, 0, _table), reader.GetInt64(1)));
         }
 
         await using var update = SqliteSql.Command(

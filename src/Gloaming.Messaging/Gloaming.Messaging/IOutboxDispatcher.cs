@@ -32,6 +32,9 @@ public interface IOutboxDispatcher<TStore>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, or the connection
     /// is not open or already has a transaction; nothing is claimed. For a transaction begun as SQL text,
     /// SQLite throws the driver's own exception instead.</exception>
+    /// <exception cref="InvalidDataException">The stored ID of the next message can't be read,
+    /// which can happen only where the database stores it as text. Nothing is recorded, so every
+    /// call throws until that row is corrected or removed.</exception>
     Task<OutboxDispatchResult> DispatchNextAsync(
         DbConnection connection,
         CancellationToken cancellationToken = default

@@ -101,7 +101,7 @@ public sealed class SqliteOutboxDispatcher<TStore> : OutboxDispatcher<TStore>
             return null;
 
         return new(
-            SqliteSql.Id(reader, 0),
+            SqliteSql.Id(reader, 0, table),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetInt32(3),

@@ -72,13 +72,13 @@ public sealed class SqliteWorkflow<TStore, TStart, TState> : Workflow<TStore, TS
 
         return new(
             reader.GetString(0),
-            SqliteSql.Id(reader, 1),
+            SqliteSql.Id(reader, 1, _table),
             SqliteSql.Text(reader, 2),
             reader.GetInt32(3),
             reader.GetInt64(4),
             (WorkflowStatus)reader.GetInt32(5),
             SqliteSql.Text(reader, 6),
-            reader.IsDBNull(7) ? null : SqliteSql.Id(reader, 7),
+            reader.IsDBNull(7) ? null : SqliteSql.Id(reader, 7, _table),
             reader.GetString(8),
             reader.GetString(9),
             reader.GetString(10)

@@ -28,6 +28,9 @@ public interface IInboxProcessor<TStore>
     /// <returns>The outcome the caller's commit makes durable.</returns>
     /// <exception cref="ArgumentException">The subscription key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidDataException">The stored ID of the subscription's next delivery
+    /// can't be read, which can happen only where the database stores it as text. Nothing is
+    /// recorded, so every step throws until that row is corrected or removed.</exception>
     Task<InboxProcessingResult> ProcessNextAsync(
         DbTransaction transaction,
         string subscriptionKey,

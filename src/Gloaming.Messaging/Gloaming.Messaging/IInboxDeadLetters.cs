@@ -18,6 +18,9 @@ public interface IInboxDeadLetters<TStore>
     /// <returns>A detached page.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidDataException">The stored message ID or receipt ID of a delivery on
+    /// the page can't be read, which can happen only where the database stores it as
+    /// text.</exception>
     Task<DeadLetterPage<InboxDeadLetter>> ListAsync(
         DbTransaction transaction,
         string subscriptionKey,
@@ -35,6 +38,8 @@ public interface IInboxDeadLetters<TStore>
     /// <returns>Detached metadata, or null.</returns>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
+    /// <exception cref="InvalidDataException">The delivery's stored receipt ID can't be read, which
+    /// can happen only where the database stores it as text.</exception>
     Task<InboxDeadLetter?> GetAsync(
         DbTransaction transaction,
         string subscriptionKey,

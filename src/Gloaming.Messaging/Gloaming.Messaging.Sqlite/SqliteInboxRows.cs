@@ -42,10 +42,10 @@ internal sealed class SqliteInboxRows(StorageTable table)
         schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state
         """;
 
-    internal static RetainedIncoming Retained(DbDataReader reader) =>
+    internal static RetainedIncoming Retained(DbDataReader reader, string table) =>
         new(
             reader.GetString(0),
-            SqliteSql.Id(reader, 1),
+            SqliteSql.Id(reader, 1, table),
             reader.GetInt64(2),
             reader.GetInt64(3),
             reader.GetString(4),

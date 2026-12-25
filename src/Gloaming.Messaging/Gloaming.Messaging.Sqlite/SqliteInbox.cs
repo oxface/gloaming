@@ -95,7 +95,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
                     "Inbox intake found a retained receipt it could not read under the database write lock."
                 );
 
-            retained = SqliteInboxRows.Retained(reader);
+            retained = SqliteInboxRows.Retained(reader, storage.Table);
         }
 
         return retained.HasSameContent(message)
