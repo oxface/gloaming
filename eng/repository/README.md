@@ -15,6 +15,7 @@ npm --prefix eng/repository run check
 checks the [local Markdown links](#local-links). The tests check that every test project in
 `Gloaming.slnx` is an Nx project with a `test` target that matches exactly one suite name
 pattern, suite and namespace names,
+that every xUnit test method is [named by the rule](../../tests/README.md#test-method-names),
 that a Fast suite declares each xUnit fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
 that holds no package, and that every container image is [pinned](#container-images). The root
