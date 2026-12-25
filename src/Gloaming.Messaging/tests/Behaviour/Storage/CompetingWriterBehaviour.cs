@@ -173,9 +173,9 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
     }
 
     // Operations that must not wait for a running handler: a redelivery of the held message, intake
-    // of another identity, another step, an operator's retry and retention. Intake can lock the key
-    // range up to the next identity, so the held identity's only neighbours are "order", which is
-    // stored beside the open step and sorts just before it, and identities that sort after it.
+    // of another identity, another step, an operator's redrive and retention. Intake can lock the
+    // key range up to the next identity, so the held identity's only neighbours are "order", which
+    // is stored beside the open step and sorts just before it, and identities that sort after it.
     [Fact]
     public async Task InboxOperations_BesideAnOpenProcessingStep_CompleteWithoutWaiting()
     {
@@ -250,7 +250,7 @@ public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
                 await ReadAsync(harness, transaction =>
-                    harness.InboxDeadLetters.RetryAsync(
+                    harness.InboxDeadLetters.RedriveAsync(
                         transaction,
                         Subscription,
                         after,

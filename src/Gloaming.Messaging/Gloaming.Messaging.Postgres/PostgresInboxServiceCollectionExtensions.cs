@@ -44,7 +44,7 @@ public static class PostgresInboxServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers scoped dead-letter inspection and conditional retry for one inbox table.
+    /// <summary>Registers scoped dead-letter inspection and conditional redrive for one inbox table.
     /// Authorize each invocation in consumer code.</summary>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>

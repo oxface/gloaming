@@ -9,7 +9,7 @@ namespace Gloaming.Messaging;
 /// <param name="ProducerKey">The retained producer namespace.</param>
 /// <param name="MessageId">The retained delivery identity.</param>
 /// <param name="FailureCount">The stored failure count before this attempt.</param>
-/// <param name="FailuresSinceRedrive">The stored failures since the latest operator retry, before
+/// <param name="FailuresSinceRedrive">The stored failures since the latest operator redrive, before
 /// this attempt.</param>
 /// <param name="MessageName">The retained wire-contract alias.</param>
 /// <param name="SchemaVersion">The retained wire-contract version.</param>

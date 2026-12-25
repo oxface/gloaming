@@ -8,7 +8,7 @@ PostgreSQL ([Gloaming.Messaging.Postgres](../Gloaming.Messaging.Postgres/README.
 each from EF or plain ADO.NET. The examples use the PostgreSQL types; the other packages register
 the same roles under their own prefixes (`AddSqlServerInbox`, `AddSqliteInboxProcessor`), and each
 README states its locking and what differs on its database. Failure accounting, dead letters
-and retry are in [inbox recovery](inbox-recovery.md).
+and redrive are in [inbox recovery](inbox-recovery.md).
 
 ## Explicit composition
 
@@ -105,7 +105,7 @@ observes retained evidence at the comparison; it does not pin that receipt until
 acknowledgement. There is no application-level JSON hash/canonicalization engine.
 
 Each retained receipt generation has a `ReceiptId`: an immutable, nonempty UUID generated at
-intake, separate from the delivery key and the wire MessageId. Duplicate intake and operator retry
+intake, separate from the delivery key and the wire MessageId. Duplicate intake and operator redrive
 keep it; a new intake after the receipt is deleted gets another. It grants no authority.
 Deduplication lasts while the receipt remains; explicit
 [processed-receipt cleanup](inbox-retention.md) ends that evidence.

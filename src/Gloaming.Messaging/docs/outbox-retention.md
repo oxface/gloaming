@@ -84,5 +84,5 @@ batches still add scan cost until vacuum. Batch row limits do not bound lock tim
 disk reclamation or vacuum behavior; this capability supplies no capacity benchmark, online
 index rollout or automatic maintenance service.
 
-[Dead-letter retry](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
+[Dead-letter redrive](outbox-recovery.md), [backlog snapshots](outbox-observability.md) and
 [inbox expiry](inbox-retention.md) have separate contracts.

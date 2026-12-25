@@ -62,7 +62,7 @@ original retained envelope and interprets it without updating those fields.
 For the same subscription/producer/message ID:
 
 - Redelivering the original v1 schema/payload returns AlreadyReceived, including after upgrade,
-  processing, dead-lettering or operator retry.
+  processing, dead-lettering or operator redrive.
 - A v2 representation under that ID conflicts even if it describes the same decoded requirement.
   SchemaVersion and JSONB payload remain part of the existing comparison.
 - A different delivery ID is independently retained. The sample's business key prevents a second
@@ -81,16 +81,17 @@ envelope equality, under the existing [observability contract](observability.md)
 2. Select v2 writes only after the compatible fleet is deployed. An old worker can reject newly
    retained v2 work even if another worker understands it. The sample does not coordinate rollout.
 3. Retain v1 support for sender backlog, pending/dead-letter inbox rows, delayed broker deliveries,
-   stale publishers and operator retry. Outbox completion/cleanup is not a reader-removal barrier.
+   stale publishers and operator redrive. Outbox completion/cleanup is not a reader-removal barrier.
 4. A producer can resume v1 writes during rollback while compatible readers stay deployed.
    Rolling readers or publishers back to v1-only code is unsafe while v2 work can arrive/retry.
    There is no downcast, durable rewrite or general safe-downgrade promise.
 
 If retained work was dead-lettered by an old handler, deploy the compatible decoder and inspect
-current metadata. An authorized receipt-generation/revision-conditional Retry can then make that original work
-eligible. It preserves identity/schema/payload, counters and the consumer's authority boundary.
-Competing or repeated requests cannot apply the same receipt-generation/revision pair twice. A still-unsupported schema
-fails again; retry cannot grant compatibility or bypass handler admission.
+current metadata. An authorized receipt-generation/revision-conditional redrive can then make that
+original work eligible. It preserves identity/schema/payload, counters and the consumer's authority
+boundary. Competing or repeated requests cannot apply the same receipt-generation/revision pair
+twice. A still-unsupported schema fails again; a redrive cannot grant compatibility or bypass
+handler admission.
 
 HTTP rejects unsupported/invalid input before durable intake or 202. RabbitMQ parsing/admission
 fails before intake; the sample rejects that delivery without requeue so it cannot block later

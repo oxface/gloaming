@@ -45,20 +45,20 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                    store.RedriveAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
                 await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                    store.RedriveAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
-            var retried = await ReadAsync(connection, original.MessageId);
-            Assert.Equal(cycle, retried.RedriveCount);
-            Assert.Equal(0, retried.FailuresSinceRedrive);
-            Assert.Equal(stopped.FailureCount, retried.FailureCount);
-            Assert.Equal(stopped.LastFailedAt, retried.LastFailedAt);
+            var redriven = await ReadAsync(connection, original.MessageId);
+            Assert.Equal(cycle, redriven.RedriveCount);
+            Assert.Equal(0, redriven.FailuresSinceRedrive);
+            Assert.Equal(stopped.FailureCount, redriven.FailureCount);
+            Assert.Equal(stopped.LastFailedAt, redriven.LastFailedAt);
             if (cycle == 1)
             {
                 await FailAsync(connection, Stop);
@@ -68,7 +68,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
                 Assert.Equal(
                     DeadLetterRedriveResult.NotApplied,
                     await StoreAsync(connection, store =>
-                        store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                        store.RedriveAsync("exports", original.MessageId, stopped.Revision, Token)
                     )
                 );
                 stopped = again;
@@ -90,7 +90,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
-                store.RetryAsync("exports", original.MessageId, completed.Revision, Token)
+                store.RedriveAsync("exports", original.MessageId, completed.Revision, Token)
             )
         );
         Assert.True(JsonElement.DeepEquals(original.Payload, completed.Payload));
@@ -148,17 +148,17 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", original.MessageId, stopped.Revision, Token)
+                    store.RedriveAsync("exports", original.MessageId, stopped.Revision, Token)
                 )
             );
-            var retried = await ReadAsync(connection, original.MessageId);
+            var redriven = await ReadAsync(connection, original.MessageId);
             release.SetResult();
             Assert.Equal(OutboxDispatchResult.ClaimLost, await oldAttempt);
             Assert.True(accepted.Task.IsCompletedSuccessfully);
             var afterOld = await ReadAsync(connection, original.MessageId);
-            Assert.Equal(retried.Revision, afterOld.Revision);
-            Assert.Equal(retried.AvailableAt, afterOld.AvailableAt);
-            Assert.Equal(retried.FailureCount, afterOld.FailureCount);
+            Assert.Equal(redriven.Revision, afterOld.Revision);
+            Assert.Equal(redriven.AvailableAt, afterOld.AvailableAt);
+            Assert.Equal(redriven.FailureCount, afterOld.FailureCount);
             Assert.Equal(0, afterOld.FailuresSinceRedrive);
             Assert.Null(afterOld.DeadLetteredAt);
             Assert.Null(afterOld.LeaseToken);

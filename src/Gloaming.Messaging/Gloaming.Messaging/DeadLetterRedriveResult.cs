@@ -1,6 +1,6 @@
 namespace Gloaming.Messaging;
 
-/// <summary>Operator retry outcome of one dead letter in the caller's transaction.</summary>
+/// <summary>Operator redrive outcome of one dead letter in the caller's transaction.</summary>
 public enum DeadLetterRedriveResult
 {
     /// <summary>Dead-letter state cleared and eligibility written for the unchanged retained

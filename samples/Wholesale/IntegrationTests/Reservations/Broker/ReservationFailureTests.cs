@@ -131,7 +131,11 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
             $"ALTER TABLE inventory.{table} DROP CONSTRAINT injected_fault",
             Token
         );
-        await RetryAsync<InventoryDbContext>(proof, StockReservationAdmission.Subscription, Token);
+        await RedriveAsync<InventoryDbContext>(
+            proof,
+            StockReservationAdmission.Subscription,
+            Token
+        );
         await proof.ReplyAsync(Token);
         Assert.Equal(
             release
@@ -142,7 +146,7 @@ public sealed class ReservationFailureTests(PostgreSqlFixture postgres, RabbitMq
         Assert.Equal(release ? 0 : 2, (await proof.StockAsync(first, Token)).Reserved);
     }
 
-    internal static async Task RetryAsync<TDatabase>(
+    internal static async Task RedriveAsync<TDatabase>(
         ReservationProof proof,
         string subscription,
         CancellationToken token

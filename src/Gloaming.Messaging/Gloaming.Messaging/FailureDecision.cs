@@ -11,7 +11,7 @@ public abstract record FailureDecision
     /// <param name="Code">Safe nonblank consumer reason of at most 128 characters; never exception text or payload.</param>
     public sealed record RetryAfter(TimeSpan Delay, string Code) : FailureDecision;
 
-    /// <summary>Exclude retained work from automatic attempts until an authorized retry. This
+    /// <summary>Exclude retained work from automatic attempts until an authorized redrive. This
     /// cannot retract a message the transport already accepted.</summary>
     /// <param name="Code">Safe nonblank consumer reason of at most 128 characters; never exception text or payload.</param>
     public sealed record DeadLetter(string Code) : FailureDecision;

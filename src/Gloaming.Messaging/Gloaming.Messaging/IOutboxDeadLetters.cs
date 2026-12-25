@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Bounded metadata inspection and identity-preserving retry of retained outgoing dead letters.</summary>
+/// <summary>Bounded metadata inspection and identity-preserving redrive of retained outgoing dead letters.</summary>
 /// <remarks>Authorize every invocation in consumer code. Each operation runs on the caller's open
 /// transaction, which the caller commits.</remarks>
 /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
@@ -52,14 +52,14 @@ public interface IOutboxDeadLetters<TStore>
     /// <param name="routeKey">The exact route.</param>
     /// <param name="messageId">The retained identity.</param>
     /// <param name="expectedRevision">The revision the operator observed.</param>
-    /// <param name="cancellationToken">Cancels the retry.</param>
+    /// <param name="cancellationToken">Cancels the redrive.</param>
     /// <returns>Whether the transition was written in the transaction.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled before the operation
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses; nothing is read or written.</exception>
-    Task<DeadLetterRedriveResult> RetryAsync(
+    Task<DeadLetterRedriveResult> RedriveAsync(
         DbTransaction transaction,
         string routeKey,
         Guid messageId,

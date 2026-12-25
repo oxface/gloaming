@@ -162,7 +162,7 @@ public sealed class CommittedOutboxDeadLetters<TContext>(
             cancellationToken
         );
 
-    public Task<DeadLetterRedriveResult> RetryAsync(
+    public Task<DeadLetterRedriveResult> RedriveAsync(
         string routeKey,
         Guid messageId,
         long expectedRevision,
@@ -170,7 +170,7 @@ public sealed class CommittedOutboxDeadLetters<TContext>(
     ) =>
         database.InTransactionAsync(
             transaction =>
-                letters.RetryAsync(
+                letters.RedriveAsync(
                     transaction,
                     routeKey,
                     messageId,
@@ -224,7 +224,7 @@ public sealed class CommittedInboxDeadLetters<TContext>(
             cancellationToken
         );
 
-    public Task<DeadLetterRedriveResult> RetryAsync(
+    public Task<DeadLetterRedriveResult> RedriveAsync(
         string subscriptionKey,
         string producerKey,
         Guid messageId,
@@ -234,7 +234,7 @@ public sealed class CommittedInboxDeadLetters<TContext>(
     ) =>
         database.InTransactionAsync(
             transaction =>
-                letters.RetryAsync(
+                letters.RedriveAsync(
                     transaction,
                     subscriptionKey,
                     producerKey,

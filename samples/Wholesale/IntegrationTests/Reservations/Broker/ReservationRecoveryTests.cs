@@ -83,7 +83,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         var outcomes = await Task.WhenAll(firstWriter, secondWriter);
         Assert.Single(outcomes, failure => failure is null);
         AssertWriteConflict(Assert.Single(outcomes, failure => failure is not null)!);
-        await ReservationFailureTests.RetryAsync<InventoryDbContext>(
+        await ReservationFailureTests.RedriveAsync<InventoryDbContext>(
             proof,
             StockReservationAdmission.Subscription,
             token
@@ -153,7 +153,7 @@ public sealed class ReservationRecoveryTests(PostgreSqlFixture postgres, RabbitM
         var failures = await Task.WhenAll(firstWriter, secondWriter);
         Assert.Single(failures, failure => failure is null);
         AssertWriteConflict(Assert.Single(failures, failure => failure is not null)!);
-        await ReservationFailureTests.RetryAsync<InventoryDbContext>(
+        await ReservationFailureTests.RedriveAsync<InventoryDbContext>(
             proof,
             StockReservationAdmission.Subscription,
             token

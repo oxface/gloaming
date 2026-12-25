@@ -86,7 +86,7 @@ Store a deletion as a row with `deleted = true`, which readers filter out. If th
 a page or a delayed message from before the deletion would insert the entity again. The export
 returns markers because the deletion may be older than the new subscription.
 
-Keep a marker for as long as an older message can still arrive, such as a dead letter retried much
+Keep a marker for as long as an older message can still arrive, such as a dead letter redriven much
 later. The producer keeps its markers as long. A marker holds only ID, version and time, no personal
 data.
 

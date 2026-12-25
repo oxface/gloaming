@@ -470,7 +470,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
                 DeadLetterRedriveResult.Redriven,
                 await recoveryScope
                     .ServiceProvider.InboxDeadLetters<RenderDbContext>()
-                    .RetryAsync(
+                    .RedriveAsync(
                         stopped.SubscriptionKey,
                         stopped.ProducerKey,
                         stopped.MessageId,

@@ -129,7 +129,7 @@ public sealed class CompletionSupervisionTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
-                store.RetryAsync("exports", message.MessageId, row.Revision, Token)
+                store.RedriveAsync("exports", message.MessageId, row.Revision, Token)
             )
         );
     }

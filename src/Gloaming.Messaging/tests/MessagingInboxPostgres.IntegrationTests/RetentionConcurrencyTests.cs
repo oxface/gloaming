@@ -228,7 +228,7 @@ public sealed partial class RetentionTests
                 EXECUTE FUNCTION receiver.hold_operator();
             """
         );
-        var retry = letters.RetryAsync(
+        var redrive = letters.RedriveAsync(
             "render",
             "exports",
             message.MessageId,
@@ -248,7 +248,7 @@ public sealed partial class RetentionTests
             await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)
         );
         await ReleaseSqlAsync(gate, 282004);
-        Assert.Equal(DeadLetterRedriveResult.Redriven, await retry);
+        Assert.Equal(DeadLetterRedriveResult.Redriven, await redrive);
         Assert.Equal(
             0,
             await maintenance.DeleteProcessedAsync("render", "exports", Cutoff, 10, token)

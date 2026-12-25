@@ -125,7 +125,7 @@ rejects a longer name with an `ArgumentException` before any database work.
 | `SqlServerInboxProcessor.ProcessNextAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerWorkflow.ReadAsync` | The caller's transaction | Any isolation level | The caller |
-| Dead-letter `ListAsync`, `GetAsync`, `RetryAsync` | The caller's transaction | Any isolation level | The caller |
+| Dead-letter `ListAsync`, `GetAsync`, `RedriveAsync` | The caller's transaction | Any isolation level | The caller |
 | `SqlServerOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | ReadCommitted | The caller |
 | `SqlServerMessagingSchema.Verify…Async` | An open connection with no transaction on it | Begins its own transaction | Nobody; the method rolls it back |
 | `SqlServerOutboxRetention.DeleteCompletedBatchAsync`, `SqlServerInboxRetention.DeleteProcessedBatchAsync` | The caller's transaction | ReadCommitted | The caller |
@@ -155,7 +155,7 @@ waits follow the session's `LOCK_TIMEOUT`.
 
 Results that depend on how many rows a statement changed read `@@ROWCOUNT` in the statement's
 own batch, not the driver's count: intake's `Queued`, completion and failure accounting in
-processing steps and dispatch, `RetryAsync` and the retention counts. `SET NOCOUNT ON`, whether
+processing steps and dispatch, `RedriveAsync` and the retention counts. `SET NOCOUNT ON`, whether
 a pooled session kept it or the server's `user options` set it, and statements inside triggers
 therefore don't change them.
 
@@ -193,13 +193,13 @@ parameter declarations.
   handler's transaction ends. A test outside the suite did this with 9,000 deliveries.
 - **Beside an open step,** each operation's plan decides which rows it reads, and so whether it
   waits for the handler. The suite completes intake of the same and of the preceding identity,
-  another step's failure accounting, `RetryAsync` for another delivery and retention while a
+  another step's failure accounting, `RedriveAsync` for another delivery and retention while a
   handler runs, each with `READ_COMMITTED_SNAPSHOT` on and off. Two cases are known to wait:
   - Retention can wait for the handler when SQL Server finds the processed rows through another
     index than `ix_processed`, which it did in a small table with misleading statistics.
-  - `RetryAsync` waits when it names the delivery the step holds, for example when an operator
-    retries the same dead letter twice and a step has already taken it. It returns `NotApplied` once
-    the step's transaction ends, and the step keeps its work.
+  - `RedriveAsync` waits when it names the delivery the step holds, for example when an operator
+    redrives the same dead letter twice and a step has already taken it. It returns `NotApplied`
+    once the step's transaction ends, and the step keeps its work.
 
   After the step has written its result, an intake of the same identity waits until the caller
   commits if `READ_COMMITTED_SNAPSHOT` is off.
@@ -216,9 +216,9 @@ parameter declarations.
   - It takes the matching intent locks on the pages of that row and those entries.
 
   A session that holds the primary key entry can therefore wait for the step, but the two cannot
-  deadlock over it. The suite proves it with a stale `RetryAsync` and with a session that keeps the
-  entry locked for the whole step, each with `READ_COMMITTED_SNAPSHOT` on and off. A session that
-  holds a shared lock on the row or a range lock on the gap, and then waits for the step, does
+  deadlock over it. The suite proves it with a stale `RedriveAsync` and with a session that keeps
+  the entry locked for the whole step, each with `READ_COMMITTED_SNAPSHOT` on and off. A session
+  that holds a shared lock on the row or a range lock on the gap, and then waits for the step, does
   deadlock with it; the last row of the 1205 table below is such a case. Locks that your handler or
   your own queries take are outside this rule.
 - **Intake** inserts only when no row has the identity, checked `WITH (UPDLOCK, HOLDLOCK)`. The
@@ -234,21 +234,22 @@ parameter declarations.
   ([outbox](../docs/outbox-retention.md), [inbox](../docs/inbox-retention.md)) state, and the
   `DELETE` removes them. It reads without `READPAST`, so it can wait for rows other transactions
   lock.
-- **Expect error 1205 beside retention and `RetryAsync`, and retry.** Retention deletes a row before
-  its primary key entry, and `RetryAsync` changes a row before its entry in `ix_dead_letters`. An
-  operation that locks the same two in the other order can deadlock with them. `RetryAsync` can also
-  deadlock with an open processing step when its transaction already read the dead letters under
-  `SERIALIZABLE`: the read's locks stay until the transaction ends, so the step waits for them while
-  the retry waits for the step. To avoid that one, read and retry in separate transactions. In every
-  case SQL Server ends one of the two and rolls its transaction back, so nothing is half done; run it
-  again with your own policy. Tests outside the suite produced each case:
+- **Expect error 1205 beside retention and `RedriveAsync`, and retry.** Retention deletes a row
+  before its primary key entry, and `RedriveAsync` changes a row before its entry in
+  `ix_dead_letters`. An operation that locks the same two in the other order can deadlock with them.
+  `RedriveAsync` can also deadlock with an open processing step when its transaction already read
+  the dead letters under `SERIALIZABLE`: the read's locks stay until the transaction ends, so the
+  step waits for them while the redrive waits for the step. To avoid that one, read and redrive in
+  separate transactions. In every case SQL Server ends one of the two and rolls its transaction
+  back, so nothing is half done; run it again with your own policy. Tests outside the suite produced
+  each case:
 
   | One side | The other side, for the same delivery or message | `READ_COMMITTED_SNAPSHOT` |
   | --- | --- | --- |
-  | Inbox retention | `RetryAsync` with a stale receipt or revision | On or off |
+  | Inbox retention | `RedriveAsync` with a stale receipt or revision | On or off |
   | Inbox retention | Intake of a duplicate, or inbox `GetAsync` | Off |
-  | `RetryAsync`, inbox or outbox | `ListAsync` of the same role | Off |
-  | Inbox processing step | `GetAsync` or `ListAsync`, then `RetryAsync`, in one `SERIALIZABLE` transaction | On or off |
+  | `RedriveAsync`, inbox or outbox | `ListAsync` of the same role | Off |
+  | Inbox processing step | `GetAsync` or `ListAsync`, then `RedriveAsync`, in one `SERIALIZABLE` transaction | On or off |
 
 ## Workflows
 

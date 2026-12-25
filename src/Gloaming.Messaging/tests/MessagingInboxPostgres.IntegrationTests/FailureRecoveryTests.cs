@@ -35,7 +35,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<DeadLetterRedriveResult> RetryAsync(
+    private static async Task<DeadLetterRedriveResult> RedriveAsync(
         ServiceProvider provider,
         IncomingMessage message,
         Guid receiptId,
@@ -45,7 +45,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         return await scope
             .ServiceProvider.InboxDeadLetters<InboxConsumer>()
-            .RetryAsync(
+            .RedriveAsync(
                 "render",
                 message.ProducerKey,
                 message.MessageId,
@@ -107,20 +107,21 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await RetryAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
+            await RedriveAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
         );
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await RetryAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
+            await RedriveAsync(restarted, message, stopped.ReceiptId, stopped.Revision)
         );
-        var retried = await ReadAsync(connection, message.MessageId);
-        Assert.Null(retried.DeadLetteredAt);
-        Assert.Equal(0, retried.FailuresSinceRedrive);
-        Assert.Equal(2, retried.FailureCount);
-        Assert.Equal(1, retried.RedriveCount);
-        Assert.NotNull(retried.LastRedrivenAt);
+        var redriven = await ReadAsync(connection, message.MessageId);
+        Assert.Null(redriven.DeadLetteredAt);
+        Assert.Equal(0, redriven.FailuresSinceRedrive);
+        Assert.Equal(2, redriven.FailureCount);
+        Assert.Equal(1, redriven.RedriveCount);
+        Assert.NotNull(redriven.LastRedrivenAt);
 
-        // A different consumer decision after deployment can stop immediately; stale retry stays stale.
+        // A different consumer decision after deployment can stop immediately; a stale redrive
+        // stays stale.
         var stop = new FailureScenario
         {
             Decide = _ => new FailureDecision.DeadLetter("permanent"),
@@ -132,11 +133,11 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(1, again.FailuresSinceRedrive);
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await RetryAsync(changed, message, stopped.ReceiptId, stopped.Revision)
+            await RedriveAsync(changed, message, stopped.ReceiptId, stopped.Revision)
         );
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await RetryAsync(changed, message, again.ReceiptId, again.Revision)
+            await RedriveAsync(changed, message, again.ReceiptId, again.Revision)
         );
         handler.OnHandle = null;
         Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(changed));
@@ -159,7 +160,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(changed, message));
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await RetryAsync(changed, message, completed.ReceiptId, completed.Revision)
+            await RedriveAsync(changed, message, completed.ReceiptId, completed.Revision)
         );
         await using var read = Context(connection);
         Assert.Single(await read.Set<HandledItem>().ToArrayAsync(Token));
@@ -229,7 +230,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             // A row that is not dead-lettered is inapplicable; no authority to interrupt its processor.
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync(
+                await RedriveAsync(
                     provider,
                     message,
                     (await ReadAsync(connection, message.MessageId)).ReceiptId,
@@ -272,8 +273,8 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await using var owner = Context(connection);
         await using var transaction = await owner.Database.BeginTransactionAsync(Token);
         await owner.Database.ExecuteSqlRawAsync("SELECT 1 FROM receiver.inbox FOR UPDATE", Token);
-        var first = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
-        var second = RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision);
+        var first = RedriveAsync(provider, message, stopped.ReceiptId, stopped.Revision);
+        var second = RedriveAsync(provider, message, stopped.ReceiptId, stopped.Revision);
         await PostgreSqlSessions.WaitForBlockedAsync(
             connection,
             count: 2,
@@ -284,9 +285,9 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         var results = await Task.WhenAll(first, second);
         Assert.Equal(1, results.Count(result => result == DeadLetterRedriveResult.Redriven));
         Assert.Equal(1, results.Count(result => result == DeadLetterRedriveResult.NotApplied));
-        var retried = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(stopped.Revision + 1, retried.Revision);
-        Assert.Equal(1, retried.RedriveCount);
+        var redriven = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(stopped.Revision + 1, redriven.Revision);
+        Assert.Equal(1, redriven.RedriveCount);
     }
 
     // The shared storage suite proves that a negative delay is refused.
@@ -459,7 +460,7 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
             "ALTER TABLE receiver.inbox ADD CONSTRAINT reject_redrive CHECK (redrive_count = 0)"
         );
         var rejected = await Assert.ThrowsAsync<PostgresException>(() =>
-            RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
+            RedriveAsync(provider, message, stopped.ReceiptId, stopped.Revision)
         );
         Assert.Equal("reject_redrive", rejected.ConstraintName);
         var unchanged = await ReadAsync(connection, message.MessageId);
@@ -470,15 +471,15 @@ public sealed class FailureRecoveryTests(PostgreSqlFixture postgres)
         await SqlAsync(connection, "ALTER TABLE receiver.inbox DROP CONSTRAINT reject_redrive");
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await RetryAsync(provider, message, stopped.ReceiptId, stopped.Revision)
+            await RedriveAsync(provider, message, stopped.ReceiptId, stopped.Revision)
         );
 
-        var retried = await ReadAsync(connection, message.MessageId);
-        Assert.Equal(stopped.Revision + 1, retried.Revision);
-        Assert.Equal(1, retried.FailureCount);
-        Assert.Equal(0, retried.FailuresSinceRedrive);
-        Assert.Equal(1, retried.RedriveCount);
-        Assert.Null(retried.DeadLetteredAt);
+        var redriven = await ReadAsync(connection, message.MessageId);
+        Assert.Equal(stopped.Revision + 1, redriven.Revision);
+        Assert.Equal(1, redriven.FailureCount);
+        Assert.Equal(0, redriven.FailuresSinceRedrive);
+        Assert.Equal(1, redriven.RedriveCount);
+        Assert.Null(redriven.DeadLetteredAt);
     }
 
     // No local work ran before an unreadable row's accounting, so it has no savepoint rollback.

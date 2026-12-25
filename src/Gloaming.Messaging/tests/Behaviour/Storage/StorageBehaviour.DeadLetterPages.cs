@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// Dead letters: pages follow the time each was dead-lettered, and an operator's retry applies only
-// to what the operator observed.
+// Dead letters: pages follow the time each was dead-lettered, and an operator's redrive applies
+// only to what the operator observed.
 public abstract partial class StorageBehaviour<TStore>
 {
     [Fact]
@@ -203,24 +203,24 @@ public abstract partial class StorageBehaviour<TStore>
             Assert.NotNull(letter);
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync(Route, letter.Revision + 1)
+                await RedriveAsync(Route, letter.Revision + 1)
             );
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync("billing.other", letter.Revision)
+                await RedriveAsync("billing.other", letter.Revision)
             );
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await RetryAsync(Route, letter.Revision)
+                await RedriveAsync(Route, letter.Revision)
             );
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync(Route, letter.Revision)
+                await RedriveAsync(Route, letter.Revision)
             );
             await transaction.CommitAsync();
 
-            Task<DeadLetterRedriveResult> RetryAsync(string route, long revision) =>
-                store.RetryAsync(
+            Task<DeadLetterRedriveResult> RedriveAsync(string route, long revision) =>
+                store.RedriveAsync(
                     transaction.Transaction,
                     route,
                     message.MessageId,
@@ -268,25 +268,25 @@ public abstract partial class StorageBehaviour<TStore>
             )
                 Assert.Equal(
                     DeadLetterRedriveResult.NotApplied,
-                    await RetryAsync(subscription, producer, receipt, revision)
+                    await RedriveAsync(subscription, producer, receipt, revision)
                 );
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await RetryAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
+                await RedriveAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
             );
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
+                await RedriveAsync(Subscription, Producer, letter.ReceiptId, letter.Revision)
             );
             await transaction.CommitAsync();
 
-            Task<DeadLetterRedriveResult> RetryAsync(
+            Task<DeadLetterRedriveResult> RedriveAsync(
                 string subscription,
                 string producer,
                 Guid receipt,
                 long revision
             ) =>
-                store.RetryAsync(
+                store.RedriveAsync(
                     transaction.Transaction,
                     subscription,
                     producer,

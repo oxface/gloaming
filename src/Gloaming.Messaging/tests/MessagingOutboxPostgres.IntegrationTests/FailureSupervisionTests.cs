@@ -162,7 +162,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
                 await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", stopped.MessageId, 1, Token)
+                    store.RedriveAsync("exports", stopped.MessageId, 1, Token)
                 )
             );
             Assert.Empty(

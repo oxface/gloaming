@@ -36,12 +36,12 @@ executable [deployment fixtures](tests/Fixtures/README.md) belong to the tests. 
 | Guide | What it owns |
 | --- | --- |
 | [Outbox enqueue and dispatch](docs/outbox.md) | Enqueue commit rule and isolation, claim/publish/complete, publication budget, dispatch results, dispatch authority. |
-| [Outbox recovery](docs/outbox-recovery.md) | Failure policy, counts and fences, unconfirmed accounting and completion, dead-letter paging and operator retry, outbox schema and grants. |
+| [Outbox recovery](docs/outbox-recovery.md) | Failure policy, counts and fences, unconfirmed accounting and completion, dead-letter paging and operator redrive, outbox schema and grants. |
 | [Outbox backlog](docs/outbox-observability.md) | The callable route snapshot, its meaning, metadata-only authority, health checks and gauges. |
 | [Completed-outbox retention](docs/outbox-retention.md) | Finite cleanup batches, maintenance authority and the sender identity-history boundary. |
 | [Route selection](docs/route-selection.md) | Dispatchers that claim only selected routes of a shared module outbox. |
 | [Inbox setup and contract](docs/inbox.md) | Intake before acknowledgement, deduplication and conflicts, receipt generations, processing steps, handler obligations. |
-| [Inbox recovery](docs/inbox-recovery.md) | Failure policy, what commits after a failure, `InboxFailureAccountingException`, dead letters and receipt-generation retry, inbox schema and grants. |
+| [Inbox recovery](docs/inbox-recovery.md) | Failure policy, what commits after a failure, `InboxFailureAccountingException`, dead letters and receipt-generation redrive, inbox schema and grants. |
 | [Processed-inbox retention](docs/inbox-retention.md) | Finite receipt cleanup and the re-execution that deleted duplicate evidence permits. |
 | [Schema compatibility](docs/schema-compatibility.md) | Original-envelope deduplication and a reader-before-writer consumer rollout with an optional codec. |
 | [Observability](docs/observability.md) | Retained W3C context, activity and meter names, attempt boundaries, failure logs and host exporter wiring. |

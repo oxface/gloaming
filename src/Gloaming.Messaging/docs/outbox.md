@@ -77,7 +77,7 @@ with a five-second publication deadline.
 
 There is no hidden producer or transport retry. [Outbox recovery](outbox-recovery.md) states how
 publisher and rebuild failures are recorded, the policy, the counts, the unconfirmed-outcome
-exceptions and operator retry. `OutboxDispatchOptions` are admitted by
+exceptions and operator redrive. `OutboxDispatchOptions` are admitted by
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules).
 
 ## Publishers and transports

@@ -44,7 +44,7 @@ public static class SqlServerOutboxServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers scoped dead-letter inspection and conditional retry for one outbox table;
+    /// <summary>Registers scoped dead-letter inspection and conditional redrive for one outbox table;
     /// authorize each invocation in consumer code.</summary>
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>

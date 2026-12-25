@@ -71,7 +71,7 @@ records the table there for [storage verification](0052-storage-verification.md)
 
 - **Operations that fit in one transaction take the caller's `DbTransaction`** and use its
   connection: enqueue, inbox intake, one inbox processing step, the dead-letter readers'
-  `GetAsync`, `ListAsync` and `RetryAsync`, receipt acquire and retain, retention batches, the
+  `GetAsync`, `ListAsync` and `RedriveAsync`, receipt acquire and retain, retention batches, the
   outbox backlog read, and the due-intent, contribution-set, recurrence and workflow operations,
   reads included. The caller commits.
 - **The outbox dispatcher needs several transactions** (claim, then completion or accounting).
@@ -511,10 +511,10 @@ states them):
 The package takes the write lock with the first statement of every operation that reads before it
 writes. In `Gloaming.Messaging.Sqlite` these are the inbox processing step, a workflow turn,
 planning and stopping a recurrence, suppressing one due intent, adding a contribution and timing out
-a set. Enqueue, intake, staging, registration, release, batch suppression, retry and retention write
-first, and the dispatcher begins its own transactions `IMMEDIATE`. Without that lock a competing
-writer could commit while a handler runs in a deferred transaction, which `SingleWriterTests`
-refuses. The consumer sets WAL journal mode; the DDL doesn't.
+a set. Enqueue, intake, staging, registration, release, batch suppression, redrive and retention
+write first, and the dispatcher begins its own transactions `IMMEDIATE`. Without that lock a
+competing writer could commit while a handler runs in a deferred transaction, which
+`SingleWriterTests` refuses. The consumer sets WAL journal mode; the DDL doesn't.
 
 Storage stores clock times as integer milliseconds and a caller's due instant as integer
 microseconds, and reads them with SQL. EF LINQ cannot order or compare `DateTimeOffset` on SQLite,

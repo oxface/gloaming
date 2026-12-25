@@ -143,7 +143,7 @@ public abstract class CancellationBehaviour<TStore> : StorageSuite<TStore>
                 new DeadLetterQuery(),
                 caller
             ),
-            "retry" => harness.InboxDeadLetters.RetryAsync(
+            "redrive" => harness.InboxDeadLetters.RedriveAsync(
                 transaction,
                 Subscription,
                 Producer,

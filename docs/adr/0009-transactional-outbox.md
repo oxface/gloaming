@@ -103,12 +103,12 @@ failure to resolve an attempt's services or to dispose its scope is logged and r
 way: startup has already resolved every service once, so a missing registration fails there. The
 library sets no host-wide option.
 
-### Dead letters and operator retry
+### Dead letters and operator redrive
 
 A store-keyed `IOutboxDeadLetters<TStore>` lists and gets bounded metadata for one route, without
-payload, tenant, correlation, tracing, exception text or lease tokens, and retries on the caller's
-transaction. Retry applies only to an undispatched, dead-lettered, unleased row at the observed
-revision; it makes the row eligible and resets only the since-retry count, keeping the envelope,
+payload, tenant, correlation, tracing, exception text or lease tokens, and redrives on the caller's
+transaction. A redrive applies only to an undispatched, dead-lettered, unleased row at the observed
+revision; it makes the row eligible and resets only the since-redrive count, keeping the envelope,
 Attempts and lifetime evidence, and a stale request cannot reopen a later dead letter. Keyset pages
 in dead-letter time and message-id order observe live state. Each continuation is bound to its store
 kind, table, lane and failure-code filter through the shared `DeadLetterPageRequest`; each storage
@@ -123,10 +123,10 @@ and column grants do not enforce lifecycle transitions.
 ## Consequences
 
 - Delivery is at least once under a stable MessageId; receivers deduplicate. An obsolete
-  publisher's delivery can still be accepted after a successor's dead letter or retry; only its
+  publisher's delivery can still be accepted after a successor's dead letter or redrive; only its
   database writes are fenced. Counts cap committed observations, not executions. After a lost
   commit response, inspect fresh storage.
-- Retrying an unrepaired row fails rebuild again; a route the operator store cannot select needs
+- Redriving an unrepaired row fails rebuild again; a route the operator store cannot select needs
   native repair. Unreadable rows add no storage state or authority.
 - Consumers apply the DDL and grants before deploying, and every dispatcher and operator of one
   outbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility

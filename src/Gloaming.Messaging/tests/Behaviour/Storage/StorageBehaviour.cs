@@ -208,7 +208,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
             Assert.Equal(1, letter.FailureCount);
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await harness.OutboxDeadLetters.RetryAsync(
+                await harness.OutboxDeadLetters.RedriveAsync(
                     transaction.Transaction,
                     Route,
                     letter.MessageId,
@@ -496,7 +496,7 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
             Assert.Equal("billing.handler-failed", letter.LastFailureCode);
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await harness.InboxDeadLetters.RetryAsync(
+                await harness.InboxDeadLetters.RedriveAsync(
                     transaction.Transaction,
                     Subscription,
                     Producer,

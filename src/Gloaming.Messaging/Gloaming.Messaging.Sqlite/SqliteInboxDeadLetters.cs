@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>SQLite dead-letter inspection and operator retry for one inbox table.</summary>
+/// <summary>SQLite dead-letter inspection and operator redrive for one inbox table.</summary>
 /// <remarks>
 /// Every operation runs SQL on the caller's transaction; the caller commits. SQLite has no grants or
 /// row security, so reads see every row of the lane: authorize each call in consumer code. Construct
@@ -79,7 +79,7 @@ public sealed class SqliteInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<DeadLetterRedriveResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RedriveAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,
