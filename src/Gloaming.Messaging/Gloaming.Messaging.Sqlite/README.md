@@ -54,7 +54,11 @@ The columns are the PostgreSQL tables' columns with SQLite types:
 
 - GUIDs (message ID, lease token, receipt ID) are lowercase `D`-format `TEXT`, written by the
   package rather than in the driver's GUID format. Ordered as text, they sort as PostgreSQL sorts
-  `uuid`.
+  `uuid`. The stores find a row by this text, so the `ck_…_id_format` checks refuse a row whose
+  identifiers are in another form. The lease token has no check, because each claim replaces it.
+- If you read or write a table yourself, bind an identifier as the text of `id.ToString()`.
+  Microsoft.Data.Sqlite sends a `Guid` parameter in upper case, so a read finds nothing and a
+  write is refused. `INSERT OR IGNORE` skips a refused row without an error.
 - Times are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
   one statement step. Leases, delays and retention cutoffs therefore have millisecond
   resolution; a positive lease or delay below one millisecond counts as one, and a cutoff is
