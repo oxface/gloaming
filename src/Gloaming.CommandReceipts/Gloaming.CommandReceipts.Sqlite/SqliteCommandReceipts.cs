@@ -10,6 +10,11 @@ namespace Gloaming.CommandReceipts.Sqlite;
 /// holds the write lock.</summary>
 public sealed class SqliteCommandReceipts : CommandReceiptStore
 {
+    // The GLOB pattern of the text that SetParameterValue binds. The store finds a receipt by that
+    // text, so it would never find a row in another form. GLOB compares case.
+    private const string IdPattern =
+        "replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]')";
+
     private readonly string _schema;
     private readonly string _table;
 
@@ -34,7 +39,8 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     }
 
     /// <summary>The table's DDL, for the consumer to copy into a migration it owns. The
-    /// operation ID is lowercase <c>D</c> text.</summary>
+    /// operation ID is lowercase <c>D</c> text, and a check refuses every other form that has no
+    /// NUL.</summary>
     public override string CreateTableSql() => $"""
         CREATE TABLE {QuotedTable} (
             scope_key TEXT NOT NULL,
@@ -43,7 +49,8 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
             format_version INTEGER NOT NULL CHECK (format_version > 0),
             input TEXT NOT NULL,
             result TEXT NOT NULL,
-            PRIMARY KEY (scope_key, operation, operation_id)
+            PRIMARY KEY (scope_key, operation, operation_id),
+            CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB {IdPattern})
         ) STRICT;
         """;
 

@@ -38,9 +38,31 @@ CREATE TABLE "main"."command_results" (
     format_version INTEGER NOT NULL CHECK (format_version > 0),
     input TEXT NOT NULL,
     result TEXT NOT NULL,
-    PRIMARY KEY (scope_key, operation, operation_id)
+    PRIMARY KEY (scope_key, operation, operation_id),
+    CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'))
 ) STRICT;
 ```
+
+The store finds a receipt by the text of its operation ID. It would not find a row in another form,
+so the command would run again. The `ck_command_receipt_id_format` check therefore refuses such a
+row.
+
+If you read or write the table yourself, bind the operation ID as the text of `id.ToString()`.
+Microsoft.Data.Sqlite sends a `Guid` parameter in upper case, so a read finds nothing and an insert
+is refused. `INSERT OR IGNORE` skips a refused row without an error.
+
+[Verifying the table](../README.md#verifying-the-table) reports one that lacks the check. Add it
+once every row satisfies it:
+
+```sql
+UPDATE "main"."command_results" SET operation_id = lower(operation_id);
+ALTER TABLE "main"."command_results" ADD CONSTRAINT ck_command_receipt_id_format
+    CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'));
+```
+
+If the update fails with a primary-key violation, one operation has a receipt in each letter case.
+The command may have run twice, so decide which receipt to keep. If the `ALTER TABLE` fails, a row
+holds another form, such as an ID in braces.
 
 ## The write lock serializes attempts
 
@@ -71,5 +93,5 @@ transactions on a WAL database file, and the verification and registration suite
 exposes no lock waits, so the shared waiting case only waits a fixed time; the suite adds a
 deterministic one: while a deferred holder has acquired but written nothing, a deferred competitor
 fails with `SQLITE_BUSY` after a one-second busy timeout instead of reading past it, and a new
-transaction replays the holder's receipt after the commit. It also checks the stale-read failure
-and the identifier rule.
+transaction replays the holder's receipt after the commit. It also checks the stale-read failure,
+the identifier rule and that the table refuses an operation ID in another form.
