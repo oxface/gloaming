@@ -221,6 +221,7 @@
   <Folder Name="/Tests/Support/">
     <Project Path="tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
     <Project Path="tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
+    <Project Path="tests/Support/Kafka/TestSupport.Kafka.csproj" />
     <Project Path="tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
     <Project Path="tests/Support/Processes/TestSupport.Processes.csproj" />
     <Project Path="tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
