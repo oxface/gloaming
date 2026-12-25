@@ -64,7 +64,8 @@ that the caller commits only when every write in the transaction succeeded. Comm
 
 Registration is optional and lives in each database package. A store is a plain object bound to
 a table identity (`new PostgresOutbox<TStore>(table)`), stateless, and usable without any
-registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it under its key.
+registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it under its key and
+records the table there for [storage verification](0052-storage-verification.md).
 
 ### Transactions and connections come from the caller
 
@@ -76,6 +77,8 @@ registration; a helper such as `AddPostgresOutbox<TStore>(table)` only binds it 
 - **The outbox dispatcher needs several transactions** (claim, then completion or accounting).
   It takes an open `DbConnection` with no transaction on it, never opens, closes or disposes it,
   and begins its transactions on it with ADO.NET.
+- **The verification of a table** takes an open `DbConnection` with no transaction on it, and begins
+  and rolls back its own ([0052](0052-storage-verification.md)).
 - **The inbox processing step runs in the caller's transaction.** It locks one delivery, sets a
   savepoint, calls the handler, then either marks it processed and releases the savepoint or
   rolls back to the savepoint and records the failure, and returns `Processed`,
@@ -280,10 +283,10 @@ abstractions are part of the .NET 11 shared framework.
 | Package | References | Contents |
 | --- | --- | --- |
 | `Gloaming.Messaging` | `Gloaming.Json` | Envelopes, publisher, instrumentation, the contracts, rules and sequence bases above, and the three registration helpers. |
-| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets, recurrence, workflows and DDL text. |
+| [`Gloaming.Messaging.Postgres`](../../src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) | `Gloaming.Messaging`, `Gloaming.StorageVerification.Postgres`, Npgsql | Outbox, dispatcher, inbox, processing step, dead letters, retention, diagnostics, due intents, contribution sets, recurrence, workflows, DDL text and the verification of each table. |
 | [`Gloaming.Messaging.Cronos`](../../src/Gloaming.Messaging/Gloaming.Messaging.Cronos/README.md) | `Gloaming.Messaging`, Cronos | The cron calendar for recurrence. |
-| [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging` | The same for SQL Server, without due intents, contribution sets and recurrence, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
-| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging` | Everything the PostgreSQL package has, for SQLite, on the base ADO.NET types. |
+| [`Gloaming.Messaging.SqlServer`](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) | `Gloaming.Messaging`, `Gloaming.StorageVerification.SqlServer` | The same for SQL Server, without due intents, contribution sets and recurrence, on the base ADO.NET types: the caller's SqlClient connection supplies the driver. |
+| [`Gloaming.Messaging.Sqlite`](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md) | `Gloaming.Messaging`, `Gloaming.StorageVerification.Sqlite` | Everything the PostgreSQL package has, for SQLite, on the base ADO.NET types. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore/README.md) | `Gloaming.Messaging`, `Gloaming.EntityFrameworkCore`, EF Core Relational | The thin adapter: the context's native transaction (requiring an explicit EF transaction), opening its closed connection through EF for the dispatcher, an EF inbox handler base that checks the delivery's transaction is the context's and saves, and the connection and transaction sources the Hosting workers resolve. It references no database package. |
 | [`Gloaming.Messaging.Hosting`](../../src/Gloaming.Messaging/Gloaming.Messaging.Hosting/README.md) | `Gloaming.Messaging`, hosting and DI abstractions | The workers. |
 
@@ -327,7 +330,9 @@ done)
 
 **Schema.** Each database package publishes its DDL as SQL text for a table identity. The
 consumer puts the literal SQL into a migration it owns: `migrationBuilder.Sql(...)` for EF, or a
-DbUp or plain SQL script. The function exists to generate that text, not to run at startup.
+DbUp or plain SQL script. The function exists to generate that text, not to run at startup. A
+`Verify…TableAsync` method beside it compares a live table with the text, on a temporary table that it
+rolls back ([0052](0052-storage-verification.md)).
 
 ### The save guard without EF
 
@@ -518,9 +523,11 @@ The sequence lives there once, in the abstract `CommandReceiptStore`: it validat
 takes the lock, reads, compares and replays, or inserts the receipt. The read and insert
 statements are the same on every database and live there too. Each database package supplies the
 quoted table, its DDL, the lock (with the isolation check where the database needs one) and,
-where needed, how a parameter value is bound, so it keeps its own lock and type mapping. The text
-rule for key text, comparison input and results is internal to the core package: the base and
-the key and content types apply it.
+where needed, how a parameter value is bound, so it keeps its own lock and type mapping.
+Each database package also references the `Gloaming.StorageVerification` package of its database, and
+has a verification of its table and an optional registration, which records that table
+([0052](0052-storage-verification.md)). The text rule for key text, comparison input and results is
+internal to the core package: the base and the key and content types apply it.
 [0023](0023-logical-command-receipts.md) owns the receipt contract; the
 [package README](../../src/Gloaming.CommandReceipts/README.md) owns its setup.
 

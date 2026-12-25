@@ -100,6 +100,9 @@ configure, so those packages need no dependency on the RLS package
 rendering of the expected policy, so the comparison doesn't depend on one server version's
 deparser output
 ([checks and requirements](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
+`AddPostgresTenantRowSecurity<TContext>` also records these checks for the one [storage
+verification](0052-storage-verification.md), which makes them on a connection that the application
+passes.
 
 Rejected alternative: hard-coding one reference expression per column type. That avoids
 `TEMPORARY` but ties verification to one version's deparser output.
