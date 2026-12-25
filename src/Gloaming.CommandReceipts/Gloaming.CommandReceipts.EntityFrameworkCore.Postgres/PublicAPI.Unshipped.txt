@@ -1,0 +1,3 @@
+#nullable enable
+Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.PostgresCommandReceiptsModelBuilderExtensions
+static Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.PostgresCommandReceiptsModelBuilderExtensions.ConfigurePostgresCommandReceiptTable(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "command_receipts") -> Microsoft.EntityFrameworkCore.ModelBuilder!

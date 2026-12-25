@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- The mapping against the DDL text of the store, on one PostgreSQL container. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
+    <ProjectReference Include="../Behaviour/CommandReceipts.Behaviour.csproj" />
+    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>
