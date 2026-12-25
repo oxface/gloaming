@@ -17,7 +17,8 @@ together.
 
 The [shared feed suite](../../FeedBehaviour/EventSourcing.FeedBehaviour.csproj) runs these
 consumers on both databases; the PostgreSQL
-[FeedTests](../../EventSourcingPostgres.Tests/FeedTests.cs) and
+[FeedTests](../../EventSourcingPostgres.Tests/FeedTests.cs),
+[FeedReducerTransactionTests](../../EventSourcingPostgres.Tests/FeedReducerTransactionTests.cs) and
 [FeedRecoveryTests](../../EventSourcingPostgres.Tests/FeedRecoveryTests.cs) and the
 [SQLite feed tests](../../EventSourcingSqlite.Tests/SqliteFeedTests.cs) cover each database's own
 behaviour. The

@@ -22,8 +22,9 @@ context registers one save guard with the save coordinator. One
 [behaviour suite](tests/TestSupport) runs on PostgreSQL
 ([AgentsPostgres.Tests](tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj)), SQLite
 and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
-checkpoint and history byte budgets, rollback, store writes without a transaction, tracked-save
-guards, the unique sequence index, multiple pending ports and a failed turn's rollback. Turn
+checkpoint and history byte budgets, rollback, store writes without a transaction, the refusal of a
+store write after its transaction ended underneath EF, tracked-save guards, the unique sequence
+index, multiple pending ports and a failed turn's rollback. Turn
 failure and cancellation, and each mapping's demand for the save guard, are proved without a
 database ([Agents.Tests](tests/Agents.Tests/Agents.Tests.csproj)). Consumer
 lock acquisition and sequence collisions between concurrent unlocked appends are proved on
