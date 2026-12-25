@@ -587,6 +587,7 @@ Since 0.4.0, stored data that can no longer be read is `InvalidDataException` in
 | A retained event of the committed feed can't be parsed | `JsonException` | `InvalidDataException` |
 | A projection checkpoint's stored cursor is not a v1 cursor | `FormatException`, `JsonException` or `ArgumentException` | `InvalidDataException` |
 | The history snapshot that an agent session refers to is missing | `KeyNotFoundException` | `InvalidOperationException` |
+| A reply or signal names a workflow that isn't stored | `InvalidDataException` | `InvalidOperationException` |
 
 A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Parse` still throws
 `FormatException` for a value that you pass to it. A stored event body that can't be decoded is

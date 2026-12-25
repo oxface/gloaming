@@ -84,7 +84,7 @@ public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres
         await workflow.HandleReplyAsync(transaction, first.Key, reply, Token);
         await workflow.HandleReplyAsync(transaction, first.Key, reply, Token);
         var missing = first with { Key = new(Guid.NewGuid()) };
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
             workflow.HandleReplyAsync(transaction, missing.Key, Reply(missing, true), Token)
         );
 
@@ -132,7 +132,7 @@ public sealed partial class PostgresWorkflowBehaviour(PostgreSqlFixture postgres
         ];
         var victim = Assert.Single(failures.OfType<PostgresException>());
         Assert.Equal(PostgresErrorCodes.DeadlockDetected, victim.SqlState);
-        Assert.Single(failures.OfType<InvalidDataException>());
+        Assert.Single(failures.OfType<InvalidOperationException>());
 
         Task SignalOn(IDbContextTransaction transaction, WorkflowKey key) =>
             workflow.SignalAsync(transaction.GetDbTransaction(), key, new RetryRelease(), Token);

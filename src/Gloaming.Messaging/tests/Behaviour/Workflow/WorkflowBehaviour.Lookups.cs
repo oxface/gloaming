@@ -57,7 +57,7 @@ public abstract partial class WorkflowBehaviour
                     Token
                 );
             Assert.Null(await runner.ReadAsync(tx.GetDbTransaction(), variant.Key, Token));
-            await Assert.ThrowsAsync<InvalidDataException>(reply);
+            await Assert.ThrowsAsync<InvalidOperationException>(reply);
 
             var start = () =>
                 runner.StartAsync(tx.GetDbTransaction(), variant.Key, new("workspace"), Token);

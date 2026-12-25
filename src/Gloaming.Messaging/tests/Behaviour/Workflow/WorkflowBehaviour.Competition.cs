@@ -154,7 +154,7 @@ public abstract partial class WorkflowBehaviour
 
         if (!startCommits)
         {
-            await Assert.ThrowsAsync<InvalidDataException>(() => turn);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => turn);
             Assert.Equal(["start"], methods.Invocations);
             await AssertStored(connection, methods, key, null, 0);
             return;
