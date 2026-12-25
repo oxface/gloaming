@@ -41,12 +41,19 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
             scope_key nvarchar(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
             operation nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
             operation_id uniqueidentifier NOT NULL,
-            format_version int NOT NULL CHECK (format_version > 0),
+            format_version int NOT NULL,
             input nvarchar(max) NOT NULL,
             result nvarchar(max) NOT NULL,
-            PRIMARY KEY (scope_key, operation, operation_id)
+            {PrimaryKeyName}PRIMARY KEY (scope_key, operation, operation_id),
+            {FormatVersionCheckName}CHECK (format_version > 0)
         );
         """;
+
+    // Each is the clause that names a constraint, or nothing for a temporary table.
+    private string PrimaryKeyName => SqlServerCommandReceiptsTable.Constraint("pk_", _table);
+
+    private string FormatVersionCheckName =>
+        SqlServerCommandReceiptsTable.Constraint("ck_", _table, "_format_version");
 
     /// <summary>Verifies that the live table has everything the DDL of
     /// <see cref="CreateTableSql"/> gives it, and changes nothing.</summary>

@@ -37,12 +37,19 @@ CREATE TABLE [orders].[command_results] (
     scope_key nvarchar(256) COLLATE Latin1_General_100_BIN2 NOT NULL,
     operation nvarchar(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     operation_id uniqueidentifier NOT NULL,
-    format_version int NOT NULL CHECK (format_version > 0),
+    format_version int NOT NULL,
     input nvarchar(max) NOT NULL,
     result nvarchar(max) NOT NULL,
-    PRIMARY KEY (scope_key, operation, operation_id)
+    CONSTRAINT [pk_command_results] PRIMARY KEY (scope_key, operation, operation_id),
+    CONSTRAINT [ck_command_results_format_version] CHECK (format_version > 0)
 );
 ```
+
+The key and the check have names that hold the table's, so a later migration can drop one by name.
+SQL Server allows a constraint name once per schema and at most 128 characters, so a long table name
+is cut in them. Two tables in one schema whose names differ only after 110 characters get equal
+constraint names, and the second `CREATE TABLE` fails with error 2714. The verification accepts
+other constraint names.
 
 The binary collation keeps key equality ordinal; under a database's default case-insensitive
 collation, `Tenant` and `tenant` would be one key. SQL Server still ignores trailing spaces

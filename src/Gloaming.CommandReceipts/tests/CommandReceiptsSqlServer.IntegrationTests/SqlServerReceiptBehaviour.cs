@@ -91,7 +91,10 @@ internal sealed class SqlServerHarness(SqlServerFixture sqlServer, bool readComm
                 "result nvarchar(max) NOT NULL, region int NOT NULL",
                 "column region "
             ),
-            new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
+            new("", "", "check constraint", "format_version")
+            {
+                Statement = $"ALTER TABLE {ReceiptTable} DROP CONSTRAINT ck_results_format_version",
+            },
             new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
             new("", "", "check constraint", "format_version")
             {
