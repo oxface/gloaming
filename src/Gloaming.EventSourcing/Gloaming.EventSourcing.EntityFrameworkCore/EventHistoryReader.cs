@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Gloaming.Events.History;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -42,6 +43,8 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
     protected abstract TEvent DecodeEvent(TStoredEventRecord record);
 
     /// <summary>Reads positions 1 through the requested version, bounded by the observed stream.</summary>
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
     public async Task<IReadOnlyList<ReplayedEvent<TEvent>>> ReadAsync(
         TStreamRecord observedStream,
         long? throughVersion = null,
@@ -56,6 +59,15 @@ public abstract class EventHistoryReader<TEvent, TStreamRecord, TStoredEventReco
         long targetVersion = throughVersion ?? observedStream.Version;
         if (targetVersion < 1 || targetVersion > observedStream.Version)
             throw new ArgumentOutOfRangeException(nameof(throughVersion));
+
+        // A read may run without a transaction, but not outside the one the caller believes it is in.
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                "An event history read requires the caller's transaction to be open, or none."
+            );
 
         var prefix = CapturedPrefix.Capture(observedStream, targetVersion);
         var rows = await database

@@ -199,8 +199,9 @@ A capability whose work must commit or roll back with the caller's transaction a
 after the ADO.NET transaction was committed, rolled back or disposed underneath it, or its
 connection closed; `FindOpen` then returns null, as it does when the context has no transaction. It
 runs no statement and accepts every isolation level. Throw `InvalidOperationException` when it
-returns null. To check that a transaction kept from an earlier step is still the caller's, compare
-the two references.
+returns null. A read that may run without a transaction throws only when `CurrentTransaction` is not
+null as well: that transaction has ended, and the caller believes the read is in it. To check that a
+transaction kept from an earlier step is still the caller's, compare the two references.
 
 It cannot see everything. Three endings still count as open:
 
@@ -213,8 +214,9 @@ It cannot see everything. Three endings still count as open:
 Where consumer code runs inside an operation and that matters, set a savepoint before it and release
 it afterwards.
 
-The event store, the aggregate rebuilder, the projection runner, auditing, event reactions,
-conversation transcripts, agent stores and the EF inbox handler use this check.
+The event store, the event history and inline state readers, the aggregate rebuilder, the projection
+runner, auditing, event reactions, conversation transcripts, agent stores and the EF inbox handler
+use this check.
 
 ## Boundaries
 

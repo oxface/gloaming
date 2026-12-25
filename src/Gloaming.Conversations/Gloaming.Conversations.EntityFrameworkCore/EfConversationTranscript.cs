@@ -58,6 +58,8 @@ public sealed class EfConversationTranscript<TContext>
             .Where(x => x.PartitionKey == partitionKey && x.ConversationKey == conversationKey);
 
     /// <summary>Reads a bounded oldest-first page after an exclusive sequence cursor.</summary>
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
     public async Task<IReadOnlyList<ConversationEntry>> ReadAsync(
         long afterSequence = 0,
         int maxCount = 100,
@@ -67,6 +69,15 @@ public sealed class EfConversationTranscript<TContext>
         ArgumentOutOfRangeException.ThrowIfNegative(afterSequence);
         if (maxCount is < 1 or > 1000)
             throw new ArgumentOutOfRangeException(nameof(maxCount));
+
+        // A read may run without a transaction, but not outside the one the caller believes it is in.
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                "Transcript reads require the caller's transaction to be open, or none."
+            );
 
         return await Query
             .Where(x => x.Sequence > afterSequence)

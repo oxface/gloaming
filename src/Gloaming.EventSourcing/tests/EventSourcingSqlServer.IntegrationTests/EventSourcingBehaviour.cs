@@ -52,6 +52,9 @@ public sealed class SqlServerRegenerationTests(SqlServerFixture sqlServer)
 public sealed class SqlServerRegenerationConnectionTests(SqlServerFixture sqlServer)
     : RegenerationConnectionTests(new SqlServerDatabase(sqlServer));
 
+public sealed class SqlServerEndedTransactionReadTests(SqlServerFixture sqlServer)
+    : EndedTransactionReadTests(new SqlServerDatabase(sqlServer));
+
 // READ_COMMITTED_SNAPSHOT off, SQL Server's default for a new database: reads take shared locks
 // and wait for a writer's open transaction, and one statement reads no snapshot. Only a second
 // open session can tell the difference, so only the classes that open one are derived again:

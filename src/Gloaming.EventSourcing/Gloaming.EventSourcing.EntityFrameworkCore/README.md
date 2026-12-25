@@ -263,7 +263,9 @@ An explicit version may fall inside an append batch and reconstruct intermediate
 never served as a committed inline aggregate. Recorded timestamps are not unique batch identities.
 
 Results retain each event's version and recorded time. The reader tracks/saves nothing and
-requires no transaction for ordinary reads. Missing streams, recorded-time cutoff selection,
+requires no transaction for ordinary reads. Like `InlineStateReader.ReadAsync`, it throws
+InvalidOperationException before any query when the context's transaction was ended underneath EF.
+Missing streams, recorded-time cutoff selection,
 tenant admission and live-view evolution remain consumer policy. Rebuilding uses the same scoped
 module context and its explicit transaction. A later committed append is excluded from an already
 observed prefix; only a fresh stream observation discovers it.

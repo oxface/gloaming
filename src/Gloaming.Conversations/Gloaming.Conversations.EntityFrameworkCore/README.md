@@ -53,7 +53,9 @@ SELECT/INSERT-only runtime grants.
 Model/tool context is not automatically copied to visible entries.
 
 Reads are oldest-first by sequence, after an exclusive nonnegative cursor, bounded to 1–1000
-entries. Occurrence time does not determine append order and may differ from commit time.
+entries. Occurrence time does not determine append order and may differ from commit time. A read
+needs no transaction, but on a context whose transaction was ended underneath EF it throws
+`InvalidOperationException` before any query.
 Scope keys are trusted opaque strings: non-blank and at most 200 characters; they grant no
 authorization. The mapping names every column in `snake_case`. Under a PostgreSQL row-level
 security policy on the partition column, `partition_key`, write exactly the tenant setting's value
