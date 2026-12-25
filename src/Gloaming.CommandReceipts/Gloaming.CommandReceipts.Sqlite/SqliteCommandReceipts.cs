@@ -64,6 +64,8 @@ public sealed class SqliteCommandReceipts : CommandReceiptStore
     /// difference; or the connection has a transaction or is not open; or an ambient transaction
     /// is current.</exception>
     /// <exception cref="DbException">SQLite refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken = default

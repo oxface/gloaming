@@ -62,6 +62,8 @@ public sealed class PostgresCommandReceipts : CommandReceiptStore
     /// difference; or the connection has a transaction, is not open, is read-only or lacks
     /// <c>TEMPORARY</c> on the database; or an ambient transaction is current.</exception>
     /// <exception cref="DbException">PostgreSQL refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken = default

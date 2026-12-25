@@ -58,6 +58,8 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
     /// difference; or the connection has a transaction or is not open; or the login lacks
     /// <c>VIEW DEFINITION</c> on the table; or an ambient transaction is current.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public Task VerifyTableAsync(
         DbConnection connection,
         CancellationToken cancellationToken = default
@@ -94,7 +96,7 @@ public sealed class SqlServerCommandReceipts : CommandReceiptStore
         SetParameterValue(resource, Resource(key));
         command.Parameters.Add(resource);
         int status = Convert.ToInt32(
-            await command.ExecuteScalarAsync(cancellationToken),
+            await DatabaseCancellation.RunAsync(command.ExecuteScalarAsync, cancellationToken),
             System.Globalization.CultureInfo.InvariantCulture
         );
         if (status < 0)
