@@ -27,7 +27,7 @@ the whole repository. **Check:** review.
 
 A file holds one top-level type and has its name, so a type can be found by its file. An
 implementation class is not nested in a static extension class. The one exception is the
-`Behaviour.cs` of a test suite, which holds all classes that derive the
+`Behaviour.cs` of a test suite, which holds the classes that only derive the
 [shared test bodies](../../tests/README.md#shared-test-bodies). **Check:** review.
 
 ### Private fields
