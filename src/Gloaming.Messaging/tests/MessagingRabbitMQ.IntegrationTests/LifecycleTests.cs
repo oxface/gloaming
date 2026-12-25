@@ -7,7 +7,7 @@ using RabbitMQ.Client.Exceptions;
 
 namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;
 
-public sealed class LifecycleTests(RabbitMqFixture rabbit) : IClassFixture<RabbitMqFixture>
+public sealed class LifecycleTests(RabbitMqFixture rabbit)
 {
     // A wait that should already have ended times out instead of hanging the run.
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
