@@ -4,11 +4,11 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
 // A text owner on each database: the read filter is a key comparison the database evaluates, so
 // the owner column's collation decides what it matches; each database suite derives it once.
-public abstract class TextOwnerCollationTests(TestDatabase provider)
+public abstract class TextOwnerCollationBehaviour(TestDatabase provider)
 {
     private const string Alpha = "alpha";
 

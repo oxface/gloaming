@@ -12,7 +12,7 @@ payload leaf and an optional value with a discriminator. Its native variant maps
 values with a plain query filter instead of ownership. It maps one root array to jsonb on
 PostgreSQL; the other providers store primitive collections as JSON text.
 
-The [provider tests](../../TestSupport/RelationalOwnershipTests.cs) run both contexts for both
+The [provider tests](../../Behaviour/RelationalOwnershipBehaviour.cs) run both contexts for both
 registration orders and both native save paths on EF 11.0.1 with PostgreSQL 18.6, SQL Server
 2022 and SQLite. Automatic change detection is off, and each save first calls
 `DetectChanges()`. They check insert/reload/replacement, nullable leaves, nested-only edits,
@@ -22,13 +22,13 @@ forged detached nested-only update/delete, same-owner detached delete and rollba
 current-owner claims must fail through native ownership concurrency rather than an in-memory
 ownership mismatch. They also check the stored column names, and that the native and guarded
 value-shape DDL match; the PostgreSQL suite also checks the column types, length and
-nullability. The [model tests](../../TestSupport/RelationalMappingTests.cs) cover
+nullability. The [model tests](../../Behaviour/RelationalMappingBehaviour.cs) cover
 nested-only detection, removed/replaced filters, disabled tokens, unsupported entity mappings
 and attempted ownership inside a complex member. Shape and JSON tests are separate.
 The [restricted RLS tests](../../TenancyPostgres.Tests/RelationalRowSecurityTests.cs) cover nested-only
 inline writes on a mixed entity with deployed policies and runtime credentials.
 
-[Graph regressions](../../TestSupport/MappingBoundaryTests.cs) prove that EF
+[Graph regressions](../../Behaviour/MappingBoundaryBehaviour.cs) prove that EF
 accepts separate-table owned references/collections and TPH/TPT/TPC, while ownership rejects
 them before or after registration, including child-only/derived-only changes. The
 [independent RLS boundary tests](../../TenancyPostgres.Tests/MappingBoundaryTests.cs) deliberately

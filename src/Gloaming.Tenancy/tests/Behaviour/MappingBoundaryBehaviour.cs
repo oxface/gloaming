@@ -4,9 +4,9 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
-public abstract class MappingBoundaryTests(TestDatabase provider)
+public abstract class MappingBoundaryBehaviour(TestDatabase provider)
 {
     [Theory]
     [InlineData(GraphShape.OwnedReference)]

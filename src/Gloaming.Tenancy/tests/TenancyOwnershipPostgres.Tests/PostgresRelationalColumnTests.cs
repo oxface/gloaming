@@ -1,22 +1,10 @@
-using Gloaming.Tenancy.TestSupport;
+using Gloaming.Tenancy.Behaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using RelationalOwnershipConsumer;
 
 namespace Gloaming.Tenancy.OwnershipPostgres.Tests;
-
-public sealed class PostgresGuidOwnershipTests(PostgreSqlFixture postgres)
-    : GuidOwnershipTests(new PostgreSqlDatabase(postgres));
-
-public sealed class PostgresJsonOwnershipTests(PostgreSqlFixture postgres)
-    : JsonOwnershipTests(new PostgreSqlDatabase(postgres));
-
-public sealed class PostgresRelationalOwnershipTests(PostgreSqlFixture postgres)
-    : RelationalOwnershipTests(new PostgreSqlDatabase(postgres));
-
-public sealed class PostgresTextOwnerCollationTests(PostgreSqlFixture postgres)
-    : TextOwnerCollationTests(new PostgreSqlDatabase(postgres));
 
 // PostgreSQL's column types for the relational consumer: lengths, nullability and jsonb.
 public sealed class PostgresRelationalColumnTests(PostgreSqlFixture postgres)
@@ -57,7 +45,7 @@ public sealed class PostgresRelationalColumnTests(PostgreSqlFixture postgres)
             );
 
         Assert.Equal(
-            RelationalOwnershipTests.ExpectedColumns.Order(StringComparer.Ordinal),
+            RelationalOwnershipBehaviour.ExpectedColumns.Order(StringComparer.Ordinal),
             columns.Keys.Order(StringComparer.Ordinal)
         );
         Assert.Equal(("character varying", "NO", (int?)200), columns["Name"]);

@@ -4,10 +4,10 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
 // Reference-typed owners can be absent; an owner can also participate in a composite principal key.
-public abstract class StringOwnershipTests(TestDatabase provider)
+public abstract class StringOwnershipBehaviour(TestDatabase provider)
 {
     private const string Alpha = "alpha";
 

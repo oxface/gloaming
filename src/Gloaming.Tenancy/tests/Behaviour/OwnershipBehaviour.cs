@@ -8,11 +8,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Tenancy.TestSupport;
+namespace Gloaming.Tenancy.Behaviour;
 
 // Ownership registration and the tenant guard on this database's model conventions; no database
 // is opened. Each database suite derives it once.
-public abstract class OwnershipTests(TestDatabase provider)
+public abstract class OwnershipBehaviour(TestDatabase provider)
 {
     private static readonly Guid Alpha = Guid.Parse("11111111-1111-1111-1111-111111111111");
     private static readonly Guid Beta = Guid.Parse("22222222-2222-2222-2222-222222222222");
