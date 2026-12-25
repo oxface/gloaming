@@ -98,6 +98,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyOutboxTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -178,6 +180,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyInboxTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -244,6 +248,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyDueIntentTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -316,6 +322,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyContributionTablesAsync(
         DbConnection connection,
         StorageTable sets,
@@ -358,6 +366,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyRecurringIntentTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -406,6 +416,8 @@ public static class SqliteMessagingSchema
     /// current.</exception>
     /// <exception cref="DbException">SQLite refused a statement, for example because
     /// <c>PRAGMA query_only</c> is on.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyWorkflowTableAsync(
         DbConnection connection,
         StorageTable table,

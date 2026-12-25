@@ -67,8 +67,13 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
         command.CommandText =
             $"SELECT {Columns} FROM {table} WHERE {LaneFilter} AND message_id = @id";
         SqlServerSql.Parameter(command, "id", messageId);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        return await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken)
+            ? Read(reader)
+            : null;
     }
 
     /// <inheritdoc />

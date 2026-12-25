@@ -152,6 +152,11 @@ public abstract class TestDatabase
     public virtual string LockWaitSql(int milliseconds) =>
         throw new NotSupportedException($"{Provider} has no lock wait to bound.");
 
+    // A statement that takes the whole table until its transaction ends, so that every other
+    // session's statement on it waits.
+    public virtual string LockTableSql(string schema, string table) =>
+        throw new NotSupportedException($"{Provider} has no table lock.");
+
     // A query whose string column "Value" lists each character column of the tables as
     // "table.column=length", with an empty length when the column is unbounded.
     public virtual string TextColumnLengthsSql(string schema, IEnumerable<string> tables) =>

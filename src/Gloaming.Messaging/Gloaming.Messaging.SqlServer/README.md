@@ -300,6 +300,11 @@ The runtime login needs `SELECT` and `UPDATE`, and `INSERT` to start workflows.
   nothing is recorded, and the delivery is selected again by the next step. Keep `XACT_ABORT` off
   in inbox handlers, and bound handlers that can deadlock with your own retry policy. The suite
   proves the `XACT_ABORT` case.
+- **Cancellation.** SqlClient reports a command that is cancelled while it runs as a `SqlException`, an
+  `InvalidOperationException` or a cancellation without your token, depending on the moment. This
+  package's operations throw `OperationCanceledException` with your token and keep SqlClient's
+  exception as the inner one. Statements of your own report as SqlClient does; for those of a
+  handler, see [what a failure records](../docs/inbox-recovery.md#what-commits-after-a-failure).
 - **Times.** Times keep SQL Server's 100 ns precision, where PostgreSQL keeps microseconds, but
   `SYSDATETIMEOFFSET()` advances in steps of the host clock (about 4 ms in the Linux image the
   suite runs), so work completed within one step shares a time. Retention deletes work

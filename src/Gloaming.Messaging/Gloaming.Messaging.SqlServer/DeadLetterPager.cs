@@ -45,9 +45,14 @@ internal static class DeadLetterPager
         where TItem : IDeadLetter
     {
         List<TItem> observed = [];
-        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
+        await using (
+            var reader = await DatabaseCancellation.RunAsync(
+                command.ExecuteReaderAsync,
+                cancellationToken
+            )
+        )
         {
-            while (await reader.ReadAsync(cancellationToken))
+            while (await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken))
                 observed.Add(item(reader));
         }
 

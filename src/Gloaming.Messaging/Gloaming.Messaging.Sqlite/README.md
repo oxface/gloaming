@@ -299,6 +299,12 @@ The guarantees of the shared guides hold on SQLite, within these limits:
 - **An inbox handler blocks every other writer** for as long as its step's transaction is open,
   business writes and dispatch included. A blocked writer waits up to its connection's default
   timeout, then fails with `SQLITE_BUSY`. Keep handlers short.
+- **A cancelled token doesn't end a wait for the write lock.** The driver waits synchronously, until
+  the connection's default timeout. The dispatcher then throws `OperationCanceledException`, so a
+  stopping outbox worker ends without an error. A processing step does the same in a deferred
+  transaction, where the step itself takes the lock. The inbox worker still logs the error:
+  `EfInboxTransactionSource` begins its transaction with `BEGIN IMMEDIATE`, so it waits there, before
+  the step. Every other operation throws the driver's `SQLITE_BUSY`.
 - **A draining dispatcher can starve other writers.** SQLite queues no writers:
   Microsoft.Data.Sqlite 11 tries a busy lock again every 150 ms, and during a backlog the
   dispatcher takes the write lock back almost as soon as it releases it. A waiting writer can

@@ -111,7 +111,10 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
             Exception? publicationFailure = null;
             try
             {
-                await publisher.PublishAsync(message, deadline.Token);
+                await DatabaseCancellation.RunAsync(
+                    _ => publisher.PublishAsync(message, deadline.Token),
+                    cancellationToken
+                );
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -286,8 +289,14 @@ public abstract partial class OutboxDispatcher<TStore> : IOutboxDispatcher<TStor
         CancellationToken cancellationToken
     )
     {
-        await using var transaction = await BeginTransactionAsync(connection, cancellationToken);
-        var retained = await ClaimAsync(transaction, leaseToken, cancellationToken);
+        await using var transaction = await DatabaseCancellation.RunAsync(
+            token => BeginTransactionAsync(connection, token).AsTask(),
+            cancellationToken
+        );
+        var retained = await DatabaseCancellation.RunAsync(
+            token => ClaimAsync(transaction, leaseToken, token),
+            cancellationToken
+        );
         // Commit the lease before rebuilding the envelope. A retained row that current admission
         // rejects is then charged under its fence instead of rolling back at the queue head.
         await transaction.CommitAsync(cancellationToken);

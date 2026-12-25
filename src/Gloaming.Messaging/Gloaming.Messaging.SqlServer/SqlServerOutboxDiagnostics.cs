@@ -19,6 +19,8 @@ public static class SqlServerOutboxDiagnostics
     /// <param name="routeKey">The exact route.</param>
     /// <param name="cancellationToken">Cancels the statement.</param>
     /// <returns>The route's backlog at the statement's database time.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
     /// <exception cref="InvalidOperationException">The transaction is not ReadCommitted, or an ambient
@@ -64,8 +66,11 @@ public static class SqlServerOutboxDiagnostics
             """
         );
         SqlServerSql.Parameter(command, "route", routeKey);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        await reader.ReadAsync(cancellationToken);
+        await using var reader = await DatabaseCancellation.RunAsync(
+            command.ExecuteReaderAsync,
+            cancellationToken
+        );
+        await DatabaseCancellation.RunAsync(reader.ReadAsync, cancellationToken);
         var observed = reader.GetFieldValue<DateTimeOffset>(0);
         TimeSpan? age = reader.IsDBNull(6)
             ? null

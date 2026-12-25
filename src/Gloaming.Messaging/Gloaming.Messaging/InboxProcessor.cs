@@ -73,7 +73,10 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
         {
             // One step locks the delivery and reads its retained envelope as text. Provider
             // failures are not evidence that the envelope is invalid and are not charged.
-            var locked = await LockNextAsync(transaction, subscriptionKey, cancellationToken);
+            var locked = await DatabaseCancellation.RunAsync(
+                token => LockNextAsync(transaction, subscriptionKey, token),
+                cancellationToken
+            );
             if (locked is null)
                 return InboxProcessingResult.NoWork;
 
@@ -113,8 +116,8 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             // outcome and would only make it uncertain.
             try
             {
-                await handler.HandleAsync(
-                    new InboxDelivery(delivery, transaction),
+                await DatabaseCancellation.RunAsync(
+                    token => handler.HandleAsync(new InboxDelivery(delivery, transaction), token),
                     cancellationToken
                 );
                 // SqlClient runs a command whose transaction has ended in autocommit instead of

@@ -93,6 +93,8 @@ public static class SqlServerMessagingSchema
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyOutboxTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -168,6 +170,8 @@ public static class SqlServerMessagingSchema
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyInboxTableAsync(
         DbConnection connection,
         StorageTable table,
@@ -223,6 +227,8 @@ public static class SqlServerMessagingSchema
     /// difference; or the connection has a transaction or is not open; or an ambient transaction is
     /// current; or the login lacks <c>VIEW DEFINITION</c> on the table.</exception>
     /// <exception cref="DbException">SQL Server refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task VerifyWorkflowTableAsync(
         DbConnection connection,
         StorageTable table,

@@ -127,10 +127,17 @@ failure budget, marks a dead letter or releases the lease with a compensating wr
 ClaimLost remains an ordinary result for a claim a successor replaced; it does not fault the worker.
 
 Publication-stage requested cancellation throws `OperationCanceledException` and retains the
-claim. Once the publisher has returned or thrown, completion and failure accounting run with
-`CancellationToken.None`: cancelling them cannot undo the publication or the failure, so
-requested cancellation waits for these bounded writes (each statement is bounded by the command
-timeout; the host's shutdown timeout still ends the process).
+claim. A publisher that uses the database can see its cancelled statement reported as a failure, as
+SqlClient does. So once the caller has cancelled, a publisher's exception with a `DbException` in
+its chain is a cancellation too: it becomes the inner exception and no failure is recorded. This has
+two limits. A real database error that the publisher throws after the cancellation is not counted
+either. SqlClient can also, rarely, report a cancelled command as an
+`InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
+failure. Any other exception stays a failure, also after the cancellation. Once the publisher has
+returned or thrown, completion and failure accounting run with `CancellationToken.None`: cancelling
+them cannot undo the publication or the failure, so requested cancellation waits for these bounded
+writes (each statement is bounded by the command timeout; the host's shutdown timeout still ends the
+process).
 
 For what the optional outbox worker does on either exception, see the
 [worker contract](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract): it
