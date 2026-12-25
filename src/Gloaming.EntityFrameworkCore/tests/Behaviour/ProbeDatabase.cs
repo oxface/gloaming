@@ -3,7 +3,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EntityFrameworkCore.TestSupport;
+namespace Gloaming.EntityFrameworkCore.Behaviour;
 
 // A consumer row.
 public sealed class ProbeRow

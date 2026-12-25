@@ -1,11 +1,11 @@
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EntityFrameworkCore.TestSupport;
+namespace Gloaming.EntityFrameworkCore.Behaviour;
 
 // The save coordinator on a real database; each database suite derives it once. The rules that need
 // no connection are proven in EntityFrameworkCore.Tests.
-public abstract class DatabaseBehaviourTests(TestDatabase provider)
+public abstract class DatabaseBehaviour(TestDatabase provider)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
