@@ -20,7 +20,7 @@ covers what SQL Server changes. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
 for the dispatch connection and the EF inbox handler base. Polling workers come from the
 optional [hosting package](../Gloaming.Messaging.Hosting/README.md). Every storage package runs
-one shared [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs).
+one shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs).
 
 ## Tables
 

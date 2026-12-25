@@ -10,7 +10,7 @@
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../samples/Dapper/Messaging.Dapper.csproj" />
     <ProjectReference Include="../../../../tests/Support/PostgreSql/TestSupport.PostgreSql.csproj" />
-    <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
     <ProjectReference Include="../PostgresTestSupport/Messaging.PostgresTestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
@@ -20,7 +20,7 @@
   </ItemGroup>
   <!-- The workflow behaviour suite on the same container. -->
   <ItemGroup>
-    <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Workflow/Messaging.WorkflowBehaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
   </ItemGroup>
 </Project>

@@ -143,8 +143,8 @@
     <Project Path="src/Gloaming.Messaging/tests/MessagingPostgres.Tests/MessagingPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/TestSupport/Messaging.TestSupport.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/PostgresTestSupport/Messaging.PostgresTestSupport.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/StorageBehaviour/Messaging.StorageBehaviour.csproj" />
-    <Project Path="src/Gloaming.Messaging/tests/WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
+    <Project Path="src/Gloaming.Messaging/tests/Behaviour/Workflow/Messaging.WorkflowBehaviour.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj" />
   </Folder>

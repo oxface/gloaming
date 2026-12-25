@@ -206,7 +206,7 @@ public sealed class AdoptionDependencyTests
     // Both stand for a consumer without EF: the storage suite that every database runs through its
     // plain driver, and the Dapper sample. PackageDependencyTests holds the storage packages to it.
     [Theory]
-    [InlineData("tests/StorageBehaviour/Messaging.StorageBehaviour.csproj")]
+    [InlineData("tests/Behaviour/Storage/Messaging.StorageBehaviour.csproj")]
     [InlineData("samples/Dapper/Messaging.Dapper.csproj")]
     public void MessagingCodeOfAConsumerWithoutEf_InItsProjectClosure_HasNoEntityFrameworkCore(
         string project

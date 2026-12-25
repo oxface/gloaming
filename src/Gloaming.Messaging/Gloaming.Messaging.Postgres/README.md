@@ -227,7 +227,7 @@ public sealed class InvoiceHandler(Func<IncomingMessage, (Guid Id, decimal Amoun
 
 Commit the step when a result returns. When it throws, dispose the transaction, which rolls it
 back. The [non-EF suite](../tests/MessagingPostgres.Tests/NpgsqlStorageTests.cs) runs the
-shared [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) this way, with no
+shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) this way, with no
 `DbContext` and nothing registered.
 
 ### Dapper sample

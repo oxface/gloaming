@@ -179,7 +179,7 @@ await transaction.CommitAsync(cancellationToken);
 Dispatch, intake and processing follow the
 [PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef) with the `Sqlite`
 types. The [plain-driver suite](../tests/MessagingSqlite.Tests/SqliteStorageTests.cs) runs the
-shared [storage behaviour suite](../tests/StorageBehaviour/StorageBehaviour.cs) this way, once
+shared [storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) this way, once
 with deferred and once with `IMMEDIATE` caller transactions, with no `DbContext` and nothing
 registered.
 

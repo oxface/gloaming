@@ -35,7 +35,7 @@ meanwhile.
 ## The recipe
 
 No sample or test in the Gloaming repository runs these steps together. The library's
-[storage tests](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.Identity.cs)
+[storage tests](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Messaging/tests/Behaviour/Storage/StorageBehaviour.Identity.cs)
 show the inbox's part: a processed message is not handled again, but is new for another
 subscription.
 
