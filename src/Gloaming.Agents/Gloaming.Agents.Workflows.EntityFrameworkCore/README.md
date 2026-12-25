@@ -102,8 +102,17 @@ SQLite at theirs ([database support](../../../docs/compatibility.md#database-sup
 providers remain unproven.
 
 The native store interface has no cancellation parameter. Constructor cancellation belongs
-to this one operation; create a fresh store/context for each attempt. After rollback or uncertain
-commit, abandon advanced native state and reload committed state before deciding another turn.
+to this one operation; create a fresh store/context for each attempt.
+
+A cancelled read or write throws `OperationCanceledException` with that token on every database.
+EF on SQL Server can report the cancelled statement as `SqlException`, `DbUpdateException` or
+`InvalidOperationException`; that exception is then the inner one. A save guard's refusal after the
+cancellation is reported in the same way, and nothing is saved. SQLite doesn't interrupt a wait for a
+lock: there the call ends only when the lock is released or the command timeout passes. The
+consumer's own save on `db` reports a cancellation as EF does.
+
+After rollback or uncertain commit, abandon advanced native state and reload committed state before
+deciding another turn.
 Repeated creates append different checkpoint IDs. No deduplication, history pruning, durable
 background recovery or exactly-once model/tool effects are claimed.
 

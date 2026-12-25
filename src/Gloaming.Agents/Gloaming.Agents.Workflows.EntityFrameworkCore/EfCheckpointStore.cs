@@ -83,6 +83,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
+    /// <exception cref="OperationCanceledException">The store's token was cancelled before the read
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception. SQLite
+    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or the
+    /// command timeout passes.</exception>
     public async ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
         string sessionId,
         CheckpointInfo? withParent = null
@@ -94,14 +98,17 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
         RequireOpenTransactionOrNone("Checkpoint reads");
 
-        var ids = await Query
-            .Where(x =>
-                x.SessionId == sessionId
-                && (withParent == null || x.ParentId == withParent.CheckpointId)
-            )
-            .OrderBy(x => x.Sequence)
-            .Select(x => x.CheckpointId)
-            .ToArrayAsync(cancellationToken);
+        var ids = await CallerCancellation.AwaitAndTranslateAsync(
+            Query
+                .Where(x =>
+                    x.SessionId == sessionId
+                    && (withParent == null || x.ParentId == withParent.CheckpointId)
+                )
+                .OrderBy(x => x.Sequence)
+                .Select(x => x.CheckpointId)
+                .ToArrayAsync(cancellationToken),
+            cancellationToken
+        );
         return ids.Select(id => new CheckpointInfo(sessionId, id)).ToArray();
     }
 
@@ -109,6 +116,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF, the store's context factory pools its contexts, or the save guard refused the record, as
     /// for another partition; nothing is saved.</exception>
+    /// <exception cref="OperationCanceledException">The store's token was cancelled before the write
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception, and so is
+    /// a refusal of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock:
+    /// there the call ends only when the lock is released or the command timeout passes.</exception>
     public async ValueTask<CheckpointInfo> CreateCheckpointAsync(
         string sessionId,
         JsonElement value,
@@ -132,14 +143,22 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         // configured with a larger serializer depth. Preserve the original text and ordering.
         using var validated = JsonDocument.Parse(payload);
 
-        if (parent is not null && !await Selected(sessionId, parent).AnyAsync(cancellationToken))
+        if (
+            parent is not null
+            && !await CallerCancellation.AwaitAndTranslateAsync(
+                Selected(sessionId, parent).AnyAsync(cancellationToken),
+                cancellationToken
+            )
+        )
             throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
 
-        var sequence = await Query
-            .Where(x => x.SessionId == sessionId)
-            .Select(x => (long?)x.Sequence)
-            .MaxAsync(cancellationToken)
-            ?? 0;
+        var sequence = await CallerCancellation.AwaitAndTranslateAsync(
+            Query
+                .Where(x => x.SessionId == sessionId)
+                .Select(x => (long?)x.Sequence)
+                .MaxAsync(cancellationToken),
+            cancellationToken
+        ) ?? 0;
         var id = Guid.NewGuid().ToString("N");
 
         // Saving on the caller's context would also save whatever else it tracks.
@@ -169,7 +188,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
                 Payload = payload,
             }
         );
-        await own.SaveChangesAsync(cancellationToken);
+        await CallerCancellation.AwaitAndTranslateAsync(
+            own.SaveChangesAsync(cancellationToken),
+            cancellationToken
+        );
 
         return new(sessionId, id);
     }
@@ -179,6 +201,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     /// EF.</exception>
     /// <exception cref="InvalidDataException">The stored checkpoint can no longer be read as JSON;
     /// the inner exception can quote a fragment of it.</exception>
+    /// <exception cref="OperationCanceledException">The store's token was cancelled before the read
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception. SQLite
+    /// doesn't interrupt a wait for a lock: there the call ends only when the lock is released or the
+    /// command timeout passes.</exception>
     public async ValueTask<JsonElement> RetrieveCheckpointAsync(
         string sessionId,
         CheckpointInfo key
@@ -189,10 +215,10 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
 
         RequireOpenTransactionOrNone("Checkpoint reads");
 
-        var payload = await Selected(sessionId, key)
-            .Select(x => x.Payload)
-            .SingleOrDefaultAsync(cancellationToken)
-            ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
+        var payload = await CallerCancellation.AwaitAndTranslateAsync(
+            Selected(sessionId, key).Select(x => x.Payload).SingleOrDefaultAsync(cancellationToken),
+            cancellationToken
+        ) ?? throw new KeyNotFoundException("The checkpoint is unavailable in this scope.");
         try
         {
             return JsonElement.Parse(payload);

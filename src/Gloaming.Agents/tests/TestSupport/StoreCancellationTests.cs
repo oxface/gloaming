@@ -1,0 +1,177 @@
+using System.Text.Json;
+using AgentPersistenceDemo;
+using Gloaming.Agents.Workflows.EntityFrameworkCore;
+using Microsoft.Agents.AI;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.AI;
+using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
+
+namespace Gloaming.Agents.TestSupport;
+
+// What a caller who cancelled receives when a store call is refused at the same time.
+public abstract partial class PersistenceTests
+{
+    // Save guards and interceptors run inside the store's save, where a refusal looks like the exception
+    // that SqlClient can throw for a cancelled statement.
+    [Theory]
+    [InlineData("history store", "history")]
+    [InlineData("checkpoint append", "checkpoint")]
+    [InlineData("transcript append", "entry")]
+    public async Task StoreSave_RefusedAfterTheCallerCancelled_ThrowsTheCallersCancellationAndStoresNoRow(
+        string operation,
+        string record
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var refusal = new InvalidOperationException("refused by the consumer");
+        await using var database = new DemoContext(
+            Options(await DatabaseAsync(), new CancelThenRefuse(caller, refusal))
+        );
+        var run = await OperationAsync(database, operation);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            run(caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(refusal, cancelled.InnerException);
+        Assert.Equal(0, await CountAsync(database, record));
+    }
+
+    // Without the caller's transaction EF commits the save before it calls the interceptor, so the
+    // cancellation doesn't say that the row is missing.
+    [Theory]
+    [InlineData("history store", "history")]
+    [InlineData("checkpoint append", "checkpoint")]
+    public async Task StoreSave_FailingAfterItsOwnCommitWithTheTokenCancelled_ThrowsTheCallersCancellationAndKeepsTheRow(
+        string operation,
+        string record
+    )
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var failure = new InvalidOperationException("failed after the save");
+        await using var database = new DemoContext(
+            Options(await DatabaseAsync(), new CancelThenFailAfterTheSave(caller, failure))
+        );
+        var run = await OperationAsync(database, operation);
+
+        var cancelled = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            run(caller.Token)
+        );
+
+        Assert.Equal(caller.Token, cancelled.CancellationToken);
+        Assert.Same(failure, cancelled.InnerException);
+        Assert.Equal(1, await CountAsync(database, record));
+    }
+
+    [Theory]
+    [InlineData("checkpoint")]
+    [InlineData("checkpoint index")]
+    [InlineData("checkpoint append")]
+    [InlineData("transcript read")]
+    [InlineData("transcript append")]
+    [InlineData("history load")]
+    [InlineData("history store")]
+    public async Task StoreOperation_WithACancelledTokenAfterTheTransactionEndedUnderneathEf_IsRejected(
+        string operation
+    )
+    {
+        await using var database = Open(await DatabaseAsync());
+        var run = await OperationAsync(database, operation);
+        await using var transaction = await database.Database.BeginTransactionAsync(Token);
+        await transaction.GetDbTransaction().CommitAsync(Token);
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => run(caller.Token));
+    }
+
+    // Stores what the operation reads first and returns the operation.
+    protected static async Task<Func<CancellationToken, Task>> OperationAsync(
+        DemoContext database,
+        string operation
+    )
+    {
+        var payload = JsonSerializer.SerializeToElement("value");
+        if (operation.StartsWith("checkpoint", StringComparison.Ordinal))
+        {
+            var parent = operation is "checkpoint" or "checkpoint append to a parent"
+                ? await Checkpoints(Token).CreateCheckpointAsync("session", payload)
+                : null;
+            return operation switch
+            {
+                "checkpoint" => async caller =>
+                    await Checkpoints(caller).RetrieveCheckpointAsync("session", parent!),
+                "checkpoint index" => async caller =>
+                    await Checkpoints(caller).RetrieveIndexAsync("session"),
+                _ => async caller =>
+                    await Checkpoints(caller).CreateCheckpointAsync("session", payload, parent),
+            };
+        }
+
+        if (operation == "transcript read")
+            return caller => DemoProgram.Transcript(database).ReadAsync(cancellationToken: caller);
+        if (operation == "transcript append")
+            return caller =>
+                DemoProgram
+                    .Transcript(database)
+                    .AppendAsync(
+                        Guid.NewGuid(),
+                        "message",
+                        1,
+                        payload,
+                        DateTimeOffset.UnixEpoch,
+                        caller
+                    );
+
+        var agent = new ChatClientAgent(new RecordingClient());
+        var session = await agent.CreateSessionAsync(Token);
+        var history = History(database);
+        ChatMessage question = new(ChatRole.User, "question");
+#pragma warning disable MAAI001 // The native hooks load and store one snapshot directly.
+        if (operation == "history store")
+            return async caller =>
+                await history.InvokedAsync(new(agent, session, [question], []), caller);
+
+        // A session without a stored snapshot is loaded without a statement.
+        await history.InvokedAsync(new(agent, session, [question], []), Token);
+        return async caller => await history.InvokingAsync(new(agent, session, []), caller);
+#pragma warning restore MAAI001
+
+        EfCheckpointStore<DemoContext> Checkpoints(CancellationToken caller) =>
+            new(database, database.Contexts, "demo", "document", cancellationToken: caller);
+    }
+
+    private sealed class CancelThenRefuse(CancellationTokenSource caller, Exception refusal)
+        : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await caller.CancelAsync();
+            throw refusal;
+        }
+    }
+
+    private sealed class CancelThenFailAfterTheSave(
+        CancellationTokenSource caller,
+        Exception failure
+    ) : SaveChangesInterceptor
+    {
+        public override async ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData,
+            int result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            await caller.CancelAsync();
+            throw failure;
+        }
+    }
+}

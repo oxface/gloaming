@@ -16,7 +16,7 @@ namespace Gloaming.Agents.Sqlite.Tests;
 // A single-writer database holds its write lock from BEGIN, so two unlocked appends cannot
 // overlap: the second reads the first's committed sequence, and only a row written past the stores
 // can repeat one.
-public sealed class SqlitePersistenceTests(SqliteFixture sqlite)
+public sealed partial class SqlitePersistenceTests(SqliteFixture sqlite)
     : PersistenceTests(new SqliteDatabase(sqlite))
 {
     [Fact]

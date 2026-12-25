@@ -13,7 +13,8 @@ namespace Gloaming.Agents.TestSupport;
 
 // What only a database with concurrent writers can show: PostgreSQL's and SQL Server's suites
 // derive this class.
-public abstract class ServerPersistenceTests(TestDatabase provider) : PersistenceTests(provider)
+public abstract partial class ServerPersistenceTests(TestDatabase provider)
+    : PersistenceTests(provider)
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()

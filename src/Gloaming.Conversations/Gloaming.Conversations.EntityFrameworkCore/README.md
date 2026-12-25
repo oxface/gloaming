@@ -78,6 +78,13 @@ not treated as successful idempotent writes. Consumers own logical-command
 deduplication/reconciliation when required. After failure, discard failed state and recover from
 committed rows. No automatic retry is performed.
 
+A cancelled read or append throws `OperationCanceledException` with the caller's token on every
+database. EF on SQL Server can report the cancelled statement as `SqlException`, `DbUpdateException` or
+`InvalidOperationException`; that exception is then the inner one. A save guard's refusal after the
+cancellation is reported in the same way, and nothing is saved. SQLite doesn't interrupt a wait for a
+lock: there the call ends only when the lock is released or the command timeout passes. The
+consumer's own save on `db` reports a cancellation as EF does.
+
 The returned entry is not tracked by `db`: attach it before relating an entity of your own to it.
 Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
 transcript's write; set them in the options the factory uses. When the context also uses
