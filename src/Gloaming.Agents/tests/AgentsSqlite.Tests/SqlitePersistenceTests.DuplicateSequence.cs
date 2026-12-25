@@ -1,23 +1,17 @@
 using System.Data.Common;
 using System.Text.Json;
 using AgentPersistenceDemo;
-using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
-using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
-
-// No server: each test creates its own database file.
-[assembly: AssemblyFixture(typeof(SqliteFixture))]
 
 namespace Gloaming.Agents.Sqlite.Tests;
 
 // A single-writer database holds its write lock from BEGIN, so two unlocked appends cannot
 // overlap: the second reads the first's committed sequence, and only a row written past the stores
 // can repeat one.
-public sealed partial class SqlitePersistenceTests(SqliteFixture sqlite)
-    : PersistenceTests(new SqliteDatabase(sqlite))
+public sealed partial class SqlitePersistenceTests
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()
@@ -79,23 +73,6 @@ public sealed partial class SqlitePersistenceTests(SqliteFixture sqlite)
                 Payload = "{}",
             }
         );
-    }
-
-    // EF's SQLite provider begins IMMEDIATE transactions, which already hold the database's
-    // single write lock until they end.
-    protected override Task LockDocumentAsync(
-        DemoContext database,
-        CancellationToken cancellationToken
-    ) => Task.CompletedTask;
-
-    // BEGIN itself fails with the database's busy error once a one-second wait elapses.
-    protected override async Task AssertSecondWriterRefusedAsync(string connection)
-    {
-        await using var blocked = Open(Provider.WithWriterWait(connection, 1));
-        var refused = await Assert.ThrowsAnyAsync<DbException>(() =>
-            blocked.Database.BeginTransactionAsync(Token)
-        );
-        Assert.True(Provider.IsWriterExcluded(refused), refused.ToString());
     }
 
     private async Task AssertRefusedAsDuplicateAsync(string connection, object row)

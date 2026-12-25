@@ -6,11 +6,11 @@ using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // MAAI001: these proofs drive the native load/store hooks directly to control each snapshot.
 #pragma warning disable MAAI001
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     private const int DefaultSnapshotBudget = 8 * 1024 * 1024;
 

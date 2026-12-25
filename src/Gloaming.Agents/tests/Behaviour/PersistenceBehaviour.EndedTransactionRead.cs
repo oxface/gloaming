@@ -7,10 +7,10 @@ using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // A read may run without a transaction, but not outside the one that the caller believes it is in.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Theory]
     [InlineData("history")]

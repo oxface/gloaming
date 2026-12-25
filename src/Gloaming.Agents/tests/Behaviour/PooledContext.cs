@@ -3,7 +3,7 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // A context that EF can pool: its options are its only constructor parameter.
 public sealed class PooledContext(DbContextOptions<PooledContext> options) : DbContext(options)

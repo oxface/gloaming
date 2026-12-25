@@ -3,9 +3,9 @@ using AgentPersistenceDemo;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Theory]
     [InlineData(4096)]

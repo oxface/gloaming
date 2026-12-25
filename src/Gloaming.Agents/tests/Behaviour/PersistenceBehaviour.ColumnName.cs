@@ -5,11 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // Grants, row security policies and reports written by hand quote these names. Each test compares
 // every column of the model and of the created table, so a property added without a name fails it.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Fact]
     public Task ConfigureAgentHistory_ModelAndCreatedTable_NameEveryColumnInSnakeCase() =>

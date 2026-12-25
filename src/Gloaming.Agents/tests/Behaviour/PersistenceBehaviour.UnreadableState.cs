@@ -7,9 +7,9 @@ using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Fact]
     public async Task StoredCheckpoint_ThatIsNotJson_IsRejectedAsCorruptNamingTheCheckpoint() =>

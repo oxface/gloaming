@@ -6,7 +6,7 @@ required business-audit dependency. A visible proposal/activity timeline is inde
 agent's reducible working context and native graph checkpoints.
 
 The family has no test project of its own. Its transcript cases are part of the
-[Agents behaviour suite](../Gloaming.Agents/tests/TestSupport), which runs on
+[Agents behaviour suite](../Gloaming.Agents/tests/Behaviour), which runs on
 [PostgreSQL](../Gloaming.Agents/tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj),
 [SQLite](../Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj) and
 [SQL Server](../Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj);

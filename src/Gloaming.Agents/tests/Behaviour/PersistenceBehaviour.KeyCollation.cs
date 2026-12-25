@@ -2,9 +2,9 @@ using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Conversations.EntityFrameworkCore;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     // The stores scope their reads with key comparisons the database evaluates, so the column
     // collation decides what an opaque key matches. PostgreSQL and SQLite compare text exactly by

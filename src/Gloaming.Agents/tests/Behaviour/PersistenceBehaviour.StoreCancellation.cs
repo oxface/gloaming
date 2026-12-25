@@ -8,10 +8,10 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // What a caller who cancelled receives when a store call is refused at the same time.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     // Save guards and interceptors run inside the store's save, where a refusal looks like the exception
     // that SqlClient can throw for a cancelled statement.
