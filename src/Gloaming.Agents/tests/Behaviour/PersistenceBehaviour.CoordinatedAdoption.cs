@@ -10,11 +10,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // A test-owned consumer that adopts all three stores through the save coordinator, registered
 // in the test's own service collection; the sample's DemoContext registers them the same way.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
 

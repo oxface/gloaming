@@ -5,7 +5,7 @@
     <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../TestSupport/Agents.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/Agents.Behaviour.csproj" />
     <PackageReference Include="xunit.v3.mtp-v2" />
     <Using Include="Xunit" />
   </ItemGroup>

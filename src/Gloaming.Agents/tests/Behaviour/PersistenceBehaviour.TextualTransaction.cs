@@ -5,12 +5,12 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // A transaction that the caller began with SQL text, which EF doesn't know. Without a current
 // transaction these stores write through EF's save, which begins none for a single row. One that it
 // began would nest inside the caller's where the driver doesn't refuse it.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Theory]
     [InlineData("history")]

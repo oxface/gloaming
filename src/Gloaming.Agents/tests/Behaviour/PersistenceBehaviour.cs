@@ -13,12 +13,12 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.AI;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // The agent history, checkpoint and transcript stores on each database, through the sample's
 // consumer context. SQLite's suite derives it; PostgreSQL's and SQL Server's derive
-// ServerPersistenceTests.
-public abstract partial class PersistenceTests(TestDatabase provider)
+// ServerPersistenceBehaviour.
+public abstract partial class PersistenceBehaviour(TestDatabase provider)
 {
     protected static CancellationToken Token => TestContext.Current.CancellationToken;
 

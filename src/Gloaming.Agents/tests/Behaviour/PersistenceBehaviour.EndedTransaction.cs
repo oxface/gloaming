@@ -9,11 +9,11 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // The caller's transaction was committed underneath EF, which keeps it as the context's current
 // one.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Theory]
     [InlineData("history")]

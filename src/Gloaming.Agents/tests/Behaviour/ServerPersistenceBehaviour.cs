@@ -9,12 +9,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // What only a database with concurrent writers can show: PostgreSQL's and SQL Server's suites
 // derive this class.
-public abstract partial class ServerPersistenceTests(TestDatabase provider)
-    : PersistenceTests(provider)
+public abstract partial class ServerPersistenceBehaviour(TestDatabase provider)
+    : PersistenceBehaviour(provider)
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()

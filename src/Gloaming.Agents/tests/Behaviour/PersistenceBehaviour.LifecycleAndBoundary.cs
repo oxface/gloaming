@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgentPersistenceDemo;
 using Gloaming.Agents.EntityFrameworkCore;
+using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
@@ -10,9 +11,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 using DemoProgram = AgentPersistenceDemo.AdoptionJourney;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     [Fact]
     public async Task TranscriptAppend_WithoutATransaction_IsRejectedAndStoresNoEntry()

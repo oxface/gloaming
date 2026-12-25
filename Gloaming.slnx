@@ -22,6 +22,7 @@
     <Project Path="src/Gloaming.Agents/tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlite.Tests/AgentsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.Agents/tests/AgentsSqlServer.IntegrationTests/AgentsSqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Agents/tests/Behaviour/Agents.Behaviour.csproj" />
     <Project Path="src/Gloaming.Agents/tests/TestSupport/Agents.TestSupport.csproj" />
   </Folder>
   <Folder Name="/Libraries/Auditing/">

@@ -5,9 +5,9 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     private const int DefaultCheckpointBudget = 8 * 1024 * 1024;
 

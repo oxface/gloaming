@@ -19,7 +19,7 @@ The [independent document-editor consumer](samples/AgentPersistenceDemo/README.m
 these packages with the Conversations transcript. It configures one module-owned context/schema
 and commits checkpoints, history, visible entries and its business-selected head together. Its
 context registers one save guard with the save coordinator. One
-[behaviour suite](tests/TestSupport) runs on PostgreSQL
+[behaviour suite](tests/Behaviour) runs on PostgreSQL
 ([AgentsPostgres.Tests](tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj)), SQLite
 and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
 checkpoint and history byte budgets, rollback, store writes without a transaction, the refusal of a

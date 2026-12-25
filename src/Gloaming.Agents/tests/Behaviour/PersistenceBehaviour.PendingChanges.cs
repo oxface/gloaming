@@ -9,11 +9,11 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.AI;
 
-namespace Gloaming.Agents.TestSupport;
+namespace Gloaming.Agents.Behaviour;
 
 // A store call saves its own row through a context of its own, and leaves the consumer's context
 // and its pending changes to the consumer.
-public abstract partial class PersistenceTests
+public abstract partial class PersistenceBehaviour
 {
     // The transcript requires the caller's transaction, so it has no case without one.
     public static TheoryData<string, bool> StoreCalls =>

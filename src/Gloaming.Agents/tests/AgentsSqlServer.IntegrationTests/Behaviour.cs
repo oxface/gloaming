@@ -1,15 +1,12 @@
 using AgentPersistenceDemo;
-using Gloaming.Agents.TestSupport;
+using Gloaming.Agents.Behaviour;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-
-// Share the container, while each test creates its own database.
-[assembly: AssemblyFixture(typeof(SqlServerFixture))]
 
 namespace Gloaming.Agents.SqlServer.IntegrationTests;
 
 public sealed partial class SqlServerPersistenceTests(SqlServerFixture sqlServer)
-    : ServerPersistenceTests(new SqlServerDatabase(sqlServer))
+    : ServerPersistenceBehaviour(new SqlServerDatabase(sqlServer))
 {
     // sp_getapplock reports a refused lock as a negative return value rather than an error (-1
     // timeout, -2 cancelled, -3 deadlock victim, -999 call error), so the caller's work would
