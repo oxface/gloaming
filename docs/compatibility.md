@@ -71,8 +71,8 @@ formats are compatible.
 
 The provider-neutral EF packages reference EF Core (Relational, except
 `Gloaming.EntityFrameworkCore`) and no database provider. Each one has a single behaviour suite,
-written once as abstract xUnit classes in the family's `tests/Behaviour` project (`tests/TestSupport`
-in some families) and derived by one suite per database: the family's PostgreSQL suite,
+written once as abstract xUnit classes in a project under the family's `tests/Behaviour` and derived
+by one suite per database: the family's PostgreSQL suite,
 `<Family>Sqlite.Tests` and `<Family>SqlServer.IntegrationTests`. EventReactions, which runs no SQL, has
 no SQL Server suite. Each derived suite supplies a provider harness from
 [`TestSupport.EntityFrameworkCore`](../tests/Support/EntityFrameworkCore/TestDatabases.cs). The table
