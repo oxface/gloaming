@@ -53,7 +53,9 @@ public abstract class EventFeed
     /// <exception cref="ArgumentException">The cursor belongs to another feed.</exception>
     /// <exception cref="FeedEventTooLargeException">The first event after the cursor exceeds the
     /// byte bound.</exception>
-    /// <exception cref="JsonException">A retained envelope nests deeper than 65 containers.</exception>
+    /// <exception cref="InvalidDataException">A retained event can no longer be read, such as an
+    /// envelope that nests deeper than 65 containers; the inner exception can quote a fragment of
+    /// it.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or belongs to another
     /// connection, or the installed feed differs from this one.</exception>
     public Task<FeedPage> ReadAsync(
@@ -105,6 +107,8 @@ public abstract class EventFeed
     /// transaction has ended or breaks the isolation rule, the generation retains another
     /// definition, the checkpoint belongs to another feed or was changed outside this turn, or the
     /// reducer ended the transaction (see the remarks).</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor or a retained event
+    /// can no longer be read; the inner exception can quote a fragment of it.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         DbTransaction transaction,
         ProjectionGeneration generation,
@@ -209,6 +213,8 @@ public abstract class EventFeed
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended or breaks the isolation rule, the candidate has no checkpoint, or the
     /// installed feed or checkpoint belongs to another feed.</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor can no longer be
+    /// read; the inner exception can quote a fragment of it.</exception>
     public async Task<ActivationResult> ActivateAsync(
         DbTransaction transaction,
         string name,
@@ -424,7 +430,19 @@ public abstract class EventFeed
     {
         var checkpoint = await ReadCheckpointAsync(transaction, name, generation, cancellationToken)
             ?? throw new InvalidOperationException("No retained candidate checkpoint exists.");
-        var cursor = FeedCursor.Parse(checkpoint.Cursor);
+        FeedCursor cursor;
+        try
+        {
+            cursor = FeedCursor.Parse(checkpoint.Cursor);
+        }
+        catch (Exception error) when (error is ArgumentException or FormatException)
+        {
+            throw new InvalidDataException(
+                $"The retained checkpoint cursor of projection {name}, generation {generation}, cannot be read.",
+                error
+            );
+        }
+
         if (cursor.FeedId != Location.FeedId)
             throw new InvalidOperationException("The checkpoint belongs to another feed.");
 
@@ -479,22 +497,35 @@ public abstract class EventFeed
                 break;
             }
 
-            events.Add(
-                new(
-                    entry.Position,
-                    entry.Source,
-                    Json(entry.StreamKey),
-                    entry.Version,
-                    Json(entry.EventKey),
-                    Json(entry.Envelope)
-                )
-            );
+            events.Add(Event(entry, entry.Envelope));
         }
 
         FeedCursor next = more
             ? FeedCursor.After(Location.FeedId, events[^1])
             : FeedCursor.Fence(Location.FeedId, retained.Head!.Position);
         return new(events.AsReadOnly(), next, retained.Head!.Position, more);
+    }
+
+    private static FeedEvent Event(RetainedFeedEntry entry, string envelope)
+    {
+        try
+        {
+            return new(
+                entry.Position,
+                entry.Source,
+                Json(entry.StreamKey),
+                entry.Version,
+                Json(entry.EventKey),
+                Json(envelope)
+            );
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException(
+                $"The retained event at position {entry.Position} in {entry.Source}, stream version {entry.Version}, cannot be read.",
+                error
+            );
+        }
     }
 
     private static JsonElement Json(string value)

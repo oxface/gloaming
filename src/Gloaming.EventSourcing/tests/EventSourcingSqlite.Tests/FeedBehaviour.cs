@@ -10,3 +10,6 @@ public sealed class SqliteFeedReadTests(SqliteFixture sqlite)
 
 public sealed class SqliteFeedProjectionTests(SqliteFixture sqlite)
     : FeedProjectionTests(new SqliteFeedHarness(sqlite));
+
+public sealed class SqliteFeedCheckpointTests(SqliteFixture sqlite)
+    : FeedCheckpointTests(new SqliteFeedHarness(sqlite));

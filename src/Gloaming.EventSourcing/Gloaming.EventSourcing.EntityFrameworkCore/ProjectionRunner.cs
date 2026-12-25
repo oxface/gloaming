@@ -65,6 +65,8 @@ public sealed class ProjectionRunner<TContext>
     /// context is not fresh, the reducer replaced or completed the transaction, the save left
     /// staged writes unsaved, or the feed refused the turn
     /// (<see cref="EventFeed.ProjectNextAsync"/>).</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor or a retained event
+    /// can no longer be read; the inner exception can quote a fragment of it.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         ProjectionGeneration generation,
         IProjection<TContext> projection,
@@ -110,6 +112,8 @@ public sealed class ProjectionRunner<TContext>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
     /// context is not fresh, or the feed refused the activation
     /// (<see cref="EventFeed.ActivateAsync"/>).</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor can no longer be
+    /// read; the inner exception can quote a fragment of it.</exception>
     public async Task<ActivationResult> ActivateAsync(
         string name,
         string generation,
