@@ -55,7 +55,7 @@ public static class AuditConsumer
         where TContext : DbContext =>
         provider
             .Use(new DbContextOptionsBuilder<TContext>(), connection)
-            .ConfigureGloamingCapabilities<TContext>(Capabilities)
+            .UseGloamingSaveCoordinator<TContext>(Capabilities)
             .Options;
 
     public static AuditEntry Entry(

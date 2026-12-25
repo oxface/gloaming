@@ -66,7 +66,7 @@ public sealed class RecordMappingTests
         await using var capabilities = new ServiceCollection().BuildServiceProvider();
         var options = new DbContextOptionsBuilder<OneRecordContext<TRecord>>()
             .UseNpgsql("Host=unused;Database=unused;Username=unused")
-            .ConfigureGloamingCapabilities<OneRecordContext<TRecord>>(capabilities)
+            .UseGloamingSaveCoordinator<OneRecordContext<TRecord>>(capabilities)
             .AddInterceptors(new SuppressedSave())
             .Options;
 

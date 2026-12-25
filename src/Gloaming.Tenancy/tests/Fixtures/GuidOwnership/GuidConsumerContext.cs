@@ -48,7 +48,7 @@ public class GuidConsumerContext(DbContextOptions options, Guid? workspace) : Db
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        optionsBuilder.ConfigureGloamingCapabilities<GuidConsumerContext>(Capabilities);
+        optionsBuilder.UseGloamingSaveCoordinator<GuidConsumerContext>(Capabilities);
     }
 }
 

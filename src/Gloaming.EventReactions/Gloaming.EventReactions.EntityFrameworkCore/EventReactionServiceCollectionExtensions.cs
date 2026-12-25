@@ -55,7 +55,7 @@ public static class EventReactionServiceCollectionExtensions
             )
         );
         return services.ConfigureDbContext<TContext>(
-            (provider, options) => options.ConfigureGloamingCapabilities<TContext>(provider)
+            (provider, options) => options.UseGloamingSaveCoordinator<TContext>(provider)
         );
     }
 

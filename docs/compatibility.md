@@ -699,7 +699,7 @@ For each context:
    services.AddPartitionedRecordsValidation<OrdersDbContext>(db => db.RequiredOrganizationKey);
    ```
 
-   Options built outside the container need `ConfigureGloamingCapabilities`, with a provider that
+   Options built outside the container need `UseGloamingSaveCoordinator`, with a provider that
    holds the context's registrations: a writer that opens a context on its caller's connection, or a test
    that constructs a context directly. The save coordinator never opens, commits or rolls back a
    transaction, so the context keeps the caller's connection and transaction:
@@ -710,7 +710,7 @@ For each context:
        ?? throw new InvalidOperationException("Recording an order requires an active transaction.");
    var options = new DbContextOptionsBuilder<OrdersDbContext>()
        .UseNpgsql(connection)
-       .ConfigureGloamingCapabilities<OrdersDbContext>(services)
+       .UseGloamingSaveCoordinator<OrdersDbContext>(services)
        .Options;
    await using var db = new OrdersDbContext(options, tenants);
    await db.Database.UseTransactionAsync(transaction, cancellationToken);

@@ -26,7 +26,7 @@ public sealed class SqlServerStorageTests(SqlServerFixture sqlServer)
                 new DbContextOptionsBuilder<RoundingAuditDatabase>(),
                 await _provider.CreateDatabaseAsync(Token)
             )
-            .ConfigureGloamingCapabilities<RoundingAuditDatabase>(services)
+            .UseGloamingSaveCoordinator<RoundingAuditDatabase>(services)
             .Options;
         await using var database = new RoundingAuditDatabase(options, _provider);
         await database.Database.EnsureCreatedAsync(Token);

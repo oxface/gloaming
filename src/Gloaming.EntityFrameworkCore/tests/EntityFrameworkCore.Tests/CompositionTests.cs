@@ -28,8 +28,8 @@ public sealed class CompositionTests
             (provider, options) =>
                 options
                     .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                    .ConfigureGloamingCapabilities<ProbeContext>(provider)
-                    .ConfigureGloamingCapabilities<ProbeContext>(provider)
+                    .UseGloamingSaveCoordinator<ProbeContext>(provider)
+                    .UseGloamingSaveCoordinator<ProbeContext>(provider)
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -161,7 +161,7 @@ public sealed class CompositionTests
             (provider, options) =>
                 options
                     .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                    .ConfigureGloamingCapabilities<MissingContext>(provider)
+                    .UseGloamingSaveCoordinator<MissingContext>(provider)
         );
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -185,7 +185,7 @@ public sealed class CompositionTests
         var options = new DbContextOptionsBuilder<PlainContext>();
         options
             .UseNpgsql("Host=unused;Database=unused;Username=unused")
-            .ConfigureGloamingCapabilities<ProbeContext>(provider);
+            .UseGloamingSaveCoordinator<ProbeContext>(provider);
         await using var plain = new PlainContext(options.Options);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => SaveAsync(plain, synchronous));
@@ -230,13 +230,13 @@ public sealed class CompositionTests
             (provider, options) =>
                 options
                     .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                    .ConfigureGloamingCapabilities<ProbeContext>(provider)
+                    .UseGloamingSaveCoordinator<ProbeContext>(provider)
         );
         services.AddDbContext<PlainContext>(
             (provider, options) =>
                 options
                     .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                    .ConfigureGloamingCapabilities<PlainContext>(provider)
+                    .UseGloamingSaveCoordinator<PlainContext>(provider)
         );
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
@@ -643,7 +643,7 @@ public sealed class CompositionTests
         void Configure(IServiceProvider provider, DbContextOptionsBuilder options) =>
             options
                 .UseNpgsql("Host=unused;Database=unused;Username=unused")
-                .ConfigureGloamingCapabilities<ProbeContext>(provider)
+                .UseGloamingSaveCoordinator<ProbeContext>(provider)
                 .AddInterceptors(new SuppressSave());
         if (pooled)
             services.AddPooledDbContextFactory<ProbeContext>(Configure);
@@ -687,7 +687,7 @@ public sealed class CompositionTests
                 if (suppress)
                     options.AddInterceptors(new SuppressSave());
 
-                options.ConfigureGloamingCapabilities<TContext>(provider);
+                options.UseGloamingSaveCoordinator<TContext>(provider);
             }
         );
 

@@ -90,6 +90,6 @@ public abstract class StringOwnershipBehaviour(TestDatabase provider)
             .BuildServiceProvider();
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-            optionsBuilder.ConfigureGloamingCapabilities<CustomerContext>(Capabilities);
+            optionsBuilder.UseGloamingSaveCoordinator<CustomerContext>(Capabilities);
     }
 }

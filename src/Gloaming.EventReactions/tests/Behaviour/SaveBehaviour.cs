@@ -491,7 +491,7 @@ public abstract class SaveBehaviour(TestDatabase provider) : SaveProof(provider)
     {
         var options = new DbContextOptionsBuilder<DirectOrdersContext>();
         Provider.Use(options, connection);
-        options.ConfigureGloamingCapabilities(provider);
+        options.UseGloamingSaveCoordinator(provider);
         return new(options.Options);
     }
 

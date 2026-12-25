@@ -33,7 +33,7 @@ public enum CapabilityPhase
 /// The save coordinator is Gloaming's installed integration with the consumer's
 /// <c>SaveChanges</c>. Registering a capability installs it on the options that EF's dependency
 /// injection builds for the context;
-/// <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>
+/// <see cref="UseGloamingSaveCoordinator{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>
 /// installs it on options built elsewhere. It discovers nothing and fails closed: a save of a model
 /// that declares a capability with no registration for that context throws before any capability
 /// runs. It never begins, commits or rolls back a transaction.
@@ -162,7 +162,7 @@ public static class CapabilityConfiguration
     )
         where TContext : DbContext =>
         services.ConfigureDbContext<TContext>(
-            (provider, options) => options.ConfigureGloamingCapabilities<TContext>(provider)
+            (provider, options) => options.UseGloamingSaveCoordinator<TContext>(provider)
         );
 
     /// <summary>
@@ -177,7 +177,7 @@ public static class CapabilityConfiguration
     /// it. It resolves the registered <see cref="ISaveCapability{TContext}"/> services from
     /// <paramref name="provider"/>: pass the operation's provider when a capability is scoped.
     /// </remarks>
-    public static DbContextOptionsBuilder ConfigureGloamingCapabilities<TContext>(
+    public static DbContextOptionsBuilder UseGloamingSaveCoordinator<TContext>(
         this DbContextOptionsBuilder options,
         IServiceProvider provider
     )
@@ -199,16 +199,16 @@ public static class CapabilityConfiguration
 
     /// <summary>Installs the save coordinator for the context these typed options build.</summary>
     /// <remarks>
-    /// As <see cref="ConfigureGloamingCapabilities{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>,
+    /// As <see cref="UseGloamingSaveCoordinator{TContext}(DbContextOptionsBuilder, IServiceProvider)"/>,
     /// for options built outside <c>AddDbContext</c>.
     /// </remarks>
-    public static DbContextOptionsBuilder<TContext> ConfigureGloamingCapabilities<TContext>(
+    public static DbContextOptionsBuilder<TContext> UseGloamingSaveCoordinator<TContext>(
         this DbContextOptionsBuilder<TContext> options,
         IServiceProvider provider
     )
         where TContext : DbContext
     {
-        ((DbContextOptionsBuilder)options).ConfigureGloamingCapabilities<TContext>(provider);
+        ((DbContextOptionsBuilder)options).UseGloamingSaveCoordinator<TContext>(provider);
         return options;
     }
 
@@ -332,7 +332,7 @@ public static class CapabilityConfiguration
         private static TContext Saving(DbContextEventData eventData) =>
             eventData.Context as TContext
             ?? throw new InvalidOperationException(
-                $"Call {nameof(ConfigureGloamingCapabilities)}<{eventData.Context!.GetType().Name}> on the options of {eventData.Context.GetType().Name}, not {nameof(ConfigureGloamingCapabilities)}<{typeof(TContext).Name}>."
+                $"Call {nameof(UseGloamingSaveCoordinator)}<{eventData.Context!.GetType().Name}> on the options of {eventData.Context.GetType().Name}, not {nameof(UseGloamingSaveCoordinator)}<{typeof(TContext).Name}>."
             );
 
         // With automatic detection on, the validators' one full scan: they then read the detected

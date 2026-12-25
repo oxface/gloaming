@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.ContextCompositionTests;
 
 // Registering a save capability is the whole installation, however EF's DI builds the context: no
-// options here call ConfigureGloamingCapabilities.
+// options here call UseGloamingSaveCoordinator.
 public sealed class SaveCapabilityRegistrationTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;

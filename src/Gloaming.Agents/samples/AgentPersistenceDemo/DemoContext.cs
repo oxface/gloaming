@@ -43,7 +43,7 @@ public sealed class DemoContext(DbContextOptions<DemoContext> options, string pa
         var options = new DbContextOptionsBuilder<DemoContext>();
         useDatabase(options);
         return options
-            .ConfigureGloamingCapabilities<DemoContext>(Capabilities)
+            .UseGloamingSaveCoordinator<DemoContext>(Capabilities)
             .AddInterceptors(interceptors)
             .Options;
     }

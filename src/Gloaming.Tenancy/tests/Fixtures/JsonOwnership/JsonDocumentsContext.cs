@@ -52,7 +52,7 @@ public class JsonDocumentsContext(DbContextOptions options, string tenant) : DbC
 
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
-        optionsBuilder.ConfigureGloamingCapabilities<JsonDocumentsContext>(Capabilities);
+        optionsBuilder.UseGloamingSaveCoordinator<JsonDocumentsContext>(Capabilities);
     }
 }
 
