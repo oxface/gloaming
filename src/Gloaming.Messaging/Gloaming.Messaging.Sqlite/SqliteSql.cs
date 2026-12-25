@@ -14,6 +14,11 @@ internal static class SqliteSql
     internal const string Now =
         "CAST(ROUND((julianday('now') - 2440587.5) * 86400000.0) AS INTEGER)";
 
+    // The GLOB pattern of the text that Id writes. A statement finds a row by that text, so a row
+    // in another form would be read and never found again. GLOB compares case.
+    internal const string IdPattern =
+        "replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]')";
+
     // A schema is a database name on the connection (main, temp or an attached database).
     internal static string Quote(StorageTable table)
     {

@@ -12,9 +12,11 @@ namespace Gloaming.Messaging.Sqlite;
 /// <c>STRICT</c> table with GUIDs as lowercase text, times as integer Unix milliseconds from the host
 /// clock, the caller's due instants as integer Unix microseconds, JSON payloads as text checked with
 /// <c>json_valid</c>, check constraints, and the indexes the operations rely on: pending claims and
-/// releases, dead-letter reads and retention. The indexes are named after the table with the suffixes
-/// <c>_pending</c>, <c>_dead_letters</c> and <c>_completed</c> (outbox), <c>_processed</c> (inbox) or
-/// <c>_closed</c> (due intents). Journal mode, such as WAL, stays the consumer's.
+/// releases, dead-letter reads and retention. The <c>_id_format</c> checks refuse a GUID in any
+/// other form, such as upper case, because the operations find a row by its text. The indexes are
+/// named after the table with the suffixes <c>_pending</c>, <c>_dead_letters</c> and
+/// <c>_completed</c> (outbox), <c>_processed</c> (inbox) or <c>_closed</c> (due intents). Journal
+/// mode, such as WAL, stays the consumer's.
 /// <para>
 /// Each <c>Verify…</c> method compares a live table with a temporary one that it creates from the
 /// same text, in a transaction that it always rolls back and that takes no write lock on the live
@@ -61,6 +63,7 @@ public static class SqliteMessagingSchema
                 last_redriven_at INTEGER,
                 CONSTRAINT ck_outbox_attempts CHECK (attempts >= 0),
                 CONSTRAINT ck_outbox_failure_metadata CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(trim(last_failure_code, ' ')) > 0 AND length(last_failure_code) <= 128)),
+                CONSTRAINT ck_outbox_id_format CHECK (message_id GLOB {SqliteSql.IdPattern}),
                 CONSTRAINT ck_outbox_lease CHECK ((lease_token IS NULL) = (lease_until IS NULL)),
                 CONSTRAINT ck_outbox_payload CHECK (json_valid(payload)),
                 CONSTRAINT ck_outbox_recovery_counts CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND failure_count <= attempts AND redrive_count >= 0),
@@ -140,6 +143,7 @@ public static class SqliteMessagingSchema
                 last_redriven_at INTEGER,
                 PRIMARY KEY (subscription_key, producer_key, message_id),
                 CONSTRAINT ck_inbox_failure_metadata CHECK ((failure_count = 0 AND last_failed_at IS NULL AND last_failure_code IS NULL AND dead_lettered_at IS NULL) OR (failure_count > 0 AND last_failed_at IS NOT NULL AND last_failure_code IS NOT NULL AND length(trim(last_failure_code, ' ')) > 0 AND length(last_failure_code) <= 128)),
+                CONSTRAINT ck_inbox_id_format CHECK (message_id GLOB {SqliteSql.IdPattern} AND receipt_id GLOB {SqliteSql.IdPattern}),
                 CONSTRAINT ck_inbox_payload CHECK (json_valid(payload)),
                 CONSTRAINT ck_inbox_receipt CHECK (receipt_id <> '00000000-0000-0000-0000-000000000000'),
                 CONSTRAINT ck_inbox_recovery_counts CHECK (revision >= 0 AND failure_count >= 0 AND failures_since_redrive >= 0 AND failures_since_redrive <= failure_count AND redrive_count >= 0),
@@ -212,6 +216,7 @@ public static class SqliteMessagingSchema
                 trace_state TEXT,
                 PRIMARY KEY (scope_key, schedule_id, occurrence_id),
                 CONSTRAINT ck_due_intent_closed CHECK ((state = 1) = (closed_at IS NULL)),
+                CONSTRAINT ck_due_intent_id_format CHECK (schedule_id GLOB {SqliteSql.IdPattern} AND occurrence_id GLOB {SqliteSql.IdPattern} AND message_id GLOB {SqliteSql.IdPattern}),
                 CONSTRAINT ck_due_intent_payload CHECK (json_valid(payload)),
                 CONSTRAINT ck_due_intent_schema CHECK (schema_version > 0),
                 CONSTRAINT ck_due_intent_state CHECK (state IN (1, 2, 3))
@@ -272,6 +277,7 @@ public static class SqliteMessagingSchema
                 timeout_outcome TEXT,
                 state INTEGER NOT NULL,
                 PRIMARY KEY (scope_key, work_id, generation_id),
+                CONSTRAINT ck_contribution_set_id_format CHECK (work_id GLOB {SqliteSql.IdPattern} AND generation_id GLOB {SqliteSql.IdPattern}),
                 CONSTRAINT ck_contribution_set_json CHECK (json_valid(expected) AND json_valid(completion) AND (timeout_signal IS NULL OR json_valid(timeout_signal)) AND (timeout_outcome IS NULL OR json_valid(timeout_outcome))),
                 CONSTRAINT ck_contribution_set_state CHECK (state IN (1, 2, 3)),
                 CONSTRAINT ck_contribution_set_timeout CHECK ((due_at IS NULL) = (timeout_signal IS NULL) AND (due_at IS NULL) = (timeout_outcome IS NULL))
@@ -288,6 +294,7 @@ public static class SqliteMessagingSchema
                 FOREIGN KEY (scope_key, work_id, generation_id) REFERENCES {SqliteSql.Identifier(
                 sets.Name
             )},
+                CONSTRAINT ck_contribution_id_format CHECK (work_id GLOB {SqliteSql.IdPattern} AND generation_id GLOB {SqliteSql.IdPattern}),
                 CONSTRAINT ck_contribution_json CHECK (json_valid(payload)),
                 CONSTRAINT ck_contribution_schema CHECK (schema_version > 0)
             ) STRICT;
@@ -333,6 +340,7 @@ public static class SqliteMessagingSchema
             progress TEXT NOT NULL,
             state INTEGER NOT NULL,
             PRIMARY KEY (scope_key, schedule_id, generation_id),
+            CONSTRAINT ck_recurrence_id_format CHECK (schedule_id GLOB {SqliteSql.IdPattern} AND generation_id GLOB {SqliteSql.IdPattern}),
             CONSTRAINT ck_recurrence_json CHECK (json_valid(definition) AND json_valid(progress)),
             CONSTRAINT ck_recurrence_state CHECK (state IN (1, 2, 3))
         ) STRICT;
@@ -379,6 +387,7 @@ public static class SqliteMessagingSchema
             operations TEXT NOT NULL,
             PRIMARY KEY (workflow_type, id),
             CONSTRAINT ck_workflow_continuation CHECK ((status = 2 AND continuation_name IS NULL) OR (status IN (1, 3) AND continuation_name IS NOT NULL)),
+            CONSTRAINT ck_workflow_id_format CHECK (id GLOB {SqliteSql.IdPattern} AND pending_command_id GLOB {SqliteSql.IdPattern}),
             CONSTRAINT ck_workflow_json CHECK (json_valid(initial_input) AND json_valid(state) AND json_valid(operations)),
             CONSTRAINT ck_workflow_pending_command CHECK ((status = 1 AND pending_command_id IS NOT NULL) OR (status <> 1 AND pending_command_id IS NULL)),
             CONSTRAINT ck_workflow_versions CHECK (definition_version > 0 AND version > 0)
