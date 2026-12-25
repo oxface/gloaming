@@ -37,9 +37,13 @@ Console.WriteLine(SqlServerMessagingSchema.CreateOutboxTableSql(new StorageTable
 Console.WriteLine(SqlServerMessagingSchema.CreateInboxTableSql(new StorageTable("billing", "inbox")));
 ```
 
-Check and default constraints and the primary key take SQL Server's generated names, and the
-indexes take names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`,
-or `ix_received` and `ix_processed`), so several outbox and inbox tables can share a schema.
+The primary key, checks and defaults have names that hold the table's name, such as `pk_outbox`,
+`ck_outbox_lease` and `df_outbox_revision`, so a later migration can drop one by name. The indexes
+have names that are unique per table (`ix_pending`, `ix_dead_letters`, `ix_dispatched`,
+or `ix_received` and `ix_processed`). Several outbox and inbox tables can therefore share a schema.
+SQL Server allows a constraint name once per schema and at most 128 characters, so a long table name
+is cut in them; a `]` is left out. Two tables whose names differ only after about 100 characters, or
+only by a `]`, get equal constraint names, and the second `CREATE TABLE` fails with error 2714.
 The pending index's keys are in the claim's `ORDER BY` order; keep that order if you change the
 index, or every claim sorts the whole backlog. The outbox claim seeks the index by `available_at`
 with `FORCESEEK`, also when routes are selected: while the index is missing, disabled or starts
