@@ -84,6 +84,12 @@ internal sealed class SqliteHarness(bool deferred) : ReceiptHarness
             ),
             new(" CHECK (format_version > 0)", "", "check constraint", "format_version"),
             new("format_version > 0", "format_version >= 0", "check constraint", "format_version"),
+            new(
+                ",\n    CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'))",
+                "",
+                "check constraint",
+                "operation_id"
+            ),
             new("PRIMARY KEY", "UNIQUE", "primary key", "scope_key", "operation_id"),
             new(
                 "(scope_key, operation, operation_id)",
