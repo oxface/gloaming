@@ -28,22 +28,22 @@ public sealed class SqliteContributionSets<TStore> : ContributionSets<TStore>
     /// <param name="outbox">The module's outbox in the same database, for the notices.</param>
     /// <param name="dueIntents">The module's due intents in the same database, for the timeout
     /// signal.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
     /// retained notice can have.</param>
-    /// <param name="maximumExpected">The most contributors a registered set can expect.</param>
+    /// <param name="maxExpected">The most contributors a registered set can expect.</param>
     /// <exception cref="ArgumentException">Both tables are the same, or their schemas
     /// differ.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> or
-    /// <paramref name="maximumExpected"/> is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or
+    /// <paramref name="maxExpected"/> is not positive.</exception>
     public SqliteContributionSets(
         StorageTable sets,
         StorageTable contributions,
         IOutbox<TStore> outbox,
         IDueIntents<TStore> dueIntents,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes,
-        int maximumExpected = 100
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes,
+        int maxExpected = 100
     )
-        : base(outbox, dueIntents, maximumPayloadBytes, maximumExpected)
+        : base(outbox, dueIntents, maxPayloadBytes, maxExpected)
     {
         (_sets, _contributions) = SqliteSql.QuotePair(sets, contributions);
     }

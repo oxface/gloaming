@@ -82,7 +82,7 @@ public abstract class RecurringIntents<TStore>
     /// <param name="calendar">The calendar the generation was registered with.</param>
     /// <param name="missed">The policy the generation was registered with.</param>
     /// <param name="observedAt">The caller's current instant, in UTC at whole microseconds.</param>
-    /// <param name="maximumExamined">The most elapsed occurrences to step through, at least
+    /// <param name="maxExamined">The most elapsed occurrences to step through, at least
     /// 1.</param>
     /// <param name="envelope">A pure factory that returns an envelope with the supplied delivery
     /// ID.</param>
@@ -91,7 +91,7 @@ public abstract class RecurringIntents<TStore>
     /// <returns>What was staged and whether another call has work left.</returns>
     /// <exception cref="ArgumentException"><paramref name="observedAt"/> has an offset or a fraction
     /// of a microsecond.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumExamined"/> is less than
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxExamined"/> is less than
     /// 1.</exception>
     /// <exception cref="InvalidOperationException">No visible generation has the key, its retained
     /// calendar or policy differs, the calendar answered with an instant not after the one given,
@@ -105,7 +105,7 @@ public abstract class RecurringIntents<TStore>
         IRecurrenceCalendar calendar,
         MissedOccurrences missed,
         DateTimeOffset observedAt,
-        int maximumExamined,
+        int maxExamined,
         Func<RecurringOccurrence, OutgoingMessage> envelope,
         CancellationToken cancellationToken = default
     )
@@ -116,7 +116,7 @@ public abstract class RecurringIntents<TStore>
         ArgumentNullException.ThrowIfNull(missed);
         ArgumentNullException.ThrowIfNull(envelope);
         MessagingStorageRules.AdmitInstant(observedAt, nameof(observedAt));
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximumExamined, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxExamined, 1);
 
         var row = await LoadAsync(transaction, key, cancellationToken);
         if (!string.Equals(row.Definition, Define(calendar, missed), StringComparison.Ordinal))
@@ -133,7 +133,7 @@ public abstract class RecurringIntents<TStore>
             calendar,
             missed,
             observedAt,
-            maximumExamined,
+            maxExamined,
             cancellationToken
         );
         foreach (var dueAt in advance.Due)
@@ -151,7 +151,7 @@ public abstract class RecurringIntents<TStore>
         return new(advance.Due.Count, advance.Examined, advance.MoreWork);
     }
 
-    /// <summary>Ends planning and suppresses up to <paramref name="maximum"/> pending occurrences.
+    /// <summary>Ends planning and suppresses up to <paramref name="maxCount"/> pending occurrences.
     /// Repeat until MoreWork is false.</summary>
     /// <remarks>
     /// A released occurrence cannot be recalled; its receiver checks whether the generation is still
@@ -162,23 +162,23 @@ public abstract class RecurringIntents<TStore>
     /// <param name="transaction">The caller's open transaction, at the isolation the storage package
     /// requires.</param>
     /// <param name="key">The generation's complete identity.</param>
-    /// <param name="maximum">The most occurrences to suppress, at least 1.</param>
+    /// <param name="maxCount">The most occurrences to suppress, at least 1.</param>
     /// <param name="cancellationToken">Cancels the operation, including the wait for another holder
     /// where the driver supports it.</param>
     /// <returns>How many were suppressed and whether pending ones remain.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximum"/> is less than
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCount"/> is less than
     /// 1.</exception>
     /// <exception cref="InvalidOperationException">No visible generation has the key.</exception>
     public async Task<RecurrenceStop> StopAsync(
         DbTransaction transaction,
         RecurringIntentKey key,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken = default
     )
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxCount, 1);
 
         var row = await LoadAsync(transaction, key, cancellationToken);
         if (row.State == RecurringIntentState.Stopped)
@@ -188,7 +188,7 @@ public abstract class RecurringIntents<TStore>
             transaction,
             key.ScopeKey,
             key.Schedule,
-            maximum,
+            maxCount,
             cancellationToken
         );
         await UpdateAsync(
@@ -257,7 +257,7 @@ public abstract class RecurringIntents<TStore>
                 Protocol = 1,
                 Calendar = calendar.Descriptor,
                 MissedPolicy = missed.Policy,
-                CatchUpMaximum = missed.Maximum,
+                CatchUpMaximum = missed.MaxCount,
             }
         );
 

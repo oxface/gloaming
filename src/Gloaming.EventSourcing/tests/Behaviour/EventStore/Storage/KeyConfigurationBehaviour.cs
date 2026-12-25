@@ -62,14 +62,14 @@ public abstract class KeyConfigurationBehaviour(TestDatabase provider)
     [InlineData("event keys")]
     public void SecondCall_WithOtherOptionsOrKeys_IsRefusedAndChangesNothing(string other)
     {
-        var options = new EventSourcingStorageOptions { MaximumPayloadBytes = 5000 };
+        var options = new EventSourcingStorageOptions { MaxPayloadBytes = 5000 };
         Action<ModelBuilder> second = other switch
         {
             "streams table" => model =>
                 Owned(model, options with { StreamsTable = "other_streams" }),
             "events table" => model => Owned(model, options with { EventsTable = "other_events" }),
             "schema" => model => Owned(model, options with { Schema = "other" }),
-            "payload budget" => model => Owned(model, options with { MaximumPayloadBytes = 6000 }),
+            "payload budget" => model => Owned(model, options with { MaxPayloadBytes = 6000 }),
             "plain keys" => model => Plain(model, options),
             "header key" => model =>
                 model.ConfigureEventSourcingStorage<OwnedStream, OwnedEvent>(
@@ -105,7 +105,7 @@ public abstract class KeyConfigurationBehaviour(TestDatabase provider)
     {
         Action<ModelBuilder> call = tenantKeys
             ? model => Owned(model, new())
-            : model => Plain(model, new() { MaximumPayloadBytes = 5000 });
+            : model => Plain(model, new() { MaxPayloadBytes = 5000 });
 
         var (twice, alone) = TwiceAndFirstAlone(call, call);
 

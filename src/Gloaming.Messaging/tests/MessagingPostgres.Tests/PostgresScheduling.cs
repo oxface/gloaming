@@ -39,11 +39,11 @@ public static class PostgresScheduling
                 )
             );
 
-        public override IDueIntents<TStore> DueIntents(int maximumPayloadBytes) =>
+        public override IDueIntents<TStore> DueIntents(int maxPayloadBytes) =>
             new PostgresDueIntents<TStore>(
                 PostgresScheduling.DueIntents,
                 PostgresBilling.Outbox,
-                maximumPayloadBytes
+                maxPayloadBytes
             );
 
         public override Task<int> DeleteClosedAsync(
@@ -63,16 +63,16 @@ public static class PostgresScheduling
 
         public override IContributionSets<TStore> ContributionSets(
             IOutbox<TStore> outbox,
-            int maximumPayloadBytes,
-            int maximumExpected
+            int maxPayloadBytes,
+            int maxExpected
         ) =>
             new PostgresContributionSets<TStore>(
                 Sets,
                 Contributions,
                 outbox,
-                DueIntents(maximumPayloadBytes),
-                maximumPayloadBytes,
-                maximumExpected
+                DueIntents(maxPayloadBytes),
+                maxPayloadBytes,
+                maxExpected
             );
     }
 }

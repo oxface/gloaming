@@ -35,7 +35,7 @@ public sealed class EfConversationTranscript<TContext>
         IDbContextFactory<TContext> contexts,
         string partitionKey,
         string conversationKey,
-        int maxPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
     {
         ArgumentNullException.ThrowIfNull(database);

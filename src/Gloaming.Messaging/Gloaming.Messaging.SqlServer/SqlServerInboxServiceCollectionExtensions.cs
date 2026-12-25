@@ -16,20 +16,20 @@ public static class SqlServerInboxServiceCollectionExtensions
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An inbox is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqlServerInbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         _ = SqlServerSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IInbox<TStore>>(services);
@@ -37,10 +37,7 @@ public static class SqlServerInboxServiceCollectionExtensions
             typeof(TStore),
             SqlServerMessagingTables.Inbox(table)
         );
-        services.AddScoped<IInbox<TStore>>(_ => new SqlServerInbox<TStore>(
-            table,
-            maximumPayloadBytes
-        ));
+        services.AddScoped<IInbox<TStore>>(_ => new SqlServerInbox<TStore>(table, maxPayloadBytes));
         return services;
     }
 

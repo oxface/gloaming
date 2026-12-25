@@ -13,7 +13,7 @@ internal static class WorkflowJson
     // (ADR 0034).
     private static readonly JsonSerializerOptions Ledger = new(JsonSerializerDefaults.Web)
     {
-        MaxDepth = JsonAdmission.MaximumDepth + 3,
+        MaxDepth = JsonAdmission.MaxDepth + 3,
     };
 
     internal static JsonElement ReadInput(RetainedWorkflow row) =>
@@ -69,7 +69,7 @@ internal static class WorkflowJson
         {
             using var document = JsonDocument.Parse(
                 text,
-                new JsonDocumentOptions { MaxDepth = JsonAdmission.MaximumDepth }
+                new JsonDocumentOptions { MaxDepth = JsonAdmission.MaxDepth }
             );
             return document.RootElement.Clone();
         }

@@ -16,7 +16,7 @@ public interface IInbox<TStore>
     /// can queue again. Three conflicting-key
     /// observations that find no row throw without acceptance; native SELECT/RLS visibility remains
     /// consumer-owned. Each store bounds the payload's size with its own budget,
-    /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaximumBytes"/> (1 MiB of UTF-8 JSON text) unless configured
+    /// <see cref="Gloaming.Json.JsonAdmission.DefaultMaxBytes"/> (1 MiB of UTF-8 JSON text) unless configured
     /// otherwise; classify a refusal as an invalid envelope, as for a failed construction.
     /// </remarks>
     /// <param name="transaction">The receiver's open transaction; the receiver commits it.</param>

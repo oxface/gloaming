@@ -17,10 +17,10 @@ namespace Gloaming.Messaging;
 public sealed class DeadLetterPageRequest
 {
     /// <summary>The most items one page returns.</summary>
-    public const int MaximumPageSize = 100;
+    public const int MaxPageSize = 100;
 
     private const int Version = 1;
-    private const int MaximumContinuationLength = 1024;
+    private const int MaxContinuationLength = 1024;
 
     private readonly string scope;
 
@@ -38,7 +38,7 @@ public sealed class DeadLetterPageRequest
     }
 
     /// <summary>The number of items the page returns at most, from 1 through
-    /// <see cref="MaximumPageSize"/>.</summary>
+    /// <see cref="MaxPageSize"/>.</summary>
     public int PageSize { get; }
 
     /// <summary>The number of rows to read: one more than <see cref="PageSize"/>, so a continuation is
@@ -76,7 +76,7 @@ public sealed class DeadLetterPageRequest
         ArgumentNullException.ThrowIfNull(query);
         var (pageSize, failureCode, after) = query;
         ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, MaximumPageSize);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(pageSize, MaxPageSize);
         if (failureCode is not null)
             MessagingFailureRules.AdmitCode(failureCode, nameof(failureCode));
 
@@ -127,7 +127,7 @@ public sealed class DeadLetterPageRequest
 
     private static Cursor Decode(string after, string scope)
     {
-        if (string.IsNullOrWhiteSpace(after) || after.Length > MaximumContinuationLength)
+        if (string.IsNullOrWhiteSpace(after) || after.Length > MaxContinuationLength)
             throw new ArgumentException(
                 "Use a continuation from this exact dead-letter query.",
                 nameof(after)

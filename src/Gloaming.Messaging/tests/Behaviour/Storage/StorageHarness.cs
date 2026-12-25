@@ -26,13 +26,13 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     public abstract IInbox<TStore> Inbox { get; }
 
     // The same tables' stores configured with another payload budget.
-    public abstract IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes);
-    public abstract IInbox<TStore> BudgetedInbox(int maximumPayloadBytes);
+    public abstract IOutbox<TStore> BudgetedOutbox(int maxPayloadBytes);
+    public abstract IInbox<TStore> BudgetedInbox(int maxPayloadBytes);
 
     // The same tables' store registrations with another payload budget, and the stores they
     // resolve.
-    public abstract void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes);
-    public abstract void RegisterInbox(IServiceCollection services, int maximumPayloadBytes);
+    public abstract void RegisterOutbox(IServiceCollection services, int maxPayloadBytes);
+    public abstract void RegisterInbox(IServiceCollection services, int maxPayloadBytes);
 
     // The outbox table's dispatcher registration for the IMessagePublisher the services hold.
     protected abstract void RegisterDispatcher(
@@ -40,11 +40,11 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
         OutboxDispatchOptions options
     );
 
-    public IOutbox<TStore> RegisteredOutbox(int maximumPayloadBytes) =>
-        Registered<IOutbox<TStore>>(services => RegisterOutbox(services, maximumPayloadBytes));
+    public IOutbox<TStore> RegisteredOutbox(int maxPayloadBytes) =>
+        Registered<IOutbox<TStore>>(services => RegisterOutbox(services, maxPayloadBytes));
 
-    public IInbox<TStore> RegisteredInbox(int maximumPayloadBytes) =>
-        Registered<IInbox<TStore>>(services => RegisterInbox(services, maximumPayloadBytes));
+    public IInbox<TStore> RegisteredInbox(int maxPayloadBytes) =>
+        Registered<IInbox<TStore>>(services => RegisterInbox(services, maxPayloadBytes));
 
     private static TService Registered<TService>(Action<IServiceCollection> register)
         where TService : notnull

@@ -98,7 +98,7 @@ public abstract class ArgumentBehaviour<TStore>(
                 () => unopened.RegisterInbox(services, 0),
             }
         )
-            Assert.Throws<ArgumentOutOfRangeException>("maximumPayloadBytes", call);
+            Assert.Throws<ArgumentOutOfRangeException>("maxPayloadBytes", call);
 
         Assert.Empty(services);
     }

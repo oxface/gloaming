@@ -14,7 +14,7 @@ internal sealed record ContributionEnvelope(
     // Two retained wrapper objects surround the admitted payload (ADR 0034).
     internal static readonly JsonSerializerOptions Json = new()
     {
-        MaxDepth = JsonAdmission.MaximumDepth + 2,
+        MaxDepth = JsonAdmission.MaxDepth + 2,
     };
 
     internal static string Write(OutgoingMessage message) =>

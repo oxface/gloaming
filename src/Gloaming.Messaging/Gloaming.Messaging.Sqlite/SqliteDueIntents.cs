@@ -30,16 +30,16 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
     /// <see cref="SqliteMessagingSchema.CreateDueIntentTableSql"/>.</param>
     /// <param name="outbox">The module's outbox table in the same database, created from
     /// <see cref="SqliteMessagingSchema.CreateOutboxTableSql"/>.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a staged payload can
     /// have.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     public SqliteDueIntents(
         StorageTable table,
         StorageTable outbox,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
-        : base(maximumPayloadBytes)
+        : base(maxPayloadBytes)
     {
         _table = SqliteSql.Quote(table);
         _outbox = SqliteSql.Quote(outbox);
@@ -116,7 +116,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         Guid scheduleId,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     )
     {
@@ -128,13 +128,13 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
             UPDATE {_table} SET state = 2, closed_at = {SqliteSql.Now}
             WHERE rowid IN (
                 SELECT rowid FROM {_table} WHERE {PendingOfSchedule}
-                ORDER BY due_at, occurrence_id LIMIT @maximum
+                ORDER BY due_at, occurrence_id LIMIT @maxCount
             )
             """
         );
         SqliteSql.Parameter(command, "scope", scopeKey);
         SqliteSql.Parameter(command, "schedule", scheduleId);
-        SqliteSql.Parameter(command, "maximum", maximum);
+        SqliteSql.Parameter(command, "maxCount", maxCount);
         return await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -160,7 +160,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         DbTransaction transaction,
         string scopeKey,
         DateTimeOffset cutoff,
-        int maximum,
+        int maxCount,
         CancellationToken cancellationToken
     )
     {
@@ -169,7 +169,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         string selected = $"""
             FROM {_table}
             WHERE scope_key = @scope AND state = 1 AND due_at <= @cutoff
-            ORDER BY due_at, schedule_id, occurrence_id LIMIT @maximum
+            ORDER BY due_at, schedule_id, occurrence_id LIMIT @maxCount
             """;
 
         // The rows are inserted in due order, and dispatch claims rows of one millisecond by rowid.
@@ -214,7 +214,7 @@ public sealed class SqliteDueIntents<TStore> : DueIntents<TStore>
         {
             SqliteSql.Parameter(command, "scope", scopeKey);
             SqliteSql.Parameter(command, "cutoff", SqliteSql.Microseconds(cutoff));
-            SqliteSql.Parameter(command, "maximum", maximum);
+            SqliteSql.Parameter(command, "maxCount", maxCount);
         }
     }
 

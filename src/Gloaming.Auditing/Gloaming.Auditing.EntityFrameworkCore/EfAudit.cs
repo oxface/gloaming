@@ -9,20 +9,20 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
     where TDbContext : DbContext
 {
     private readonly TDbContext database;
-    private readonly int maximumDetailsBytes;
+    private readonly int maxDetailsBytes;
 
     /// <summary>Requires explicit model configuration; opens no connection.</summary>
     /// <param name="database">The context whose model configures the audit record.</param>
-    /// <param name="maximumDetailsBytes">The most UTF-8 bytes of JSON text an entry's details can
+    /// <param name="maxDetailsBytes">The most UTF-8 bytes of JSON text an entry's details can
     /// have; staging refuses larger details.</param>
     /// <exception cref="InvalidOperationException">The context's model does not configure the audit
     /// record.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumDetailsBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxDetailsBytes"/> is not
     /// positive.</exception>
-    public EfAudit(TDbContext database, int maximumDetailsBytes = JsonAdmission.DefaultMaximumBytes)
+    public EfAudit(TDbContext database, int maxDetailsBytes = JsonAdmission.DefaultMaxBytes)
     {
         ArgumentNullException.ThrowIfNull(database);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumDetailsBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDetailsBytes);
         if (
             database
                 .Model.FindEntityType(typeof(AuditRecord))
@@ -35,7 +35,7 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
             );
 
         this.database = database;
-        this.maximumDetailsBytes = maximumDetailsBytes;
+        this.maxDetailsBytes = maxDetailsBytes;
     }
 
     /// <inheritdoc />
@@ -44,7 +44,7 @@ public sealed class EfAudit<TDbContext> : IAudit<TDbContext>
     public void Stage(AuditEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        JsonAdmission.AdmitSize(entry.Details, "audit details value", maximumDetailsBytes);
+        JsonAdmission.AdmitSize(entry.Details, "audit details value", maxDetailsBytes);
         var transaction = CallerTransaction.FindOpen(database)
             ?? throw new InvalidOperationException(
                 "Audit staging requires an active native EF transaction."

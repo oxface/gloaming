@@ -7,7 +7,7 @@ namespace Gloaming.Messaging;
 internal static class EnvelopeText
 {
     // W3C requires vendors to propagate at least this much tracestate.
-    private const int MaximumTraceStateLength = 512;
+    private const int MaxTraceStateLength = 512;
 
     private static readonly SearchValues<char> LowerHex = SearchValues.Create("0123456789abcdef");
 
@@ -42,7 +42,7 @@ internal static class EnvelopeText
     // header's character set is printable ASCII plus tab whitespace.
     private static bool IsTraceState(string? value)
     {
-        if (value is not { Length: <= MaximumTraceStateLength })
+        if (value is not { Length: <= MaxTraceStateLength })
             return false;
 
         foreach (char character in value)

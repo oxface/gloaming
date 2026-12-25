@@ -22,34 +22,34 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
 {
     private readonly IOutbox<TStore> _outbox;
     private readonly IDueIntents<TStore> _dueIntents;
-    private readonly int _maximumPayloadBytes;
-    private readonly int _maximumExpected;
+    private readonly int _maxPayloadBytes;
+    private readonly int _maxExpected;
 
     /// <summary>Called by a database package's store; see the class remarks.</summary>
     /// <param name="outbox">The module's outbox in the same database, for the notices.</param>
     /// <param name="dueIntents">The module's due intents in the same database, for the timeout
     /// signal.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a contribution or a
     /// retained notice can have.</param>
-    /// <param name="maximumExpected">The most contributors a registered set can expect.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> or
-    /// <paramref name="maximumExpected"/> is not positive.</exception>
+    /// <param name="maxExpected">The most contributors a registered set can expect.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> or
+    /// <paramref name="maxExpected"/> is not positive.</exception>
     protected ContributionSets(
         IOutbox<TStore> outbox,
         IDueIntents<TStore> dueIntents,
-        int maximumPayloadBytes,
-        int maximumExpected
+        int maxPayloadBytes,
+        int maxExpected
     )
     {
         ArgumentNullException.ThrowIfNull(outbox);
         ArgumentNullException.ThrowIfNull(dueIntents);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumExpected);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxExpected);
 
         _outbox = outbox;
         _dueIntents = dueIntents;
-        _maximumPayloadBytes = maximumPayloadBytes;
-        _maximumExpected = maximumExpected;
+        _maxPayloadBytes = maxPayloadBytes;
+        _maxExpected = maxExpected;
     }
 
     /// <inheritdoc />
@@ -63,9 +63,9 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(definition);
-        if (definition.Expected.Count > _maximumExpected)
+        if (definition.Expected.Count > _maxExpected)
             throw new ArgumentException(
-                $"The store accepts at most {_maximumExpected} expected contributors.",
+                $"The store accepts at most {_maxExpected} expected contributors.",
                 nameof(definition)
             );
 
@@ -109,7 +109,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
         ArgumentNullException.ThrowIfNull(key);
         MessagingStorageRules.AdmitKey(contributorId, nameof(contributorId));
         ArgumentNullException.ThrowIfNull(value);
-        JsonAdmission.AdmitSize(value.Payload, "contribution payload", _maximumPayloadBytes);
+        JsonAdmission.AdmitSize(value.Payload, "contribution payload", _maxPayloadBytes);
 
         var (retained, definition) = await LockAsync(transaction, key, cancellationToken);
         if (!definition.Expected.Contains(contributorId, StringComparer.Ordinal))
@@ -288,7 +288,7 @@ public abstract class ContributionSets<TStore> : IContributionSets<TStore>
     }
 
     private void AdmitNotice(OutgoingMessage notice) =>
-        JsonAdmission.AdmitSize(notice.Payload, "message payload", _maximumPayloadBytes);
+        JsonAdmission.AdmitSize(notice.Payload, "message payload", _maxPayloadBytes);
 
     private static DueIntentKey SignalKey(ContributionSetKey key) =>
         new(key.ScopeKey, key.WorkId, key.GenerationId);

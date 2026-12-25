@@ -24,7 +24,7 @@ internal static partial class SqlServerSql
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromDays(365_250);
 
     // SQL Server identifiers hold at most 128 characters; a longer name fails every statement.
-    private const int MaximumIdentifierLength = 128;
+    private const int MaxIdentifierLength = 128;
 
     internal static string Quote(StorageTable table)
     {
@@ -59,7 +59,7 @@ internal static partial class SqlServerSql
     private static string ConstraintName(string start, string table, string end)
     {
         table = table.Replace("]", "", StringComparison.Ordinal);
-        int length = Math.Min(table.Length, MaximumIdentifierLength - start.Length - end.Length);
+        int length = Math.Min(table.Length, MaxIdentifierLength - start.Length - end.Length);
         if (length < table.Length && char.IsHighSurrogate(table[length - 1]))
             length--;
 
@@ -71,7 +71,7 @@ internal static partial class SqlServerSql
 
     private static void Identifier(string identifier, string paramName)
     {
-        if (identifier.Length > MaximumIdentifierLength)
+        if (identifier.Length > MaxIdentifierLength)
             throw new ArgumentException(
                 "Use SQL Server identifiers of at most 128 characters.",
                 paramName

@@ -58,8 +58,8 @@ Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.Equals(Gl
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.EventSourcingStorageOptions() -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.EventsTable.get -> string!
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.EventsTable.init -> void
-Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.MaximumPayloadBytes.get -> int
-Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.MaximumPayloadBytes.init -> void
+Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.MaxPayloadBytes.get -> int
+Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.MaxPayloadBytes.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.Schema.get -> string?
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.Schema.init -> void
 Gloaming.EventSourcing.EntityFrameworkCore.EventSourcingStorageOptions.StreamsTable.get -> string!

@@ -68,7 +68,7 @@ transport only after that commit: a failure between commit and acknowledgement r
 intake recognizes the retained identity without queueing duplicate work.
 
 ReceiveAsync refuses, with `JsonException` and before it touches the transaction, a payload whose
-JSON text is longer than the inbox's budget (`maximumPayloadBytes`, 1 MiB unless set); classify
+JSON text is longer than the inbox's budget (`maxPayloadBytes`, 1 MiB unless set); classify
 it as an invalid envelope, which redelivery cannot fix. A delivery from a PostgreSQL outbox whose
 publisher sends the dispatched payload text arrives without the whitespace JSONB renders, but
 each number its producer wrote with an exponent arrives in positional form, up to 320 characters

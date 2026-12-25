@@ -19,7 +19,7 @@ public abstract partial class AppendBehaviour
     {
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             new ModelBuilder().ConfigureEventSourcingStorage<EventStreamRecord, BudgetedEnvelope>(
-                new EventSourcingStorageOptions { MaximumPayloadBytes = 0 }
+                new EventSourcingStorageOptions { MaxPayloadBytes = 0 }
             )
         );
         string connection = await Provider.CreateDatabaseAsync(Token);
@@ -115,7 +115,7 @@ public abstract partial class AppendBehaviour
                     Schema = "journal",
                     StreamsTable = "streams",
                     EventsTable = "facts",
-                    MaximumPayloadBytes = SmallBudget,
+                    MaxPayloadBytes = SmallBudget,
                 }
             );
             model

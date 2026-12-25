@@ -91,7 +91,7 @@ public sealed class BrokerTests(PostgreSqlFixture postgres, RabbitMqFixture rabb
             string prefix = ValidV1[..^1] + ",\"Note\":\"";
             json =
                 prefix
-                + new string('x', JsonAdmission.DefaultMaximumBytes + 1 - prefix.Length - 2)
+                + new string('x', JsonAdmission.DefaultMaxBytes + 1 - prefix.Length - 2)
                 + "\"}";
         }
 

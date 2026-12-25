@@ -58,11 +58,11 @@ public abstract partial class SchedulingBehaviour<TStore>
     protected static Task<IReadOnlyList<Guid>> ReleaseAsync(
         SchedulingHarness<TStore> harness,
         DateTimeOffset cutoff,
-        int maximum = 100,
+        int maxCount = 100,
         string scope = Scope
     ) =>
         harness.CommitAsync(transaction =>
-            harness.DueIntents().ReleaseAsync(transaction, scope, cutoff, maximum, Token)
+            harness.DueIntents().ReleaseAsync(transaction, scope, cutoff, maxCount, Token)
         );
 
     protected static Task<DueIntentSuppression> SuppressAsync(

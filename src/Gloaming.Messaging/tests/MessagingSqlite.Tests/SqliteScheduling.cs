@@ -35,11 +35,11 @@ public static class SqliteScheduling
                 new SqliteDueIntents<TStore>(SqliteScheduling.DueIntents, SqliteBilling.Outbox)
             );
 
-        public override IDueIntents<TStore> DueIntents(int maximumPayloadBytes) =>
+        public override IDueIntents<TStore> DueIntents(int maxPayloadBytes) =>
             new SqliteDueIntents<TStore>(
                 SqliteScheduling.DueIntents,
                 SqliteBilling.Outbox,
-                maximumPayloadBytes
+                maxPayloadBytes
             );
 
         public override Task<int> DeleteClosedAsync(
@@ -59,16 +59,16 @@ public static class SqliteScheduling
 
         public override IContributionSets<TStore> ContributionSets(
             IOutbox<TStore> outbox,
-            int maximumPayloadBytes,
-            int maximumExpected
+            int maxPayloadBytes,
+            int maxExpected
         ) =>
             new SqliteContributionSets<TStore>(
                 Sets,
                 Contributions,
                 outbox,
-                DueIntents(maximumPayloadBytes),
-                maximumPayloadBytes,
-                maximumExpected
+                DueIntents(maxPayloadBytes),
+                maxPayloadBytes,
+                maxExpected
             );
 
         // SQLite: outcome only. A waiting writer is inside a driver call, which no query shows, so

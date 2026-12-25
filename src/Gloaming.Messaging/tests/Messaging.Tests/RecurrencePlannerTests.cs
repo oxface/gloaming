@@ -310,14 +310,14 @@ public sealed class RecurrencePlannerTests
 
         public List<DateTimeOffset> Staged { get; } = [];
 
-        public RecurrencePlan Plan(DateTimeOffset observedAt, int maximumExamined = 100)
+        public RecurrencePlan Plan(DateTimeOffset observedAt, int maxExamined = 100)
         {
             var advance = RecurrencePlanner.Advance(
                 RecurrenceCursor.Read(Progress),
                 calendar,
                 missed,
                 observedAt,
-                maximumExamined,
+                maxExamined,
                 TestContext.Current.CancellationToken
             );
             Progress = advance.Cursor.Write();

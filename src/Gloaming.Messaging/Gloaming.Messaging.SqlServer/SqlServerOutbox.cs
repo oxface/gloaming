@@ -15,25 +15,22 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
 {
     private readonly string table;
-    private readonly int maximumPayloadBytes;
+    private readonly int maxPayloadBytes;
 
     /// <summary>Binds enqueue to one outbox table without opening a connection.</summary>
     /// <param name="table">The outbox table, created from
     /// <see cref="SqlServerMessagingSchema.CreateOutboxTableSql"/>.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
     /// enqueue refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
-    public SqlServerOutbox(
-        StorageTable table,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
-    )
+    public SqlServerOutbox(StorageTable table, int maxPayloadBytes = JsonAdmission.DefaultMaxBytes)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         this.table = SqlServerSql.Quote(table);
-        this.maximumPayloadBytes = maximumPayloadBytes;
+        this.maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -45,7 +42,7 @@ public sealed class SqlServerOutbox<TStore> : IOutbox<TStore>
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
         SqlServerSql.RequireTransaction(transaction, "Enqueue", readCommitted: false);
 
         await using var insert = SqlServerSql.Command(

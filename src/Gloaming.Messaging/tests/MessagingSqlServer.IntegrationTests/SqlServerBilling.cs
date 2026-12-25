@@ -94,17 +94,17 @@ public static class SqlServerBilling
         public override IInbox<TStore> Inbox { get; } =
             new SqlServerInbox<TStore>(SqlServerBilling.Inbox);
 
-        public override IOutbox<TStore> BudgetedOutbox(int maximumPayloadBytes) =>
-            new SqlServerOutbox<TStore>(SqlServerBilling.Outbox, maximumPayloadBytes);
+        public override IOutbox<TStore> BudgetedOutbox(int maxPayloadBytes) =>
+            new SqlServerOutbox<TStore>(SqlServerBilling.Outbox, maxPayloadBytes);
 
-        public override IInbox<TStore> BudgetedInbox(int maximumPayloadBytes) =>
-            new SqlServerInbox<TStore>(SqlServerBilling.Inbox, maximumPayloadBytes);
+        public override IInbox<TStore> BudgetedInbox(int maxPayloadBytes) =>
+            new SqlServerInbox<TStore>(SqlServerBilling.Inbox, maxPayloadBytes);
 
-        public override void RegisterOutbox(IServiceCollection services, int maximumPayloadBytes) =>
-            services.AddSqlServerOutbox<TStore>(SqlServerBilling.Outbox, maximumPayloadBytes);
+        public override void RegisterOutbox(IServiceCollection services, int maxPayloadBytes) =>
+            services.AddSqlServerOutbox<TStore>(SqlServerBilling.Outbox, maxPayloadBytes);
 
-        public override void RegisterInbox(IServiceCollection services, int maximumPayloadBytes) =>
-            services.AddSqlServerInbox<TStore>(SqlServerBilling.Inbox, maximumPayloadBytes);
+        public override void RegisterInbox(IServiceCollection services, int maxPayloadBytes) =>
+            services.AddSqlServerInbox<TStore>(SqlServerBilling.Inbox, maxPayloadBytes);
 
         protected override void RegisterDeadLetters(IServiceCollection services)
         {

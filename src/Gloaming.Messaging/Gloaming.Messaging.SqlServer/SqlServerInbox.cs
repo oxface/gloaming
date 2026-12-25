@@ -21,25 +21,22 @@ namespace Gloaming.Messaging.SqlServer;
 public sealed class SqlServerInbox<TStore> : IInbox<TStore>
 {
     private readonly InboxRows storage;
-    private readonly int maximumPayloadBytes;
+    private readonly int maxPayloadBytes;
 
     /// <summary>Binds intake to one inbox table without opening a connection.</summary>
     /// <param name="table">The inbox table, created from
     /// <see cref="SqlServerMessagingSchema.CreateInboxTableSql"/>.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have;
     /// intake refuses a larger one.</param>
     /// <exception cref="ArgumentException">A name is longer than 128 characters.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
-    public SqlServerInbox(
-        StorageTable table,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
-    )
+    public SqlServerInbox(StorageTable table, int maxPayloadBytes = JsonAdmission.DefaultMaxBytes)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         storage = new(table);
-        this.maximumPayloadBytes = maximumPayloadBytes;
+        this.maxPayloadBytes = maxPayloadBytes;
     }
 
     /// <inheritdoc />
@@ -55,7 +52,7 @@ public sealed class SqlServerInbox<TStore> : IInbox<TStore>
         ArgumentNullException.ThrowIfNull(transaction);
         MessagingStorageRules.AdmitKey(subscriptionKey, nameof(subscriptionKey));
         ArgumentNullException.ThrowIfNull(message);
-        JsonAdmission.AdmitSize(message.Payload, "message payload", maximumPayloadBytes);
+        JsonAdmission.AdmitSize(message.Payload, "message payload", maxPayloadBytes);
         SqlServerSql.RequireTransaction(transaction, "Inbox intake", readCommitted: true);
 
         // UPDLOCK, HOLDLOCK takes a key-range lock on the identity, held until the caller's

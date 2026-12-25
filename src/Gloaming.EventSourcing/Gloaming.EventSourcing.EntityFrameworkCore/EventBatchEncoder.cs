@@ -17,7 +17,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
     // Resolved from the store's own context when the store binds it, never cached beyond that: a
     // context's model is fixed, and another context or context type brings its own.
     private readonly IForeignKey streamForeignKey;
-    private readonly int maximumPayloadBytes;
+    private readonly int maxPayloadBytes;
 
     internal EventBatchEncoder(
         DbContext database,
@@ -41,7 +41,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             typeof(TStreamRecord),
             typeof(TStoredEventRecord)
         );
-        maximumPayloadBytes = EventSourcingStorageExtensions.PayloadBudget(
+        maxPayloadBytes = EventSourcingStorageExtensions.PayloadBudget(
             database.Model.FindEntityType(typeof(TStoredEventRecord))
         );
         var stream = database.Model.FindEntityType(typeof(TStreamRecord))!;
@@ -131,7 +131,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             // Own the JSON lifetime independently of the mapping's originating JsonDocument.
             // Admission keeps every appended payload readable by the committed feed and other
             // retained readers; a rejected fact fails the batch before anything is tracked.
-            JsonAdmission.AdmitSize(row.Payload, "event payload", maximumPayloadBytes);
+            JsonAdmission.AdmitSize(row.Payload, "event payload", maxPayloadBytes);
             row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 
             if (

@@ -36,7 +36,7 @@ public abstract partial class SchedulingBehaviour<TStore>
             );
 
         Assert.Empty(await ReleaseAsync(harness, Due.AddMicroseconds(-1)));
-        Assert.Equal(staged[..2], await ReleaseAsync(harness, Due.AddMicroseconds(3), maximum: 2));
+        Assert.Equal(staged[..2], await ReleaseAsync(harness, Due.AddMicroseconds(3), maxCount: 2));
         Assert.Equal(staged[2..4], await ReleaseAsync(harness, Due.AddMicroseconds(3)));
         Assert.Empty(await ReleaseAsync(harness, Due.AddMicroseconds(3)));
 
@@ -59,7 +59,7 @@ public abstract partial class SchedulingBehaviour<TStore>
                 await intents.StageAsync(transaction, Occurrence(), Due, Message(), Token);
         });
 
-        Assert.Equal(500, (await ReleaseAsync(harness, Due, maximum: 500)).Count);
+        Assert.Equal(500, (await ReleaseAsync(harness, Due, maxCount: 500)).Count);
         Assert.Equal(500L, await OutboxAsync(harness));
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
     }
@@ -75,7 +75,7 @@ public abstract partial class SchedulingBehaviour<TStore>
 
         Assert.Equal(
             [upper.MessageId],
-            await ReleaseAsync(harness, Due, maximum: 1, scope: "Tenant")
+            await ReleaseAsync(harness, Due, maxCount: 1, scope: "Tenant")
         );
         Assert.Equal(1L, await IntentsAsync(harness, DueIntentState.Pending));
         Assert.Equal(
@@ -133,11 +133,11 @@ public abstract partial class SchedulingBehaviour<TStore>
         Assert.Equal(2L, await IntentsAsync(harness, DueIntentState.Cancelled));
         Assert.Equal(3L, await IntentsAsync(harness, DueIntentState.Released));
 
-        Task<DueIntentBatchSuppression> SuppressPendingAsync(int maximum) =>
+        Task<DueIntentBatchSuppression> SuppressPendingAsync(int maxCount) =>
             harness.CommitAsync(transaction =>
                 harness
                     .DueIntents()
-                    .SuppressPendingAsync(transaction, Scope, schedule, maximum, Token)
+                    .SuppressPendingAsync(transaction, Scope, schedule, maxCount, Token)
             );
     }
 

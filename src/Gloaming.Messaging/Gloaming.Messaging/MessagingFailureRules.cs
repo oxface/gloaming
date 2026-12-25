@@ -16,28 +16,28 @@ namespace Gloaming.Messaging;
 public static class MessagingFailureRules
 {
     /// <summary>The maximum failure-code length in UTF-16 code units.</summary>
-    public const int MaximumCodeLength = 128;
+    public const int MaxCodeLength = 128;
 
     /// <summary>Checks a failure code before a store records it or filters dead letters by it.</summary>
     /// <param name="code">The candidate code.</param>
     /// <param name="paramName">The caller's parameter name, reported as
     /// <see cref="ArgumentException.ParamName"/>.</param>
     /// <remarks>
-    /// A code is nonblank text of at most <see cref="MaximumCodeLength"/> UTF-16 code units that
+    /// A code is nonblank text of at most <see cref="MaxCodeLength"/> UTF-16 code units that
     /// follows the text rule of <see cref="MessagingStorageRules.AdmitKey"/>: no NUL, no unpaired
     /// surrogate and no trailing space. Such a code reads back and filters the same on every
     /// database.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="code"/> is null.</exception>
     /// <exception cref="ArgumentException"><paramref name="code"/> is blank, longer than
-    /// <see cref="MaximumCodeLength"/>, contains NUL or an unpaired surrogate, or ends in a
+    /// <see cref="MaxCodeLength"/>, contains NUL or an unpaired surrogate, or ends in a
     /// space.</exception>
     public static void AdmitCode([NotNull] string? code, string paramName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(code, paramName);
-        if (code.Length > MaximumCodeLength)
+        if (code.Length > MaxCodeLength)
             throw new ArgumentException(
-                $"A failure code holds at most {MaximumCodeLength} UTF-16 code units.",
+                $"A failure code holds at most {MaxCodeLength} UTF-16 code units.",
                 paramName
             );
 
@@ -73,7 +73,7 @@ public static class MessagingFailureRules
         catch (ArgumentException failure)
         {
             throw new InvalidOperationException(
-                $"A failure code must be nonblank and at most {MaximumCodeLength} characters.",
+                $"A failure code must be nonblank and at most {MaxCodeLength} characters.",
                 failure
             );
         }

@@ -65,7 +65,7 @@ public sealed class MessageTests
     public void Payload_OverTheDefaultBudget_IsAdmittedByEveryEnvelopeConstruction()
     {
         using var document = JsonDocument.Parse(
-            $"[\"{new string('x', JsonAdmission.DefaultMaximumBytes)}\"]"
+            $"[\"{new string('x', JsonAdmission.DefaultMaxBytes)}\"]"
         );
         var element = document.RootElement;
 

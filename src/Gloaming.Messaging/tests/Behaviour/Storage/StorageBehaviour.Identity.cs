@@ -12,9 +12,9 @@ public abstract partial class StorageBehaviour<TStore>
     public async Task Key_AtTheLengthLimit_IsAcceptedFromEnqueueAndIntakeThroughRetention()
     {
         await using var harness = await HarnessAsync();
-        string route = new('r', TextAdmission.MaximumLength);
-        string subscription = new('s', TextAdmission.MaximumLength);
-        string producer = new('p', TextAdmission.MaximumLength);
+        string route = new('r', TextAdmission.MaxLength);
+        string subscription = new('s', TextAdmission.MaxLength);
+        string producer = new('p', TextAdmission.MaxLength);
         var outgoing = new OutgoingMessage(Guid.NewGuid(), route, Route, 1, Amount());
         var incoming = new IncomingMessage(Guid.NewGuid(), producer, "orders.placed", 1, Amount());
 

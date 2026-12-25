@@ -12,7 +12,7 @@ internal static class RecurrencePlanner
         IRecurrenceCalendar calendar,
         MissedOccurrences missed,
         DateTimeOffset observedAt,
-        int maximumExamined,
+        int maxExamined,
         CancellationToken cancellationToken
     )
     {
@@ -34,10 +34,10 @@ internal static class RecurrencePlanner
                 cursor,
                 calendar,
                 observedAt,
-                maximumExamined,
+                maxExamined,
                 cancellationToken
             ),
-            _ => CatchUp(cursor, calendar, missed, observedAt, maximumExamined, cancellationToken),
+            _ => CatchUp(cursor, calendar, missed, observedAt, maxExamined, cancellationToken),
         };
         return ArmNext(elapsed, calendar, missed, observedAt);
     }
@@ -64,7 +64,7 @@ internal static class RecurrencePlanner
         RecurrenceCursor cursor,
         IRecurrenceCalendar calendar,
         DateTimeOffset observedAt,
-        int maximumExamined,
+        int maxExamined,
         CancellationToken cancellationToken
     )
     {
@@ -77,7 +77,7 @@ internal static class RecurrencePlanner
         int examined = 0;
         while (cursor.Next is { } next && next <= cutoff)
         {
-            if (examined == maximumExamined)
+            if (examined == maxExamined)
                 return new(cursor, [], examined);
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -101,7 +101,7 @@ internal static class RecurrencePlanner
         IRecurrenceCalendar calendar,
         MissedOccurrences missed,
         DateTimeOffset observedAt,
-        int maximumExamined,
+        int maxExamined,
         CancellationToken cancellationToken
     )
     {
@@ -110,7 +110,7 @@ internal static class RecurrencePlanner
             cursor.Next is { } next
             && next <= observedAt
             && missed.Admits(due.Count)
-            && due.Count < maximumExamined
+            && due.Count < maxExamined
         )
         {
             cancellationToken.ThrowIfCancellationRequested();

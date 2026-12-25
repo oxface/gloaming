@@ -10,7 +10,7 @@ namespace Gloaming.Messaging.EntityFrameworkCore.SqlServer;
 // uses of the SQL Server provider; EF's relational API has the rest.
 internal sealed class MappedTable
 {
-    private const int MaximumIdentifierLength = 128;
+    private const int MaxIdentifierLength = 128;
 
     private readonly StorageTable _table;
     private readonly EntityTypeBuilder<Dictionary<string, object>> _row;
@@ -79,7 +79,7 @@ internal sealed class MappedTable
     // SQL Server would refuse a longer name, and so do the stores.
     private static void Identifier(string identifier, string paramName)
     {
-        if (identifier.Length > MaximumIdentifierLength)
+        if (identifier.Length > MaxIdentifierLength)
             throw new ArgumentException(
                 "Use SQL Server identifiers of at most 128 characters.",
                 paramName
@@ -92,7 +92,7 @@ internal sealed class MappedTable
     private string ConstraintName(string start, string end = "")
     {
         string table = _table.Name.Replace("]", "", StringComparison.Ordinal);
-        int length = Math.Min(table.Length, MaximumIdentifierLength - start.Length - end.Length);
+        int length = Math.Min(table.Length, MaxIdentifierLength - start.Length - end.Length);
         if (length < table.Length && char.IsHighSurrogate(table[length - 1]))
             length--;
 

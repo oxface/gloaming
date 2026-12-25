@@ -23,7 +23,7 @@ public sealed class ArgumentTests()
             .AddPostgresContributionSets<Billing>(
                 PostgresScheduling.Sets,
                 PostgresScheduling.Contributions,
-                maximumExpected: 2
+                maxExpected: 2
             )
             .BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();

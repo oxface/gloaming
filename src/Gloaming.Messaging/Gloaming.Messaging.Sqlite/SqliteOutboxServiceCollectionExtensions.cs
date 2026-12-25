@@ -16,30 +16,27 @@ public static class SqliteOutboxServiceCollectionExtensions
     /// <typeparam name="TStore">The key naming the module's outbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The outbox table.</param>
-    /// <param name="maximumPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
+    /// <param name="maxPayloadBytes">The most UTF-8 bytes of JSON text a payload can have.</param>
     /// <returns>The same service collection.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maximumPayloadBytes"/> is not
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxPayloadBytes"/> is not
     /// positive.</exception>
     /// <exception cref="InvalidOperationException">An outbox is already registered for
     /// <typeparamref name="TStore"/>.</exception>
     public static IServiceCollection AddSqliteOutbox<TStore>(
         this IServiceCollection services,
         StorageTable table,
-        int maximumPayloadBytes = JsonAdmission.DefaultMaximumBytes
+        int maxPayloadBytes = JsonAdmission.DefaultMaxBytes
     )
     {
         ArgumentNullException.ThrowIfNull(services);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPayloadBytes);
 
         MessagingStorageRules.AdmitRegistration<IOutbox<TStore>>(services);
         services.AddKeyedSingleton<IStorageVerification>(
             typeof(TStore),
             SqliteMessagingTables.Outbox(table)
         );
-        services.AddScoped<IOutbox<TStore>>(_ => new SqliteOutbox<TStore>(
-            table,
-            maximumPayloadBytes
-        ));
+        services.AddScoped<IOutbox<TStore>>(_ => new SqliteOutbox<TStore>(table, maxPayloadBytes));
         return services;
     }
 

@@ -27,7 +27,7 @@ public static class EventSourcingStorageExtensions
     /// An earlier call configured a row type with other options or keys.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
+    /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
     /// </exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
         this ModelBuilder model,
@@ -51,7 +51,7 @@ public static class EventSourcingStorageExtensions
     /// An earlier call configured a row type with other options or keys.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <see cref="EventSourcingStorageOptions.MaximumPayloadBytes"/> is not positive.
+    /// <see cref="EventSourcingStorageOptions.MaxPayloadBytes"/> is not positive.
     /// </exception>
     public static ModelBuilder ConfigureEventSourcingStorage<TStream, TEvent>(
         this ModelBuilder model,
@@ -72,7 +72,7 @@ public static class EventSourcingStorageExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(options.EventsTable);
         if (options.Schema is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(options.Schema);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaximumPayloadBytes);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(options.MaxPayloadBytes);
         if (options.StreamsTable == options.EventsTable || typeof(TStream) == typeof(TEvent))
             throw new ArgumentException(
                 "Use distinct stream/event row types and tables.",
@@ -148,8 +148,8 @@ public static class EventSourcingStorageExtensions
         stored.Property(row => row.Payload).HasColumnName("payload");
         // Only a budget other than the default is recorded, so a model that keeps the default,
         // and its migration snapshot, don't change.
-        if (options.MaximumPayloadBytes != JsonAdmission.DefaultMaximumBytes)
-            stored.HasAnnotation(PayloadBudgetAnnotation, options.MaximumPayloadBytes);
+        if (options.MaxPayloadBytes != JsonAdmission.DefaultMaxBytes)
+            stored.HasAnnotation(PayloadBudgetAnnotation, options.MaxPayloadBytes);
 
         var headerKey = stream.HasKey(streamKey).Metadata;
         var envelopeKey = stored.HasKey(eventKey).Metadata;
@@ -184,7 +184,7 @@ public static class EventSourcingStorageExtensions
     // The events table's payload budget, recorded by ConfigureEventSourcingStorage.
     internal static int PayloadBudget(IReadOnlyEntityType? events) =>
         events?.FindAnnotation(PayloadBudgetAnnotation)?.Value as int?
-        ?? JsonAdmission.DefaultMaximumBytes;
+        ?? JsonAdmission.DefaultMaxBytes;
 
     private static bool IsAsFirstConfigured(IMutableEntityType rows, object given) =>
         Configured.GetValue(rows, _ => given).Equals(given);
