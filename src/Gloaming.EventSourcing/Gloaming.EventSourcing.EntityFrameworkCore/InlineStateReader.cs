@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 
@@ -30,6 +31,8 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     internal IForeignKey StreamForeignKey => streamForeignKey;
 
     /// <summary>Loads the mapped inline state for the captured stream and validates matching identity/version metadata; it does not repair stale state.</summary>
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
     public async Task<TInlineStateRecord> ReadAsync(
         TStreamRecord observedStream,
         CancellationToken cancellationToken = default
@@ -38,6 +41,15 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         ArgumentNullException.ThrowIfNull(observedStream);
         if (!EventStreamValidation.IsExistingStream(observedStream))
             throw new InvalidDataException("A valid existing stream record is required.");
+
+        // A read may run without a transaction, but not outside the one the caller believes it is in.
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                "An inline state read requires the caller's transaction to be open, or none."
+            );
 
         var row = await FindAsync(observedStream, cancellationToken);
         if (row is null)

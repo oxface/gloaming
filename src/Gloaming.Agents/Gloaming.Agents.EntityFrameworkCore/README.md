@@ -109,8 +109,8 @@ needs one. A snapshot written by a turn that later fails stays retained but unre
 provider/context to one operation; never share a DbContext across runs.
 
 A context whose transaction was committed, rolled back or disposed underneath EF still has a
-current transaction, but not an open one. A write on it throws `InvalidOperationException` before
-any command; the provider does not write without a transaction instead.
+current transaction, but not an open one. A read or a write on it throws `InvalidOperationException`
+before any command; the provider does not go on without a transaction instead.
 
 Settings made on the `db` instance at run time, such as `SetCommandTimeout`, do not apply to the
 store's write; set them in the options the factory uses. When the context also uses

@@ -44,3 +44,6 @@ public sealed class SqliteRegenerationTests(SqliteFixture sqlite)
 
 public sealed class SqliteRegenerationConnectionTests(SqliteFixture sqlite)
     : RegenerationConnectionTests(new SqliteDatabase(sqlite));
+
+public sealed class SqliteEndedTransactionReadTests(SqliteFixture sqlite)
+    : EndedTransactionReadTests(new SqliteDatabase(sqlite));

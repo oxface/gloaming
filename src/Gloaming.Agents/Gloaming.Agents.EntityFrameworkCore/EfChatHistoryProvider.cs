@@ -75,14 +75,18 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     public override IReadOnlyList<string> StateKeys => [state.StateKey];
 
     /// <inheritdoc />
-    /// <exception cref="InvalidOperationException">The snapshot that the session references does not
-    /// exist in this scope.</exception>
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF, or the snapshot that the session references does not exist in this scope.</exception>
     /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
     /// the inner exception can quote a fragment of it.</exception>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken = default
-    ) => await ReadAsync(Restore(context.Session), cancellationToken);
+    )
+    {
+        RequireOpenTransactionOrNone("History reads");
+        return await ReadAsync(Restore(context.Session), cancellationToken);
+    }
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
@@ -97,13 +101,7 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     )
     {
         // Refuse before the read and the consumer's reducer, which can call a model.
-        if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
-        )
-            throw new InvalidOperationException(
-                "History writes require the caller's transaction to be open, or none."
-            );
+        RequireOpenTransactionOrNone("History writes");
 
         var current = Restore(context.Session);
         var messages = await ReadAsync(current, cancellationToken);
@@ -150,6 +148,18 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
 
         current.Head = id;
         state.SaveState(context.Session, current);
+    }
+
+    // A call may run without a transaction, but not outside the one the caller believes it is in.
+    private void RequireOpenTransactionOrNone(string operation)
+    {
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                $"{operation} require the caller's transaction to be open, or none."
+            );
     }
 
     // Native session state is restored from caller-supplied serialized sessions.

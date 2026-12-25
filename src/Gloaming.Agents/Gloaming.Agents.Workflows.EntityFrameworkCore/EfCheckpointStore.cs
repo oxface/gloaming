@@ -68,7 +68,21 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
             ? Query.Where(x => x.SessionId == sessionId && x.CheckpointId == key.CheckpointId)
             : throw new KeyNotFoundException("The checkpoint is unavailable in this session.");
 
+    // A call may run without a transaction, but not outside the one the caller believes it is in.
+    private void RequireOpenTransactionOrNone(string operation)
+    {
+        if (
+            database.Database.CurrentTransaction is not null
+            && CallerTransaction.FindOpen(database) is null
+        )
+            throw new InvalidOperationException(
+                $"{operation} require the caller's transaction to be open, or none."
+            );
+    }
+
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
     public async ValueTask<IEnumerable<CheckpointInfo>> RetrieveIndexAsync(
         string sessionId,
         CheckpointInfo? withParent = null
@@ -77,6 +91,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         if (withParent is not null && withParent.SessionId != sessionId)
             throw new ArgumentException("Parent belongs to another session.", nameof(withParent));
+
+        RequireOpenTransactionOrNone("Checkpoint reads");
 
         var ids = await Query
             .Where(x =>
@@ -103,13 +119,7 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
         if (value.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined checkpoint payload is required.", nameof(value));
 
-        if (
-            database.Database.CurrentTransaction is not null
-            && CallerTransaction.FindOpen(database) is null
-        )
-            throw new InvalidOperationException(
-                "Checkpoint writes require the caller's transaction to be open, or none."
-            );
+        RequireOpenTransactionOrNone("Checkpoint writes");
 
         // Measure the stored text before staging so a refusal leaves nothing tracked or saved.
         // Read the text first: it refuses invalid UTF-8, whatever the payload's size.
@@ -165,6 +175,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
+    /// EF.</exception>
     /// <exception cref="InvalidDataException">The stored checkpoint can no longer be read as JSON;
     /// the inner exception can quote a fragment of it.</exception>
     public async ValueTask<JsonElement> RetrieveCheckpointAsync(
@@ -174,6 +186,8 @@ public sealed class EfCheckpointStore<TContext> : ICheckpointStore<JsonElement>
     {
         PartitionedRecords.RequireKey(sessionId, nameof(sessionId));
         ArgumentNullException.ThrowIfNull(key);
+
+        RequireOpenTransactionOrNone("Checkpoint reads");
 
         var payload = await Selected(sessionId, key)
             .Select(x => x.Payload)
