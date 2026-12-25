@@ -16,6 +16,7 @@ composition and infrastructure configuration.
 | [Modular monolith patterns](../modular-monolith-patterns/README.md) | Apply an opinionated application structure to a new or existing consumer repository. |
 | [Library families](../README.md) | Package-specific setup, guarantees and supported limits. |
 | [Tests](../tests/README.md) | Executable proof owners and commands. |
+| [Test strategy](../tests/STRATEGY.md) | Which kind of test proves what, where it lives and when it runs. |
 
 A library's local contract is authoritative for its public API. The patterns describe how
 an application composes selected capabilities; they do not expand library guarantees.

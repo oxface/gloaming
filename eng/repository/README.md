@@ -202,10 +202,10 @@ npm run nx -- run repository-tools:check
 ```
 
 Suites are selected by project name: Fast `*.Tests`, Library `*.IntegrationTests` and Wholesale
-`*.SystemTests` (see the [test guide](../../tests/README.md#suites)). On an ordinary pull
-request CI runs the projects that Nx finds affected ([CI](../../docs/development.md#ci)); a
-push to `main` and a Release Please pull request run all of them. Nx builds a test project and
-the projects it references before running it, except in CI, where the `build` job built
+`*.SystemTests` (see the [test strategy](../../tests/STRATEGY.md#suite-suffixes)). On an ordinary
+pull request CI runs the projects that Nx finds affected ([CI](../../docs/development.md#ci)); the
+strategy says [which runs test them all](../../tests/STRATEGY.md#when-they-run). Nx builds a test
+project and the projects it references before running it, except in CI, where the `build` job built
 everything once. Architecture.Tests
 references every shipping package and reads every project file in place from the checkout, so
 its [project configuration](../../tests/Architecture.Tests/project.json) makes it depend on every

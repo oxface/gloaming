@@ -460,10 +460,9 @@ inherited facts in each deriving assembly.
 
 Cost: the shared suite is written once, plus about 90 to 100 lines of harness per database.
 PostgreSQL and SQLite suites are Fast projects (`.Tests`), with one PostgreSQL container and
-none, which keeps [0039](0039-test-suites-and-ci-layers.md)'s "at most one shared PostgreSQL
-container" rule. SQL Server suites are Library projects (`.IntegrationTests`), which 0039 gives
-to "anything slow": each starts one SQL Server 2022 container, a 1.69 GB image (Microsoft
-requires 2 GB of memory for it).
+none, and SQL Server suites are Library projects (`.IntegrationTests`), as the
+[suite suffixes](../../tests/STRATEGY.md#suite-suffixes) require: each SQL Server suite starts one
+SQL Server 2022 container, a 1.69 GB image (Microsoft requires 2 GB of memory for it).
 
 The Messaging storage suite runs on each database with the plain driver and through an EF
 context, which also proves the Messaging EF adapter on all three; SQLite runs it with deferred
