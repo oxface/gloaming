@@ -6,7 +6,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using StoredEventRecord = Gloaming.EventSourcing.CounterStorage.StoredEventRecord;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // What the store refuses before it tracks anything. An append runs no command of its own, so one
 // database file is enough; AppendBehaviour has what each database stores.

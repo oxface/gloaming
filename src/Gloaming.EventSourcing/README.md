@@ -21,9 +21,9 @@ demonstrates finite consumer maintenance, native conflicts, cancellation and res
 
 Library tests:
 
-- [EventSourcing.Tests](tests/EventSourcing.Tests/EventSourcing.Tests.csproj) (aggregates, registration, and the EF store's refusals that depend on nothing the database does; no server)
+- [EventSourcing.Tests](tests/EventSourcing.Tests/EventSourcing.Tests.csproj) (aggregates and the feed contract's argument rules; no database)
 - [EventSourcingPostgres.Tests](tests/EventSourcingPostgres.Tests/EventSourcingPostgres.Tests.csproj) (real PostgreSQL 18.6, standalone direct JSON consumer, the committed feed and its recovery after a writer's or a turn's session dies)
-- [EventSourcingSqlite.Tests](tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj) (the event-store suite and the committed feed on SQLite) and [EventSourcingSqlServer.IntegrationTests](tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj) (the same event-store behaviour suite on SQLite and SQL Server 2022)
+- [EventSourcingSqlite.Tests](tests/EventSourcingSqlite.Tests/EventSourcingSqlite.Tests.csproj) (the event-store suite and the committed feed on SQLite, and registration and the EF store's refusals that depend on nothing the database does) and [EventSourcingSqlServer.IntegrationTests](tests/EventSourcingSqlServer.IntegrationTests/EventSourcingSqlServer.IntegrationTests.csproj) (the same event-store behaviour suite on SQLite and SQL Server 2022)
 
 PostgreSQL adoption proofs also live with [Wholesale](../../samples/Wholesale/Tests/Wholesale.Tests.csproj); its [integration tests](../../samples/Wholesale/IntegrationTests/EventPersistence/StockRegenerationTests.cs) cover regeneration.
 The event store's [shared behaviour suite](tests/Behaviour/EventStore/EventSourcing.EventStoreBehaviour.csproj) runs on each database; its [storage tests](tests/Behaviour/EventStore/Storage) use the test-owned [CounterStorage](tests/Fixtures/CounterStorage/README.md) mapping.

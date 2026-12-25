@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // Regenerations that end before their attempt begins a transaction.
 public sealed class RegenerationRefusalTests(SqliteFixture sqlite)

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EventStoreBehaviour.Storage;
 
-// OwnershipPrefixTests in EventSourcing.Tests has the key mappings that need only a model.
+// OwnershipPrefixTests in EventSourcingSqlite.Tests has the key mappings that need only a model.
 public abstract class KeyConfigurationBehaviour(TestDatabase provider)
 {
     // SQL Server scopes constraint names to the schema, so two event-sourced pairs in one schema

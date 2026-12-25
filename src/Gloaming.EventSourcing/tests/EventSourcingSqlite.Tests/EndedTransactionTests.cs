@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // The caller's transaction was committed underneath EF, which keeps it as the context's current
 // one. The refusals run no command, so one database file is enough.

@@ -4,7 +4,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // Container registration of the EF event store. No context opens a connection.
 public sealed class RegistrationTests(SqliteFixture sqlite)

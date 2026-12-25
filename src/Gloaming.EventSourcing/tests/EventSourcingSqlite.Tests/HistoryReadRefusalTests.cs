@@ -3,7 +3,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // History reads refused before they query.
 public sealed class HistoryReadRefusalTests(SqliteFixture sqlite)
