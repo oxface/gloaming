@@ -39,9 +39,11 @@ public interface IWorkflow<TStart, TState>
     /// <exception cref="InvalidOperationException">The workflow exists with other input, the ID is
     /// used under another tenant, or the start method returned an invalid turn.</exception>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
-    /// is another one.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
-    /// outbox's budget, which is found after the row is written.</exception>
+    /// is another one, or its stored input or state can no longer be read; the inner exception can
+    /// then quote a fragment of the stored value.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the start method
+    /// returned can't be written and read back with the definition's JSON options, or the request's
+    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> StartAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -60,14 +62,16 @@ public interface IWorkflow<TStart, TState>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
-    /// version is another one, or the reply doesn't match the pending request or conflicts with a
-    /// retained outcome.</exception>
+    /// version is another one, the reply doesn't match the pending request or conflicts with a
+    /// retained outcome, or the stored state or operation ledger can no longer be read; the inner
+    /// exception can then quote a fragment of the stored value.</exception>
     /// <exception cref="InvalidOperationException">The continuation returned an invalid
     /// turn.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the continuation ran.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
-    /// outbox's budget, which is found after the row is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the continuation
+    /// returned can't be written and read back with the definition's JSON options, or the request's
+    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> HandleReplyAsync(
         DbTransaction transaction,
         WorkflowKey key,
@@ -87,12 +91,14 @@ public interface IWorkflow<TStart, TState>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="InvalidOperationException">The workflow is not waiting for this signal, or
     /// the signal method returned an invalid turn.</exception>
-    /// <exception cref="InvalidDataException">No workflow exists for the key, or the stored
-    /// definition version is another one.</exception>
+    /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
+    /// version is another one, or the stored state or operation ledger can no longer be read; the
+    /// inner exception can then quote a fragment of the stored value.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the signal method ran.</exception>
-    /// <exception cref="System.Text.Json.JsonException">The request's payload is longer than the
-    /// outbox's budget, which is found after the row is written.</exception>
+    /// <exception cref="System.Text.Json.JsonException">The state that the signal method
+    /// returned can't be written and read back with the definition's JSON options, or the request's
+    /// payload is longer than the outbox's budget, which is found after the row is written.</exception>
     Task<WorkflowSnapshot<TState>> SignalAsync<TSignal>(
         DbTransaction transaction,
         WorkflowKey key,
@@ -109,8 +115,9 @@ public interface IWorkflow<TStart, TState>
     /// <param name="key">The workflow's identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The progress, or null when no workflow exists for the key.</returns>
-    /// <exception cref="InvalidDataException">The stored definition version is another
-    /// one.</exception>
+    /// <exception cref="InvalidDataException">The stored definition version is another one, or the
+    /// stored state can no longer be read; the inner exception can then quote a fragment of the
+    /// stored value.</exception>
     Task<WorkflowSnapshot<TState>?> ReadAsync(
         DbTransaction transaction,
         WorkflowKey key,

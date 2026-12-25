@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
-public sealed class SqlServerWorkflowBehaviour(SqlServerFixture sqlServer)
+public sealed partial class SqlServerWorkflowBehaviour(SqlServerFixture sqlServer)
     : WorkflowBehaviour.ServerWorkflowBehaviour(new SqlServerDatabase(sqlServer))
 {
     // The database option lets the isolation cases read under Snapshot.
