@@ -310,6 +310,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Auditing.EntityFrameworkCore",
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
+        "Gloaming.Messaging.Cronos",
         "Gloaming.Messaging.EntityFrameworkCore.Postgres",
         "Gloaming.Messaging.EntityFrameworkCore.Sqlite",
         Hosting,
@@ -321,7 +322,8 @@ public sealed class PackageDependencyTests
         "Gloaming.Persistence.EntityFrameworkCore.Postgres",
     ];
 
-    // A vendor's code lives in a package named for the vendor; every other package is neutral.
+    // A database's or broker's code lives in a package named for it; every other package is neutral,
+    // the cron calendar's included, because a cron library is neither.
     internal static readonly string[] VendorPackageSuffixes =
     [
         ".Postgres",

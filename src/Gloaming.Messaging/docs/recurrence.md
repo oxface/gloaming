@@ -120,8 +120,9 @@ other description or policy throws `InvalidOperationException` before anything c
 - `IntervalRecurrenceCalendar(version, anchor, interval)` counts elapsed time from the anchor.
 - `CronRecurrenceCalendar`, from `Gloaming.Messaging.Cronos`, evaluates five or six cron fields in
   one time zone. Use it for local times and for months, whose lengths differ: `0 9 1 * *` is 09:00 on
-  the first of each month. A daily time that a spring change skips is due at the first instant after the gap, and one that an autumn change
-  repeats is due once. An interval expression such as `*/30 * * * *` is due in both repeated hours
+  the first of each month. A daily time that a spring change skips is due at the first instant after
+  the gap, and one that an autumn change repeats is due once. An interval expression such as
+  `*/30 * * * *` is due in both repeated hours
   ([Cronos and daylight saving time](https://github.com/HangfireIO/Cronos#daylight-saving-time)).
 
 The anchor itself is never an occurrence. No calendar reads the clock or the machine's local zone.
