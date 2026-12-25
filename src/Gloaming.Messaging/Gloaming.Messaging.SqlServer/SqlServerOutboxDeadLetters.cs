@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.SqlServer;
 
-/// <summary>SQL Server dead-letter inspection and operator retry for one outbox table.</summary>
+/// <summary>SQL Server dead-letter inspection and operator redrive for one outbox table.</summary>
 /// <remarks>
 /// Every operation runs SQL on the caller's transaction; the caller commits. Reads see the rows the
 /// connection's login can see under its SQL Server permissions; EF query filters don't
@@ -77,7 +77,7 @@ public sealed class SqlServerOutboxDeadLetters<TStore> : IOutboxDeadLetters<TSto
     }
 
     /// <inheritdoc />
-    public async Task<DeadLetterRedriveResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RedriveAsync(
         DbTransaction transaction,
         string routeKey,
         Guid messageId,

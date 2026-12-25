@@ -132,9 +132,9 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
     }
 
     // The lock-order rule of the SQL Server inbox: the step locks its delivery's row in the clustered
-    // index and never asks for the primary key entry. A retry finds the delivery by that entry, keeps
-    // it locked and waits for the row, so a step that asked for the entry would deadlock with it. An
-    // operator gets here by retrying one dead letter twice.
+    // index and never asks for the primary key entry. A redrive finds the delivery by that entry,
+    // keeps it locked and waits for the row, so a step that asked for the entry would deadlock with
+    // it. An operator gets here by redriving one dead letter twice.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -153,12 +153,12 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
             )
         );
         var receipt = await ScalarAsync<Guid>("SELECT receipt_id FROM billing.inbox");
-        Assert.Equal(DeadLetterRedriveResult.Redriven, await RetryAsync());
+        Assert.Equal(DeadLetterRedriveResult.Redriven, await RedriveAsync());
 
         Task<DeadLetterRedriveResult>? stale = null;
         var step = await ProcessAsync(async _ =>
         {
-            stale = RetryAsync();
+            stale = RedriveAsync();
             await Harness.WaitForBlockedSessionAsync();
         });
 
@@ -171,10 +171,10 @@ public sealed class InboxLockingTests(SqlServerFixture sqlServer) : SqlServerPro
         Assert.Equal(1, await CountAsync("billing.invoices"));
 
         // The operator's call, with the receipt and revision of the dead letter both times.
-        async Task<DeadLetterRedriveResult> RetryAsync()
+        async Task<DeadLetterRedriveResult> RedriveAsync()
         {
             await using var transaction = await Harness.BeginAsync();
-            var result = await Harness.InboxDeadLetters.RetryAsync(
+            var result = await Harness.InboxDeadLetters.RedriveAsync(
                 transaction.Transaction,
                 Subscription,
                 message.ProducerKey,

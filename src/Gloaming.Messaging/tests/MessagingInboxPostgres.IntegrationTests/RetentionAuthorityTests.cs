@@ -220,7 +220,7 @@ public sealed partial class RetentionTests
                     DeadLetterRedriveResult.Redriven,
                     await scope
                         .ServiceProvider.InboxDeadLetters<InboxConsumer>()
-                        .RetryAsync(
+                        .RedriveAsync(
                             "render",
                             "exports",
                             message.MessageId,
@@ -290,7 +290,7 @@ public sealed partial class RetentionTests
             PostgresErrorCodes.InsufficientPrivilege,
             (
                 await Assert.ThrowsAsync<PostgresException>(() =>
-                    letters.RetryAsync(
+                    letters.RedriveAsync(
                         "render",
                         "exports",
                         item.MessageId,

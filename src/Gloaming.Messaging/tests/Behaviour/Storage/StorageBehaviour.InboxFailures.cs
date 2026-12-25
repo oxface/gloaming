@@ -289,8 +289,8 @@ public abstract partial class StorageBehaviour<TStore>
         "message_name, schema_version, payload, tenant_key, correlation_id, causation_id, trace_parent, trace_state";
 
     // The row is dead-lettered under the fixed technical code, without the publisher or the policy
-    // seeing it and without holding up the message behind it. An operator's retry without a repair
-    // ends the same way.
+    // seeing it and without holding up the message behind it. An operator's redrive without a
+    // repair ends the same way.
     [Theory]
     [InlineData("name")]
     [InlineData("depth")]
@@ -359,7 +359,7 @@ public abstract partial class StorageBehaviour<TStore>
             Assert.Equal(unreadable.MessageId, letter.MessageId);
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await harness.OutboxDeadLetters.RetryAsync(
+                await harness.OutboxDeadLetters.RedriveAsync(
                     transaction.Transaction,
                     Route,
                     letter.MessageId,
@@ -450,7 +450,7 @@ public abstract partial class StorageBehaviour<TStore>
             Assert.Equal(unreadable.MessageId, letter.MessageId);
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await harness.InboxDeadLetters.RetryAsync(
+                await harness.InboxDeadLetters.RedriveAsync(
                     transaction.Transaction,
                     Subscription,
                     Producer,

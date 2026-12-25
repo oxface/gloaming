@@ -35,7 +35,7 @@ or exception detail:
 | DeadLetters | Undispatched stopped work, separate from Pending. |
 | OldestEligibleAge | ObservedAt minus the oldest original QueuedAt among eligible rows; null if none, clamped at zero. |
 
-Age includes time spent in earlier leases, delays and operator-retry cycles. It is not a
+Age includes time spent in earlier leases, delays and operator-redrive cycles. It is not a
 continuous waiting duration, confirmation of transport acceptance or end-to-end latency.
 Expired leases move into Eligible or Delayed according to availability. Completed rows are
 excluded. A retained dead letter can still have an obsolete external publisher in flight.

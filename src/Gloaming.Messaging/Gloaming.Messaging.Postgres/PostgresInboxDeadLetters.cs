@@ -2,7 +2,7 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Postgres;
 
-/// <summary>PostgreSQL dead-letter inspection and operator retry for one inbox table.</summary>
+/// <summary>PostgreSQL dead-letter inspection and operator redrive for one inbox table.</summary>
 /// <remarks>
 /// Every operation runs SQL on the caller's transaction; the caller commits. Reads see the rows the
 /// connection's login can see under PostgreSQL grants and row-level security; EF query filters don't
@@ -80,7 +80,7 @@ public sealed class PostgresInboxDeadLetters<TStore> : IInboxDeadLetters<TStore>
     }
 
     /// <inheritdoc />
-    public async Task<DeadLetterRedriveResult> RetryAsync(
+    public async Task<DeadLetterRedriveResult> RedriveAsync(
         DbTransaction transaction,
         string subscriptionKey,
         string producerKey,

@@ -18,7 +18,7 @@ Authorize the exact subscription/producer lane and maintenance credentials in co
 The explicit DateTimeOffset cutoff normalizes to UTC. A cutoff in the future is not refused: it
 deletes all the lane's processed receipts, batch by batch. Batch size is admitted by
 [`MessagingStorageRules`](../Gloaming.Messaging/README.md#shared-storage-rules). No retention duration or scheduler
-is supplied. Keep maintenance separate from intake, processing and operator retry authority.
+is supplied. Keep maintenance separate from intake, processing and operator redrive authority.
 The library supplies the batch operation, not a command: a consumer invokes it from its own
 finite command or scheduled job with a separately credentialed maintenance connection. Any
 check of that login's effective privileges is consumer policy; the library checks no grants.
@@ -28,7 +28,7 @@ check of that login's effective privileges is consumer policy; the library check
 Only receipts with `processed_at < processedBefore AND dead_lettered_at IS NULL` qualify.
 Processed means the local handler returned normally and its transaction completed, including
 a handled business refusal. It does not mean a positive business outcome. Pending, delayed,
-actively processed, dead-lettered and retried-but-unprocessed work is preserved regardless
+actively processed, dead-lettered and redriven-but-unprocessed work is preserved regardless
 of receipt age.
 
 The operation runs in the caller's open transaction, at the isolation level its storage package's
@@ -68,13 +68,13 @@ An admitted arrival after deletion can insert the same delivery key with a new
 counters. Changed content under that key can also be admitted once the original evidence is
 gone. Current producer/tenant admission, decoding and business rules still apply. Sender IDs
 must remain stable on redelivery; new IDs do not extend receiver deduplication. A receipt
-lifetime is not a global execution budget. An operator retry observed before deletion cannot
-target the new receipt ([receipt-generation retry](inbox-recovery.md#authorized-retry-of-retained-work)).
-A receipt deleted between intake's insert and its comparison is handled as
-[inbox intake](inbox.md#intake-before-acceptance) states.
+lifetime is not a global execution budget. An operator redrive observed before deletion cannot
+target the new receipt ([receipt-generation
+redrive](inbox-recovery.md#authorized-redrive-of-retained-work)). A receipt deleted between intake's
+insert and its comparison is handled as [inbox intake](inbox.md#intake-before-acceptance) states.
 
 Choose the evidence window for the consumer's broker redelivery, outages, stale publishers,
-operator retry and schema compatibility obligations. Sender completion/cleanup and transport
+operator redrive and schema compatibility obligations. Sender completion/cleanup and transport
 acknowledgement do not establish a universal safe horizon. Keep required v1 schema support
 for old deliveries even after cleaning current receipts.
 
@@ -101,10 +101,10 @@ maintenance authority. The library installs no policies, roles, bypass or grant 
 The storage package's inbox DDL creates a partial
 `(subscription_key, producer_key, processed_at, message_id)` index on processed, not
 dead-lettered rows, which serves the batch's lane, cutoff and order; every processed receipt
-writes it. Migrations take native locks; no online rollout is certified. Intake, operator retry
+writes it. Migrations take native locks; no online rollout is certified. Intake, operator redrive
 and cleanup of one inbox run the same Gloaming release
 ([deployment](inbox-recovery.md#schema-and-grants)). Stopping cleanup does not restore deleted
 evidence.
 
-Dead letters remain for repair and authorized retry. [Completed-outbox cleanup](outbox-retention.md)
-has a different sender-history contract.
+Dead letters remain for repair and authorized redrive.
+[Completed-outbox cleanup](outbox-retention.md) has a different sender-history contract.

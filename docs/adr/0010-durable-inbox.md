@@ -101,14 +101,14 @@ sets no host-wide option.
 
 A dead letter is the retained row in a stopped state; `DeadLetteredAt` maps to `dead_lettered_at`,
 as in the outbox. The store's `IInboxDeadLetters<TStore>` lists and gets bounded metadata for one
-subscription and producer, paged as outbox dead letters are, and retries on the caller's
+subscription and producer, paged as outbox dead letters are, and redrives on the caller's
 transaction. Each intake generation gets an immutable UUID `ReceiptId`, separate from MessageId and
-the delivery key. Retry requires the observed `ReceiptId` and revision and applies only to an
+the delivery key. A redrive requires the observed `ReceiptId` and revision and applies only to an
 unprocessed dead letter; it keeps the envelope and the generation's failure count, resets the
-since-retry count and records the redrive. Revision advances on failure, completion and redrive, so
-a stale request cannot reopen a later dead letter, nor an old generation match a new receipt under
-the same key. UUIDs need no tombstone store or sequence shared by every transition. There is no
-revision-only retry.
+since-redrive count and records the redrive. Revision advances on failure, completion and redrive,
+so a stale request cannot reopen a later dead letter, nor an old generation match a new receipt
+under the same key. UUIDs need no tombstone store or sequence shared by every transition. There is
+no revision-only redrive.
 
 Processed receipts stay until a separately authorized batch deletes them, which ends duplicate and
 content evidence: an old delivery can then queue and execute again under a new `ReceiptId`.
@@ -132,7 +132,7 @@ composition; the optional RabbitMQ session is [0021](0021-optional-rabbitmq-sess
   behind it on that worker wait. A commit whose response was lost may have committed the recorded
   failure:
   if it did, it counts against the budget and its retry delay holds the delivery back.
-  Retrying an unrepaired row fails rebuild again.
+  Redriving an unrepaired row fails rebuild again.
 - Consumers apply the DDL and grants before deploying, and every processor, operator and cleaner
   of one inbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility
   ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).

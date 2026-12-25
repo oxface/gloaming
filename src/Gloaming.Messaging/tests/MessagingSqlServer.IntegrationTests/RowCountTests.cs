@@ -66,7 +66,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Every inbox result decided on a changed-row count, on one session: intake, failure
-    // accounting, retry, completion and retention.
+    // accounting, redrive, completion and retention.
     private async Task AssertInboxRowCountsAsync(SqlConnection session)
     {
         var message = Incoming();
@@ -101,7 +101,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
             await InTransactionAsync(session, transaction =>
-                Harness.InboxDeadLetters.RetryAsync(
+                Harness.InboxDeadLetters.RedriveAsync(
                     transaction,
                     Subscription,
                     message.ProducerKey,
@@ -134,7 +134,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
     }
 
     // Every outbox result decided on a changed-row count, on one session: failure accounting,
-    // retry, completion and retention.
+    // redrive, completion and retention.
     private async Task AssertOutboxRowCountsAsync(SqlConnection session)
     {
         var message = Message();
@@ -161,7 +161,7 @@ public sealed class RowCountTests(SqlServerFixture sqlServer) : SqlServerProof(s
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
             await InTransactionAsync(session, transaction =>
-                Harness.OutboxDeadLetters.RetryAsync(
+                Harness.OutboxDeadLetters.RedriveAsync(
                     transaction,
                     Route,
                     message.MessageId,

@@ -1,7 +1,7 @@
-# Inbox dead letters and operator retry
+# Inbox dead letters and operator redrive
 
 Inbox processing records confirmed failures durably, supports consumer-selected dead-letter
-state, and provides separately registered retry of the unchanged retained delivery. This extends
+state, and provides separately registered redrive of the unchanged retained delivery. This extends
 [ordinary inbox processing](inbox.md) on every storage package. The comparable
 [outbox recovery](outbox-recovery.md) keeps its separate lease-fenced publication protocol.
 A dead letter is the original retained row in a stopped state, not a second physical queue.
@@ -42,7 +42,7 @@ dead-letters the row with `materialization-failed` (`MessagingFailureCodes.Mater
 under the original delivery lock, without a savepoint, handler or policy: the same retained values
 would fail again on every selection. It logs the message ID only, because validation messages can
 describe retained values, and returns `FailureRecorded`, which the caller's commit makes durable.
-Later deliveries remain eligible. Repair the row, then use operator retry; a redrive without
+Later deliveries remain eligible. Repair the row, then use operator redrive; a redrive without
 repair repeats the same materialization and accounting.
 
 ## What commits after a failure
@@ -54,8 +54,8 @@ SQL records only the failure decision/metadata in the surviving transaction, whi
 then commits. Failed tracked proposals are never saved again; dispose the entire scope.
 
 FailureCount is committed failure observations within the retained receipt generation.
-FailuresSinceRedrive counts them since the latest applied retry. Both increment once with
-Revision, LastFailedAt and LastFailureCode. Retry sets AvailableAt; dead-letter state sets
+FailuresSinceRedrive counts them since the latest applied redrive. Both increment once with
+Revision, LastFailedAt and LastFailureCode. A delayed retry sets AvailableAt; dead-letter state sets
 DeadLetteredAt and excludes selection. Success retains failure/redrive evidence and increments
 revision with completion. Recorded times come from the database clock (on SQLite, the host
 clock).
@@ -120,11 +120,11 @@ exit status remain consumer responsibilities.
 
 Repair the accounting dependency and inspect fresh storage; the worker resumes on its own. An
 unrecorded failure leaves the last committed row state; a missing commit response can instead
-leave committed retry/dead-letter state. Operator retry applies only to an actually
+leave committed retry/dead-letter state. Operator redrive applies only to an actually
 dead-lettered row at its observed ReceiptId and revision. Supervision adds no lease, durable
 started-at marker, consecutive-fault limit or global execution budget.
 
-## Authorized retry of retained work
+## Authorized redrive of retained work
 
 ```csharp
 services.AddPostgresInboxDeadLetters<RenderDbContext>(RenderDbContext.Inbox);
@@ -136,7 +136,7 @@ var page = await deadLetters.ListAsync(transaction.GetDbTransaction(),
 var item = await deadLetters.GetAsync(transaction.GetDbTransaction(),
     "rendering.jobs", "exports", messageId, cancellationToken);
 if (item is not null)
-    await deadLetters.RetryAsync(transaction.GetDbTransaction(), "rendering.jobs", "exports",
+    await deadLetters.RedriveAsync(transaction.GetDbTransaction(), "rendering.jobs", "exports",
         messageId, item.ReceiptId, item.Revision, cancellationToken);
 await transaction.CommitAsync(cancellationToken);
 ```
@@ -145,12 +145,12 @@ An HTTP operator endpoint is consumer code. Here the authorization policy runs b
 endpoint resolves the store, and the request names the receipt and revision it observed:
 
 ```csharp
-app.MapPost("/operations/inbox/{messageId:guid}/retry", async (Guid messageId,
+app.MapPost("/operations/inbox/{messageId:guid}/redrive", async (Guid messageId,
     Guid expectedReceiptId, long expectedRevision, RenderDbContext database,
     IInboxDeadLetters<RenderDbContext> deadLetters, CancellationToken cancellationToken) =>
 {
     await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-    var result = await deadLetters.RetryAsync(transaction.GetDbTransaction(), "rendering.jobs",
+    var result = await deadLetters.RedriveAsync(transaction.GetDbTransaction(), "rendering.jobs",
         "exports", messageId, expectedReceiptId, expectedRevision, cancellationToken);
     await transaction.CommitAsync(cancellationToken);
     return result == DeadLetterRedriveResult.Redriven ? Results.NoContent() : Results.Conflict();
@@ -163,7 +163,7 @@ EF caller passes the one it began through its context, so the consumer's EF inte
 sets up transaction-start row security. The registered store is scoped and needs no handler,
 worker or publisher. Resolving it grants no authority; consumer authorization, database grants
 and row security, where the database has them, govern the row. EF query filters don't apply.
-SELECT authority suffices for inspection; retry needs UPDATE grants. Authorize every invocation
+SELECT authority suffices for inspection; a redrive needs UPDATE grants. Authorize every invocation
 and establish admitted tenant context/appropriate credentials before use.
 
 ListAsync returns a detached `DeadLetterPage<InboxDeadLetter>` for one exact subscription/producer
@@ -180,7 +180,7 @@ ReceiptId, revision, safe failure code, counts and lifecycle times. They exclude
 correlation/causation, tracing and exception text. Inspection takes no processing claim or
 row lock; its observed revision can become stale immediately.
 
-RetryAsync requires both the observed ReceiptId and revision, so an old request cannot target a
+RedriveAsync requires both the observed ReceiptId and revision, so an old request cannot target a
 later receipt generation even when revision values match. Redriven means a dead-lettered,
 unprocessed row at that ReceiptId and revision became eligible at database now. It clears
 dead-letter state, resets only the cycle count, increments revision/redrive count and records
@@ -192,7 +192,7 @@ envelope, delivery identity, schema, receipt and diagnostic fields remain unchan
 The conditional UPDATE uses ordinary row locking. A qualifying locked row waits and rechecks
 after the competing transaction. Requests for the same receipt generation/revision apply at most
 once. Active work outside the dead-letter state is inapplicable and may return NotApplied
-immediately; retry does not interrupt a processor. Stale requests cannot reopen a later
+immediately; a redrive does not interrupt a processor. Stale requests cannot reopen a later
 dead-letter state, including a new receipt under the same key after expiry. After response loss,
 reuse the original ReceiptId/revision pair; obtaining new tokens requires a new consumer
 operator-policy decision.
@@ -202,7 +202,7 @@ be dead-lettered again. Equivalent intake still deduplicates dead-lettered, redr
 rows; incompatible envelope reuse conflicts while the evidence remains. Separately authorized
 [processed-receipt cleanup](inbox-retention.md) ends duplicate/content evidence and permits
 new intake/execution. Operator identity, approval/audit records, logs and presentation remain
-consumer policy. The store provides bounded metadata reads and one conditional retry; it
+consumer policy. The store provides bounded metadata reads and one conditional redrive; it
 provides no payload editor, discard or mark-processed operation.
 
 ## Schema and grants
@@ -226,8 +226,8 @@ release stored ([pre-1.0 versions](../../../docs/compatibility.md#pre-10-version
 
 On PostgreSQL, where the proofs establish these grants, restricted processors need SELECT plus
 UPDATE of `processed_at`, `available_at`, `revision`, `failure_count`, `failures_since_redrive`,
-`last_failed_at`, `last_failure_code`, `dead_lettered_at`. Retry also needs UPDATE of
-`redrive_count` and `last_redriven_at`. Column-restricted inspection/retry roles also need
+`last_failed_at`, `last_failure_code`, `dead_lettered_at`. A redrive also needs UPDATE of
+`redrive_count` and `last_redriven_at`. Column-restricted inspection/redrive roles also need
 `receipt_id` SELECT; full inbox SELECT covers it, and it implies no INSERT, UPDATE or DELETE
 authority. Intake needs INSERT, and SELECT on the table or on the thirteen columns it reads:
 `subscription_key`, `producer_key`, `message_id`, `message_name`, `schema_version`, `payload`,

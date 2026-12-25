@@ -44,7 +44,7 @@ public abstract class ArgumentBehaviour<TStore>(
             ("routeKey", () => unopened.DeleteCompletedAsync(untouchable, key, cutoff)),
             ("routeKey", () => outgoing.ListAsync(untouchable, key, new(), Token)),
             ("routeKey", () => outgoing.GetAsync(untouchable, key, id, Token)),
-            ("routeKey", () => outgoing.RetryAsync(untouchable, key, id, 1, Token)),
+            ("routeKey", () => outgoing.RedriveAsync(untouchable, key, id, 1, Token)),
             ("failureCode", () =>
                 outgoing.ListAsync(untouchable, Route, new(FailureCode: code), Token)
             ),
@@ -65,7 +65,7 @@ public abstract class ArgumentBehaviour<TStore>(
             ("subscriptionKey", () => incoming.ListAsync(untouchable, key, Producer, new(), Token)),
             ("producerKey", () => incoming.GetAsync(untouchable, Subscription, key, id, Token)),
             ("producerKey", () =>
-                incoming.RetryAsync(untouchable, Subscription, key, id, id, 1, Token)
+                incoming.RedriveAsync(untouchable, Subscription, key, id, id, 1, Token)
             ),
             ("failureCode", () =>
                 incoming.ListAsync(

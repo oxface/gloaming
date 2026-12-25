@@ -122,7 +122,7 @@ public sealed class RowSecurityTests(PostgreSqlFixture postgres)
         async Task<DeadLetterRedriveResult> RedriveAsync(Guid messageId)
         {
             var row = await FailureRecoveryTests.ReadAsync(connection, messageId);
-            return await letters.RetryAsync(
+            return await letters.RedriveAsync(
                 "render",
                 "exports",
                 messageId,

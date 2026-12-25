@@ -5,16 +5,16 @@ namespace Gloaming.Messaging;
 /// <param name="RouteKey">Consumer-selected logical route.</param>
 /// <param name="MessageName">Wire contract alias.</param>
 /// <param name="SchemaVersion">Wire contract version.</param>
-/// <param name="Revision">Observed lifecycle revision, rechecked by retry.</param>
+/// <param name="Revision">Observed lifecycle revision, rechecked by a redrive.</param>
 /// <param name="Attempts">Committed claims, including abandoned claims; not confirmed failures.</param>
 /// <param name="FailureCount">Lifetime committed publisher-exception and envelope-rebuild failure observations.</param>
-/// <param name="FailuresSinceRedrive">Such observations since the latest applied retry.</param>
+/// <param name="FailuresSinceRedrive">Such observations since the latest applied redrive.</param>
 /// <param name="QueuedAt">Original database insertion time.</param>
 /// <param name="DeadLetteredAt">Database time automatic claims stopped.</param>
 /// <param name="LastFailureCode">Latest consumer-safe reason.</param>
 /// <param name="LastFailedAt">Database time of the latest recorded exception observation.</param>
-/// <param name="RedriveCount">Applied operator retries.</param>
-/// <param name="LastRedrivenAt">Database time of the latest applied retry, if any.</param>
+/// <param name="RedriveCount">Applied operator redrives.</param>
+/// <param name="LastRedrivenAt">Database time of the latest applied redrive, if any.</param>
 public sealed record OutboxDeadLetter(
     Guid MessageId,
     string RouteKey,

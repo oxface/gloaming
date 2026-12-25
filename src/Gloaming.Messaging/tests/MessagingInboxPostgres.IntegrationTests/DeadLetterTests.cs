@@ -122,7 +122,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.DoesNotContain("Exception", json, StringComparison.Ordinal);
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 original.MessageId,
@@ -182,13 +182,13 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             letters.GetAsync(transaction, "render", "exports", Guid.Empty, Token)
         );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("messageId", () =>
-            letters.RetryAsync(transaction, "render", "exports", Guid.Empty, id, 0, Token)
+            letters.RedriveAsync(transaction, "render", "exports", Guid.Empty, id, 0, Token)
         );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedReceiptId", () =>
-            letters.RetryAsync(transaction, "render", "exports", id, Guid.Empty, 0, Token)
+            letters.RedriveAsync(transaction, "render", "exports", id, Guid.Empty, 0, Token)
         );
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>("expectedRevision", () =>
-            letters.RetryAsync(transaction, "render", "exports", id, id, -1, Token)
+            letters.RedriveAsync(transaction, "render", "exports", id, id, -1, Token)
         );
     }
 
@@ -241,7 +241,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.True(again.DeadLetteredAt >= before.DeadLetteredAt);
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,
@@ -253,7 +253,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Equal(again, await letters.GetAsync("render", "exports", message.MessageId, Token));
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,
@@ -279,7 +279,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         foreach (var item in (await letters.ListAsync("render", "exports", new(), Token)).Items)
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await letters.RetryAsync(
+                await letters.RedriveAsync(
                     "render",
                     "exports",
                     item.MessageId,

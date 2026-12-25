@@ -242,7 +242,7 @@ public abstract partial class StorageBehaviour<TStore>
             Assert.NotNull(letter);
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
-                await harness.OutboxDeadLetters.RetryAsync(
+                await harness.OutboxDeadLetters.RedriveAsync(
                     transaction.Transaction,
                     Route,
                     letter.MessageId,

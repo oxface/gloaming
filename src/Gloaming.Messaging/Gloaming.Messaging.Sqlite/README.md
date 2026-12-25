@@ -118,7 +118,7 @@ package. Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 | `SqliteWorkflow.StartAsync`, `HandleReplyAsync`, `SignalAsync` | The caller's transaction | Takes the write lock with its first statement | The caller |
 | `SqliteWorkflow.ReadAsync` | The caller's transaction | Reads only | The caller |
 | Dead-letter `ListAsync`, `GetAsync` | The caller's transaction | Reads only | The caller |
-| Dead-letter `RetryAsync` | The caller's transaction | Its update takes the write lock | The caller |
+| Dead-letter `RedriveAsync` | The caller's transaction | Its update takes the write lock | The caller |
 | `SqliteOutboxDiagnostics.ReadBacklogAsync` | The caller's transaction | Reads only | The caller |
 | `SqliteMessagingSchema.Verify…Async` | An open connection with no transaction on it | Takes no write lock on the table's database | Nobody; the method rolls it back |
 | `SqliteOutboxRetention.DeleteCompletedBatchAsync`, `SqliteInboxRetention.DeleteProcessedBatchAsync`, `SqliteDueIntentRetention.DeleteClosedBatchAsync` | The caller's transaction | Its delete takes the write lock | The caller |

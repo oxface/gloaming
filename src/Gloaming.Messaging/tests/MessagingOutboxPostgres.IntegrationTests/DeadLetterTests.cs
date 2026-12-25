@@ -33,7 +33,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             Assert.Equal(
                 DeadLetterRedriveResult.Redriven,
                 await StoreAsync(connection, store =>
-                    store.RetryAsync("exports", row.MessageId, row.Revision, Token)
+                    store.RedriveAsync("exports", row.MessageId, row.Revision, Token)
                 )
             );
 
@@ -151,10 +151,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         await using var scope = provider.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxDeadLetters<OutboxConsumer>>();
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync(new UntouchableTransaction(), "exports", Guid.Empty, 0, Token)
+            store.RedriveAsync(new UntouchableTransaction(), "exports", Guid.Empty, 0, Token)
         );
         await Assert.ThrowsAnyAsync<ArgumentException>(() =>
-            store.RetryAsync(new UntouchableTransaction(), "exports", Guid.NewGuid(), -1, Token)
+            store.RedriveAsync(new UntouchableTransaction(), "exports", Guid.NewGuid(), -1, Token)
         );
     }
 
@@ -195,10 +195,10 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
             ApplicationName = "competing-operators",
         }.ConnectionString;
         var first = StoreAsync(operatorConnection, store =>
-            store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+            store.RedriveAsync("exports", message.MessageId, stopped.Revision, Token)
         );
         var second = StoreAsync(operatorConnection, store =>
-            store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+            store.RedriveAsync("exports", message.MessageId, stopped.Revision, Token)
         );
         try
         {
@@ -228,7 +228,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
             await StoreAsync(connection, store =>
-                store.RetryAsync("exports", message.MessageId, stopped.Revision, Token)
+                store.RedriveAsync("exports", message.MessageId, stopped.Revision, Token)
             )
         );
         var again = await ReadAsync(connection, message.MessageId);
@@ -260,7 +260,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         );
         var error = await Assert.ThrowsAsync<PostgresException>(() =>
             StoreAsync(readOnly, store =>
-                store.RetryAsync("exports", message.MessageId, item.Revision, Token)
+                store.RedriveAsync("exports", message.MessageId, item.Revision, Token)
             )
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, error.SqlState);
@@ -291,7 +291,7 @@ public sealed class DeadLetterTests(PostgreSqlFixture postgres)
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
             await StoreAsync(authorized, store =>
-                store.RetryAsync("exports", message.MessageId, item.Revision, Token)
+                store.RedriveAsync("exports", message.MessageId, item.Revision, Token)
             )
         );
         await using var operatorConnection = new NpgsqlConnection(authorized);

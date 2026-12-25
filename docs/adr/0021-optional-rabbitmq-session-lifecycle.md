@@ -81,7 +81,7 @@ which would keep one sample's word in the package.
 
 The package references RabbitMQ.Client, logging abstractions and Gloaming.Messaging, whose
 envelopes it maps, with no EF/workflow dependency. Existing core/EF packages remain
-transport-independent. No parallel publisher, operator retry, dead-letter or transport-manager
+transport-independent. No parallel publisher, operator redrive, dead-letter or transport-manager
 interface is introduced.
 
 ### Rejected: a transport interface

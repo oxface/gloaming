@@ -91,7 +91,7 @@ public abstract partial class InboxProcessor<TStore> : IInboxProcessor<TStore>
             {
                 attempt = MessagingInstrumentation.StartProcess(locked.MessageId);
                 // The same retained values fail again on every selection, so stop the row with
-                // a fixed technical code, as the outbox does. Operator retry restarts it.
+                // a fixed technical code, as the outbox does. Operator redrive restarts it.
                 await AccountAsync(
                     transaction,
                     subscriptionKey,

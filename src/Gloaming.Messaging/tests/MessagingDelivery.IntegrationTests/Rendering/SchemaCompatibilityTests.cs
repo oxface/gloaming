@@ -58,7 +58,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             if (cycle == 0)
                 Assert.Equal(
                     DeadLetterRedriveResult.Redriven,
-                    await RetryAsync(
+                    await RedriveAsync(
                         reader,
                         incoming.MessageId,
                         stopped.ReceiptId,
@@ -136,14 +136,19 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
             Assert.Equal(1, stopped.FailureCount);
             Assert.Equal("render-command-conflict", stopped.LastFailureCode);
             var competing = await Task.WhenAll(
-                RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision),
-                RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision)
+                RedriveAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision),
+                RedriveAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision)
             );
             Assert.Single(competing, result => result == DeadLetterRedriveResult.Redriven);
             Assert.Single(competing, result => result == DeadLetterRedriveResult.NotApplied);
             Assert.Equal(
                 DeadLetterRedriveResult.NotApplied,
-                await RetryAsync(upgraded, incoming.MessageId, stopped.ReceiptId, stopped.Revision)
+                await RedriveAsync(
+                    upgraded,
+                    incoming.MessageId,
+                    stopped.ReceiptId,
+                    stopped.Revision
+                )
             );
         }
 
@@ -302,7 +307,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         );
     }
 
-    private static async Task<DeadLetterRedriveResult> RetryAsync(
+    private static async Task<DeadLetterRedriveResult> RedriveAsync(
         IServiceProvider services,
         Guid message,
         Guid receiptId,
@@ -312,7 +317,7 @@ public sealed class SchemaCompatibilityTests(PostgreSqlFixture postgres)
         await using var scope = services.CreateAsyncScope();
         return await scope
             .ServiceProvider.InboxDeadLetters<RenderDbContext>()
-            .RetryAsync(
+            .RedriveAsync(
                 RenderExportHandler.Subscription,
                 "exports",
                 message,

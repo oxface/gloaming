@@ -37,7 +37,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         var original = (await letters.GetAsync("render", "exports", message.MessageId, Token))!;
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,
@@ -64,7 +64,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         Assert.NotEqual(Guid.Empty, recreated.ReceiptId);
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,
@@ -75,7 +75,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             DeadLetterRedriveResult.Redriven,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,
@@ -86,7 +86,7 @@ public sealed partial class RetentionTests(PostgreSqlFixture postgres)
         );
         Assert.Equal(
             DeadLetterRedriveResult.NotApplied,
-            await letters.RetryAsync(
+            await letters.RedriveAsync(
                 "render",
                 "exports",
                 message.MessageId,

@@ -5,5 +5,5 @@ namespace Gloaming.Messaging.StorageBehaviour;
 public static class CancelledOperations
 {
     public static TheoryData<string> All { get; } =
-        new("enqueue", "receive", "dispatch", "process", "retention", "list", "retry");
+        new("enqueue", "receive", "dispatch", "process", "retention", "list", "redrive");
 }
