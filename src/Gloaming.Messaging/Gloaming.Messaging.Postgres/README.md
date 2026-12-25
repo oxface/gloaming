@@ -323,6 +323,10 @@ behaviour suite through a context.
 The registrations resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state.
 
+Each method also records its tables under `TStore`, so that
+[one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
+verifies the storage of everything registered.
+
 ## Failure codes
 
 Policy codes and dead-letter code filters follow the

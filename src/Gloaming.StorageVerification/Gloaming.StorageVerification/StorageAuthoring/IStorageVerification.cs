@@ -5,7 +5,10 @@ namespace Gloaming.StorageVerification.StorageAuthoring;
 /// <summary>One piece of storage that Gloaming provides, such as a table, and the comparison of the
 /// live one with what this version needs.</summary>
 /// <remarks>Gloaming's storage packages implement this interface; it is not a supported extension
-/// point.</remarks>
+/// point. A registration method that takes a table records one for it, as a keyed singleton under the
+/// type of its store key, and
+/// <see cref="StorageVerificationServiceProviderExtensions.VerifyGloamingStorageAsync{TStore}"/> reads
+/// them back.</remarks>
 public interface IStorageVerification
 {
     /// <summary>What is verified, with its full name, such as

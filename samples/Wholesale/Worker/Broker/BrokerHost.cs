@@ -118,13 +118,20 @@ internal static class BrokerHost
             case WorkerModes.Run:
                 string rabbitMq = options.ConnectionStrings.RequireRabbitMq();
                 string queuePrefix = options.RequireQueuePrefix();
+                string salesLogin = options.ConnectionStrings.RequireSales();
+                string inventoryLogin = options.ConnectionStrings.RequireInventory();
                 // The cross-Organization run role sets no tenant.
-                builder.Services.AddSalesDatabase(options.ConnectionStrings.RequireSales());
-                builder.Services.AddWorkflowDemo(
-                    options.ConnectionStrings.RequireInventory(),
-                    admitted
-                );
-                return token => RunWorkersAsync(builder, rabbitMq, queuePrefix, token);
+                builder.Services.AddSalesDatabase(salesLogin);
+                builder.Services.AddWorkflowDemo(inventoryLogin, admitted);
+                return token =>
+                    RunWorkersAsync(
+                        builder,
+                        salesLogin,
+                        inventoryLogin,
+                        rabbitMq,
+                        queuePrefix,
+                        token
+                    );
             case WorkerModes.Seed:
                 organization = ComposeOperator(builder, options, admitted);
                 Guid stock = WorkerOptions.Require<Guid>(options.StockId, nameof(options.StockId));
@@ -232,6 +239,8 @@ internal static class BrokerHost
 
     private static async Task RunWorkersAsync(
         HostApplicationBuilder builder,
+        string sales,
+        string inventory,
         string rabbitMq,
         string queuePrefix,
         CancellationToken startup
@@ -253,6 +262,7 @@ internal static class BrokerHost
             .WithMetrics(metrics => metrics.AddMeter("Gloaming.Messaging"));
         AddMessagingWorkers(builder.Services);
         using var host = builder.Build();
+        await WorkerStorage.VerifyAsync(host.Services, sales, inventory, startup);
         // The startup deadline bounds setup only, not the running host.
         await host.RunAsync(CancellationToken.None);
     }

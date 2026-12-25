@@ -378,3 +378,7 @@ runs the shared behaviour suite through a SQL Server context, and the
 
 They resolve their dependencies as the
 [role contracts](../Gloaming.Messaging/README.md#role-contracts) state.
+
+Each method also records its tables under `TStore`, so that
+[one call](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered)
+verifies the storage of everything registered.

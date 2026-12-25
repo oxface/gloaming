@@ -1,10 +1,12 @@
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres;
 
 /// <summary>Optional registration of PostgreSQL recurrence under a store key.</summary>
-/// <remarks>The method only binds an object that can also be constructed directly; it starts no
-/// worker, reads no clock and creates no table.</remarks>
+/// <remarks>The method binds an object that can also be constructed directly, and records its table
+/// under <c>TStore</c> for <c>VerifyGloamingStorageAsync</c>; it starts no worker, reads no clock and
+/// creates no table.</remarks>
 public static class PostgresRecurrenceServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="PostgresRecurringIntents{TStore}"/> over one generation
@@ -27,6 +29,10 @@ public static class PostgresRecurrenceServiceCollectionExtensions
 
         _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<PostgresRecurringIntents<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.RecurringIntent(table)
+        );
 
         return services.AddScoped(provider => new PostgresRecurringIntents<TStore>(
             table,

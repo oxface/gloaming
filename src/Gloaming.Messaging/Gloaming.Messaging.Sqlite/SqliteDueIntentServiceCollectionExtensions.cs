@@ -1,12 +1,14 @@
 using Gloaming.Json;
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>Optional registration of SQLite due intents and contribution sets under a store
 /// key.</summary>
-/// <remarks>Each method only binds an object that can also be constructed directly to its contract
-/// under <c>TStore</c>; none starts a worker, reads a clock or creates a table.</remarks>
+/// <remarks>Each method binds an object that can also be constructed directly to its contract under
+/// <c>TStore</c>, and records the tables it takes there for <c>VerifyGloamingStorageAsync</c>; none
+/// starts a worker, reads a clock or creates a table.</remarks>
 public static class SqliteDueIntentServiceCollectionExtensions
 {
     /// <summary>Registers scoped due intents in one table, released into one outbox
@@ -34,6 +36,14 @@ public static class SqliteDueIntentServiceCollectionExtensions
         // Constructing the object checks the arguments; it holds no connection or scoped state.
         _ = new SqliteDueIntents<TStore>(table, outbox, maximumPayloadBytes);
         MessagingStorageRules.AdmitRegistration<IDueIntents<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.DueIntent(table)
+        );
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.Outbox(outbox)
+        );
         return services.AddScoped<IDueIntents<TStore>>(_ => new SqliteDueIntents<TStore>(
             table,
             outbox,
@@ -72,6 +82,10 @@ public static class SqliteDueIntentServiceCollectionExtensions
 
         _ = SqliteSql.QuotePair(sets, contributions);
         MessagingStorageRules.AdmitRegistration<IContributionSets<TStore>>(services);
+
+        foreach (var verification in SqliteMessagingTables.ContributionPair(sets, contributions))
+            services.AddKeyedSingleton<IStorageVerification>(typeof(TStore), verification);
+
         return services.AddScoped<IContributionSets<TStore>>(
             provider => new SqliteContributionSets<TStore>(
                 sets,

@@ -131,6 +131,31 @@ public sealed class WorkerRoleTests(PostgreSqlFixture postgres)
         );
     }
 
+    // One module at a time lacks its outbox's claim index. The login check passes, because the table
+    // is there with its grants.
+    [Theory(Timeout = 60_000)]
+    [InlineData("sales")]
+    [InlineData("inventory")]
+    public async Task RunRole_WithAModulesOutboxThatLacksAnIndex_ExitsNamingTheTable(string module)
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
+        await Sql.ExecuteAsync(
+            module == "sales" ? proof.Sales : proof.Inventory,
+            $"DROP INDEX {module}.outbox_messages_available_at_queued_at_message_id_idx",
+            token
+        );
+        await using var child = new ChildHost(
+            typeof(WorkflowComposition).Assembly,
+            proof.Environment,
+            "--role",
+            "run"
+        );
+
+        Assert.NotEqual(0, await child.WaitForExitAsync(token));
+        Assert.Contains($"{module}.outbox_messages", child.Output, StringComparison.Ordinal);
+    }
+
     [Fact(Timeout = 60_000)]
     public async Task OutboxInspection_WithoutABroker_CountsBothOrganizationsAndClaimsNothing()
     {

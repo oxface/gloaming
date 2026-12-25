@@ -1,10 +1,12 @@
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>Optional registration of SQLite recurrence under a store key.</summary>
-/// <remarks>The method only binds an object that can also be constructed directly; it starts no
-/// worker, reads no clock and creates no table.</remarks>
+/// <remarks>The method binds an object that can also be constructed directly, and records its table
+/// under <c>TStore</c> for <c>VerifyGloamingStorageAsync</c>; it starts no worker, reads no clock and
+/// creates no table.</remarks>
 public static class SqliteRecurrenceServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="SqliteRecurringIntents{TStore}"/> over one generation
@@ -27,6 +29,10 @@ public static class SqliteRecurrenceServiceCollectionExtensions
 
         _ = SqliteSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<SqliteRecurringIntents<TStore>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            SqliteMessagingTables.RecurringIntent(table)
+        );
 
         return services.AddScoped(provider => new SqliteRecurringIntents<TStore>(
             table,

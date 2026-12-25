@@ -1,10 +1,12 @@
+using Gloaming.StorageVerification.StorageAuthoring;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.Postgres;
 
 /// <summary>Optional registration of PostgreSQL workflows.</summary>
-/// <remarks>The method only binds an object that can also be constructed directly; it starts no worker
-/// and creates no table.</remarks>
+/// <remarks>The method binds an object that can also be constructed directly, and records its table
+/// under <c>TStore</c> for <c>VerifyGloamingStorageAsync</c>; it starts no worker and creates no
+/// table.</remarks>
 public static class PostgresWorkflowServiceCollectionExtensions
 {
     /// <summary>Registers scoped <see cref="IWorkflow{TStart, TState}"/> for one definition and
@@ -35,6 +37,10 @@ public static class PostgresWorkflowServiceCollectionExtensions
 
         _ = PostgresSql.Quote(table);
         MessagingStorageRules.AdmitRegistration<IWorkflow<TStart, TState>>(services);
+        services.AddKeyedSingleton<IStorageVerification>(
+            typeof(TStore),
+            PostgresMessagingTables.Workflow(table)
+        );
 
         services.AddScoped<IWorkflow<TStart, TState>>(provider => new PostgresWorkflow<
             TStore,
