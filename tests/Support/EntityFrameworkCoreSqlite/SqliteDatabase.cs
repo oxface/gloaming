@@ -35,7 +35,7 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
     public override string JsonObjectSql(string name, int value) =>
         $"json_object('{name}', {value})";
 
-    // SQLite has no ALTER TABLE … ADD CONSTRAINT.
+    // A trigger, unlike an added check, ignores the rows that the table already holds.
     public override string RejectInsertsSql(string schema, string table, string name) =>
         $"CREATE TRIGGER {Quote(name)} BEFORE INSERT ON {Table(schema, table)} BEGIN SELECT RAISE(ABORT, 'rejected'); END";
 
@@ -56,7 +56,7 @@ public sealed class SqliteDatabase(SqliteFixture sqlite) : TestDatabase
     public override string JsonIntegerSql(string column, string member) =>
         $"json_extract({column}, '$.{member}')";
 
-    // SQLite has no ALTER TABLE … ADD CONSTRAINT; triggers check each new row instead.
+    // Triggers check each new row, and unlike an added check, not the rows already there.
     public override string AddCheckSql(
         string schema,
         string table,
