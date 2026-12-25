@@ -211,6 +211,14 @@ public sealed class CompositionTests
         Assert.Equal("AddProbe", probe.Model.FindAnnotation("Gloaming:Requires:probe")?.Value);
     }
 
+    [Fact]
+    public void Declaration_OnAMutableModel_ReturnsThatModel()
+    {
+        var model = new ModelBuilder().Model;
+
+        Assert.Same(model, model.HasSaveCapability("probe", "AddProbe"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
