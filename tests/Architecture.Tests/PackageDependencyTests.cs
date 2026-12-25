@@ -112,6 +112,12 @@ public sealed class PackageDependencyTests
             projects: ["Gloaming.Messaging"],
             packages: [EfRelational]
         ),
+        // The mapping of the SQLite tables for migrations. Its SQL generator, which writes STRICT,
+        // derives from the provider's. The application chooses the native SQLite library.
+        ["Gloaming.Messaging.EntityFrameworkCore.Sqlite"] = Declares(
+            projects: ["Gloaming.Messaging"],
+            packages: ["Microsoft.EntityFrameworkCore.Sqlite.Core"]
+        ),
         [Hosting] = Declares(projects: ["Gloaming.Messaging"]),
         // PostgreSQL outbox, inbox, due-intent and contribution storage over the caller's ADO.NET transaction (ADR 0050).
         ["Gloaming.Messaging.Postgres"] = Declares(
@@ -300,6 +306,7 @@ public sealed class PackageDependencyTests
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
         "Gloaming.Messaging.EntityFrameworkCore.Postgres",
+        "Gloaming.Messaging.EntityFrameworkCore.Sqlite",
         Hosting,
         "Gloaming.Messaging.Kafka",
         "Gloaming.Messaging.Postgres",

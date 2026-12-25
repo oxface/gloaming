@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <!-- The mapping against the DDL text of the storage package, on SQLite in memory, and a consumer's
+       migration that `dotnet ef` wrote. No server. -->
+  <ItemGroup>
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.Sqlite/Gloaming.Messaging.EntityFrameworkCore.Sqlite.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>
