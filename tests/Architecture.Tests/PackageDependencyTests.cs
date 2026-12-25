@@ -68,6 +68,11 @@ public sealed class PackageDependencyTests
         ["Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer"] = Declares(
             packages: [EfRelational]
         ),
+        // The mapping of the SQLite table, with the shared STRICT call.
+        ["Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite"] = Declares(
+            projects: ["Gloaming.EntityFrameworkCore.Sqlite"],
+            packages: [EfRelational]
+        ),
         ["Gloaming.CommandReceipts.Postgres"] = Declares(
             projects: ["Gloaming.CommandReceipts", "Gloaming.StorageVerification.Postgres"],
             packages: ["Npgsql"]
@@ -345,6 +350,7 @@ public sealed class PackageDependencyTests
         "Gloaming.Auditing.EntityFrameworkCore",
         "Gloaming.CommandReceipts.EntityFrameworkCore.Postgres",
         "Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer",
+        "Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite",
         "Gloaming.EventSourcing.Postgres",
         "Gloaming.EventSourcing.Sqlite",
         "Gloaming.Messaging.Cronos",

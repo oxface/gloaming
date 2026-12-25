@@ -26,6 +26,10 @@ await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cance
 
 Both verifications also work on a file opened read-only.
 
+Instead of copying the DDL, an EF application can map the table with the optional
+[Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite](../Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md),
+and EF writes the migrations.
+
 The schema is `main` or an attached database. The names are quoted with double quotes; each must
 be nonblank and contain no NUL. The DDL creates a `STRICT` table; the operation ID is stored as
 lowercase `D` text:
