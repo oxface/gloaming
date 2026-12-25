@@ -9,7 +9,7 @@
     <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
-    <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
@@ -19,6 +19,6 @@
   <!-- The workflow behaviour suite, also EF on SQLite, and the workflow cases that need no server:
        registration and refusals. -->
   <ItemGroup>
-    <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Workflow/Messaging.WorkflowBehaviour.csproj" />
   </ItemGroup>
 </Project>

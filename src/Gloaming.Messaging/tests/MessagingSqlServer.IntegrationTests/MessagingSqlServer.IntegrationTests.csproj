@@ -8,7 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
     <PackageReference Include="Testcontainers.MsSql" />
@@ -17,7 +17,7 @@
   </ItemGroup>
   <!-- The workflow behaviour suite on the same container. -->
   <ItemGroup>
-    <ProjectReference Include="../WorkflowBehaviour/Messaging.WorkflowBehaviour.csproj" />
+    <ProjectReference Include="../Behaviour/Workflow/Messaging.WorkflowBehaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/EntityFrameworkCore/TestSupport.EntityFrameworkCore.csproj" />
   </ItemGroup>
 </Project>

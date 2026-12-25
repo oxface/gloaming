@@ -209,7 +209,7 @@ reader's and can quote a fragment of the value or payload. The serializer of a p
 throw JsonException. Cancellation and the driver's faults propagate; rollback is the owning
 transaction's responsibility.
 
-One [behaviour suite](../tests/WorkflowBehaviour) runs on PostgreSQL, SQL Server and SQLite; the
+One [behaviour suite](../tests/Behaviour/Workflow) runs on PostgreSQL, SQL Server and SQLite; the
 storage package READMEs list what differs. Consumer migrations own the table. Its check constraints
 keep the status, the pending command and the continuation consistent, so the package doesn't check a
 stored row's lifecycle again.
@@ -231,5 +231,5 @@ separate consumer decisions and proofs before runtime expansion.
 
 - [Sales bindings](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/ReservationWorkflow.cs) reserve two stock lines and compensate explicitly after refusal.
 - [Sales application](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationOrders.cs) owns start/read/operator commit; its [reply handler](../../../samples/Wholesale/modules/Sales/Sales/ReservationOrders/StockReservationReplyHandler.cs) retains admission.
-- [Workspace consumer](../tests/WorkflowBehaviour/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
-- [Behaviour tests](../tests/WorkflowBehaviour) run on PostgreSQL, SQL Server and SQLite, and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.
+- [Workspace consumer](../tests/Behaviour/Workflow/WorkspaceConsumer.cs) owns a different schema, JSON, contracts and business branches.
+- [Behaviour tests](../tests/Behaviour/Workflow) run on PostgreSQL, SQL Server and SQLite, and [deployment tests](../tests/MessagingWorkflowDeployment.IntegrationTests) exercise PostgreSQL composition and compatible consumer replacement.

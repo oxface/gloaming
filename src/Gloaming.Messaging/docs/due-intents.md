@@ -202,7 +202,7 @@ decide whether to migrate, drain or discard them.
 Calendars belong to optional [recurrence](recurrence.md), which stages
 into this contract. [Contribution sets](contributions.md) use it for their timeout signal.
 
-The [shared behaviour suite](../tests/StorageBehaviour/SchedulingBehaviour.DueIntents.cs) states the
+The [shared behaviour suite](../tests/Behaviour/Storage/SchedulingBehaviour.DueIntents.cs) states the
 contract and runs through
 [plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
 [plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs). The release

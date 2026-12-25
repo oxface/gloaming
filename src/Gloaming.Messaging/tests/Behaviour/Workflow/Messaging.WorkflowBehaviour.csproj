@@ -2,9 +2,9 @@
   <!-- The workflow behaviour suite that each database derives once with its EF provider harness
        and that database's Messaging storage. It brings no server database's driver. -->
   <ItemGroup>
-    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
-    <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
+    <ProjectReference Include="../../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../../../tests/Support/EntityFrameworkCoreSqlite/TestSupport.EntityFrameworkCoreSqlite.csproj" />
+    <ProjectReference Include="../../TestSupport/Messaging.TestSupport.csproj" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="xunit.v3.assert" />
     <PackageReference Include="xunit.v3.extensibility.core" />

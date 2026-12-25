@@ -91,11 +91,11 @@ dotnet test --project samples/Wholesale/IntegrationTests/Wholesale.IntegrationTe
 ```
 
 Provider tests require a reachable Docker Engine; the SQLite suites need none. The [storage
-behaviour suite](tests/StorageBehaviour/StorageBehaviour.cs) states the outbox and inbox behaviours
+behaviour suite](tests/Behaviour/Storage/StorageBehaviour.cs) states the outbox and inbox behaviours
 once; the PostgreSQL, SQL Server and SQLite suites each run it through the plain driver (Npgsql,
 SqlClient or Microsoft.Data.Sqlite) and through an EF context. The [scheduling
-suite](tests/StorageBehaviour/SchedulingBehaviour.cs) does the same for due intents and contribution
-sets, and the [recurrence suite](tests/StorageBehaviour/RecurrenceBehaviour.cs) for recurrence, on
+suite](tests/Behaviour/Storage/SchedulingBehaviour.cs) does the same for due intents and contribution
+sets, and the [recurrence suite](tests/Behaviour/Storage/RecurrenceBehaviour.cs) for recurrence, on
 plain Npgsql and plain Microsoft.Data.Sqlite. The PostgreSQL, inbox and outbox suites each share one
 PostgreSQL container, with separate databases. Broker tests also require RabbitMQ, and the Delivery
 suite's Kafka proofs start a Kafka broker; that suite shares one container of each kind.
