@@ -85,7 +85,9 @@ library-owned lock, automatic retry or FIFO guarantee.
 
 `RetrieveIndexAsync` returns oldest-first append order, optionally filtered by the selected
 parent. Parent validation and retrieval include session and storage scope. Another partition,
-conversation or session cannot retrieve the record. Missing/mismatched checkpoints fail.
+conversation or session cannot retrieve the record. Missing/mismatched checkpoints fail with
+`KeyNotFoundException`, as MAF documents, and a stored checkpoint that is no longer JSON with
+`InvalidDataException`, whose message names the checkpoint ID.
 Native index order does not select the application's authoritative workflow head or branch.
 
 Payloads are stored as provider text, preserving nested native JSON metadata/property order.
