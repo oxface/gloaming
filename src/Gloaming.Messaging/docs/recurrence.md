@@ -1,7 +1,7 @@
 # Recurring intents
 
 Recurrence plans repeated work: it keeps how far a calendar is planned and stages each occurrence as
-a [due intent](../docs/due-intents.md), in one transaction. It has three parts:
+a [due intent](due-intents.md), in one transaction. It has three parts:
 
 - the operations, the interval calendar and the missed-occurrence policies are in
   [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
@@ -10,12 +10,13 @@ a [due intent](../docs/due-intents.md), in one transaction. It has three parts:
   `PostgresRecurringIntents<TStore>` and
   [`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#recurrence)
   `SqliteRecurringIntents<TStore>`;
-- this package adds `CronRecurrenceCalendar`, evaluated by
-  [Cronos](https://github.com/HangfireIO/Cronos). An interval schedule does not need it.
+- a cron calendar, `CronRecurrenceCalendar`, is in
+  [`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md). Only that package needs
+  [Cronos](https://github.com/HangfireIO/Cronos): recurring intents and the interval calendar don't.
 
 ```bash
 dotnet add package Gloaming.Messaging.Postgres
-dotnet add package Gloaming.Messaging.Recurrence
+dotnet add package Gloaming.Messaging.Cronos # only for a cron calendar
 ```
 
 There is no worker, clock, migration or commit in any of them: the caller polls, supplies the
@@ -45,6 +46,10 @@ registration for the same key throws `InvalidOperationException`. An EF caller p
 `GetDbTransaction()` of its context's transaction to every operation.
 
 ## Register, plan and release
+
+The example uses the cron calendar of
+[`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md). Without that package, pass an
+`IntervalRecurrenceCalendar` or your own `IRecurrenceCalendar`.
 
 ```csharp
 var key = new RecurringIntentKey("maintenance", scheduleId, generationId);
@@ -113,9 +118,9 @@ A generation keeps its calendar's description and its missed-occurrence policy. 
 other description or policy throws `InvalidOperationException` before anything changes.
 
 - `IntervalRecurrenceCalendar(version, anchor, interval)` counts elapsed time from the anchor.
-- `CronRecurrenceCalendar` evaluates five or six cron fields in one time zone. Use it for local times
-  and for months, whose lengths differ: `0 9 1 * *` is 09:00 on the first of each month. A daily time
-  that a spring change skips is due at the first instant after the gap, and one that an autumn change
+- `CronRecurrenceCalendar`, from `Gloaming.Messaging.Cronos`, evaluates five or six cron fields in
+  one time zone. Use it for local times and for months, whose lengths differ: `0 9 1 * *` is 09:00 on
+  the first of each month. A daily time that a spring change skips is due at the first instant after the gap, and one that an autumn change
   repeats is due once. An interval expression such as `*/30 * * * *` is due in both repeated hours
   ([Cronos and daylight saving time](https://github.com/HangfireIO/Cronos#daylight-saving-time)).
 
@@ -186,7 +191,7 @@ progress, so it still works.
   due-intent tables. Where row policies let it read pending occurrences but not update them,
   `StopAsync` suppresses none of those and `MoreWork` stays true.
 - Keep generations for the module's lifetime; no retention is supplied. [Due-intent
-  retention](../docs/due-intents.md#retention) can delete their closed occurrences, because planning
+  retention](due-intents.md#retention) can delete their closed occurrences, because planning
   only moves forward and stages none of them again.
 - Before 1.0 a release may change the stored form without reading generations stored by an earlier
   version; you decide whether to migrate, drain or discard them.

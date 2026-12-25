@@ -4,7 +4,7 @@ Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the pack
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 `Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
 Npgsql 11), `Gloaming.CommandReceipts.Postgres` and `Gloaming.Messaging.Postgres` only Npgsql 11,
-and `Gloaming.Messaging.Recurrence` only Cronos, all three with no EF.
+and `Gloaming.Messaging.Cronos` only Cronos, all three with no EF.
 `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
 and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
 caller's connection, so your project references the driver itself. They are proven with
@@ -437,7 +437,7 @@ at the upgrade is lost, so finish or re-create that work. For each module that u
    `ArgumentException` for any other.
 7. Recurrence writes on the caller's transaction too, and its stored generations are not carried
    over. Replace the package `Gloaming.Messaging.Recurrence.EntityFrameworkCore.Postgres` with
-   `Gloaming.Messaging.Postgres`, and add `Gloaming.Messaging.Recurrence` for cron calendars. Remove
+   `Gloaming.Messaging.Postgres`, and add `Gloaming.Messaging.Cronos` for cron calendars. Remove
    `ConfigurePostgresRecurrence` from the model and create the table from
    `PostgresMessagingSchema.CreateRecurringIntentTableSql`. Register
    `AddPostgresRecurrence<TStore>(table)` beside `AddPostgresDueIntents`, or construct

@@ -1,0 +1,8 @@
+#nullable enable
+Gloaming.Messaging.Cronos.CronRecurrenceCalendar
+Gloaming.Messaging.Cronos.CronRecurrenceCalendar.CronRecurrenceCalendar(string! version, System.DateTimeOffset anchor, string! expression, Gloaming.Messaging.Cronos.RecurrenceCronFormat format, System.TimeZoneInfo! zone, string! rulesVersion) -> void
+Gloaming.Messaging.Cronos.CronRecurrenceCalendar.Descriptor.get -> string!
+Gloaming.Messaging.Cronos.CronRecurrenceCalendar.NextAfter(System.DateTimeOffset after) -> System.DateTimeOffset?
+Gloaming.Messaging.Cronos.RecurrenceCronFormat
+Gloaming.Messaging.Cronos.RecurrenceCronFormat.FiveFields = 1 -> Gloaming.Messaging.Cronos.RecurrenceCronFormat
+Gloaming.Messaging.Cronos.RecurrenceCronFormat.SixFields = 2 -> Gloaming.Messaging.Cronos.RecurrenceCronFormat

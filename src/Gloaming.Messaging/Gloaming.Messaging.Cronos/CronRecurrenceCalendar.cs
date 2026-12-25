@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Cronos;
 
-namespace Gloaming.Messaging.Recurrence;
+namespace Gloaming.Messaging.Cronos;
 
 /// <summary>Occurrences of a cron expression in one time zone, evaluated by Cronos.</summary>
 /// <remarks>
@@ -101,7 +101,7 @@ public sealed class CronRecurrenceCalendar : IRecurrenceCalendar
     // runtimes localize them from the UI culture and ICU data at first use. JSON numbers are
     // culture-invariant. A rule's internal flag that fixes its offset for the whole period (Unix
     // zones set it) has no public accessor and is left out; the host's zone source sets it, and a
-    // change of source is attested as a rules change (README).
+    // change of source is attested as a rules change (recurrence guide).
     private static string ZoneRules(TimeZoneInfo zone) =>
         JsonSerializer.Serialize(
             new

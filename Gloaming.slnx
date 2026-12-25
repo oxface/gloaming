@@ -107,7 +107,7 @@
     <Project Path="src/Gloaming.Json/tests/Json.Tests/Json.Tests.csproj" />
   </Folder>
   <Folder Name="/Libraries/Messaging/">
-    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Recurrence/Gloaming.Messaging.Recurrence.csproj" />
+    <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Cronos/Gloaming.Messaging.Cronos.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
     <Project Path="src/Gloaming.Messaging/Gloaming.Messaging/Gloaming.Messaging.csproj" />

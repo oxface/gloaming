@@ -1,4 +1,4 @@
-using Gloaming.Messaging.Recurrence;
+using Gloaming.Messaging.Cronos;
 
 namespace Gloaming.Messaging.Tests;
 

@@ -1,4 +1,4 @@
-namespace Gloaming.Messaging.Recurrence;
+namespace Gloaming.Messaging.Cronos;
 
 /// <summary>The fields of a cron expression. The numbers are part of a retained
 /// definition.</summary>

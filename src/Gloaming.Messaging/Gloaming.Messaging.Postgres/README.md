@@ -16,7 +16,7 @@ The shared contracts are in the guides: [outbox](../docs/outbox.md),
 [inbox recovery](../docs/inbox-recovery.md), retention ([outbox](../docs/outbox-retention.md),
 [inbox](../docs/inbox-retention.md), [due intents](../docs/due-intents.md#retention)), [backlog](../docs/outbox-observability.md),
 [due intents](../docs/due-intents.md), [contribution sets](../docs/contributions.md),
-[recurrence](../Gloaming.Messaging.Recurrence/README.md), [workflows](../docs/workflows.md) and
+[recurrence](../docs/recurrence.md), [workflows](../docs/workflows.md) and
 [observability](../docs/observability.md). This page covers PostgreSQL setup and what is
 specific to PostgreSQL. An EF caller also selects
 [Gloaming.Messaging.EntityFrameworkCore](../Gloaming.Messaging.EntityFrameworkCore/README.md)
@@ -51,7 +51,7 @@ index over pending occurrences in release order, another over released and cance
 retention, and a unique message ID. Contributions reference
 their set. All four tables of a module belong in one database, because the operations write them in
 one transaction. `CreateRecurringIntentTableSql(table)` returns the DDL of the
-[recurrence](../Gloaming.Messaging.Recurrence/README.md) generation table, which belongs beside the
+[recurrence](../docs/recurrence.md) generation table, which belongs beside the
 due-intent table, and `CreateWorkflowTableSql(table)` returns the DDL of the [workflow](#workflows) table.
 
 The schema must exist before the table statements run. In an EF migration, call

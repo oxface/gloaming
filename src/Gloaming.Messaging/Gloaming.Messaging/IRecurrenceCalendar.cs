@@ -2,7 +2,7 @@ namespace Gloaming.Messaging;
 
 /// <summary>The instants at which recurring work is due, computed forward from an anchor.</summary>
 /// <remarks>
-/// <see cref="IntervalRecurrenceCalendar"/> is one; the <c>Gloaming.Messaging.Recurrence</c> package
+/// <see cref="IntervalRecurrenceCalendar"/> is one; the <c>Gloaming.Messaging.Cronos</c> package
 /// has a cron calendar. A generation retains <see cref="Descriptor"/> when it is registered and is
 /// planned only with a calendar whose descriptor is the same.
 /// </remarks>
