@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Gloaming.Conversations.EntityFrameworkCore;
 
 /// <summary>Explicit module-owned mapping, which requires the save guard for partitioned records.</summary>
-public static class ConversationTranscriptModelExtensions
+public static class ConversationTranscriptModelBuilderExtensions
 {
     /// <summary>Maps this capability independently into the consumer's schema and requires its save guard.</summary>
     /// <remarks>Names every column in <c>snake_case</c>, the partition column <c>partition_key</c>. Maps partition and conversation key columns with a maximum length of 200 characters; EF's SQLite provider declares no length.</remarks>

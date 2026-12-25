@@ -35,7 +35,8 @@ public static class ModelOnlySave
                 .Interceptors!,
             interceptor =>
                 interceptor is SaveChangesInterceptor
-                && interceptor.GetType().Assembly == typeof(CapabilityConfiguration).Assembly
+                && interceptor.GetType().Assembly
+                    == typeof(SaveCoordinatorDbContextOptionsBuilderExtensions).Assembly
         );
         try
         {

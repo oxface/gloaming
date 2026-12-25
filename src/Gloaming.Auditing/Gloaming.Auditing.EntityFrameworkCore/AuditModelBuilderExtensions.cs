@@ -1,12 +1,11 @@
 using Gloaming.EntityFrameworkCore;
-using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Gloaming.Auditing.EntityFrameworkCore;
 
-/// <summary>Editable native relational mapping of the audit record; <see cref="AuditCapabilityRegistration.AddAuditSaveGuard{TContext}"/> registers its save guard.</summary>
-public static class AuditModelExtensions
+/// <summary>Editable native relational mapping of the audit record; <see cref="AuditServiceCollectionExtensions.AddAuditSaveGuard{TContext}"/> registers its save guard.</summary>
+public static class AuditModelBuilderExtensions
 {
     /// <summary>Maps one provided record per context; consumer supplies provider JSON mapping and ownership policy.</summary>
     public static EntityTypeBuilder<AuditRecord> ConfigureAudit(
@@ -21,7 +20,7 @@ public static class AuditModelExtensions
 
         model.HasSaveCapability(
             AuditModelMetadata.CapabilityKey,
-            nameof(AuditCapabilityRegistration.AddAuditSaveGuard)
+            nameof(AuditServiceCollectionExtensions.AddAuditSaveGuard)
         );
         var row = model.Entity<AuditRecord>();
         row.ToTable(table, schema);
@@ -53,31 +52,5 @@ public static class AuditModelExtensions
             })
             .HasDatabaseName("ix_audit_subject_timeline");
         return row;
-    }
-
-    // The registered capability's guard. It reads tracked state only, and doesn't cover raw SQL, bulk
-    // writes or omitted staging.
-    internal static void ValidateAuditChanges(this DbContext database)
-    {
-        ArgumentNullException.ThrowIfNull(database);
-
-        foreach (var tracked in database.ChangeTracker.Entries<AuditRecord>())
-        {
-            if (tracked.State is EntityState.Modified or EntityState.Deleted)
-                throw new InvalidOperationException(
-                    "Tracked audit records cannot be edited or deleted."
-                );
-
-            // An attempt that failed or rolled back leaves its audit added. A retry, or a later save
-            // of the same context, would otherwise store it without the change it describes.
-            if (
-                tracked.State == EntityState.Added
-                && tracked.Entity.StagingTransaction is { } staging
-                && !ReferenceEquals(staging, CallerTransaction.FindOpen(database))
-            )
-                throw new InvalidOperationException(
-                    "Save audits in the active native transaction that staged them."
-                );
-        }
     }
 }

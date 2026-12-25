@@ -102,7 +102,7 @@ processed mark nor the failure count persists. For both, an exception means the 
 unknown, and the Hosting workers' fault handling follows that contract.
 
 **The dispatcher's transactions skip EF's transaction interceptors.**
-`EfMessaging.OpenDispatchConnectionAsync` requires the context's connection to be closed and
+`OpenDispatchConnectionAsync` requires the context's connection to be closed and
 opens it through the context, so EF's connection interceptors run before the dispatcher
 receives the connection. The dispatcher then begins its own transactions on it with ADO.NET, so
 EF's transaction interceptors don't run for them, and its ADO.NET commands never reach EF's

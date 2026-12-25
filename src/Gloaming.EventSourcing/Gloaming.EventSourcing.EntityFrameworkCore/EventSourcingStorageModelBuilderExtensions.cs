@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
 /// <summary>Registers explicit native stream/event mappings without choosing consumer ownership, decoding or transactions.</summary>
-public static class EventSourcingStorageExtensions
+public static class EventSourcingStorageModelBuilderExtensions
 {
     // Policy: the column widths this mapping gives both names. The append checks them before
     // anything is tracked.

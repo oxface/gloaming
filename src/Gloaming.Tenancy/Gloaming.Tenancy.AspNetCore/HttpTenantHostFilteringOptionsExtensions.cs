@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.HostFiltering;
 namespace Gloaming.Tenancy.AspNetCore;
 
 /// <summary>Opt-in configuration for native host filtering. This performs no tenant admission.</summary>
-public static class HttpTenantHostFilteringExtensions
+public static class HttpTenantHostFilteringOptionsExtensions
 {
     /// <summary>
     /// Replaces the allowed-host list with the validated base domain and its subdomains,

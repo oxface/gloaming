@@ -1,12 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
-using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
-/// <summary>Explicit registration and pipeline setup for HTTP actor establishment.</summary>
-public static class HttpActorContextExtensions
+/// <summary>Explicit registration for HTTP actor establishment.</summary>
+public static class HttpActorContextServiceCollectionExtensions
 {
     /// <summary>
     /// Registers the scoped actor holder, resolver and wrapper around the native policy evaluator.
@@ -37,15 +36,5 @@ public static class HttpActorContextExtensions
             provider.GetRequiredService<IActorContextInitializer>()
         ));
         return services;
-    }
-
-    /// <summary>
-    /// Completes actor establishment after UseAuthorization and before endpoints execute.
-    /// Requires AddHttpActorContext or equivalent explicit service registration.
-    /// </summary>
-    public static IApplicationBuilder UseHttpActorContext(this IApplicationBuilder app)
-    {
-        ArgumentNullException.ThrowIfNull(app);
-        return app.UseMiddleware<ActorContextMiddleware>();
     }
 }

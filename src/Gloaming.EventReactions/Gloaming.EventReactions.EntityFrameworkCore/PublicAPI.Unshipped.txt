@@ -6,5 +6,6 @@ Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, 
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.MaxReactionInvocations.get -> int
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext, TModule>.MaxReactionInvocations.set -> void
 Gloaming.EventReactions.EntityFrameworkCore.EventReactionServiceCollectionExtensions
+Gloaming.EventReactions.EntityFrameworkCore.EventReactionModelBuilderExtensions
 static Gloaming.EventReactions.EntityFrameworkCore.EventReactionServiceCollectionExtensions.AddEventReactions<TContext, TModule>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Gloaming.EventReactions.EntityFrameworkCore.EventReactionRegistration<TContext!, TModule>!>! configure) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.EventReactions.EntityFrameworkCore.EventReactionServiceCollectionExtensions.ConfigureEventReactions(this Microsoft.EntityFrameworkCore.ModelBuilder! model) -> Microsoft.EntityFrameworkCore.ModelBuilder!
+static Gloaming.EventReactions.EntityFrameworkCore.EventReactionModelBuilderExtensions.ConfigureEventReactions(this Microsoft.EntityFrameworkCore.ModelBuilder! model) -> Microsoft.EntityFrameworkCore.ModelBuilder!

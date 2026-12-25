@@ -31,7 +31,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         ArgumentException.ThrowIfNullOrWhiteSpace(mapping.StreamType);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(
             mapping.StreamType.Length,
-            EventSourcingStorageExtensions.MaxStreamTypeLength
+            EventSourcingStorageModelBuilderExtensions.MaxStreamTypeLength
         );
         this.database = database;
         this.mapping = mapping;
@@ -41,7 +41,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             typeof(TStreamRecord),
             typeof(TStoredEventRecord)
         );
-        maxPayloadBytes = EventSourcingStorageExtensions.PayloadBudget(
+        maxPayloadBytes = EventSourcingStorageModelBuilderExtensions.PayloadBudget(
             database.Model.FindEntityType(typeof(TStoredEventRecord))
         );
         var stream = database.Model.FindEntityType(typeof(TStreamRecord))!;
@@ -118,7 +118,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             ArgumentException.ThrowIfNullOrWhiteSpace(row.EventName);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(
                 row.EventName.Length,
-                EventSourcingStorageExtensions.MaxEventNameLength
+                EventSourcingStorageModelBuilderExtensions.MaxEventNameLength
             );
             ArgumentOutOfRangeException.ThrowIfLessThan(row.SchemaVersion, 1);
             if (row.Payload.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)

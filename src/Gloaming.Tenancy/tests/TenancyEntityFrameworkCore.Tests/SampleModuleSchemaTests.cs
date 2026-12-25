@@ -43,7 +43,7 @@ public sealed class SampleModuleSchemaTests
             var owned = context.Model.FindEntityType(ownedType)!;
             Assert.True(owned.FindProperty("OrganizationKey")!.IsConcurrencyToken);
             Assert.Contains(owned.GetDeclaredQueryFilters(), filter =>
-                filter.Key == TenantOwnershipExtensions.DefaultFilterName
+                filter.Key == TenantOwnershipEntityTypeBuilderExtensions.DefaultFilterName
             );
         }
         if (module == "inventory")

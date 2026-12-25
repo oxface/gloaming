@@ -15,7 +15,7 @@ Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Sequence.get -> lo
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.Sequence.init -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.SessionId.get -> string!
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint.SessionId.init -> void
-Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsModelExtensions
+Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsModelBuilderExtensions
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointTooLargeException
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointTooLargeException.AgentCheckpointTooLargeException(int bytes, int maxBytes) -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointTooLargeException.Bytes.get -> int
@@ -25,4 +25,4 @@ Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.Create
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.EfCheckpointStore(TContext! database, Microsoft.EntityFrameworkCore.IDbContextFactory<TContext!>! contexts, string! partitionKey, string! conversationKey, int maxCheckpointBytes = 8388608, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> void
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.RetrieveCheckpointAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo! key) -> System.Threading.Tasks.ValueTask<System.Text.Json.JsonElement>
 Gloaming.Agents.Workflows.EntityFrameworkCore.EfCheckpointStore<TContext>.RetrieveIndexAsync(string! sessionId, Microsoft.Agents.AI.Workflows.CheckpointInfo? withParent = null) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<Microsoft.Agents.AI.Workflows.CheckpointInfo!>!>
-static Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsModelExtensions.ConfigureAgentCheckpoints(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_checkpoints") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint!>!
+static Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpointsModelBuilderExtensions.ConfigureAgentCheckpoints(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table = "agent_checkpoints") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Agents.Workflows.EntityFrameworkCore.AgentCheckpoint!>!

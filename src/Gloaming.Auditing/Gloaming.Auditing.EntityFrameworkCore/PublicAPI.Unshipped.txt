@@ -1,5 +1,5 @@
 #nullable enable
-Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration
+Gloaming.Auditing.EntityFrameworkCore.AuditServiceCollectionExtensions
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Action.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Attribution.get -> Gloaming.ActorIdentity.ActorContext!
@@ -14,7 +14,7 @@ Gloaming.Auditing.EntityFrameworkCore.AuditEntry.Source.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.SubjectKey.get -> string?
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.SubjectType.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditEntry.TenantKey.get -> string?
-Gloaming.Auditing.EntityFrameworkCore.AuditModelExtensions
+Gloaming.Auditing.EntityFrameworkCore.AuditModelBuilderExtensions
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.Action.get -> string!
 Gloaming.Auditing.EntityFrameworkCore.AuditRecord.ActorKey.get -> string?
@@ -36,5 +36,5 @@ Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>.EfAudit(TContext! databa
 Gloaming.Auditing.EntityFrameworkCore.EfAudit<TContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>
 Gloaming.Auditing.EntityFrameworkCore.IAudit<TContext>.Stage(Gloaming.Auditing.EntityFrameworkCore.AuditEntry! entry) -> void
-static Gloaming.Auditing.EntityFrameworkCore.AuditCapabilityRegistration.AddAuditSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
-static Gloaming.Auditing.EntityFrameworkCore.AuditModelExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!
+static Gloaming.Auditing.EntityFrameworkCore.AuditServiceCollectionExtensions.AddAuditSaveGuard<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Gloaming.Auditing.EntityFrameworkCore.AuditModelBuilderExtensions.ConfigureAudit(this Microsoft.EntityFrameworkCore.ModelBuilder! model, string! schema, string! table) -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<Gloaming.Auditing.EntityFrameworkCore.AuditRecord!>!
