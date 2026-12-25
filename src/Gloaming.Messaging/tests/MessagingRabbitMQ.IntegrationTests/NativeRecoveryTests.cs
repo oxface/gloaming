@@ -6,7 +6,6 @@ using RabbitMQ.Client;
 namespace Gloaming.Messaging.RabbitMQ.IntegrationTests;
 
 public sealed class NativeRecoveryTests(RecoveryBrokerFixture rabbit)
-    : IClassFixture<RecoveryBrokerFixture>
 {
     [Fact]
     public async Task OwnedChannels_AfterABrokerRestartWithNativeRecovery_ReopenAndStayUsable()

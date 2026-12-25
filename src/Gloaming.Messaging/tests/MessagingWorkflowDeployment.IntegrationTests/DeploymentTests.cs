@@ -9,7 +9,7 @@ namespace Gloaming.Messaging.WorkflowDeployment.IntegrationTests;
 // Each command builds a fresh provider over the same stored workflow rows. Only the killed turn
 // needs a separate process: the kill interrupts the step's transaction, which the processing
 // step's caller begins through the context and commits after the step.
-public sealed class DeploymentTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class DeploymentTests(PostgreSqlFixture postgres)
 {
     private const string Key = "84179010-ce2a-4085-87f5-806c71b14a65";
 
