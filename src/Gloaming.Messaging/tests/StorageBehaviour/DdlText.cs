@@ -242,8 +242,10 @@ public sealed partial class DdlText
                 ? Definition.Replace(" NOT NULL", "", StringComparison.Ordinal)
                 : Regex.Replace(Definition, " NULL$", "") + " NOT NULL";
 
-        // A default comes after the type and nullability, and before a check.
-        public string WithoutDefault => Regex.Replace(Definition, " DEFAULT .+?(?= CHECK |$)", "");
+        // A default, with its name if it has one, comes after the type and nullability, and before
+        // a check.
+        public string WithoutDefault =>
+            Regex.Replace(Definition, @"( CONSTRAINT \S+)? DEFAULT .+?(?= CHECK |$)", "");
     }
 
     // A text that lacks one thing, the columns that thing names, and how many differences it makes.

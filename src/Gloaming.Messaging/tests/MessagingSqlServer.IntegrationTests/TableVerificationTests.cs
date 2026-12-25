@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text;
 using System.Text.RegularExpressions;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.StorageVerification.SqlServer.StorageAuthoring;
@@ -150,7 +151,12 @@ public sealed partial class TableVerificationTests(SqlServerFixture sqlServer)
     // SQL Server then drops a second row of the same key with a warning, and the store takes it for
     // a stored one.
     [Theory]
-    [InlineData("outbox", "PRIMARY KEY,", "PRIMARY KEY WITH (IGNORE_DUP_KEY = ON),", "message_id")]
+    [InlineData(
+        "outbox",
+        "PRIMARY KEY (message_id),",
+        "PRIMARY KEY (message_id) WITH (IGNORE_DUP_KEY = ON),",
+        "message_id"
+    )]
     [InlineData(
         "inbox",
         "(received_at, receipt_id);",
@@ -260,12 +266,12 @@ public sealed partial class TableVerificationTests(SqlServerFixture sqlServer)
     [Theory]
     [InlineData("ALTER INDEX ix_dispatched ON dbo.outbox DISABLE", "dispatched_at", "REBUILD")]
     [InlineData(
-        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT own",
+        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT ck_outbox_schema",
         "schema_version",
         "CHECK CONSTRAINT"
     )]
     [InlineData(
-        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT own; ALTER TABLE dbo.outbox CHECK CONSTRAINT own",
+        "ALTER TABLE dbo.outbox NOCHECK CONSTRAINT ck_outbox_schema; ALTER TABLE dbo.outbox CHECK CONSTRAINT ck_outbox_schema",
         "schema_version",
         "CHECK CONSTRAINT"
     )]
@@ -279,20 +285,59 @@ public sealed partial class TableVerificationTests(SqlServerFixture sqlServer)
         var ddl = harness.Texts.Single(text => text.Role == "outbox");
 
         string difference = Assert.Single(
-            await harness.DifferencesAsync(
-                ddl,
-                [Outbox],
-                ddl.Create([Outbox])
-                    .Replace(
-                        "CHECK (schema_version > 0)",
-                        "CONSTRAINT own CHECK (schema_version > 0)",
-                        StringComparison.Ordinal
-                    ) + sql
-            )
+            await harness.DifferencesAsync(ddl, [Outbox], ddl.Create([Outbox]) + sql)
         );
 
         Assert.Contains(column, difference, StringComparison.Ordinal);
         Assert.Contains(remedy, difference, StringComparison.Ordinal);
+    }
+
+    // A migration that changes one of these drops it by its name, so a name stays when a later
+    // version changes what it stands for.
+    [Theory]
+    [InlineData(
+        "outbox",
+        "ck_work_attempts ck_work_failure_metadata ck_work_lease ck_work_payload_json ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_queued_at df_work_redrive_count df_work_revision pk_work"
+    )]
+    [InlineData(
+        "inbox",
+        "ck_work_failure_metadata ck_work_payload_json ck_work_receipt ck_work_recovery_counts ck_work_recovery_state ck_work_redrive_metadata ck_work_schema df_work_available_at df_work_failure_count df_work_failures_since_redrive df_work_receipt_id df_work_received_at df_work_redrive_count df_work_revision pk_work"
+    )]
+    [InlineData(
+        "workflows",
+        "ck_work_continuation ck_work_definition ck_work_initial_input_json ck_work_operations_json ck_work_pending_command ck_work_state_json ck_work_version pk_work"
+    )]
+    public async Task Constraints_OfATableFromTheText_HaveNamesThatDeriveFromTheTables(
+        string role,
+        string names
+    )
+    {
+        await using var harness = await Harness.CreateAsync(sqlServer);
+        await harness.ExecuteAsync(
+            harness.Texts.Single(text => text.Role == role).Create([new("dbo", "work")])
+        );
+
+        Assert.Equal(names.Split(' '), await harness.ConstraintNamesAsync());
+    }
+
+    // SQL Server keeps constraint names unique in a schema and at most 128 characters long. A
+    // migration file is UTF-8, which has no form for half of a surrogate pair.
+    [Fact]
+    public async Task TableNames_AtTheIdentifierLimitInOneSchema_GiveConstraintsOfWholeCharactersAndDistinctNames()
+    {
+        await using var harness = await Harness.CreateAsync(sqlServer);
+        var utf8 = new UTF8Encoding(false, throwOnInvalidBytes: true);
+        foreach (var ddl in harness.Texts)
+        {
+            var table = new StorageTable(
+                "dbo",
+                ddl.Role[..1] + string.Concat(Enumerable.Repeat("😀", 63)) + "w"
+            );
+            string sql = ddl.Create([table]);
+
+            Assert.NotEqual(0, utf8.GetByteCount(sql));
+            Assert.Empty(await harness.DifferencesAsync(ddl, [table], sql));
+        }
     }
 
     // The order in which rows are stored decides how the inbox's other indexes behave.
@@ -382,6 +427,23 @@ public sealed partial class TableVerificationTests(SqlServerFixture sqlServer)
             // The scenarios create hundreds of tables, and none has to survive a power failure.
             await harness.ExecuteAsync("ALTER DATABASE CURRENT SET DELAYED_DURABILITY = FORCED");
             return harness;
+        }
+
+        // Those that the text named, and not the server.
+        public async Task<string[]> ConstraintNamesAsync()
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT name FROM sys.key_constraints WHERE is_system_named = 0
+                UNION ALL SELECT name FROM sys.check_constraints WHERE is_system_named = 0
+                UNION ALL SELECT name FROM sys.default_constraints WHERE is_system_named = 0
+                """;
+            await using var reader = await command.ExecuteReaderAsync(Token);
+            var names = new List<string>();
+            while (await reader.ReadAsync(Token))
+                names.Add(reader.GetString(0));
+
+            return [.. names.Order(StringComparer.Ordinal)];
         }
 
         // A login of its own, with these grants on every table and nothing else.
