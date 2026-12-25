@@ -62,9 +62,10 @@ public interface IWorkflow<TStart, TState>
     /// <param name="cancellationToken">Cancels the operation.</param>
     /// <returns>The progress after the turn.</returns>
     /// <exception cref="InvalidDataException">No workflow exists for the key, the stored definition
-    /// version is another one, the reply doesn't match the pending request or conflicts with a
-    /// retained outcome, or the stored state or operation ledger can no longer be read; the inner
-    /// exception can then quote a fragment of the stored value.</exception>
+    /// version is another one, the reply doesn't match the pending request, doesn't fit its bound
+    /// type or conflicts with a retained outcome, or the stored state or operation ledger can no
+    /// longer be read; the inner exception can then quote a fragment of the payload or stored
+    /// value.</exception>
     /// <exception cref="InvalidOperationException">The continuation returned an invalid
     /// turn.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
