@@ -84,7 +84,8 @@ the step throws `OperationCanceledException` with it as the inner exception and 
 This has two limits. A real database error that the handler throws after the cancellation is not
 counted either. SqlClient can also, rarely, report a cancelled command as an
 `InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
-failure. Any other exception stays a failure, also after the cancellation. Once the handler has
+failure. Any other exception stays a failure, also after the cancellation. An EF store of Gloaming
+that the handler calls reports its own cancelled call as a cancellation. Once the handler has
 returned or thrown, savepoint rollback, accounting and completion run with `CancellationToken.None`;
 requested cancellation waits for these bounded writes instead of turning a known outcome into an
 uncertain one. A transaction that cannot recover its savepoint is disposed without another

@@ -133,7 +133,8 @@ its chain is a cancellation too: it becomes the inner exception and no failure i
 two limits. A real database error that the publisher throws after the cancellation is not counted
 either. SqlClient can also, rarely, report a cancelled command as an
 `InvalidOperationException`, also inside EF's `DbUpdateException`; that is still recorded as a
-failure. Any other exception stays a failure, also after the cancellation. Once the publisher has
+failure. Any other exception stays a failure, also after the cancellation. An EF store of Gloaming
+that the publisher calls reports its own cancelled call as a cancellation. Once the publisher has
 returned or thrown, completion and failure accounting run with `CancellationToken.None`: cancelling
 them cannot undo the publication or the failure, so requested cancellation waits for these bounded
 writes (each statement is bounded by the command timeout; the host's shutdown timeout still ends the
