@@ -33,19 +33,29 @@ public abstract class FeedReadTests(FeedHarness harness)
     {
         string connection = await harness.CreateAsync();
         string payload = new string('[', depth) + "1" + new string(']', depth);
+        await harness.ReviewAsync(connection, "tenant", "flat", 1);
         await harness.ReviewAsync(connection, "tenant", "deep", 1, payload);
 
         if (!accepted)
         {
-            await Assert.ThrowsAnyAsync<JsonException>(() =>
+            // The deep event is the last one, at the head that a page of the event before it reports.
+            var first = await harness.ReadAsync(connection, harness.Start, new(1, 1024 * 1024));
+            var refused = await Assert.ThrowsAsync<InvalidDataException>(() =>
                 harness.ReadAsync(connection, harness.Start, Limits)
             );
+            Assert.IsAssignableFrom<JsonException>(refused.InnerException);
+            Assert.Contains(
+                $"position {first.ObservedHead} in reviews, stream version 1,",
+                refused.Message,
+                StringComparison.Ordinal
+            );
+            Assert.DoesNotContain("tenant", refused.Message, StringComparison.Ordinal);
             return;
         }
 
         var page = await harness.ReadAsync(connection, harness.Start, Limits);
-        var item = Assert.Single(page.Events);
-        var retained = item.Envelope.GetProperty("payload");
+        Assert.Equal(2, page.Events.Count);
+        var retained = page.Events[1].Envelope.GetProperty("payload");
         for (int index = 0; index < depth; index++)
             retained = Assert.Single(retained.EnumerateArray());
 

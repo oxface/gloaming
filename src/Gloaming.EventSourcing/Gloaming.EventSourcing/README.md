@@ -141,12 +141,13 @@ events and to the envelope text you choose, at least 1 byte, counted in UTF-8; i
 limit is your memory decision. An oversized first event throws `FeedEventTooLargeException` with
 its identity and size, and no progress; read again with a limit that covers it.
 Envelopes nest at most 65 containers, a 64-level payload inside the envelope object; a deeper
-retained envelope throws `JsonException`. `FeedCursor.Start(feedId)` starts at the beginning, a
-page's `Next` resumes after it, and `FeedCursor.Parse` restores a persisted `Value`; it throws
-`ArgumentException` for a null or blank value and `FormatException` for any other value that is
-not a v1 cursor. A cursor is opaque progress, not
-authority: accepting a caller-chosen cursor can skip facts. A cursor of another feed identity is
-refused with `ArgumentException`.
+retained envelope throws `InvalidDataException`, whose message names the event's position, source
+and version. `FeedCursor.Start(feedId)` starts at the beginning, a page's `Next` resumes after it,
+and `FeedCursor.Parse` restores a persisted `Value`; it throws `ArgumentException` for a null or
+blank value and `FormatException` for any other value that is not a v1 cursor. A turn or activation
+whose own checkpoint holds such a value throws `InvalidDataException`, which names the projection
+and generation. A cursor is opaque progress, not authority: accepting a caller-chosen cursor can
+skip facts. A cursor of another feed identity is refused with `ArgumentException`.
 
 **Turns.** `ProjectNextAsync(transaction, generation, projection, limits)` runs one projection
 turn on the caller's open transaction. It locks the generation against competing turns, creates
