@@ -16,7 +16,7 @@ public abstract class RecurrenceBehaviour<TStore>
         Guid.Parse("00000000-0000-0000-0000-000000000052")
     );
 
-    private static readonly IRecurrenceCalendar Hourly = new IntervalRecurrenceCalendar(
+    private static readonly IntervalRecurrenceCalendar Hourly = new(
         "hourly-v1",
         Anchor,
         TimeSpan.FromHours(1)
@@ -27,6 +27,23 @@ public abstract class RecurrenceBehaviour<TStore>
 
     // A fresh database with the outbox, due-intent and generation tables.
     protected abstract Task<RecurrenceHarness<TStore>> HarnessAsync();
+
+    // Planning compares the whole retained text with the one it writes today, so any change to it,
+    // a property's name included, makes every generation registered before unplannable.
+    [Fact]
+    public async Task Registration_OfACatchUpGeneration_StoresThisDefinitionText()
+    {
+        await using var harness = await RegisteredAsync();
+        string calendar = JsonSerializer.Serialize(Hourly.Descriptor);
+
+        Assert.Equal(
+            1L,
+            await harness.CountAsync(
+                harness.GenerationTable,
+                $$"""definition = '{"Protocol":1,"Calendar":{{calendar}},"MissedPolicy":3,"CatchUpMax":10}'"""
+            )
+        );
+    }
 
     // Planning writes the generation's progress with the occurrences, so the caller's commit alone
     // keeps both and the next plan continues from them.

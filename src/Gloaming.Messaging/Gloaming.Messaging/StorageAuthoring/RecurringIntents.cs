@@ -257,7 +257,7 @@ public abstract class RecurringIntents<TStore>
                 Protocol = 1,
                 Calendar = calendar.Descriptor,
                 MissedPolicy = missed.Policy,
-                CatchUpMaximum = missed.MaxCount,
+                CatchUpMax = missed.MaxCount,
             }
         );
 
