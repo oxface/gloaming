@@ -35,10 +35,11 @@ CREATE TABLE "main"."command_results" (
     scope_key TEXT NOT NULL,
     operation TEXT NOT NULL,
     operation_id TEXT NOT NULL,
-    format_version INTEGER NOT NULL CHECK (format_version > 0),
+    format_version INTEGER NOT NULL,
     input TEXT NOT NULL,
     result TEXT NOT NULL,
     PRIMARY KEY (scope_key, operation, operation_id),
+    CONSTRAINT ck_command_receipt_format_version CHECK (format_version > 0),
     CONSTRAINT ck_command_receipt_id_format CHECK (operation_id GLOB replace('hhhhhhhh-hhhh-hhhh-hhhh-hhhhhhhhhhhh', 'h', '[0-9a-f]'))
 ) STRICT;
 ```
