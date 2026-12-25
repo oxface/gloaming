@@ -3,6 +3,9 @@ Gloaming.Persistence.EntityFrameworkCore.Postgres.PostgresTenantRegistration
 Gloaming.Persistence.EntityFrameworkCore.Postgres.RlsScope
 Gloaming.Persistence.EntityFrameworkCore.Postgres.RlsScope.Transaction = 1 -> Gloaming.Persistence.EntityFrameworkCore.Postgres.RlsScope
 Gloaming.Persistence.EntityFrameworkCore.Postgres.RlsScope.TransactionOrConnection = 2 -> Gloaming.Persistence.EntityFrameworkCore.Postgres.RlsScope
+Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException
+Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.ContextType.get -> System.Type!
+Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRlsCommitNotConfirmedException.TenantRlsCommitNotConfirmedException(System.Type! contextType, System.Exception! commitFailure) -> void
 Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRowSecurityExtensions
 Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRowSecurityInventory
 Gloaming.Persistence.EntityFrameworkCore.Postgres.TenantRowSecurityTable

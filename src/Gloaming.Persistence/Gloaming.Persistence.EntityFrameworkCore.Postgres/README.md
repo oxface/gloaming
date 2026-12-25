@@ -429,9 +429,13 @@ in one transaction of its own through the context's execution strategy. A refuse
 therefore leaves every table unchanged. A caller that supplies the transaction owns its end:
 commit it before `VerifyAsync`, which connects separately and sees only committed policies, and
 roll it back or dispose it when `ApplyAsync` fails or is cancelled. `ApplyAsync` commits a
-transaction of its own before it returns. Like every command this package issues, its statement
-takes the connection string's `Command Timeout`, not EF's command timeout, and EF's command
-interceptors and logging don't see it. Because it drops and creates the
+transaction of its own before it returns. Cancelling no longer applies once that commit begins. A
+commit that fails throws `TenantRlsCommitNotConfirmedException`, whose `InnerException` is what the
+commit threw: the policies may or may not be deployed, and running `ApplyAsync` again is safe. A
+retrying execution strategy repeats a failure before the commit, but not the commit itself. Like
+every command this package issues, its statement takes the connection string's `Command Timeout`,
+not EF's command timeout, and EF's command interceptors and logging don't see it.
+Because it drops and creates the
 reserved policies, a second run leaves the same catalog state. Each statement locks its table
 exclusively until that transaction ends, so run it at deployment, not on every startup under
 load. Run it with the

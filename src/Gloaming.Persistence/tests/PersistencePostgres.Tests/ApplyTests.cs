@@ -4,6 +4,7 @@ using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
@@ -436,7 +437,7 @@ public sealed class ApplyTests(PostgreSqlFixture postgres)
 
     // Every table and policy in the proof's schemas, as the server renders them; a missing
     // clause renders as "-".
-    private static Task<string> CatalogAsync(ProofDatabase proof) =>
+    internal static Task<string> CatalogAsync(ProofDatabase proof) =>
         proof.AdminScalarAsync<string>(
             """
             SELECT string_agg(line, E'\n' ORDER BY line COLLATE "C")
@@ -505,7 +506,7 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
 {
     internal const string Setting = "consumer.tenant_id";
 
-    // Roles are cluster-wide; only ApplyTests uses these. See CreateExemptRolesAsync.
+    // Roles are cluster-wide; only this database uses these. See CreateExemptRolesAsync.
     internal const string NotesTable = "workspace.\"Deployed {Notes}\"";
     internal const string LaneRole = "apply_lane";
     internal const string AuditorRole = "apply_auditor";
@@ -546,6 +547,22 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
 
     internal static DeploymentDatabase First(string connection) =>
         new FirstVersion(new DbContextOptionsBuilder<FirstVersion>().UseNpgsql(connection).Options);
+
+    internal static DeploymentDatabase First(
+        string connection,
+        IInterceptor interceptor,
+        bool retrying = false
+    ) =>
+        new FirstVersion(
+            new DbContextOptionsBuilder<FirstVersion>()
+                .UseNpgsql(connection, npgsql =>
+                {
+                    if (retrying)
+                        npgsql.EnableRetryOnFailure(2, TimeSpan.Zero, null);
+                })
+                .AddInterceptors(interceptor)
+                .Options
+        );
 
     internal static DeploymentDatabase Second(string connection) =>
         new SecondVersion(
@@ -653,17 +670,18 @@ internal abstract class DeploymentDatabase(DbContextOptions options) : DbContext
 
     // Exempt roles must exist before a policy names them; MissingRole never does. The roles are
     // NOLOGIN, nobody is granted them, and they hold no privileges once each proof drops its
-    // database, so they are created once and kept.
+    // database, so they are created once and kept. Classes run in parallel: another session can
+    // have created a role (duplicate_object) or be creating it right now (unique_violation).
     private static Task CreateExemptRolesAsync(ProofDatabase proof, CancellationToken token) =>
         proof.AdminSqlAsync(
             $"""
             DO $$ BEGIN
-                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{LaneRole}') THEN
-                    CREATE ROLE {LaneRole} NOLOGIN;
-                END IF;
-                IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{AuditorRole}') THEN
-                    CREATE ROLE {AuditorRole} NOLOGIN;
-                END IF;
+                CREATE ROLE {LaneRole} NOLOGIN;
+            EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+            END $$;
+            DO $$ BEGIN
+                CREATE ROLE {AuditorRole} NOLOGIN;
+            EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
             END $$;
             """,
             token
