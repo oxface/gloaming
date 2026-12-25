@@ -107,7 +107,8 @@ else
 ```
 
 Turns and activation require an open Microsoft.Data.Sqlite transaction; another driver throws
-`InvalidOperationException`.
+`InvalidOperationException`. A `feed_id` in `feed_head` that other SQL left unreadable throws
+`InvalidDataException`, which names the table and the column.
 
 ## Inspect state after an indeterminate commit
 

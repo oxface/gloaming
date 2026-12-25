@@ -84,7 +84,7 @@ public sealed class SqliteEventFeed : EventFeed
         {
             retained = new(
                 reader.GetInt32(1),
-                Guid.ParseExact(reader.GetString(2), "D"),
+                SqliteFeedSql.FeedId(reader, 2, head),
                 reader.GetInt64(0)
             );
             if (reader.IsDBNull(3))
@@ -209,7 +209,7 @@ public sealed class SqliteEventFeed : EventFeed
         );
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken)
-            ? new(reader.GetInt32(0), Guid.ParseExact(reader.GetString(1), "D"), reader.GetInt64(2))
+            ? new(reader.GetInt32(0), SqliteFeedSql.FeedId(reader, 1, head), reader.GetInt64(2))
             : null;
     }
 

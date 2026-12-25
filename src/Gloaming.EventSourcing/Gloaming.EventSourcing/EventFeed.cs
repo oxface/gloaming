@@ -53,9 +53,9 @@ public abstract class EventFeed
     /// <exception cref="ArgumentException">The cursor belongs to another feed.</exception>
     /// <exception cref="FeedEventTooLargeException">The first event after the cursor exceeds the
     /// byte bound.</exception>
-    /// <exception cref="InvalidDataException">A retained event can no longer be read, such as an
-    /// envelope that nests deeper than 65 containers; the inner exception can quote a fragment of
-    /// it.</exception>
+    /// <exception cref="InvalidDataException">The installed feed's identity or a retained event can
+    /// no longer be read, such as an envelope that nests deeper than 65 containers; the inner
+    /// exception can quote a fragment of the event.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or belongs to another
     /// connection, or the installed feed differs from this one.</exception>
     public Task<FeedPage> ReadAsync(
@@ -107,8 +107,9 @@ public abstract class EventFeed
     /// transaction has ended or breaks the isolation rule, the generation retains another
     /// definition, the checkpoint belongs to another feed or was changed outside this turn, or the
     /// reducer ended the transaction (see the remarks).</exception>
-    /// <exception cref="InvalidDataException">The checkpoint's retained cursor or a retained event
-    /// can no longer be read; the inner exception can quote a fragment of it.</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor, the installed
+    /// feed's identity or a retained event can no longer be read; the inner exception can quote a
+    /// fragment of it.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         DbTransaction transaction,
         ProjectionGeneration generation,
@@ -213,8 +214,9 @@ public abstract class EventFeed
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
     /// transaction has ended or breaks the isolation rule, the candidate has no checkpoint, or the
     /// installed feed or checkpoint belongs to another feed.</exception>
-    /// <exception cref="InvalidDataException">The checkpoint's retained cursor can no longer be
-    /// read; the inner exception can quote a fragment of it.</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's retained cursor or the installed
+    /// feed's identity can no longer be read; the inner exception can quote a fragment of
+    /// it.</exception>
     public async Task<ActivationResult> ActivateAsync(
         DbTransaction transaction,
         string name,
