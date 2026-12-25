@@ -60,6 +60,10 @@ public sealed class EfConversationTranscript<TContext>
     /// <summary>Reads a bounded oldest-first page after an exclusive sequence cursor.</summary>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
+    /// timeout passes.</exception>
     public async Task<IReadOnlyList<ConversationEntry>> ReadAsync(
         long afterSequence = 0,
         int maxCount = 100,
@@ -79,11 +83,14 @@ public sealed class EfConversationTranscript<TContext>
                 "Transcript reads require the caller's transaction to be open, or none."
             );
 
-        return await Query
-            .Where(x => x.Sequence > afterSequence)
-            .OrderBy(x => x.Sequence)
-            .Take(maxCount)
-            .ToArrayAsync(cancellationToken);
+        return await CallerCancellation.AwaitAndTranslateAsync(
+            Query
+                .Where(x => x.Sequence > afterSequence)
+                .OrderBy(x => x.Sequence)
+                .Take(maxCount)
+                .ToArrayAsync(cancellationToken),
+            cancellationToken
+        );
     }
 
     /// <summary>Appends consumer-serialized payload with explicit identity/version and the occurrence time converted to UTC. Saves only the entry, in the caller's transaction, without committing.</summary>
@@ -93,6 +100,10 @@ public sealed class EfConversationTranscript<TContext>
     /// partition; nothing is saved.</exception>
     /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget;
     /// refused before any query.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the append completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
+    /// of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.</exception>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
@@ -120,7 +131,10 @@ public sealed class EfConversationTranscript<TContext>
                 "Transcript writes require the caller's transaction."
             );
 
-        var sequence = await Query.Select(x => (long?)x.Sequence).MaxAsync(cancellationToken) ?? 0;
+        var sequence = await CallerCancellation.AwaitAndTranslateAsync(
+            Query.Select(x => (long?)x.Sequence).MaxAsync(cancellationToken),
+            cancellationToken
+        ) ?? 0;
         var entry = new ConversationEntry
         {
             PartitionKey = partitionKey,
@@ -144,7 +158,10 @@ public sealed class EfConversationTranscript<TContext>
         own.Database.SetDbConnection(database.Database.GetDbConnection());
         await own.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
         own.Add(entry);
-        await own.SaveChangesAsync(cancellationToken);
+        await CallerCancellation.AwaitAndTranslateAsync(
+            own.SaveChangesAsync(cancellationToken),
+            cancellationToken
+        );
 
         return entry;
     }

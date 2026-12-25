@@ -119,6 +119,13 @@ a store call also dispatches the events waiting in the operation sink or in a `C
 source; without a transaction, it fails while such events are pending. Events of entities that `db`
 tracks (`CollectFrom`) wait for the caller's own save.
 
+A cancelled load or store call throws `OperationCanceledException` with the caller's token on every
+database. EF on SQL Server can report the cancelled statement as `SqlException`, `DbUpdateException` or
+`InvalidOperationException`; that exception is then the inner one. A save guard's refusal after the
+cancellation is reported in the same way, and nothing is saved. SQLite doesn't interrupt a wait for a
+lock: there the call ends only when the lock is released or the command timeout passes. The
+consumer's own save on `db` reports a cancellation as EF does.
+
 After save/commit failure or rollback, discard the advanced session and failed context, then
 reconstruct from the last committed checkpoint the consumer selected. The provider does not undo
 in-memory state, retry an invocation or reconcile uncertain commits. Repeated successful

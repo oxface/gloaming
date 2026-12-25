@@ -79,6 +79,10 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// EF, or the snapshot that the session references does not exist in this scope.</exception>
     /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
     /// the inner exception can quote a fragment of it.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
+    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
+    /// timeout passes.</exception>
     protected override async ValueTask<IEnumerable<ChatMessage>> ProvideChatHistoryAsync(
         InvokingContext context,
         CancellationToken cancellationToken = default
@@ -95,6 +99,10 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
     /// partition; nothing is saved.</exception>
     /// <exception cref="InvalidDataException">The stored snapshot can no longer be read as messages;
     /// the inner exception can quote a fragment of it. Nothing is saved.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the store call completed.
+    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
+    /// of the save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
+    /// call ends only when the lock is released or the command timeout passes.</exception>
     protected override async ValueTask StoreChatHistoryAsync(
         InvokedContext context,
         CancellationToken cancellationToken = default
@@ -144,7 +152,10 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
                 Messages = payload,
             }
         );
-        await own.SaveChangesAsync(cancellationToken);
+        await CallerCancellation.AwaitAndTranslateAsync(
+            own.SaveChangesAsync(cancellationToken),
+            cancellationToken
+        );
 
         current.Head = id;
         state.SaveState(context.Session, current);
@@ -178,18 +189,21 @@ public sealed class EfChatHistoryProvider<TContext> : ChatHistoryProvider
         if (current.Head is null)
             return [];
 
-        var payload = await database
-            .Set<AgentHistorySnapshot>()
-            .AsNoTracking()
-            .Where(x =>
-                x.PartitionKey == partitionKey
-                && x.ConversationKey == conversationKey
-                && x.AgentKey == agentKey
-                && x.SessionKey == current.SessionKey
-                && x.Id == current.Head
-            )
-            .Select(x => x.Messages)
-            .SingleOrDefaultAsync(cancellationToken)
+        var payload = await CallerCancellation.AwaitAndTranslateAsync(
+            database
+                .Set<AgentHistorySnapshot>()
+                .AsNoTracking()
+                .Where(x =>
+                    x.PartitionKey == partitionKey
+                    && x.ConversationKey == conversationKey
+                    && x.AgentKey == agentKey
+                    && x.SessionKey == current.SessionKey
+                    && x.Id == current.Head
+                )
+                .Select(x => x.Messages)
+                .SingleOrDefaultAsync(cancellationToken),
+            cancellationToken
+        )
             // MAF documents no exception for a history that is missing.
             ?? throw new InvalidOperationException(
                 "The referenced history snapshot is unavailable in this scope."
