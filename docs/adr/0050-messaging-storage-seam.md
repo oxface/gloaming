@@ -537,8 +537,9 @@ participation or save validation.
 
 Packages: `Gloaming.CommandReceipts` for the EF-free key, content and conflict types and the
 store base, and `Gloaming.CommandReceipts.Postgres`, `.SqlServer` and `.Sqlite`, none of which
-references EF. The core package exists because the three database packages share those types
-and the acquire and retain sequence ([0049](0049-package-boundaries-without-friend-access.md)).
+references EF. The optional mappings of the table for EF migrations are packages of their own, one
+per database, which the stores don't use. The core package exists because the three database packages
+share those types and the acquire and retain sequence ([0049](0049-package-boundaries-without-friend-access.md)).
 The sequence lives there once, in the abstract `CommandReceiptStore`: it validates the input,
 takes the lock, reads, compares and replays, or inserts the receipt. The read and insert
 statements are the same on every database and live there too. Each database package supplies the

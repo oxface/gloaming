@@ -18,6 +18,13 @@ EF Core. Each store package brings the
 
 Every lock releases when the caller's transaction commits or rolls back.
 
+One optional package per database maps the table into an EF model, for its
+[migrations only](#schema-deployment-and-result-readers):
+[`.EntityFrameworkCore.Postgres`](Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
+[`.EntityFrameworkCore.SqlServer`](Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/README.md)
+and [`.EntityFrameworkCore.Sqlite`](Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md).
+The stores don't use them.
+
 ## Operation
 
 A store is a plain object bound to one table. Construct it, or [register it](#registration). Every
@@ -207,11 +214,17 @@ SQL, bulk writes and policy bypasses remain consumer responsibilities.
 Each store's `CreateTableSql()` returns the table's DDL for its database. Copy the literal SQL
 into a migration you own (`migrationBuilder.Sql(...)`, a DbUp script or plain SQL); no operation
 migrates or provisions anything. [Verify the table](#verifying-the-table) after your migrations.
-An EF consumer may instead map the same columns in its own model so that its migrations create the
-table, as [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for row
-security. The columns are `scope_key`, `operation`, `operation_id`, `format_version` (positive),
-`input` and `result`, with the full key as primary key. The stores' SQL names these columns, so a
-mapping can't rename them.
+
+An application with EF can instead take the table from its model, so that its migrations create and
+alter it. The optional mapping of its database does that with one method:
+[PostgreSQL](Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
+[SQL Server](Gloaming.CommandReceipts.EntityFrameworkCore.SqlServer/README.md) or
+[SQLite](Gloaming.CommandReceipts.EntityFrameworkCore.Sqlite/README.md), where the context also
+needs `UseSqliteStrictTables()`. A context may also map the columns itself, as
+[Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) does for tenant ownership and
+row security. The DDL text stays the reference. The columns are `scope_key`, `operation`,
+`operation_id`, `format_version` (positive), `input` and `result`, with the full key as primary key.
+The stores' SQL names these columns, so a mapping of your own can't rename them.
 
 `CommandReceiptContent.FormatVersion` identifies the **consumer's** opaque result format; the
 library does not decode it. Keep old readers and comparison encodings until their retained
@@ -249,6 +262,14 @@ PostgreSQL V1 lock vector, a cancelled waiter beside a holder that still commits
 identifier rules and an EF caller; the SQL Server
 isolation and identifier rules and one lock for every spelling of a table; SQLite's identifier
 rule, a deterministic deferred contention case and its failure after a stale deferred read.
+One more [shared suite](tests/Behaviour/MappedTableBehaviour.cs) runs each optional mapping on its
+database: a migration from the mapping creates a table that passes the verification and has the
+catalog of the DDL text, apart from the key's name on SQLite; a table created from a changed text is
+altered with its receipt by the next migration; and the store retains and replays in the mapped
+table. The [PostgreSQL](tests/CommandReceiptsEntityFrameworkCorePostgres.Tests/CommandReceiptsEntityFrameworkCorePostgres.Tests.csproj),
+[SQL Server](tests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests/CommandReceiptsEntityFrameworkCoreSqlServer.IntegrationTests.csproj)
+and [SQLite](tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests/CommandReceiptsEntityFrameworkCoreSqlite.Tests.csproj)
+projects derive it.
 [Sales](../../samples/Wholesale/modules/Sales/command-receipts.md) adds permission checks, row
 security, required reactions, workflow outbox composition and real process death. The key and
 result rules every store shares need [no database](tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj). These proofs

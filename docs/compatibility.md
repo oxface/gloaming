@@ -4,9 +4,11 @@ Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the pack
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
 `Gloaming.Tenancy.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
 Npgsql 11), `Gloaming.Messaging.EntityFrameworkCore.SqlServer` also EF Core's SQL Server provider 11
-(and with it Microsoft.Data.SqlClient), `Gloaming.Messaging.EntityFrameworkCore.Sqlite` also EF
-Core's SQLite provider 11, without a native SQLite library, `Gloaming.CommandReceipts.Postgres` and
-`Gloaming.Messaging.Postgres` only Npgsql 11, and `Gloaming.Messaging.Cronos` only Cronos, all
+(and with it Microsoft.Data.SqlClient). `Gloaming.EntityFrameworkCore.Sqlite`, and the SQLite
+mapping packages of command receipts and Messaging, which bring it, also need EF Core's SQLite
+provider 11, without a native SQLite library. The PostgreSQL and SQL Server mapping packages of
+command receipts need EF Core Relational and no provider. `Gloaming.CommandReceipts.Postgres` and
+`Gloaming.Messaging.Postgres` need only Npgsql 11, and `Gloaming.Messaging.Cronos` only Cronos, all
 three with no EF. `Gloaming.Messaging.Kafka` needs Confluent.Kafka 2. The `.SqlServer`
 and `.Sqlite` storage packages of command receipts and Messaging bring no driver: they use the
 caller's connection, so your project references the driver itself. They are proven with
@@ -82,9 +84,9 @@ in the shared proof asserts that, and the difference is listed below the table.
 | [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/TestSupport) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. `CallerTransaction.FindOpen` returns the context's open transaction, begun at ReadCommitted or Serializable, and null without one, after a commit through EF and, while EF still holds it as current, after a native commit, rollback or dispose or after its connection closed or reopened. | — |
 | [`Gloaming.Tenancy.EntityFrameworkCore`](../src/Gloaming.Tenancy/tests/Behaviour) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/Behaviour) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
-| [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
+| [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store read or write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, consumer lock acquisition, and cancelling a store call while its statement waits on a lock. SQLite only: a cancelled history store that waits for the write lock ends at the command timeout. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/Behaviour) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, saves with their rollback and the refusal of pending events after the transaction ended underneath EF. PostgreSQL only: a save with reactions stays in the caller's uncommitted transaction. |
-| [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a rebuild while its replacement waits on a lock. |
+| [`Gloaming.EventSourcing.EntityFrameworkCore`](../src/Gloaming.EventSourcing/tests/TestSupport) | Appends and payload admission, constraint names and key queries, history reads, inline state, rebuilding and its save, and regeneration. | The committed feed is not an EF package: see **Committed feed** below. On SQLite only, because the outcome depends on nothing the database does: registration, key mappings the model rejects, and refused appends, history reads, rebuilds and regenerations. The refusal of a history or inline state read after the transaction ended underneath EF is proven on SQLite and SQL Server, and on PostgreSQL only for an inline state read with a cancelled token. PostgreSQL only: faults that only PL/pgSQL can raise with SQLSTATE 40001 or 40P01. PostgreSQL and SQL Server only: competing writers, conflict classification and retries, and cancelling a load, a history or inline state read or a rebuild while a statement of its waits on a lock. |
 | [`Gloaming.Messaging.EntityFrameworkCore`](../src/Gloaming.Messaging/tests/StorageBehaviour/StorageBehaviour.cs) | The outbox and inbox behaviours through a context, with the database's storage package: enqueue on the context's transaction, dispatch on the connection the adapter opens, intake, processing, dead letters and retention. | PostgreSQL and SQL Server only, since SQLite has one writer: dispatch beside an open producer transaction, concurrent intakes of one identity, concurrent processing steps, and concurrent dispatchers sharing the backlog. PostgreSQL and SQL Server only: the EF inbox handler base's refusal to save after its handler ended the transaction underneath EF. |
 
 **Committed feed.** The feed contract is in `Gloaming.EventSourcing` and is implemented by one
@@ -274,12 +276,12 @@ reading can miss:
    renamed column. Tables created from published DDL text and mapped by no model, such as the
    Messaging outbox, inbox, due-intent, contribution, recurrence and workflow tables, don't reach
    this check. Run the [storage verification](../src/Gloaming.StorageVerification/README.md) after your
-   migrations, also when your model maps the Messaging tables: it lists what the selected release needs
-   and a live table lacks. It doesn't report a check or an index that is left from an older definition,
-   so drop what a changed one replaces. The committed feed has no verification: compare the selected
-   release's script with the one in your migration. On SQLite, EF rebuilds a table for many
-   changes, and what another process writes meanwhile can be lost: read
-   [when a migration rebuilds a table](../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
+   migrations, also when your model maps the Messaging or command receipt tables: it lists what the
+   selected release needs and a live table lacks. It doesn't report a check or an index that is left
+   from an older definition, so drop what a changed one replaces. The committed feed has no
+   verification: compare the selected release's script with the one in your migration. On SQLite, EF
+   rebuilds a table for many changes, and what another process writes meanwhile can be lost: read
+   [when a migration rebuilds a table](../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
    before you apply such a migration.
 5. Compare each context's capability registrations, runtime grants and transaction lifetimes
    with the owning package README. Guards can start reading stored rows; the audit guard reads
@@ -309,9 +311,12 @@ nothing stored: deployed policies and model annotations keep their names.
 
 ### Command receipts move to ADO.NET stores
 
-Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; the
-[receipt stores](../src/Gloaming.CommandReceipts/README.md) run on the caller's transaction
-([0023](adr/0023-logical-command-receipts.md)). For each module that used it:
+Since 0.4.0, the receipt store of `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone;
+the [receipt stores](../src/Gloaming.CommandReceipts/README.md) run on the caller's transaction
+([0023](adr/0023-logical-command-receipts.md)). The package ID now holds an optional
+[mapping](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md)
+of the PostgreSQL table for EF migrations. Raising only the version of the package is not enough: it
+restores, and the 0.3.0 calls don't compile. For each module that used it:
 
 1. Reference `Gloaming.CommandReceipts.Postgres` (or `.SqlServer` or `.Sqlite`), construct the
    store with the table's schema and name, and pass the native transaction to `AcquireAsync`
@@ -323,13 +328,19 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    call doesn't compile against it, because it passes no schema. `Retain` inserts at once, so commit
    only when every write in the transaction succeeded.
 2. Keep the table in a migration you own. `ConfigureCommandReceipts` mapped it in the context's
-   model; remove that mapping and the next `migrations add` drops the table. Either map the same
-   six columns yourself, as Sales does, or exclude the table from the model and keep it through
-   SQL migrations. A new table comes from `CreateTableSql()`.
+   model; remove that mapping and the next `migrations add` drops the table. Keep it in the model
+   with the mapping package: reference it and call
+   `ConfigurePostgresCommandReceiptTable(schema, table)` with the names that the old call used. Or
+   map the same six columns yourself, as Sales does, or exclude the table from the model and keep it
+   through SQL migrations. A new table comes from the mapping or from `CreateTableSql()`. A
+   row-security policy for a mapped table goes on the mapped entity
+   ([row security](../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md#row-security)).
 3. The column names are fixed. The old mapping let a context rename the scope column, and Sales
    had renamed it to `organization_key`; the stores' SQL names `scope_key`. Rename such a column
-   back in a migration, and update raw SQL, grants and row-security policies that name it. A
-   table with the default names and types needs no change; its constraint names differ from
+   back in a migration, which the migration of the mapping call does, and update raw SQL, grants
+   and row-security policies that name it. With the mapping call, the migration also drops the
+   primary key and the check and adds them under new names, and keeps the rows. Without it, a table
+   with the default names and types needs no change; its constraint names differ from
    `CreateTableSql()`'s, which the stores don't read. The store's `VerifyTableAsync` compares the
    table with that text and accepts other constraint names.
 4. The stores' SQL applies no EF query filter: database permissions and row security apply.
@@ -344,6 +355,14 @@ Since 0.4.0, `Gloaming.CommandReceipts.EntityFrameworkCore.Postgres` is gone; th
    comparison input and a reference to a larger result.
    Scope and operation text follow the same text rule and also may not end with a space. No
    stored receipt is repaired or migrated.
+
+The mapping call of step 2 was run from 0.3.0's mapping on PostgreSQL 18.6, with one context for the
+default column names and one for a renamed scope column, each with its table in a schema of its own
+and one stored receipt. Each migration applied, the table passed its verification, EF reported no
+pending model change and the 0.4.0 store replayed the receipt. No run had a row-security policy or
+tenant ownership on the record, and 0.3.0 had no receipt package for SQL Server or SQLite. Gloaming
+does not promise to read receipts that 0.3.0 stored ([pre-1.0 versions](#pre-10-versions)), so try
+the migration on a copy of your data.
 
 ### Messaging outbox and inbox move to Gloaming.Messaging.Postgres
 
@@ -604,6 +623,47 @@ names the endings that it can't see.
 - `EfChatHistoryProvider` when it provides the history, also for a session without a snapshot.
 - `EfCheckpointStore.RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
 - `EfConversationTranscript.ReadAsync`.
+
+### Cancelled store calls throw OperationCanceledException
+
+Since 0.4.0, the calls below report your cancellation as `OperationCanceledException` with your
+token. 0.3.0 let the exception of EF or of the driver through. Where you catch such an exception to
+notice your own cancellation, catch `OperationCanceledException` instead:
+
+- `EfChatHistoryProvider` when it provides or stores the history.
+- `EfCheckpointStore.CreateCheckpointAsync`, `RetrieveIndexAsync` and `RetrieveCheckpointAsync`.
+- `EfConversationTranscript.AppendAsync` and `ReadAsync`.
+- `EventStore.GetForWritingAsync`, `EventHistoryReader.ReadAsync`, `InlineStateReader.ReadAsync`
+  and `AggregateRebuilder.RebuildAsync`.
+
+What you get differs from 0.3.0 in these cases:
+
+- **SQL Server,** when the statement was already with the server, such as one that waits on a lock:
+  0.3.0 threw `SqlException`, `DbUpdateException` or `InvalidOperationException`, depending on the
+  moment.
+- **SQLite,** when you cancel during a wait for a lock that then ends at the command timeout, because
+  SQLite doesn't interrupt the wait: 0.3.0 threw EF's or the driver's exception, such as
+  `DbUpdateException` for a write.
+- **Every database,** when another failure arrives after you cancelled, such as a unique violation,
+  or a guard or an interceptor that refuses a save with `InvalidOperationException`. That failure is
+  the inner exception of the cancellation, so a `catch` for it no longer matches. The cancellation
+  doesn't tell whether the save took effect.
+
+`AggregateRebuilder.RebuildAsync` differs. In 0.3.0 it only read and staged its repair, and you
+saved it, so a cancelled call threw no `DbUpdateException` and no refusal of a save: those came from your
+own `SaveChangesAsync`. Since 0.4.0 the call saves the repair itself. Drop that save: a `catch` that
+noticed your own cancellation around it belongs around the call.
+
+A refusal that a call makes before its first statement, such as for an ended transaction, can still
+be `InvalidOperationException`. What you run yourself reports as EF does: your own
+`SaveChangesAsync`, also the one after `EventStore.AppendAsync`, and the queries of your own
+`LoadAggregateAsync`.
+
+Tests hold the new behaviour on SQL Server and PostgreSQL with statements that wait on a lock, on
+SQLite with a history store that waits for the write lock, on all three with a save that an
+interceptor refuses, and for each exception type with constructed exceptions. What 0.3.0 threw is
+read from its code and from the tests with waiting statements, run without the translation; no run
+used the 0.3.0 packages.
 
 ### Save capabilities run through the save coordinator
 

@@ -3,6 +3,11 @@
 The save coordinator, through which Gloaming's save capabilities guard a context's saves.
 Dependencies are EF Core and DI Abstractions; this package depends on no feature family or provider.
 
+The family has a second package,
+[`Gloaming.EntityFrameworkCore.Sqlite`](Gloaming.EntityFrameworkCore.Sqlite/README.md), which holds
+`UseSqliteStrictTables()` for the SQLite mappings of Gloaming's tables. The rest of this page is
+about `Gloaming.EntityFrameworkCore`.
+
 The save coordinator is Gloaming's installed integration with the consumer's `SaveChanges`: one
 native EF interceptor per context. Registering a save capability for a context installs it on the
 options that EF's dependency injection builds for that context. It discovers nothing: it runs only
