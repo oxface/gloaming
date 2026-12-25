@@ -425,7 +425,7 @@ delivery, because its row is hidden until the tenant is set. The
 step on such a context.
 
 A processor that serves several tenants therefore loops over the tenants it admits. For each one it
-creates a scope, initializes that tenant, and runs steps, each in its own transaction, until
-`NoWork`. The
+runs steps until `NoWork`, each in a new scope with that tenant initialized and in its own
+transaction. The
 [row security tests](../tests/MessagingInboxPostgres.IntegrationTests/RowSecurityTests.cs) run the
 step, its failure accounting and the dead-letter store under a tenant policy, without `UseRls`.
