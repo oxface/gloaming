@@ -102,17 +102,17 @@ a test or a deployment step also when EF creates your tables.
 ## Row security
 
 The entity takes a policy through
-[`WithRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
+[`HasRlsPolicy`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md),
 which is in a package that you reference yourself. Take the entity by its name; its properties are
 named like the columns, in PascalCase:
 
 ```csharp
 modelBuilder.HasRlsSetting("app.tenant_id");
 modelBuilder.ConfigurePostgresOutboxTable(new StorageTable("app", "outbox"));
-modelBuilder.Entity("Gloaming.Outbox:app.outbox").WithRlsPolicy("TenantKey");
+modelBuilder.Entity("Gloaming.Outbox:app.outbox").HasRlsPolicy("TenantKey");
 ```
 
-`TenantRowSecurityInventory.ApplyAsync` deploys the policy after the migrations, as for any table. A
+`TenantRls.ApplyAsync` deploys the policy after the migrations, as for any table. A
 [test](../../../tests/ContextComposition.Tests/MappedOutboxPolicyTests.cs) runs this on PostgreSQL.
 How the stores behave under a policy is in
 [Tenancy and row security](../Gloaming.Messaging.Postgres/README.md#tenancy-and-row-security).

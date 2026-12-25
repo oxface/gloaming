@@ -32,7 +32,7 @@ internal sealed class JournalDatabase(
         entries.Property(row => row.Text).HasColumnName("text");
         entries
             .HasTenantOwnership(row => row.Partition, () => RequiredPartition, "PartitionScope")
-            .WithRls();
+            .HasRls();
         modelBuilder.HasRlsSetting(ProofDatabase.Setting);
     }
 
@@ -58,7 +58,7 @@ internal sealed class JournalDatabase(
             new JournalEntry { Partition = ProofDatabase.Beta, Text = "Beta" }
         );
         await database.SaveChangesAsync(token);
-        await TenantRowSecurityInventory.ApplyAsync(database, token);
+        await TenantRls.ApplyAsync(database, token);
     }
 }
 
@@ -91,12 +91,12 @@ internal sealed class AdoptionOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
+        services.AddPostgresTenantRls<ConsumerDatabase>(scope);
         services.AddTenantOwnershipSaveGuard<ConsumerDatabase>();
-        services.AddPostgresTenantRowSecurity<JournalDatabase>();
+        services.AddPostgresTenantRls<JournalDatabase>();
         services.AddTenantOwnershipSaveGuard<JournalDatabase>();
-        services.AddPostgresTenantRowSecurity<LedgerDatabase>();
-        services.AddPostgresTenantRowSecurity<PlainDatabase>();
+        services.AddPostgresTenantRls<LedgerDatabase>();
+        services.AddPostgresTenantRls<PlainDatabase>();
         services.AddDbContext<ConsumerDatabase>(options => options.UseNpgsql(proof.Runtime));
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }

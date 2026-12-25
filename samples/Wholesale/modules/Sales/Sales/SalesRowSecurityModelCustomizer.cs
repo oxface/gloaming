@@ -16,13 +16,13 @@ internal sealed class SalesRowSecurityModelCustomizer(ModelCustomizerDependencie
     {
         base.Customize(modelBuilder, context);
         modelBuilder.HasRlsSetting(SalesRowSecurityPolicies.TenantSetting);
-        modelBuilder.Entity<CustomerRow>().WithRls();
-        modelBuilder.Entity<AddressRow>().WithRls();
-        modelBuilder.Entity<DraftOrderRow>().WithRls();
-        modelBuilder.Entity<DraftOrderLineRow>().WithRls();
-        modelBuilder.Entity<DraftOrderGrantRow>().WithRls();
-        modelBuilder.Entity<OrderAllowanceRow>().WithRls();
-        modelBuilder.Entity<AuditRecord>().WithRls();
-        modelBuilder.Entity<SalesCommandReceiptRow>().WithRls();
+        modelBuilder.Entity<CustomerRow>().HasRls();
+        modelBuilder.Entity<AddressRow>().HasRls();
+        modelBuilder.Entity<DraftOrderRow>().HasRls();
+        modelBuilder.Entity<DraftOrderLineRow>().HasRls();
+        modelBuilder.Entity<DraftOrderGrantRow>().HasRls();
+        modelBuilder.Entity<OrderAllowanceRow>().HasRls();
+        modelBuilder.Entity<AuditRecord>().HasRls();
+        modelBuilder.Entity<SalesCommandReceiptRow>().HasRls();
     }
 }

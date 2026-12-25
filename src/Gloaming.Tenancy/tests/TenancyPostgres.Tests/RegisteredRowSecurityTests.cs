@@ -289,7 +289,7 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
     {
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await using var services = new ServiceCollection()
-            .AddPostgresTenantRowSecurity<LedgerDatabase>()
+            .AddPostgresTenantRls<LedgerDatabase>()
             .BuildServiceProvider(validateScopes: true);
         await using var connection = await OpenAsync(proof.Runtime);
 
@@ -348,7 +348,7 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
         var services = new ServiceCollection();
         services.AddScoped<ITenantContextAccessor, TenantContextAccessor>();
         services.AddDbContext<TContext>(options => options.UseNpgsql("Host=unused.invalid"));
-        services.AddPostgresTenantRowSecurity<TContext>();
+        services.AddPostgresTenantRls<TContext>();
         return services.BuildServiceProvider(validateScopes: true);
     }
 
@@ -396,7 +396,7 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
             .ToTable("ledger_audit", "workspace")
             .Property(row => row.TenantKey)
             .HasColumnName("tenant_key");
-        modelBuilder.Entity<LedgerAudit>().WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+        modelBuilder.Entity<LedgerAudit>().HasRlsPolicy(nameof(LedgerAudit.TenantKey));
         modelBuilder.HasRlsSetting(LedgerDatabase.Setting);
     }
 

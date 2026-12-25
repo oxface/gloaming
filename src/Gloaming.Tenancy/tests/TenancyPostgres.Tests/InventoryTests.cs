@@ -26,9 +26,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(proof.Admin).Options,
                 tenancy
             );
-            var table = Assert.Single(
-                await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-            );
+            var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
             Assert.Equal(
                 ("workspace.\"Owned Notes\"", "Partition\"Key", ProofDatabase.Setting),
                 (table.Table, table.Column, table.Setting)
@@ -39,7 +37,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using (var proof = await LedgerDatabase.CreateProofAsync(postgres, Token))
         {
             await using var model = Ledger(proof);
-            var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+            var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
             Assert.Equal(
                 [(Entries, "Owner\"Id"), (Audit, "tenant_key")],
                 tables.Select(table => (table.Table, table.Column)).Order()
@@ -49,9 +47,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using (var proof = await AuditHistoryDatabase.CreateProofAsync(postgres, Token))
         {
             await using var model = AuditHistoryDatabase.ForAdmin(proof.Admin);
-            var table = Assert.Single(
-                await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
-            );
+            var table = Assert.Single(await TenantRls.VerifyAsync(model, proof.Runtime, Token));
             Assert.Equal(("workspace.history", "tenant_key"), (table.Table, table.Column));
         }
     }
@@ -65,7 +61,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = Ledger(proof);
-        var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(["narrow"], tables.Single(table => table.Table == Audit).RestrictivePolicies);
     }
 
@@ -82,7 +78,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = ColumnTypesDatabase.Create(proof.Admin);
-        var tables = await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        var tables = await TenantRls.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(
             [
                 ("workspace.\"Varchar Keys\"", "Tenant Key"),
@@ -126,10 +122,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             )
                 await leave.ExecuteNonQueryAsync(Token);
 
-            Assert.Equal(
-                3,
-                (await TenantRowSecurityInventory.VerifyAsync(model, kept, Token)).Count
-            );
+            Assert.Equal(3, (await TenantRls.VerifyAsync(model, kept, Token)).Count);
         }
 
         await proof.AdminSqlAsync(
@@ -158,10 +151,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await using var model = ColumnTypesDatabase.Create(proof.Admin);
-        Assert.Equal(
-            3,
-            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(3, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
         await proof.AdminSqlAsync(
             """
             CREATE SCHEMA collation_catalog;
@@ -177,7 +167,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         // the backend cannot account for the absence of probe tables.
         int pid = await RuntimePidAsync();
         var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+            TenantRls.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, failure.SqlState);
         Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
@@ -187,10 +177,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             $"GRANT USAGE ON SCHEMA collation_catalog TO {proof.Role}",
             Token
         );
-        Assert.Equal(
-            3,
-            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(3, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
         Assert.Equal(before, await proof.AdminScalarAsync<long>(relations, Token));
         Assert.Equal(pid, await RuntimePidAsync());
 
@@ -210,7 +197,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await proof.AdminSqlAsync($"REVOKE TEMPORARY ON DATABASE {database} FROM PUBLIC", Token);
         await using var model = Ledger(proof);
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+            TenantRls.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Contains("TEMPORARY", failure.Message);
         Assert.Contains(database, failure.Message);
@@ -218,10 +205,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
 
         // Granting it to the runtime login alone restores verification.
         await proof.AdminSqlAsync($"GRANT TEMPORARY ON DATABASE {database} TO {proof.Role}", Token);
-        Assert.Equal(
-            2,
-            (await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)).Count
-        );
+        Assert.Equal(2, (await TenantRls.VerifyAsync(model, proof.Runtime, Token)).Count);
     }
 
     [Fact]
@@ -238,7 +222,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         string before = await proof.AdminScalarAsync<string>(Relations, Token);
         Assert.Contains(" 0 temporary,", before, StringComparison.Ordinal);
 
-        await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        await TenantRls.VerifyAsync(model, proof.Runtime, Token);
         Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
 
         await proof.AdminSqlAsync(
@@ -246,7 +230,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             Token
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+            TenantRls.VerifyAsync(model, proof.Runtime, Token)
         );
         Assert.Equal(before, await proof.AdminScalarAsync<string>(Relations, Token));
     }
@@ -276,7 +260,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         };
         ActivitySource.AddActivityListener(listener);
         await using var model = Ledger(proof);
-        await TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token);
+        await TenantRls.VerifyAsync(model, proof.Runtime, Token);
 
         string[] sent = [.. commands];
         Assert.StartsWith("SET TRANSACTION READ ONLY;", sent[0], StringComparison.Ordinal);
@@ -308,10 +292,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
             TimeSpan.FromSeconds(1)
         );
         await using var dataSource = builder.Build();
-        Assert.Equal(
-            2,
-            (await TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)).Count
-        );
+        Assert.Equal(2, (await TenantRls.VerifyAsync(model, dataSource, Token)).Count);
 
         // The faults the verifier reads from the session: a missing privilege, then a role
         // switched and a setting set when the session starts. Those two are reported together,
@@ -340,10 +321,10 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         async Task AssertBothNameAsync(string cause)
         {
             var byString = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRowSecurityInventory.VerifyAsync(model, proof.Runtime, Token)
+                TenantRls.VerifyAsync(model, proof.Runtime, Token)
             );
             var byDataSource = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                TenantRowSecurityInventory.VerifyAsync(model, dataSource, Token)
+                TenantRls.VerifyAsync(model, dataSource, Token)
             );
             Assert.Contains(cause, byString.Message, StringComparison.Ordinal);
             Assert.Contains(cause, byDataSource.Message, StringComparison.Ordinal);
@@ -656,11 +637,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 .Options
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyAsync(
-                model,
-                "Host=127.0.0.1;Port=1;Database=unused",
-                Token
-            )
+            TenantRls.VerifyAsync(model, "Host=127.0.0.1;Port=1;Database=unused", Token)
         );
     }
 
@@ -680,7 +657,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
 
         Assert.Equal(
             Audit,
-            Assert.Single(await TenantRowSecurityInventory.VerifyAsync(model, runtime, Token)).Table
+            Assert.Single(await TenantRls.VerifyAsync(model, runtime, Token)).Table
         );
     }
 
@@ -699,7 +676,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         await using var model = new UnqualifiedDatabase(
             new DbContextOptionsBuilder<UnqualifiedDatabase>().UseNpgsql(runtime).Options
         );
-        var verified = await TenantRowSecurityInventory.VerifyAsync(model, runtime, Token);
+        var verified = await TenantRls.VerifyAsync(model, runtime, Token);
         Assert.Equal(Audit, Assert.Single(verified).Table);
 
         await proof.AdminSqlAsync("CREATE VIEW first_schema.ledger_audit AS SELECT 1 AS id", Token);
@@ -733,7 +710,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 token
             );
             await using var database = Create(proof.Admin);
-            await TenantRowSecurityInventory.ApplyAsync(database, token);
+            await TenantRls.ApplyAsync(database, token);
         }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -742,15 +719,15 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
                 .SharedTypeEntity<LedgerAudit>("Varchar")
                 .ToTable("Varchar Keys", "workspace");
             varchar.Property(row => row.TenantKey).HasColumnName("Tenant Key").HasMaxLength(200);
-            varchar.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+            varchar.HasRlsPolicy(nameof(LedgerAudit.TenantKey));
             var text = modelBuilder
                 .SharedTypeEntity<LedgerAudit>("Text")
                 .ToTable("text_keys", "workspace");
             text.Property(row => row.TenantKey).HasColumnName("tenant_key");
-            text.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+            text.HasRlsPolicy(nameof(LedgerAudit.TenantKey));
             var uuid = modelBuilder.Entity<LedgerEntry>().ToTable("uuid_keys", "workspace");
             uuid.Property(row => row.Owner).HasColumnName("Tenant\"Id");
-            uuid.WithRlsPolicy(nameof(LedgerEntry.Owner));
+            uuid.HasRlsPolicy(nameof(LedgerEntry.Owner));
             modelBuilder.HasRlsSetting(Setting);
         }
     }
@@ -762,7 +739,7 @@ public sealed class InventoryTests(PostgreSqlFixture postgres)
         {
             var audit = modelBuilder.Entity<LedgerAudit>().ToTable("ledger_audit");
             audit.Property(row => row.TenantKey).HasColumnName("tenant_key");
-            audit.WithRlsPolicy(nameof(LedgerAudit.TenantKey));
+            audit.HasRlsPolicy(nameof(LedgerAudit.TenantKey));
             modelBuilder.HasRlsSetting(LedgerDatabase.Setting);
         }
     }

@@ -97,9 +97,9 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
     {
         await using var connection = new NpgsqlConnection(runtime);
         await connection.OpenAsync(token);
-        var (violations, _) = await TenantRowSecurityInventory.CheckSessionAsync(
+        var (violations, _) = await TenantRls.CheckSessionAsync(
             connection,
-            TenantRowSecurityExtensions.Targets(model.Model),
+            TenantRlsModelBuilderExtensions.Targets(model.Model),
             token
         );
         return violations;
@@ -129,7 +129,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
             }
         );
         await database.SaveChangesAsync(token); // Provisioning lane, no runtime interceptors.
-        await TenantRowSecurityInventory.ApplyAsync(database, token);
+        await TenantRls.ApplyAsync(database, token);
     }
 
     // Deploys the notes policy from the model, or removes it and the table's RLS as a consumer
@@ -143,7 +143,7 @@ internal sealed class ProofDatabase(string admin, string role, string runtime) :
                 new DbContextOptionsBuilder<ConsumerDatabase>().UseNpgsql(Admin).Options,
                 tenancy
             );
-            await TenantRowSecurityInventory.ApplyAsync(database, token);
+            await TenantRls.ApplyAsync(database, token);
         }
         else
             await AdminSqlAsync(

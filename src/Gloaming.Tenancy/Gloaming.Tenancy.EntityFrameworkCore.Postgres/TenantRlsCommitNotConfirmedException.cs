@@ -1,11 +1,11 @@
 namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 
 /// <summary>
-/// <see cref="TenantRowSecurityInventory.ApplyAsync"/> began the commit of its own transaction and
+/// <see cref="TenantRls.ApplyAsync"/> began the commit of its own transaction and
 /// got no acknowledgment, so the policies may or may not be deployed.
 /// </summary>
 /// <remarks>
-/// Running <see cref="TenantRowSecurityInventory.ApplyAsync"/> again is safe: it leaves the same
+/// Running <see cref="TenantRls.ApplyAsync"/> again is safe: it leaves the same
 /// policies, whether or not the first commit reached the server. The
 /// <see cref="Exception.InnerException"/> is what the commit threw. The caller's cancellation is not
 /// a cause: it no longer applies once the commit begins.

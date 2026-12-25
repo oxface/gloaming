@@ -288,7 +288,7 @@ See the [ownership consumer](../samples/PersistenceDemo/README.md) for executabl
 ## Optional PostgreSQL row security
 
 The separate [PostgreSQL adapter](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-adds `.HasTenantOwnership(...).WithRls()`, under one `HasRlsSetting(settingName)` per context,
+adds `.HasTenantOwnership(...).HasRls()`, under one `HasRlsSetting(settingName)` per context,
 for unconverted `string` ownership on `text`
 or `varchar` and `Guid` ownership on `uuid`, policy-only tables, read/write policy
 deployment from the model, a deployed-policy verifier and tenantless lanes.

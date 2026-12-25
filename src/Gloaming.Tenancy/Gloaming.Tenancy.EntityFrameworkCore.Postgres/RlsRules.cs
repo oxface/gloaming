@@ -7,11 +7,11 @@ internal static class RlsRules
 {
     internal static (
         IReadOnlyList<string> Violations,
-        IReadOnlyList<TenantRowSecurityTable> Verified
+        IReadOnlyList<TenantRlsTable> Verified
     ) Apply(RlsFacts facts)
     {
         var violations = new List<string>();
-        var verified = new List<TenantRowSecurityTable>();
+        var verified = new List<TenantRlsTable>();
         string role = RlsCommands.Name(facts.Runtime.CurrentUser);
         ApplyLoginRules(facts.Runtime, role, violations);
         foreach (var table in facts.Tables)
@@ -30,7 +30,7 @@ internal static class RlsRules
         table.Relation is { IsTable: true, IsInHierarchy: false, Column: { } column } relation
         && IsSupported(column)
             ? relation.Policies.FirstOrDefault(policy =>
-                policy.Name == TenantRowSecurityExtensions.Policy
+                policy.Name == TenantRlsModelBuilderExtensions.Policy
             )
             : null;
 
@@ -39,7 +39,7 @@ internal static class RlsRules
     internal static RlsFacts.Policy? ExemptPolicy(RlsFacts.Table table) =>
         table.Target.ExemptRoles.Count > 0
             ? table.Relation?.Policies.FirstOrDefault(policy =>
-                policy.Name == TenantRowSecurityExtensions.ExemptPolicy
+                policy.Name == TenantRlsModelBuilderExtensions.ExemptPolicy
             )
             : null;
 
@@ -71,7 +71,7 @@ internal static class RlsRules
     }
 
     // Returns the table as verification reports it, or null when the relation can't be checked.
-    private static TenantRowSecurityTable? ApplyTableRules(
+    private static TenantRlsTable? ApplyTableRules(
         RlsFacts.Table facts,
         string role,
         List<string> violations
@@ -142,7 +142,7 @@ internal static class RlsRules
         return ApplyPolicyRules(facts, relation, table, violations);
     }
 
-    private static TenantRowSecurityTable ApplyPolicyRules(
+    private static TenantRlsTable ApplyPolicyRules(
         RlsFacts.Table facts,
         RlsFacts.Relation relation,
         string table,
@@ -171,7 +171,7 @@ internal static class RlsRules
                 continue;
             }
 
-            if (name != TenantRowSecurityExtensions.Policy)
+            if (name != TenantRlsModelBuilderExtensions.Policy)
             {
                 if (policy.IsPermissive)
                     violations.Add(
@@ -194,11 +194,11 @@ internal static class RlsRules
         }
 
         if (!found)
-            violations.Add($"{table}: policy {TenantRowSecurityExtensions.Policy} is missing.");
+            violations.Add($"{table}: policy {TenantRlsModelBuilderExtensions.Policy} is missing.");
 
         if (target.ExemptRoles.Count > 0 && exempt is null)
             violations.Add(
-                $"{table}: policy {TenantRowSecurityExtensions.ExemptPolicy} is missing."
+                $"{table}: policy {TenantRlsModelBuilderExtensions.ExemptPolicy} is missing."
             );
 
         return new(table, target.Column, target.Setting, restrictive, exemptRoles);
@@ -216,7 +216,7 @@ internal static class RlsRules
                 $"PostgreSQL tenant row security verification failed: the probe for {table} returned no policy."
             );
         Compare(
-            TenantRowSecurityExtensions.Policy,
+            TenantRlsModelBuilderExtensions.Policy,
             deployed,
             expected,
             $"the {target.ColumnType.ToString().ToLowerInvariant()} predicate on column {RlsCommands.Name(target.Column)} for setting '{target.Setting}'"
@@ -230,7 +230,7 @@ internal static class RlsRules
                 $"PostgreSQL tenant row security verification failed: the probe for {table} returned no exempt policy."
             );
         Compare(
-            TenantRowSecurityExtensions.ExemptPolicy,
+            TenantRlsModelBuilderExtensions.ExemptPolicy,
             exempt,
             unconditional,
             "the unconditional exempt clause"
@@ -254,7 +254,7 @@ internal static class RlsRules
 
     // The deployed schema once PostgreSQL resolved the relation, else the model's, if it has one.
     private static string TableName(
-        TenantRowSecurityExtensions.PolicyTarget target,
+        TenantRlsModelBuilderExtensions.PolicyTarget target,
         RlsFacts.Relation? relation
     )
     {

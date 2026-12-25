@@ -12,15 +12,15 @@ and rejected alternatives behind this contract.
 
 | Feature | API | When to use | Cost or obligation |
 | --- | --- | --- | --- |
-| [Tenant-owned tables](#setup-once) | `HasRlsSetting`, `HasTenantOwnership(...).WithRls()`, `AddPostgresTenantRowSecurity` | A table with EF tenant ownership: `string` on `text`/`varchar` or `Guid` on `uuid` | Protects nothing in the database until its policies are deployed |
-| [Policy-only tables](#policy-only-tables) | `WithRlsPolicy(propertyName)` | Tables another Gloaming package configures: audit, agent and conversation history | No EF filter or save guard; NULL rows are hidden; text columns must hold the exact tenant text |
+| [Tenant-owned tables](#setup-once) | `HasRlsSetting`, `HasTenantOwnership(...).HasRls()`, `AddPostgresTenantRls` | A table with EF tenant ownership: `string` on `text`/`varchar` or `Guid` on `uuid` | Protects nothing in the database until its policies are deployed |
+| [Policy-only tables](#policy-only-tables) | `HasRlsPolicy(propertyName)` | Tables another Gloaming package configures: audit, agent and conversation history | No EF filter or save guard; NULL rows are hidden; text columns must hold the exact tenant text |
 | [Transaction-local context](#existing-operation-owner-begins-the-transaction) | Default: `RlsScope.Transaction` | The operation owner begins a transaction around the work | Every command on a selected context, reads included, needs that transaction |
-| [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRowSecurity<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
+| [Connection scope](#opt-in-connection-scope) | `AddPostgresTenantRls<TContext>(RlsScope.TransactionOrConnection)` | Reads outside a transaction | One extra round trip per EF-opened connection; reset-enabled Npgsql; no external transaction or statement poolers |
 | [Same-tenant adoption](#same-tenant-adoption) | `UseRls` on the adopting context's options, then `Database.UseTransaction` | One atomic write across two selected contexts on one connection | Only the owner ends the transaction |
-| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRowSecurityInventory.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
-| [Deployment verifier](#verify-the-deployment) | `TenantRowSecurityInventory.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
+| [Policy deployment](#deploy-policies-apply-then-verify) | `TenantRls.ApplyAsync`, or `GenerateApplyScript` for your own tooling | After every migration, as the migration authority | `dotnet ef` doesn't put policies in migration scripts; a migration that retypes or drops a policy column drops its policy first |
+| [Deployment verifier](#verify-the-deployment) | `TenantRls.VerifyAsync` | After `ApplyAsync`, at deployment or startup, with the runtime login | Writable endpoint; `TEMPORARY` for the runtime login |
 | [The one storage verification](#in-the-one-storage-verification) | `VerifyGloamingStorageAsync`, from [StorageVerification](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) | To verify the policies together with the module's other Gloaming storage | A connection of the runtime login; a registered context that can be created without a tenant |
-| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRowSecurityInventory.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
+| [Tenantless lanes](#tenantless-lanes) | `exemptRoles`, `TenantRls.VerifyLaneAsync` | Deliberate cross-tenant work | Its own context type, login and exempt role; lane code sets ownership and refuses tenant operations itself |
 
 Every option shares the [limits and consumer obligations](#limits-and-consumer-obligations).
 [Consumer and proofs](#consumer-and-proofs) links the executable usage and PostgreSQL tests.
@@ -36,7 +36,7 @@ notes.HasTenantOwnership(
         row => row.Partition,
         () => RequiredPartition,
         "PartitionScope")
-    .WithRls();
+    .HasRls();
 ```
 
 `RequiredPartition` reads the same operation's
@@ -58,7 +58,7 @@ internal Guid RequiredTenant => Guid.Parse(tenancy.Current.RequireTenant().Value
 
 modelBuilder.HasRlsSetting("consumer.tenant_id");
 ledger.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-    .WithRls();
+    .HasRls();
 ```
 
 An ordinary selected entity may contain native EF scalar/nested/optional complex values in
@@ -79,7 +79,7 @@ Register the capability, which also installs its native interceptor:
 ```csharp
 services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
 services.AddTenantOwnershipSaveGuard<NotesContext>();
-services.AddPostgresTenantRowSecurity<NotesContext>();
+services.AddPostgresTenantRls<NotesContext>();
 ```
 
 The registration installs one scoped interceptor implementing EF's transaction, connection and
@@ -106,16 +106,16 @@ policy column on the builder they return:
 
 ```csharp
 modelBuilder.ConfigureAudit("workspace", "history")
-    .WithRlsPolicy(nameof(AuditRecord.TenantKey));
+    .HasRlsPolicy(nameof(AuditRecord.TenantKey));
 modelBuilder.ConfigureAgentHistory("workspace")
-    .WithRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey));
+    .HasRlsPolicy(nameof(AgentHistorySnapshot.PartitionKey));
 ```
 
-`WithRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property is an
+`HasRlsPolicy(propertyName)` works on any `EntityTypeBuilder`. The property is an
 unconverted `string` on `text` or `character varying`, or a `Guid` on `uuid`, and may be
 nullable. The entity must be an ordinary, unshared single-table mapping, the shape the public
 `SupportsTenantOwnership()` accepts for ownership. It adds no EF filter or save guard. The
-table uses the context's one setting and, like `WithRls`, selects the context for runtime
+table uses the context's one setting and, like `HasRls`, selects the context for runtime
 setup, so a context whose only selected tables are policy-only also fails closed on reads
 without a transaction unless it opts in to [connection scope](#opt-in-connection-scope).
 `ApplyAsync` [deploys its policy](#deploy-policies-apply-then-verify) for the column type the
@@ -191,7 +191,7 @@ A context type whose reads run outside a transaction can opt in at registration:
 
 ```csharp
 services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
-services.AddPostgresTenantRowSecurity<NotesContext>(RlsScope.TransactionOrConnection);
+services.AddPostgresTenantRls<NotesContext>(RlsScope.TransactionOrConnection);
 
 // No transaction: EF opens the connection, the tenant is set for that open lifetime.
 var notes = await database.Notes.ToArrayAsync(cancellationToken);
@@ -262,7 +262,7 @@ with [messages](../../Gloaming.Messaging/README.md) or a
 Register the adopting type at startup, along with the owning type's usual registration:
 
 ```csharp
-services.AddPostgresTenantRowSecurity<JournalContext>();
+services.AddPostgresTenantRls<JournalContext>();
 services.AddTenantOwnershipSaveGuard<JournalContext>();
 ```
 
@@ -350,7 +350,7 @@ two calls, after the migrations are applied: `ApplyAsync` on a context connected
 authority, then the [verifier](#verify-the-deployment) with the restricted runtime login.
 
 Build the migration context's options by hand, without `UseRls`. A context from the container has
-the tenant interceptor that `AddPostgresTenantRowSecurity` installs, and deployment has no operation
+the tenant interceptor that `AddPostgresTenantRls` installs, and deployment has no operation
 tenant, so `MigrateAsync`, `EnsureCreatedAsync` and `ApplyAsync` fail on it with `Tenant context has
 not been initialized.` Initializing a tenant is no remedy: in the default scope `MigrateAsync` then
 fails because it has no owning transaction.
@@ -363,8 +363,8 @@ var ownerOptions = new DbContextOptionsBuilder<NotesContext>()
 using var tenancy = new TenantContextAccessor();
 await using var migrations = new NotesContext(ownerOptions, tenancy);
 await migrations.Database.MigrateAsync(cancellationToken);
-await TenantRowSecurityInventory.ApplyAsync(migrations, cancellationToken);
-await TenantRowSecurityInventory.VerifyAsync(migrations, runtimeConnection, cancellationToken);
+await TenantRls.ApplyAsync(migrations, cancellationToken);
+await TenantRls.VerifyAsync(migrations, runtimeConnection, cancellationToken);
 ```
 
 Run both together. The tenant interceptor reads no policy catalog: a selected context sets its
@@ -373,7 +373,7 @@ with only the EF filters, and policy-only tables with no protection, while every
 passes. The verifier is the check that the policies are deployed. A host can also run it at
 startup, to refuse a database whose policies changed since.
 
-For each table selected with `WithRls` or `WithRlsPolicy`, `ApplyAsync` drops the reserved
+For each table selected with `HasRls` or `HasRlsPolicy`, `ApplyAsync` drops the reserved
 `gloaming_tenant` and `gloaming_tenant_exempt` policies if they exist, enables and forces RLS, and
 creates the policies again from the model's policy column, setting, column type and
 [exempt roles](#tenantless-lanes). It quotes identifiers and creates one `FOR ALL TO PUBLIC`
@@ -421,7 +421,7 @@ One setting may protect both `uuid`-owned tables and `text`-policy tables, such 
 `tenant_key`. The `uuid` policy matches any spelling of the same `Guid`; the `text` policy
 matches only the exact string, so rows under another spelling are hidden, not leaked. Admit one
 spelling per tenant, for example `Guid.ToString("D")`, and write exactly that value to
-text-policy columns. Text-policy tables declared with `WithRlsPolicy` rely on their deployed
+text-policy columns. Text-policy tables declared with `HasRlsPolicy` rely on their deployed
 policies, not `HasTenantOwnership`, so the ownership save guard doesn't check them.
 
 `ApplyAsync` runs on the context's own connection: in the context's current transaction, or else
@@ -448,7 +448,7 @@ names are reserved for the library. Keep event-feed source tables unselected: a
 [feed source](../../Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md#installation-and-write-cost)
 must be a table without RLS.
 
-`WithRls` and `WithRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
+`HasRls` and `HasRlsPolicy` select both runtime setup and the tables `ApplyAsync` deploys. The
 interceptor supplies the current transaction's or connection's tenant, without runtime DDL.
 
 **Deploy the script with your own tooling.** `GenerateApplyScript` returns the SQL that
@@ -456,7 +456,7 @@ interceptor supplies the current transaction's or connection's tenant, without r
 it, keep it in your repository and run it instead of `ApplyAsync`:
 
 ```csharp
-string script = TenantRowSecurityInventory.GenerateApplyScript(notesContext);
+string script = TenantRls.GenerateApplyScript(notesContext);
 await File.WriteAllTextAsync("policies.sql", script, cancellationToken);
 ```
 
@@ -529,12 +529,12 @@ context's selected tables and declared exempt roles. The context supplies only t
 however the host does:
 
 ```csharp
-IReadOnlyList<TenantRowSecurityTable> verified =
-    await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
+IReadOnlyList<TenantRlsTable> verified =
+    await TenantRls.VerifyAsync(notesContext, runtimeConnection, cancellationToken);
 
 // Or through the runtime login's NpgsqlDataSource, for example one with a password provider.
 verified =
-    await TenantRowSecurityInventory.VerifyAsync(notesContext, runtimeDataSource, cancellationToken);
+    await TenantRls.VerifyAsync(notesContext, runtimeDataSource, cancellationToken);
 ```
 
 The data source connects as the runtime login. The verifier opens one connection from it, closes
@@ -548,11 +548,11 @@ reused connection with different verdicts. With `No Reset On Close=true` the sta
 verifier refuses a session left switched to another role or with a tenant setting. A
 `search_path` left there moves where a table without a schema in the model resolves, so the
 verifier can pass on a protected table of the same name that the application doesn't use; the
-returned `TenantRowSecurityTable.Table` carries the schema that was checked. A session that
+returned `TenantRlsTable.Table` carries the schema that was checked. A session that
 started before an `ALTER ROLE ... SET` doesn't show it. A pass says nothing about the pool's
 other sessions.
 
-For every table selected with `WithRls` or `WithRlsPolicy`, it checks that:
+For every table selected with `HasRls` or `HasRlsPolicy`, it checks that:
 
 - the table exists and is an ordinary table outside any partition or inheritance tree. A query
   that names a partition, or an inheritance parent or child, applies only that relation's own
@@ -622,7 +622,7 @@ functions or views over protected tables.
 
 ### In the one storage verification
 
-`AddPostgresTenantRowSecurity<TContext>` also records these checks under `TContext`. The [one call
+`AddPostgresTenantRls<TContext>` also records these checks under `TContext`. The [one call
 that verifies a module's registered
 storage](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) then
 makes them together with the comparison of the module's outbox, inbox and receipt tables:
@@ -631,7 +631,7 @@ makes them together with the comparison of the module's outbox, inbox and receip
 using Gloaming.StorageVerification;
 
 services.AddDbContext<NotesContext>(options => options.UseNpgsql(runtimeConnection));
-services.AddPostgresTenantRowSecurity<NotesContext>();
+services.AddPostgresTenantRls<NotesContext>();
 services.AddPostgresOutbox<NotesContext>(new("workspace", "outbox"));
 
 await using var connection = await runtimeDataSource.OpenConnectionAsync(cancellationToken);
@@ -692,10 +692,10 @@ policies:
 ```csharp
 modelBuilder.HasRlsSetting("consumer.tenant_id");
 accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-    .WithRls(exemptRoles: ["accounts_lane"]);
+    .HasRls(exemptRoles: ["accounts_lane"]);
 ```
 
-`WithRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
+`HasRlsPolicy` takes the same optional `exemptRoles`. Exempt roles are unquoted lowercase
 PostgreSQL role names, each listed once; `public`, `none` and `pg_` roles are refused, because
 PostgreSQL treats even a quoted `"public"` in a policy's role list as `PUBLIC`. Besides
 `gloaming_tenant`, [`ApplyAsync`](#deploy-policies-apply-then-verify) then creates a second
@@ -744,8 +744,8 @@ tenancy.Initialize(TenantContext.Tenantless());
 var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
 ```
 
-Keep `HasTenantOwnership`, `WithRls` and `WithRlsPolicy` out of the lane's model, and don't register
-`AddPostgresTenantRowSecurity` for it or install `UseRls` on it. Gloaming doesn't check the lane's
+Keep `HasTenantOwnership`, `HasRls` and `HasRlsPolicy` out of the lane's model, and don't register
+`AddPostgresTenantRls` for it or install `UseRls` on it. Gloaming doesn't check the lane's
 model, options or tenancy. Tenant contexts are unchanged. Their filters and validators still require
 a tenant and fail on a tenantless context, so lanes don't loosen ordinary ownership.
 
@@ -764,10 +764,10 @@ GRANT accounts_lane TO accounts_lane_login;
 context uses, beside [`VerifyAsync`](#verify-the-deployment) for the tenant context:
 
 ```csharp
-await TenantRowSecurityInventory.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
+await TenantRls.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
 
 // Or through the lane login's NpgsqlDataSource.
-await TenantRowSecurityInventory.VerifyLaneAsync(laneDataSource, "accounts_lane", cancellationToken);
+await TenantRls.VerifyLaneAsync(laneDataSource, "accounts_lane", cancellationToken);
 ```
 
 It refuses an unsupported role name with `ArgumentException` before connecting. It connects
@@ -794,7 +794,7 @@ security on every table. Verify again after changing lane logins.
 The ordinary runtime login must not be an exempt role or a member of one in any way; a login
 that isn't a member can't `SET ROLE` to it. The [verifier](#verify-the-deployment) checks only
 the exempt roles this context's model declares. It reports each table's deployed exempt roles
-in `TenantRowSecurityTable.ExemptRoles` and fails when:
+in `TenantRlsTable.ExemptRoles` and fails when:
 
 - a declared exempt policy is missing, isn't permissive `FOR ALL` to exactly the declared
   roles, or has clauses other than PostgreSQL's rendering of `true`. The expected clauses are
@@ -824,7 +824,7 @@ Consumer obligations:
   logins; runtime setup alone neither deploys nor certifies policies and roles.
 - Audit the tables the model doesn't select yourself. Permission and grant checks within a
   tenant remain consumer-owned.
-- Register `AddPostgresTenantRowSecurity` for the context type that EF builds, and call `UseRls` on
+- Register `AddPostgresTenantRls` for the context type that EF builds, and call `UseRls` on
   options you build by hand; `UseRls` fails without the registration. Without the interceptor
   nothing sets the tenant or guards commands. A save then names the missing registration only where
   [the save coordinator is

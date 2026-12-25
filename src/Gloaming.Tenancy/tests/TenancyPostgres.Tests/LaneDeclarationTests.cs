@@ -33,11 +33,11 @@ public sealed class LaneDeclarationTests
         var model = new ModelBuilder();
         var entity = Account.Map(model);
         Assert.Throws<ArgumentException>(() =>
-            entity.WithRlsPolicy(nameof(Account.TenantId), [role])
+            entity.HasRlsPolicy(nameof(Account.TenantId), [role])
         );
         // The lane verifier refuses it before connecting.
         await Assert.ThrowsAsync<ArgumentException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(
+            TenantRls.VerifyLaneAsync(
                 "Host=127.0.0.1;Port=1;Database=unused",
                 role,
                 TestContext.Current.CancellationToken
@@ -54,11 +54,11 @@ public sealed class LaneDeclarationTests
         var entity = Account.Map(model);
         probe.Own(entity);
         Assert.Throws<ArgumentException>(() =>
-            entity.WithRls(exemptRoles: ["accounts_lane", "accounts_lane"])
+            entity.HasRls(exemptRoles: ["accounts_lane", "accounts_lane"])
         );
-        Assert.Throws<ArgumentException>(() => entity.WithRls(exemptRoles: ["public"]));
+        Assert.Throws<ArgumentException>(() => entity.HasRls(exemptRoles: ["public"]));
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRls"));
-        Assert.Same(entity, entity.WithRls(exemptRoles: ["b_lane", "a_lane"]));
+        Assert.Same(entity, entity.HasRls(exemptRoles: ["b_lane", "a_lane"]));
         Assert.Equal(
             ["a_lane", "b_lane"],
             Assert.IsType<string[]>(
@@ -72,7 +72,7 @@ public sealed class LaneDeclarationTests
     {
         var model = new ModelBuilder();
         var entity = Account.Map(model);
-        entity.WithRlsPolicy(nameof(Account.TenantId), exemptRoles: []);
+        entity.HasRlsPolicy(nameof(Account.TenantId), exemptRoles: []);
         Assert.Null(entity.Metadata.FindAnnotation("Gloaming:PostgresTenantRlsExemptRoles"));
     }
 

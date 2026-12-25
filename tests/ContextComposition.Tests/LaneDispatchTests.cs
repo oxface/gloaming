@@ -10,7 +10,7 @@ namespace Gloaming.ContextCompositionTests;
 
 // The PostgreSQL outbox dispatcher on a row-security lane context (ADR 0041, ADR 0050). The lane
 // is an ordinary context on the lane login; the exempt policy is its only authority, and the
-// host certifies that login at deployment with TenantRowSecurityInventory.VerifyLaneAsync.
+// host certifies that login at deployment with TenantRls.VerifyLaneAsync.
 public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -24,7 +24,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         await using var outbox = await LaneOutbox.CreateAsync(postgres, Token);
         await outbox.EnqueueBothTenantsAsync(Token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.VerifyLaneAsync(outbox.Runtime, outbox.Role, Token)
+            TenantRls.VerifyLaneAsync(outbox.Runtime, outbox.Role, Token)
         );
 
         var publisher = new RecordingPublisher();
@@ -71,7 +71,7 @@ public sealed class LaneDispatchTests(PostgreSqlFixture postgres)
         Assert.Equal(0, await outbox.RuntimeCountAsync(null, Token));
         Assert.Equal(1, await outbox.RuntimeCountAsync(LaneOutbox.Alpha, Token));
         Assert.Equal(1, await outbox.RuntimeCountAsync(LaneOutbox.Beta, Token));
-        await TenantRowSecurityInventory.VerifyLaneAsync(outbox.Lane, outbox.Role, Token);
+        await TenantRls.VerifyLaneAsync(outbox.Lane, outbox.Role, Token);
 
         var publisher = new RecordingPublisher();
         var dispatcher = Dispatcher(publisher);

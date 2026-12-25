@@ -20,12 +20,12 @@ public sealed class DeclarationTests
         var entity = model.Entity<Note>();
         entity.ToTable("notes");
         entity.Property(row => row.Partition);
-        Assert.Throws<InvalidOperationException>(() => entity.WithRls());
+        Assert.Throws<InvalidOperationException>(() => entity.HasRls());
         probe.Own(entity);
-        entity.WithRls();
+        entity.HasRls();
         Assert.Equal(nameof(Note.Partition), entity.Metadata.FindTenantOwnershipProperty()!.Name);
         Assert.Single(entity.Metadata.GetDeclaredQueryFilters());
-        Assert.Throws<InvalidOperationException>(() => entity.WithRls());
+        Assert.Throws<InvalidOperationException>(() => entity.HasRls());
     }
 
     [Theory]
@@ -59,9 +59,9 @@ public sealed class DeclarationTests
             entity.Property(row => row.Owner).HasConversion<string>();
 
         if (shape == "guid")
-            Assert.Same(entity, entity.WithRls());
+            Assert.Same(entity, entity.HasRls());
         else
-            Assert.Throws<InvalidOperationException>(() => entity.WithRls());
+            Assert.Throws<InvalidOperationException>(() => entity.HasRls());
     }
 
     [Theory]
@@ -82,7 +82,7 @@ public sealed class DeclarationTests
         );
         // Only the model rule refuses here; the save below also lacks a transaction.
         Assert.Throws<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.GenerateApplyScript(operation.Database)
+            TenantRls.GenerateApplyScript(operation.Database)
         );
         operation.Database.Add(new LedgerEntry { Owner = LedgerDatabase.Alpha });
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -94,7 +94,7 @@ public sealed class DeclarationTests
         );
     }
 
-    // Applied after OnModelCreating, so WithRls has already accepted the Guid declaration.
+    // Applied after OnModelCreating, so HasRls has already accepted the Guid declaration.
     private sealed class TextOwnerColumnCustomizer(ModelCustomizerDependencies dependencies)
         : RelationalModelCustomizer(dependencies)
     {
@@ -126,7 +126,7 @@ public sealed class DeclarationTests
         );
         // Only the model rule refuses here; the save below also lacks a transaction.
         Assert.Throws<InvalidOperationException>(() =>
-            TenantRowSecurityInventory.GenerateApplyScript(operation.Database)
+            TenantRls.GenerateApplyScript(operation.Database)
         );
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             operation.Database.SaveChangesAsync(TestContext.Current.CancellationToken)
@@ -175,7 +175,7 @@ public sealed class DeclarationTests
     )
     {
         var services = new ServiceCollection();
-        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
+        services.AddPostgresTenantRls<UndeclaredDatabase>();
         services.AddDbContext<UndeclaredDatabase>(
             (provider, options) =>
             {
@@ -202,7 +202,7 @@ public sealed class DeclarationTests
     public async Task RlsSelection_WithoutADeclaredSetting_IsRejectedBeforeConnecting()
     {
         var services = new ServiceCollection();
-        services.AddPostgresTenantRowSecurity<UndeclaredDatabase>();
+        services.AddPostgresTenantRls<UndeclaredDatabase>();
         services.AddTenantOwnershipSaveGuard<UndeclaredDatabase>();
         using var provider = services.BuildServiceProvider();
         using var connection = new NpgsqlConnection("Host=127.0.0.1;Port=1;Database=unused");
@@ -240,12 +240,12 @@ public sealed class DeclarationTests
         entity.Property(row => row.Converted).HasConversion<string>();
         if (accepted)
         {
-            Assert.Same(entity, entity.WithRlsPolicy(property));
+            Assert.Same(entity, entity.HasRlsPolicy(property));
             Assert.Null(entity.Metadata.FindTenantOwnershipProperty());
             Assert.Empty(entity.Metadata.GetDeclaredQueryFilters());
         }
         else
-            Assert.Throws<InvalidOperationException>(() => entity.WithRlsPolicy(property));
+            Assert.Throws<InvalidOperationException>(() => entity.HasRlsPolicy(property));
     }
 
     [Fact]
@@ -258,16 +258,16 @@ public sealed class DeclarationTests
         notes.Property(row => row.Partition);
         notes.Property(row => row.Body);
         probe.Own(notes);
-        notes.WithRls();
-        Assert.Throws<InvalidOperationException>(() => notes.WithRlsPolicy(nameof(Note.Body)));
+        notes.HasRls();
+        Assert.Throws<InvalidOperationException>(() => notes.HasRlsPolicy(nameof(Note.Body)));
 
         var rows = model.Entity<PolicyRow>();
         rows.ToTable("policy_rows");
         rows.Property(row => row.Text);
         rows.Property(row => row.MaybeText);
-        rows.WithRlsPolicy(nameof(PolicyRow.Text));
+        rows.HasRlsPolicy(nameof(PolicyRow.Text));
         Assert.Throws<InvalidOperationException>(() =>
-            rows.WithRlsPolicy(nameof(PolicyRow.MaybeText))
+            rows.HasRlsPolicy(nameof(PolicyRow.MaybeText))
         );
     }
 
@@ -288,9 +288,7 @@ public sealed class DeclarationTests
         }
 
         Assert.False(entity.Metadata.SupportsTenantOwnership());
-        Assert.Throws<InvalidOperationException>(() =>
-            entity.WithRlsPolicy(nameof(PolicyRow.Text))
-        );
+        Assert.Throws<InvalidOperationException>(() => entity.HasRlsPolicy(nameof(PolicyRow.Text)));
     }
 
     // 31 two-byte characters and one one-byte character: 63 UTF-8 bytes.
@@ -303,7 +301,7 @@ public sealed class DeclarationTests
         string role = new('r', 63);
         using var context = new NamedPolicyContext(schema, table, column, role);
 
-        string script = TenantRowSecurityInventory.GenerateApplyScript(context);
+        string script = TenantRls.GenerateApplyScript(context);
 
         Assert.Contains($"ON \"{schema}\".\"{table}\" ", script, StringComparison.Ordinal);
         Assert.Contains($"(\"{column}\" ", script, StringComparison.Ordinal);
@@ -334,12 +332,12 @@ public sealed class DeclarationTests
         );
 
         var refusal = Assert.Throws<ArgumentException>("context", () =>
-            TenantRowSecurityInventory.GenerateApplyScript(context)
+            TenantRls.GenerateApplyScript(context)
         );
         // The consumer acts on the name: a model selects many tables.
         Assert.Contains(tooLong, refusal.Message, StringComparison.Ordinal);
         await Assert.ThrowsAsync<ArgumentException>("context", () =>
-            TenantRowSecurityInventory.VerifyAsync(
+            TenantRls.VerifyAsync(
                 context,
                 "Host=127.0.0.1;Port=1;Database=unused",
                 TestContext.Current.CancellationToken
@@ -410,7 +408,7 @@ public sealed class DeclarationTests
             var rows = modelBuilder.Entity<PolicyRow>();
             rows.ToTable(table, schema);
             rows.Property(row => row.Text).HasColumnName(column);
-            rows.WithRlsPolicy(nameof(PolicyRow.Text), [role]);
+            rows.HasRlsPolicy(nameof(PolicyRow.Text), [role]);
         }
     }
 
@@ -428,7 +426,7 @@ public sealed class DeclarationTests
             notes.Property(row => row.Partition);
             notes.Ignore(row => row.Detail);
             notes.Ignore(row => row.Review);
-            notes.HasTenantOwnership(row => row.Partition, () => Partition, "Scope").WithRls();
+            notes.HasTenantOwnership(row => row.Partition, () => Partition, "Scope").HasRls();
         }
     }
 }

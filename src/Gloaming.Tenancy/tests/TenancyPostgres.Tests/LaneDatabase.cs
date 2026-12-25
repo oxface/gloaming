@@ -35,12 +35,12 @@ internal sealed class AccountsDatabase(
         var accounts = Account.Map(modelBuilder);
         accounts
             .HasTenantOwnership(row => row.TenantId, () => RequiredTenant, "TenantScope")
-            .WithRls(exemptRoles: [LaneRole]);
+            .HasRls(exemptRoles: [LaneRole]);
         modelBuilder.HasRlsSetting(Setting);
     }
 }
 
-// The lane: an ordinary context with no HasTenantOwnership, no WithRls or WithRlsPolicy and no
+// The lane: an ordinary context with no HasTenantOwnership, no HasRls or HasRlsPolicy and no
 // migrations of its own, connected with the lane login. It refuses a tenant-selected operation
 // itself, as the README's recipe does, because it reads every tenant's rows.
 internal sealed class AccountsLane : DbContext
@@ -166,7 +166,7 @@ internal sealed class LaneProof : IAsyncDisposable
             """,
             token
         );
-        await TenantRowSecurityInventory.ApplyAsync(database, token);
+        await TenantRls.ApplyAsync(database, token);
     }
 
     internal async Task<string> AdminNamesAsync(CancellationToken token) =>
@@ -216,7 +216,7 @@ internal sealed class AccountsOperation : IAsyncDisposable
         services.AddScoped<ITenantContextAccessor>(provider =>
             provider.GetRequiredService<TenantContextAccessor>()
         );
-        services.AddPostgresTenantRowSecurity<AccountsDatabase>(RlsScope.TransactionOrConnection);
+        services.AddPostgresTenantRls<AccountsDatabase>(RlsScope.TransactionOrConnection);
         services.AddTenantOwnershipSaveGuard<AccountsDatabase>();
         services.AddDbContext<AccountsDatabase>(options => options.UseNpgsql(connection));
         _provider = services.BuildServiceProvider(

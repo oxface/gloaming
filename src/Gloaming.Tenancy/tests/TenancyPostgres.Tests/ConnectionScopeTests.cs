@@ -292,7 +292,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
                 )
                 .AddInterceptors(trace)
         );
-        services.AddPostgresTenantRowSecurity<FolderDatabase>(RlsScope.TransactionOrConnection);
+        services.AddPostgresTenantRls<FolderDatabase>(RlsScope.TransactionOrConnection);
         await using var provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }
         );
@@ -580,24 +580,22 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
     [Fact]
     public void RlsScope_WithAnUnknownValue_IsRejectedAtRegistration() =>
         Assert.Throws<ArgumentOutOfRangeException>(() =>
-            new ServiceCollection().AddPostgresTenantRowSecurity<ConsumerDatabase>((RlsScope)0)
+            new ServiceCollection().AddPostgresTenantRls<ConsumerDatabase>((RlsScope)0)
         );
 
     [Fact]
     public void RlsScope_OnASecondRegistrationForOneContext_IsRefusedNamingTheContext()
     {
         var services = new ServiceCollection();
-        services.AddPostgresTenantRowSecurity<ConsumerDatabase>();
+        services.AddPostgresTenantRls<ConsumerDatabase>();
         var registered = services.ToArray();
 
         var refusal = Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresTenantRowSecurity<ConsumerDatabase>(
-                RlsScope.TransactionOrConnection
-            )
+            services.AddPostgresTenantRls<ConsumerDatabase>(RlsScope.TransactionOrConnection)
         );
 
         Assert.Contains(
-            $"{nameof(PostgresTenantRegistration.AddPostgresTenantRowSecurity)}<{typeof(ConsumerDatabase).FullName}>",
+            $"{nameof(PostgresTenantRegistration.AddPostgresTenantRls)}<{typeof(ConsumerDatabase).FullName}>",
             refusal.Message
         );
         Assert.Equal(registered, services);
@@ -656,7 +654,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
         internal static PlainDatabase Create(string connection)
         {
             var services = new ServiceCollection();
-            services.AddPostgresTenantRowSecurity<PlainDatabase>(RlsScope.TransactionOrConnection);
+            services.AddPostgresTenantRls<PlainDatabase>(RlsScope.TransactionOrConnection);
             var provider = services.BuildServiceProvider();
             var options = new DbContextOptionsBuilder<PlainDatabase>().UseNpgsql(connection);
             options.UseRls<PlainDatabase>(provider);
@@ -760,7 +758,7 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             await using var database = new FolderDatabase(
                 new DbContextOptionsBuilder<FolderDatabase>().UseNpgsql(proof.Admin).Options
             );
-            await TenantRowSecurityInventory.ApplyAsync(database, token);
+            await TenantRls.ApplyAsync(database, token);
         }
 
         private static string Literal(string value) =>
@@ -773,13 +771,13 @@ public sealed class ConnectionScopeTests(PostgreSqlFixture postgres)
             folders.Property(row => row.TenantKey).HasColumnName("tenant_key");
             folders.Property(row => row.Name).HasColumnName("name");
             folders.HasMany(row => row.Files).WithOne().HasForeignKey(row => row.FolderId);
-            folders.WithRlsPolicy(nameof(Folder.TenantKey));
+            folders.HasRlsPolicy(nameof(Folder.TenantKey));
             var files = modelBuilder.Entity<FolderFile>().ToTable("folder_files", "workspace");
             files.Property(row => row.Id).HasColumnName("id");
             files.Property(row => row.FolderId).HasColumnName("folder_id");
             files.Property(row => row.TenantKey).HasColumnName("tenant_key");
             files.Property(row => row.Name).HasColumnName("name");
-            files.WithRlsPolicy(nameof(FolderFile.TenantKey));
+            files.HasRlsPolicy(nameof(FolderFile.TenantKey));
             modelBuilder.HasRlsSetting(ProofDatabase.Setting);
         }
     }

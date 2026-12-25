@@ -59,9 +59,9 @@ public sealed class MappedReceiptsPolicyTests(PostgreSqlFixture postgres)
 
         Assert.Equal(["alpha", "beta"], await ReplayedAsAlphaAsync(runtime));
 
-        await TenantRowSecurityInventory.ApplyAsync(owner, Token);
+        await TenantRls.ApplyAsync(owner, Token);
 
-        await TenantRowSecurityInventory.VerifyAsync(owner, runtime, Token);
+        await TenantRls.VerifyAsync(owner, runtime, Token);
         Assert.Equal(["alpha", null], await ReplayedAsAlphaAsync(runtime));
     }
 
@@ -101,6 +101,6 @@ internal sealed class MappedReceiptsDatabase(DbContextOptions<MappedReceiptsData
         modelBuilder.ConfigurePostgresCommandReceiptTable("orders");
         modelBuilder
             .Entity("Gloaming.CommandReceipt:orders.command_receipts")
-            .WithRlsPolicy("ScopeKey");
+            .HasRlsPolicy("ScopeKey");
     }
 }

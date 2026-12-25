@@ -127,7 +127,7 @@ hooks is acceptable for these reasons:
   pins both scopes.
 - Gloaming installs nothing on a row-security lane, so the lane loses nothing: the exempt policy
   authorizes the lane login's rows whichever API begins the transaction, and
-  `TenantRowSecurityInventory.VerifyLaneAsync` checks that login at deployment
+  `TenantRls.VerifyLaneAsync` checks that login at deployment
   ([0041](0041-postgres-tenant-row-security-scope.md)).
 
 Two shapes that would run EF's transaction hooks were rejected:
@@ -432,7 +432,7 @@ RLS (`Gloaming.Tenancy.EntityFrameworkCore.Postgres`) is a PostgreSQL mechanism 
 so it keeps `NpgsqlCommand` and binds `NpgsqlDbType` where a value needs it. It builds every
 command it issues through one internal helper that sets no `CommandTimeout`
 (`RlsCommands.Command`) and quotes through one function (`RlsCommands.Quote`). RLS policy
-deployment (`TenantRowSecurityInventory.ApplyAsync`) runs its DDL through that helper, not EF raw
+deployment (`TenantRls.ApplyAsync`) runs its DDL through that helper, not EF raw
 SQL, so EF's command interceptors and logging don't see it. The `DbCommand` parameters in RLS
 belong to EF command-interceptor overrides; the package constructs none.
 

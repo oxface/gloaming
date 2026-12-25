@@ -54,7 +54,7 @@ internal sealed class ConsumerDatabase(
         );
         notes
             .HasTenantOwnership(row => row.Partition, () => RequiredPartition, "PartitionScope")
-            .WithRls();
+            .HasRls();
         modelBuilder.HasRlsSetting(ProofDatabase.Setting);
     }
 }
@@ -115,7 +115,7 @@ internal sealed class Operation : IAsyncDisposable
             configure?.Invoke(options);
         });
         if (registerRls)
-            services.AddPostgresTenantRowSecurity<ConsumerDatabase>(scope);
+            services.AddPostgresTenantRls<ConsumerDatabase>(scope);
 
         if (validateWrites)
             services.AddTenantOwnershipSaveGuard<ConsumerDatabase>();

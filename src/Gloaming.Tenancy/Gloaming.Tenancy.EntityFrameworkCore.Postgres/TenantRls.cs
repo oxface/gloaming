@@ -12,10 +12,10 @@ namespace Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 /// <summary>Deployment of tenant row security selected in a DbContext model: apply the policies
 /// with the migration authority, then verify them with the restricted runtime login and each
 /// tenantless lane's login.</summary>
-public static class TenantRowSecurityInventory
+public static class TenantRls
 {
-    /// <summary>Deploys row security for every table the context selects with <c>WithRls</c> or
-    /// <c>WithRlsPolicy</c>, from the context's current model. For each table it drops the
+    /// <summary>Deploys row security for every table the context selects with <c>HasRls</c> or
+    /// <c>HasRlsPolicy</c>, from the context's current model. For each table it drops the
     /// reserved <c>gloaming_tenant</c> and <c>gloaming_tenant_exempt</c> policies if they exist,
     /// enables and forces RLS, and creates <c>gloaming_tenant</c> for the policy column, setting
     /// and column type, and <c>gloaming_tenant_exempt</c> where the model declares exempt roles.
@@ -132,7 +132,7 @@ public static class TenantRowSecurityInventory
     /// <exception cref="ArgumentException">A selected table's schema, name or policy column is
     /// longer than 63 UTF-8 bytes.</exception>
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
-    /// setting with <see cref="TenantRowSecurityExtensions.HasRlsSetting"/>, or with a policy
+    /// setting with <see cref="TenantRlsModelBuilderExtensions.HasRlsSetting"/>, or with a policy
     /// column or mapping that row security doesn't support.</exception>
     public static string GenerateApplyScript(DbContext context)
     {
@@ -140,7 +140,7 @@ public static class TenantRowSecurityInventory
 
         return string.Join(
             "\n",
-            NamedTargets(context).Select(TenantRowSecurityExtensions.ApplySql)
+            NamedTargets(context).Select(TenantRlsModelBuilderExtensions.ApplySql)
         );
     }
 
@@ -164,7 +164,7 @@ public static class TenantRowSecurityInventory
     }
 
     /// <summary>Connects with the restricted runtime login and certifies every table the context
-    /// selects with <c>WithRls</c> or <c>WithRlsPolicy</c>: an ordinary table outside any
+    /// selects with <c>HasRls</c> or <c>HasRlsPolicy</c>: an ordinary table outside any
     /// partition or inheritance tree, RLS enabled and forced, exactly the
     /// expected <c>gloaming_tenant</c> policy for its column, setting and type, and no other
     /// permissive policy except, where the model declares exempt roles, a
@@ -194,7 +194,7 @@ public static class TenantRowSecurityInventory
     /// rule.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation, such as resolving a
     /// custom collation in a schema on which the runtime login lacks <c>USAGE</c>.</exception>
-    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync(
+    public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
         string runtimeConnection,
         CancellationToken cancellationToken = default
@@ -227,7 +227,7 @@ public static class TenantRowSecurityInventory
     /// <exception cref="InvalidOperationException">The context selects no tables, the login
     /// lacks <c>TEMPORARY</c>, or verification detects a deployment rule violation.</exception>
     /// <exception cref="PostgresException">PostgreSQL refused an operation.</exception>
-    public static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifyAsync(
+    public static async Task<IReadOnlyList<TenantRlsTable>> VerifyAsync(
         DbContext context,
         NpgsqlDataSource runtimeDataSource,
         CancellationToken cancellationToken = default
@@ -267,7 +267,7 @@ public static class TenantRowSecurityInventory
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(laneConnection);
-        TenantRowSecurityExtensions.ValidateRole(exemptRole, nameof(exemptRole));
+        TenantRlsModelBuilderExtensions.ValidateRole(exemptRole, nameof(exemptRole));
 
         await using var connection = new NpgsqlConnection(laneConnection);
         await connection.OpenAsync(cancellationToken);
@@ -295,13 +295,13 @@ public static class TenantRowSecurityInventory
     )
     {
         ArgumentNullException.ThrowIfNull(laneDataSource);
-        TenantRowSecurityExtensions.ValidateRole(exemptRole, nameof(exemptRole));
+        TenantRlsModelBuilderExtensions.ValidateRole(exemptRole, nameof(exemptRole));
 
         await using var connection = await laneDataSource.OpenConnectionAsync(cancellationToken);
         await VerifyLaneSessionAsync(connection, exemptRole, cancellationToken);
     }
 
-    internal static IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> SelectedTargets(
+    internal static IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> SelectedTargets(
         DbContext context
     )
     {
@@ -315,11 +315,11 @@ public static class TenantRowSecurityInventory
     }
 
     // The model's selected tables, whose names deployment and verification take to PostgreSQL.
-    private static IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> NamedTargets(
+    private static IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> NamedTargets(
         DbContext context
     )
     {
-        var targets = TenantRowSecurityExtensions.Targets(context.Model);
+        var targets = TenantRlsModelBuilderExtensions.Targets(context.Model);
         foreach (var target in targets)
         {
             string entity = target.Entity;
@@ -337,9 +337,9 @@ public static class TenantRowSecurityInventory
         return targets;
     }
 
-    private static async Task<IReadOnlyList<TenantRowSecurityTable>> VerifySessionAsync(
+    private static async Task<IReadOnlyList<TenantRlsTable>> VerifySessionAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> targets,
+        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
         CancellationToken cancellationToken
     )
     {
@@ -360,10 +360,10 @@ public static class TenantRowSecurityInventory
     // The violations before they become the text of one refusal, so that tests compare the list.
     internal static async Task<(
         IReadOnlyList<string> Violations,
-        IReadOnlyList<TenantRowSecurityTable> Verified
+        IReadOnlyList<TenantRlsTable> Verified
     )> CheckSessionAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> targets,
+        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
         CancellationToken cancellationToken
     ) => RlsRules.Apply(await ReadFactsAsync(connection, targets, cancellationToken));
 
@@ -435,7 +435,7 @@ public static class TenantRowSecurityInventory
 
     private static async Task<RlsFacts> ReadFactsAsync(
         NpgsqlConnection connection,
-        IReadOnlyList<TenantRowSecurityExtensions.PolicyTarget> targets,
+        IReadOnlyList<TenantRlsModelBuilderExtensions.PolicyTarget> targets,
         CancellationToken cancellationToken
     )
     {
@@ -558,9 +558,9 @@ public static class TenantRowSecurityInventory
                 )
                 .AppendLine()
                 .AppendLine(
-                    TenantRowSecurityExtensions.CreatePolicy(
+                    TenantRlsModelBuilderExtensions.CreatePolicy(
                         table,
-                        TenantRowSecurityExtensions.Predicate(
+                        TenantRlsModelBuilderExtensions.Predicate(
                             target.Column,
                             target.Setting,
                             target.ColumnType
@@ -568,7 +568,7 @@ public static class TenantRowSecurityInventory
                     )
                 );
             if (RlsRules.ExemptPolicy(facts) is not null)
-                sql.AppendLine(TenantRowSecurityExtensions.CreateExemptPolicy(table, "PUBLIC"));
+                sql.AppendLine(TenantRlsModelBuilderExtensions.CreateExemptPolicy(table, "PUBLIC"));
         }
 
         sql.Append(
@@ -591,7 +591,7 @@ public static class TenantRowSecurityInventory
                 while (await reader.ReadAsync(cancellationToken))
                 {
                     var rendered =
-                        reader.GetString(1) == TenantRowSecurityExtensions.ExemptPolicy
+                        reader.GetString(1) == TenantRlsModelBuilderExtensions.ExemptPolicy
                             ? expectedExempt
                             : expected;
                     rendered[reader.GetInt32(0) - 1] = reader.GetString(2);
@@ -696,7 +696,7 @@ public static class TenantRowSecurityInventory
     private static async Task<RlsFacts.Relation?> ReadRelationAsync(
         NpgsqlTransaction transaction,
         string[] searchPath,
-        TenantRowSecurityExtensions.PolicyTarget target,
+        TenantRlsModelBuilderExtensions.PolicyTarget target,
         CancellationToken cancellationToken
     )
     {

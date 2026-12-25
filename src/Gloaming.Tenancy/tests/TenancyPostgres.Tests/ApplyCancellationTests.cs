@@ -17,7 +17,7 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
     {
         await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
         await using var deployment = DeploymentDatabase.First(proof.Admin);
-        await TenantRowSecurityInventory.ApplyAsync(deployment, Token);
+        await TenantRls.ApplyAsync(deployment, Token);
         await using var holder = new NpgsqlConnection(proof.Admin);
         await holder.OpenAsync(Token);
         await using var holding = await holder.BeginTransactionAsync(Token);
@@ -32,8 +32,8 @@ public sealed class ApplyCancellationTests(PostgreSqlFixture postgres)
 
         Task waiting =
             operation == "apply"
-                ? TenantRowSecurityInventory.ApplyAsync(deployment, caller.Token)
-                : TenantRowSecurityInventory.VerifyAsync(deployment, proof.Runtime, caller.Token);
+                ? TenantRls.ApplyAsync(deployment, caller.Token)
+                : TenantRls.VerifyAsync(deployment, proof.Runtime, caller.Token);
         await PostgreSqlSessions.WaitForBlockedAsync(proof.Admin, cancellationToken: Token);
         await caller.CancelAsync();
 

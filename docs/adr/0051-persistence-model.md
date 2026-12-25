@@ -47,8 +47,8 @@ operation. The list is complete, and a new owner is a decision that changes it:
 | The inbox worker of `Gloaming.Messaging.Hosting` | From the transaction source that the consumer registers | One for each attempt, begun and committed through that source. |
 | The EF projection runner, `ProjectNextAsync` and `ActivateAsync` ([0028](0028-committed-feed-and-projection-generations.md)) | Of the context in a fresh scope | One for each call. It commits only an applied turn or a completed activation. |
 | Aggregate regeneration, `RegenerateAsync` ([0005](0005-aggregate-writes-and-rebuilding.md#regeneration-execution)) | Of the context in a fresh scope | One for each attempt. It commits only a completed rebuild, which writes its rows through EF. |
-| Row security deployment, `TenantRowSecurityInventory.ApplyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | Of the context that the caller passes | The context's current one, which the caller commits, or else one of its own. |
-| Row security verification, `TenantRowSecurityInventory.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | One it opens and closes as the runtime login, from a connection string or data source | At most two, always rolled back. |
+| Row security deployment, `TenantRls.ApplyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | Of the context that the caller passes | The context's current one, which the caller commits, or else one of its own. |
+| Row security verification, `TenantRls.VerifyAsync` ([0041](0041-postgres-tenant-row-security-scope.md)) | One it opens and closes as the runtime login, from a connection string or data source | At most two, always rolled back. |
 | Storage verification, `VerifyGloamingStorageAsync` and the storage packages' own methods for one table ([0052](0052-storage-verification.md)) | An open one that the caller passes | One for each comparison of a table and at most two for each context's row security, always rolled back. |
 
 The EF projection runner, regeneration and the EF adapter's inbox transaction source require the

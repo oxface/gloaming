@@ -56,7 +56,7 @@ public static class SalesDatabase
             Configure(options, connection);
             options.ReplaceService<IModelCustomizer, SalesRowSecurityModelCustomizer>();
         });
-        return AddCapabilities(services).AddPostgresTenantRowSecurity<SalesDbContext>(scope);
+        return AddCapabilities(services).AddPostgresTenantRls<SalesDbContext>(scope);
     }
 
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>
