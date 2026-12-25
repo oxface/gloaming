@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Transactions;
 using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -7,7 +8,7 @@ using Npgsql;
 
 namespace Gloaming.Persistence.Postgres.Tests;
 
-// The transaction that ApplyAsync begins and commits itself.
+// The transaction that ApplyAsync begins and commits itself, and an ambient one beside the caller's.
 public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -105,6 +106,26 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
         Assert.Equal(1, cleanups);
         Assert.Equal(1, fault.Commits);
         Assert.Equal(DeploymentDatabase.Protected, await ApplyTests.CatalogAsync(proof));
+    }
+
+    // The caller's transaction isn't part of the ambient one, so its policies would stay after the
+    // ambient one rolled back.
+    [Fact]
+    public async Task PolicyDeployment_BesideAnAmbientTransactionThatRollsBack_IsRejectedWithoutChanges()
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        await using var deployment = DeploymentDatabase.First(proof.Admin);
+        await using var transaction = await deployment.Database.BeginTransactionAsync(Token);
+        Exception? refusal;
+        using (new TransactionScope(TransactionScopeAsyncFlowOption.Enabled))
+            refusal = await Record.ExceptionAsync(() =>
+                TenantRowSecurityInventory.ApplyAsync(deployment, Token)
+            );
+
+        await transaction.CommitAsync(Token);
+
+        Assert.Equal(DeploymentDatabase.Unprotected, await ApplyTests.CatalogAsync(proof));
+        Assert.IsType<InvalidOperationException>(refusal);
     }
 
     // Runs a step just before EF sends a commit, after the server has acknowledged it, or as EF
