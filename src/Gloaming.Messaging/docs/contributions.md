@@ -137,5 +137,5 @@ Before 1.0 a release may change the tables without reading rows stored by an ear
 
 The [shared behaviour suite](../tests/Behaviour/Storage/SchedulingBehaviour.Contributions.cs) states
 the contract, with its [races](../tests/Behaviour/Storage/SchedulingBehaviour.Competition.cs), and
-runs through [plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
+runs through [plain Npgsql](../tests/MessagingPostgres.Tests/Behaviour.cs) and
 [plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs).

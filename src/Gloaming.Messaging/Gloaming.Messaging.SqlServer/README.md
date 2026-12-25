@@ -345,14 +345,14 @@ await transaction.CommitAsync(cancellationToken);
 Dispatch takes an open connection with no transaction on it, and the processing step the
 caller's ReadCommitted transaction, exactly as the
 [PostgreSQL examples](../Gloaming.Messaging.Postgres/README.md#without-ef) show with the
-`SqlServer` types. The [plain SqlClient suite](../tests/MessagingSqlServer.IntegrationTests/SqlClientStorageTests.cs)
+`SqlServer` types. [`SqlClientStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
 runs the shared behaviour suite this way, with no `DbContext` and nothing registered.
 
 ## With EF
 
 Begin the transaction through the context so EF's transaction interceptors run, and pass
 `GetDbTransaction()`; open the dispatch connection with `EfMessaging.OpenDispatchConnectionAsync`.
-The [EF context suite](../tests/MessagingSqlServer.IntegrationTests/EfContextStorageTests.cs)
+[`EfContextStorageTests`](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs)
 runs the shared behaviour suite through a SQL Server context, and the
 [EF adapter tests](../tests/MessagingSqlServer.IntegrationTests/EfAdapterTests.cs) save an
 `EfInboxHandler`'s tracked changes in a step begun by `EfInboxTransactionSource<TContext>`. The

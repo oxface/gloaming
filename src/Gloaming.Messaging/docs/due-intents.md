@@ -204,7 +204,7 @@ into this contract. [Contribution sets](contributions.md) use it for their timeo
 
 The [shared behaviour suite](../tests/Behaviour/Storage/SchedulingBehaviour.DueIntents.cs) states the
 contract and runs through
-[plain Npgsql](../tests/MessagingPostgres.Tests/NpgsqlSchedulingTests.cs) and
+[plain Npgsql](../tests/MessagingPostgres.Tests/Behaviour.cs) and
 [plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs). The release
 plan, row security and isolation have their own
 [PostgreSQL tests](../tests/MessagingPostgres.Tests/PostgresSchedulingTests.cs).

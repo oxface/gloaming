@@ -10,10 +10,11 @@ reference; its connection and transaction sources are what those workers resolve
 context-backed store.
 
 The adapter references no database provider. The shared
-[storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) runs through a context
-on PostgreSQL ([PostgreSQL suite](../tests/MessagingPostgres.Tests/EfContextStorageTests.cs)),
-SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/EfContextStorageTests.cs))
-and SQLite ([EF suite](../tests/MessagingSqlite.Tests/EfContextStorageTests.cs));
+[storage behaviour suite](../tests/Behaviour/Storage/StorageBehaviour.cs) runs through a context,
+as `EfContextStorageTests`, on PostgreSQL
+([PostgreSQL suite](../tests/MessagingPostgres.Tests/Behaviour.cs)),
+SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs))
+and SQLite ([SQLite suite](../tests/MessagingSqlite.Tests/Behaviour.cs));
 see [database support](../../../docs/compatibility.md#database-support).
 
 ## Transactions from the context
