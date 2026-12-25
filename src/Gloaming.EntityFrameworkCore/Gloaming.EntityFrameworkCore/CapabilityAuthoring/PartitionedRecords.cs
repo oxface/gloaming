@@ -28,7 +28,7 @@ public static class PartitionedRecords
     /// </summary>
     /// <param name="model">The model that maps a partitioned record.</param>
     public static void RequireValidation(ModelBuilder model) =>
-        model.RequireGloamingCapability(
+        model.HasSaveCapability(
             CapabilityKey,
             nameof(PartitionedRecordsCapabilityRegistration.AddPartitionedRecordsValidation)
         );

@@ -157,7 +157,7 @@ public static class TenantOwnershipExtensions
             tenantProperty.Parameters
         );
         entity.HasQueryFilter(filterName, predicate);
-        entity.Metadata.Model.RequireGloamingCapability(
+        entity.Metadata.Model.HasSaveCapability(
             TenantOwnershipMetadata.CapabilityKey,
             nameof(TenantCapabilityRegistration.AddTenantOwnershipValidation)
         );

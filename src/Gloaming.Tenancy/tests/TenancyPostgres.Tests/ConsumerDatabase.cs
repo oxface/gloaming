@@ -121,10 +121,7 @@ internal sealed class Operation : IAsyncDisposable
             services.AddTenantOwnershipValidation<ConsumerDatabase>();
         else
             // Deliberate faulty consumer, to prove PostgreSQL rejects writes without the EF guard.
-            services.TryAddGloamingCapability<
-                ConsumerDatabase,
-                OmittedOwnershipGuard<ConsumerDatabase>
-            >();
+            services.AddSaveCapability<ConsumerDatabase, OmittedOwnershipGuard<ConsumerDatabase>>();
 
         _provider = services.BuildServiceProvider(
             new ServiceProviderOptions { ValidateScopes = true }

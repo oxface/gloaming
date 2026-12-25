@@ -9,7 +9,7 @@ namespace Gloaming.EntityFrameworkCore;
 /// <typeparam name="TContext">The saving context type.</typeparam>
 /// <remarks>
 /// Register an implementation with
-/// <see cref="CapabilityConfiguration.TryAddGloamingCapability{TContext, TCapability}(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.DependencyInjection.ServiceLifetime)"/>.
+/// <see cref="CapabilityConfiguration.AddSaveCapability{TContext, TCapability}(Microsoft.Extensions.DependencyInjection.IServiceCollection, Microsoft.Extensions.DependencyInjection.ServiceLifetime)"/>.
 /// The coordinator resolves the registered capabilities from the provider its context's options were
 /// built with, once per model, and keeps them for later saves of contexts built from the same
 /// options. A capability that keeps per-operation state therefore registers scoped, for a context
@@ -20,13 +20,13 @@ public interface ISaveCapability<in TContext>
 {
     /// <summary>
     /// The key the model declares with
-    /// <see cref="CapabilityConfiguration.RequireGloamingCapability(ModelBuilder, string, string)"/>.
+    /// <see cref="CapabilityConfiguration.HasSaveCapability(ModelBuilder, string, string)"/>.
     /// Keys are ordinal; one context type has at most one capability per key.
     /// </summary>
     string Key { get; }
 
     /// <summary>When the capability runs in a save.</summary>
-    CapabilityPhase Phase { get; }
+    SaveCapabilityPhase Phase { get; }
 
     /// <summary>Runs the capability for a synchronous save.</summary>
     /// <param name="context">The saving context.</param>

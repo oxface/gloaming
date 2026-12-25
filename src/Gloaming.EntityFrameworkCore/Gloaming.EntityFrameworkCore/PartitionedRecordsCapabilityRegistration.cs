@@ -56,7 +56,7 @@ public static class PartitionedRecordsCapabilityRegistration
     {
         public string Key => PartitionedRecords.CapabilityKey;
 
-        public CapabilityPhase Phase => CapabilityPhase.Validate;
+        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
         public void Run(TContext context) =>
             PartitionedRecords.ValidateTracked(context, () => partitionKey(context));

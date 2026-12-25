@@ -35,7 +35,7 @@ public sealed class ProbeDatabase(DbContextOptions<ProbeDatabase> options) : DbC
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        modelBuilder.RequireGloamingCapability(Capability, "AddProbe");
+        modelBuilder.HasSaveCapability(Capability, "AddProbe");
         modelBuilder.Entity<ProbeRow>(row =>
         {
             row.ToTable("probe_rows");
@@ -83,7 +83,7 @@ public sealed class ProbeGuard : ISaveCapability<ProbeDatabase>
 
     public string Key => ProbeDatabase.Capability;
 
-    public CapabilityPhase Phase => CapabilityPhase.Validate;
+    public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
     public static ServiceProvider Register(ProbeGuard guard) =>
         new ServiceCollection()

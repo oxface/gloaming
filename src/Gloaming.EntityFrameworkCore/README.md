@@ -128,21 +128,21 @@ before saving, as native EF requires; a reaction handler that edits tracked enti
 the same. With it off, Gloaming's own staging operations detect only the rows they change
 (`Entry(row).DetectChanges()`), and Gloaming's guards detect nothing.
 
-Feature authors declare RequireGloamingCapability(key, registration) during model construction,
+Feature authors declare `HasSaveCapability(key, registration)` during model construction,
 implement `ISaveCapability<TContext>` and register it with
-`TryAddGloamingCapability<TContext, TCapability>(lifetime)`:
+`AddSaveCapability<TContext, TCapability>(lifetime)`:
 
 ```csharp
 public static IServiceCollection AddReservationValidation<TContext>(this IServiceCollection services)
     where TContext : DbContext =>
-    services.TryAddGloamingCapability<TContext, ReservationGuard<TContext>>();
+    services.AddSaveCapability<TContext, ReservationGuard<TContext>>();
 
 internal sealed class ReservationGuard<TContext> : ISaveCapability<TContext>
     where TContext : DbContext
 {
     public string Key => "reservations";
 
-    public CapabilityPhase Phase => CapabilityPhase.Validate;
+    public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
     public void Run(TContext context)
     {
@@ -165,7 +165,7 @@ context is ignored, and with another lifetime it throws `InvalidOperationExcepti
 capability types with one key for a context, a blank key or an undefined phase fail every save of
 a model that declares a capability. Unselected capabilities are not run. The save coordinator reads
 the model's declarations once per model and caches them on it.
-`RequiresGloamingCapability(key)` reports whether a model declares a key, for a feature that must
+`IsSaveCapabilityRequired(key)` reports whether a model declares a key, for a feature that must
 refuse work its context's model doesn't select.
 
 This is a two-phase save coordinator. Validators inspect completed candidates and should not introduce

@@ -48,7 +48,7 @@ public static class PostgresTenantRegistration
             )
         );
         return services
-            .TryAddGloamingCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
+            .AddSaveCapability<TContext, RlsGuard<TContext>>(ServiceLifetime.Scoped)
             .ConfigureDbContext<TContext>(
                 (provider, options) => options.UseRls<TContext>(provider)
             );
@@ -60,7 +60,7 @@ public static class PostgresTenantRegistration
     {
         public string Key => TenantRowSecurityExtensions.CapabilityKey;
 
-        public CapabilityPhase Phase => CapabilityPhase.Validate;
+        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
         public void Run(TContext context) => interceptor.ValidateSave(context);
     }

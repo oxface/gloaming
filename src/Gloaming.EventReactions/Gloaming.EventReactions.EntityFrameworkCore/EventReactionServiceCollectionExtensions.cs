@@ -13,7 +13,7 @@ public static class EventReactionServiceCollectionExtensions
 
     /// <summary>Marks this native model as requiring the event-reactions capability, which AddEventReactions registers with the save coordinator.</summary>
     public static ModelBuilder ConfigureEventReactions(this ModelBuilder model) =>
-        model.RequireGloamingCapability(CapabilityKey, nameof(AddEventReactions));
+        model.HasSaveCapability(CapabilityKey, nameof(AddEventReactions));
 
     /// <summary>Registers scoped reactions and explicit sources for one typed context/module, and installs the save coordinator that dispatches to them.</summary>
     public static IServiceCollection AddEventReactions<TContext, TModule>(
@@ -68,7 +68,7 @@ public static class EventReactionServiceCollectionExtensions
     {
         public string Key => CapabilityKey;
 
-        public CapabilityPhase Phase => CapabilityPhase.Prepare;
+        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Prepare;
 
         public void Run(TContext context)
         {
@@ -154,7 +154,7 @@ public static class EventReactionServiceCollectionExtensions
                 if (
                     !provider
                         .GetRequiredService<TContext>()
-                        .Model.RequiresGloamingCapability(CapabilityKey)
+                        .Model.IsSaveCapabilityRequired(CapabilityKey)
                 )
                     throw new InvalidOperationException(
                         $"Call ConfigureEventReactions in {typeof(TContext).Name}'s model; without it no save dispatches the events raised for {typeof(TModule).Name}."

@@ -9,15 +9,14 @@ public static class AuditCapabilityRegistration
 {
     /// <summary>Registers the audit save guard for one context and installs the save coordinator that runs it.</summary>
     public static IServiceCollection AddAuditValidation<TContext>(this IServiceCollection services)
-        where TContext : DbContext =>
-        services.TryAddGloamingCapability<TContext, AuditGuard<TContext>>();
+        where TContext : DbContext => services.AddSaveCapability<TContext, AuditGuard<TContext>>();
 
     private sealed class AuditGuard<TContext> : ISaveCapability<TContext>
         where TContext : DbContext
     {
         public string Key => AuditModelMetadata.CapabilityKey;
 
-        public CapabilityPhase Phase => CapabilityPhase.Validate;
+        public SaveCapabilityPhase Phase => SaveCapabilityPhase.Validate;
 
         public void Run(TContext context) => context.ValidateAuditChanges();
     }

@@ -133,11 +133,11 @@ rest.
 
 A registration that takes arguments throws `InvalidOperationException` when it is called again for
 the same service, because a silently dropped second call hides a mistake such as a wrong table
-name. The message names the service with its type arguments. A `TryAdd…` registration is the
-exception: it ignores an equal repeat and throws when the arguments differ. A registration without
-arguments can be repeated without effect. A hosted worker is a polling loop and not a bound service:
-a second `Add…Worker` call adds a worker beside the first. **Check:** review, and one test per
-registration family.
+name. The message names the service with its type arguments. `AddSaveCapability` is the exception: it
+ignores an equal repeat and throws when the lifetime differs. A registration without arguments can be
+repeated without effect. A hosted worker is a polling loop and not a bound service: a second
+`Add…Worker` call adds a worker beside the first. **Check:** review, and one test per registration
+family.
 
 ### Table names
 
