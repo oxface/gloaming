@@ -156,14 +156,16 @@ public abstract partial class PersistenceTests(TestDatabase provider)
             Assert.Equal(3, await database.Set<AgentHistorySnapshot>().CountAsync(Token));
         }
 
+        int calls = client.Inputs.Count;
         foreach (var scope in new[] { ("foreign", "document"), ("demo", "foreign") })
         {
             await using var database = Open(connection, scope.Item1);
             var agent = Agent(database, client, scope.Item2);
             var session = await agent.DeserializeSessionAsync(earlier, cancellationToken: Token);
-            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 agent.RunAsync("denied", session, cancellationToken: Token)
             );
+            Assert.Equal(calls, client.Inputs.Count);
         }
 
         await using (var database = Open(connection))
@@ -176,9 +178,10 @@ public abstract partial class PersistenceTests(TestDatabase provider)
                 wrongSession.RootElement,
                 cancellationToken: Token
             );
-            await Assert.ThrowsAsync<KeyNotFoundException>(() =>
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 agent.RunAsync("denied", session, cancellationToken: Token)
             );
+            Assert.Equal(calls, client.Inputs.Count);
             wrongSession.Dispose();
         }
 
