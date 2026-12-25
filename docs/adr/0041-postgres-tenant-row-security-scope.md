@@ -120,6 +120,12 @@ provider-internal type. Selecting a table does annotate the model, so EF writes 
 consumer that deploys with its own tooling, `GenerateApplyScript` returns the SQL that
 `ApplyAsync` executes.
 
+`ApplyAsync` runs in the context's current transaction, or else in one of its own. Like the other
+writes with SQL, it refuses an ambient `System.Transactions` transaction, because the policies
+would not roll back with it. A commit of its own that is not confirmed is reported as
+`TenantRlsCommitNotConfirmedException` and not repeated, although running `ApplyAsync` again is
+safe.
+
 Rejected alternatives:
 
 - Scaffolding policies into EF migrations: a table annotation in the snapshot and migration

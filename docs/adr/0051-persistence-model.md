@@ -56,21 +56,27 @@ context's connection to be closed: an open one can hold a transaction begun as S
 doesn't know of. The dispatcher refuses a passed connection that has a transaction, also one begun
 as SQL text ([0050](0050-messaging-storage-seam.md#transactions-and-connections-come-from-the-caller)).
 
+Row security deployment refuses an ambient `System.Transactions` transaction, and reports a commit
+of its own that is not confirmed as `TenantRlsCommitNotConfirmedException`
+([0041](0041-postgres-tenant-row-security-scope.md#policy-deployment-from-the-model)).
+
 A write of the agent stores without a current transaction is not in the list: EF commits that one row
 with its save.
 
 ### The consumer owns the schema
 
 SQL-written tables come as DDL text for a migration that the consumer owns. For the Messaging
-tables, an application with EF can instead use an optional
-[mapping](0050-messaging-storage-seam.md#packages-one-storage-package-per-database-one-thin-ef-adapter),
-so that its EF migrations create and alter them; SQLite's also needs `UseSqliteStrictTables()` on
-the context's options and throws without it. The DDL text stays the reference, and a mapping doesn't
-change who writes the rows. EF-written tables are part of the consumer's model and migrations.
-Nothing creates or changes a table at startup. When the consumer asks, a [storage
-verification](0052-storage-verification.md) compares a live table with the DDL
-text, on a temporary table that it rolls back. Before 1.0 a minor release may change a table without a
-conversion for the rows it holds ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
+tables and the command receipt table, an application with EF can instead use an optional mapping
+([Messaging](0050-messaging-storage-seam.md#packages-one-storage-package-per-database-one-thin-ef-adapter),
+[command receipts](../../src/Gloaming.CommandReceipts/README.md#schema-deployment-and-result-readers)),
+so that its EF migrations create and alter them. The mappings for SQLite also need
+[`UseSqliteStrictTables()`](../../src/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.Sqlite/README.md)
+on the context's options and throw without it: one call, which both families share. The DDL text stays
+the reference, and a mapping doesn't change who writes the rows. EF-written tables are part of the
+consumer's model and migrations. Nothing creates or changes a table at startup. When the consumer asks, a
+[storage verification](0052-storage-verification.md) compares a live table with the DDL text, on a
+temporary table that it rolls back. Before 1.0 a minor release may change a table without a conversion
+for the rows it holds ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
 
 ### One package per database
 

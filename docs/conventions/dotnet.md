@@ -255,6 +255,19 @@ Throw the BCL type that fits, so that the same failure has the same type in ever
 | A stored value can no longer be read, or a received value, such as a reply or a delivery, is not valid, JSON included | `InvalidDataException`, or the type declared for it, such as `MessageEnvelopeException` |
 | The caller cancelled, or a time limit passed | `OperationCanceledException`, `TimeoutException` |
 
+A driver, or EF around it, can report a statement that the caller cancelled as another exception. An
+operation then throws `OperationCanceledException` instead, with that exception as the inner one (for an
+EF call with
+[`CallerCancellation`](../../src/Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
+Around consumer code, such as a handler, only an exception with a `DbException` in its chain counts, so
+that the code's own failure stays what it is. SqlClient's rare `InvalidOperationException` for a
+cancelled statement then stays a failure too
+([inbox recovery](../../src/Gloaming.Messaging/docs/inbox-recovery.md)). A caller can't rely on the rule
+everywhere. SQLite doesn't interrupt a statement that waits for a lock: the call ends only when the lock
+is released or the command timeout passes, and some operations then throw `SqliteException`, also after a
+cancellation. What the application runs itself, such as its own `SaveChangesAsync`, reports as EF or the
+driver does.
+
 Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
 locked row that changed. A member that implements a framework's interface throws what the framework
 documents.

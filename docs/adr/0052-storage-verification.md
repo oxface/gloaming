@@ -22,10 +22,10 @@ and the live one from the database's catalog, compares them and rolls back. Noth
 changes. The same server describes both tables, so a verification needs no second description that could
 differ from the text.
 
-The optional EF mappings of the Messaging tables, such as the
-[PostgreSQL one](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
-are for migrations only. The comparison of a table doesn't read them, and a table that such a migration created
-is compared with the DDL text like any other.
+The optional EF mappings of the Messaging tables and of the command receipt table, such as
+[Messaging's for PostgreSQL](../../src/Gloaming.Messaging/Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
+are for migrations only. The comparison of a table doesn't read them, and a table that such a
+migration created is compared with the DDL text like any other.
 
 The comparison looks in one direction, from the text to the live table. It accepts what the application
 added, and a `tenant_key` in a Messaging table that the application made `NOT NULL`. It doesn't accept
@@ -68,10 +68,10 @@ argument what is recorded under every key.
 ### Four packages, and an interface between them
 
 `Gloaming.StorageVerification` holds the call, the comparison and the message. One package for each of
-PostgreSQL, SQL Server and SQLite reads that database's catalog. They exist because Messaging and
-CommandReceipts need the same comparison and share no other Gloaming package, and
-[0049](0049-package-boundaries-without-friend-access.md) forbids copies. They reference no other
-family, no EF and no driver.
+PostgreSQL, SQL Server and SQLite reads that database's catalog. They exist because the storage
+packages of Messaging and CommandReceipts need the same comparison and share no other Gloaming
+package, and [0049](0049-package-boundaries-without-friend-access.md) allows no copy of it. They
+reference no other family, no EF and no driver.
 
 What a package records is an `IStorageVerification`. It is an interface and not the base class of the
 table comparison, because row security is not a table. It is public because packages grant each other

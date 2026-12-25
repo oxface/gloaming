@@ -50,7 +50,8 @@ takes one of three forms:
 Packages share no source and keep no copies: no linked `Compile` items and no duplicated files,
 because two copies of one rule drift and a fix must find every copy. The exception is a helper of
 a few lines that needs no shared concept, because it deals only with the database, broker or driver,
-such as quoting an identifier. Each vendor package may repeat it.
+such as quoting an identifier or reporting a statement that the caller cancelled as a cancellation.
+Any package that needs one may repeat it as non-public code.
 
 The architecture test `InternalsVisibleTo_InEveryShippingPackage_NamesOnlyItsFamilysTestAssemblies`
 ([PackageDependencyTests](../../tests/Architecture.Tests/PackageDependencyTests.cs)) reads every
@@ -80,6 +81,8 @@ A package is a core, a utility, an adapter or a vendor package. The
 | Outbox dispatch and inbox processing ([0050](0050-messaging-storage-seam.md)) | The abstract `OutboxDispatcher<TStore>` and `InboxProcessor<TStore>` in `Gloaming.Messaging`, with the record types their protected steps exchange. The PostgreSQL, SQL Server and SQLite storage packages derive them; the attempt instrumentation ([0012](0012-durable-diagnostic-context-and-native-telemetry.md)) moved inside `Gloaming.Messaging` and is internal, used only by the bases. |
 | Which entity mappings tenant ownership supports | The `SupportsTenantOwnership()` model metadata extension in `Gloaming.Tenancy.EntityFrameworkCore`, which providers read from the EF model as EF providers read model metadata through public extensions. The PostgreSQL row-security package uses it. |
 | The check that a context's current transaction is still open | `CallerTransaction.FindOpen` in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, which the EF packages of auditing, conversations, agent history, agent checkpoints, event reactions, event sourcing and Messaging call. |
+| The report of a caller's cancellation of an EF call | `CallerCancellation` in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, which the EF packages of conversations, agent history, agent checkpoints, event sourcing and Messaging call. |
+| The `STRICT` tables of the SQLite mappings in EF migrations | `Gloaming.EntityFrameworkCore.Sqlite`, which the SQLite mapping packages of Messaging and CommandReceipts reference: `UseSqliteStrictTables()` for the application and, in its `CapabilityAuthoring` namespace, `HasSqliteStrictTable()` for the mapping packages. It is a mechanism, not a helper of a few lines, so neither family keeps a copy. |
 | The storage-key bound and retained-record save rules of agent history, agent checkpoints and conversation transcripts ([0031](0031-native-agent-persistence.md)) | `PartitionedRecords` and `IPartitionedRecord` in `Gloaming.EntityFrameworkCore`, namespace `Gloaming.EntityFrameworkCore.CapabilityAuthoring`, which all three packages reference for their mappings; the one registration, `AddPartitionedRecordsValidation`, ships beside them in `Gloaming.EntityFrameworkCore`. |
 | The comparison of live storage with what a version needs ([0052](0052-storage-verification.md)) | `IStorageVerification`, `StorageVerifications` and the abstract `TableVerification` in `Gloaming.StorageVerification`, and one class that reads the catalog in each of `Gloaming.StorageVerification.Postgres`, `.SqlServer` and `.Sqlite`, all in `StorageAuthoring` namespaces. The Messaging and CommandReceipts package of each database uses the package of that database; the PostgreSQL row-security package uses only the neutral one. |
 

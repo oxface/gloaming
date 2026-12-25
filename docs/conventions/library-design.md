@@ -51,8 +51,9 @@ documented for capability and provider authors. Alternatively it moves into the 
 that uses it, or the two packages merge when they can't change independently. Packages share
 no source, keep no copies and grant `InternalsVisibleTo` only to their own test assemblies
 ([ADR 0049](../adr/0049-package-boundaries-without-friend-access.md)). One kind of copy is
-allowed: each vendor package may repeat a helper of a few lines that needs no shared concept,
-because it deals only with the database, broker or driver, such as quoting an identifier.
+allowed: any package that needs it may repeat, as non-public code, a helper of a few lines that
+needs no shared concept, because it deals only with the database, broker or driver, such as quoting
+an identifier or reporting a statement that the caller cancelled as a cancellation.
 
 Account for credentials, schema rollout, old/new writers and readers, stored identities,
 retention and removal. Required gaps remain open until resolved or explicitly deferred.
@@ -199,7 +200,9 @@ rule; new and changed code follows it. **Check:** review.
   cancelled in flight leaves its outcome unknown. A commit that fails leaves it unknown too: report it
   as not confirmed, and don't repeat it unless a repeat leaves the same state. The commit of a lease
   claim is the exception to both. It may take the token and let the driver's exception through,
-  because an unconfirmed claim expires by itself.
+  because an unconfirmed claim expires by itself. The inbox worker's commit takes no token and lets
+  the driver's exception through too: no caller receives it, the worker logs it, and the next attempt
+  is right whether or not the commit reached the database.
 - **Saves.** Save the consumer's context only where the caller asked for that save
   ([ADR 0051](../adr/0051-persistence-model.md#sql-leads)).
 
