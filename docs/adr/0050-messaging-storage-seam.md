@@ -255,7 +255,8 @@ convention (`IOutboxFailurePolicy<AppDbContext>`); others use any marker type.
 
 Every write to a Messaging table, the workflow table included, is SQL sent at once, so Gloaming
 stages no row of them and has no enqueue registry, save validator or save capability for them. The
-library ships no EF entity type or model configuration for the Messaging tables: the stores use the
+library ships no EF entity type for the Messaging tables, and a model configuration only as an
+optional mapping for migrations, which no storage package references: the stores use the
 table identity, read dead letters and workflow rows with SQL and provide DDL text for
 consumer-owned migrations. Consumer models may map their own read views or policy metadata; storage
 never consults them.

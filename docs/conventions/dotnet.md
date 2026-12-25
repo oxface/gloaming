@@ -156,7 +156,8 @@ The verb of an extension method tells the reader what it extends:
 - `Add*` extends `IServiceCollection`.
 - `Use*` extends `DbContextOptionsBuilder` or `IApplicationBuilder`.
 - `Has*` and `With*` extend EF model builders, with the meaning EF gives them.
-- `Configure*` extends `ModelBuilder` and maps one Gloaming table.
+- `Configure*` extends `ModelBuilder` and maps one Gloaming table, or the tables that one DDL
+  function creates together.
 
 Each returns the receiver it extends, never `void`, so calls can be chained. **Check:** review of
 the public API file's diff.
