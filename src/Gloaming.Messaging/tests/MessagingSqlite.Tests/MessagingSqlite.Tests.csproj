@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.Sqlite/Gloaming.Messaging.Sqlite.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.Hosting/Gloaming.Messaging.Hosting.csproj" />
     <ProjectReference Include="../StorageBehaviour/Messaging.StorageBehaviour.csproj" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />

@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -31,6 +32,10 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The context's connection is not closed, as it is
     /// while the context has a transaction, or the context is enlisted in one.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the transaction
+    /// began. The exception of EF or the driver, if there was one, is the inner exception. SQLite
+    /// doesn't interrupt a wait for the write lock: there the call ends only when the lock is released
+    /// or the command timeout passes.</exception>
     public async Task<IInboxTransaction> BeginAsync(CancellationToken cancellationToken)
     {
         // Inside a transaction begun as SQL text, SqlClient would nest this one: its commit stores
@@ -41,8 +46,11 @@ public sealed class EfInboxTransactionSource<TContext> : IInboxTransactionSource
             );
 
         return new ContextTransaction(
-            await database.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
+            await CallerCancellation.AwaitAndTranslateAsync(
+                database.Database.BeginTransactionAsync(
+                    IsolationLevel.ReadCommitted,
+                    cancellationToken
+                ),
                 cancellationToken
             )
         );

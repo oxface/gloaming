@@ -250,7 +250,7 @@ that completed returns its result even when the token is cancelled by then.
   is released or the command timeout passes; only in the second case is there an exception to translate.
 
 The event store, the event history and inline state readers, the aggregate rebuilder, conversation
-transcripts and the agent stores use it.
+transcripts, the agent stores and the EF connection and transaction sources of messaging use it.
 
 ## Boundaries
 

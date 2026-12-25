@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.EntityFrameworkCore;
@@ -28,6 +29,10 @@ public static class EfMessaging
     /// <returns>The context's open native connection.</returns>
     /// <exception cref="InvalidOperationException">The connection is not closed, as it is while the
     /// context has a transaction.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the connection was
+    /// open. The exception of EF or the driver, if there was one, is the inner exception. Npgsql doesn't
+    /// interrupt a wait for a server that accepted the connection and doesn't answer: there the call
+    /// ends only when the connection timeout passes.</exception>
     public static async Task<DbConnection> OpenDispatchConnectionAsync(
         this DbContext database,
         CancellationToken cancellationToken = default
@@ -41,7 +46,12 @@ public static class EfMessaging
                 "Dispatch opens the context's closed connection; use a context whose connection is closed."
             );
 
-        await database.Database.OpenConnectionAsync(cancellationToken);
-        return connection;
+        return await CallerCancellation.AwaitAndTranslateAsync(OpenAsync(), cancellationToken);
+
+        async Task<DbConnection> OpenAsync()
+        {
+            await database.Database.OpenConnectionAsync(cancellationToken);
+            return connection;
+        }
     }
 }
