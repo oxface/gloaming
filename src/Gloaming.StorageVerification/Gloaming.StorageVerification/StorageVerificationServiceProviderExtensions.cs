@@ -38,6 +38,8 @@ public static class StorageVerificationServiceProviderExtensions
     /// message names, or the context that selects the tables for row security can't be created
     /// without a tenant or has a model that can't be verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task<IReadOnlyList<string>> VerifyGloamingStorageAsync(
         this IServiceProvider services,
         DbConnection connection,
@@ -62,6 +64,8 @@ public static class StorageVerificationServiceProviderExtensions
     /// security can't be created without a tenant or has a model that can't be
     /// verified.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static Task<IReadOnlyList<string>> VerifyGloamingStorageAsync<TStore>(
         this IServiceProvider services,
         DbConnection connection,

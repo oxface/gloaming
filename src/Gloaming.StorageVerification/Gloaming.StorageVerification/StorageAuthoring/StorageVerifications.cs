@@ -21,6 +21,8 @@ public static class StorageVerifications
     /// or it lacks a right. That ends the call at once with that verification's own
     /// message.</exception>
     /// <exception cref="DbException">The database refused a statement.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the comparison
+    /// completed.</exception>
     public static async Task<IReadOnlyList<string>> VerifyAsync(
         IEnumerable<IStorageVerification> verifications,
         DbConnection connection,
