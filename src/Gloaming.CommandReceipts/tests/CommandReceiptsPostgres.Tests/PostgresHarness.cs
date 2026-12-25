@@ -1,14 +1,11 @@
 using System.Data.Common;
+using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.CommandReceipts.Postgres;
-using Gloaming.CommandReceipts.TestSupport;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Gloaming.CommandReceipts.Postgres.Tests;
-
-public sealed class PostgresReceiptBehaviour(PostgreSqlFixture postgres)
-    : ReceiptBehaviour(new PostgresHarness(postgres));
 
 // Each test gets a new database in the shared container. The schema name contains a quote, so
 // the store's quoting is exercised.

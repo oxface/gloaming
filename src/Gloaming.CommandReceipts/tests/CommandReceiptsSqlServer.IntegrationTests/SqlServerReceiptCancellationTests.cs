@@ -1,4 +1,4 @@
-using Gloaming.CommandReceipts.TestSupport;
+using Gloaming.CommandReceipts.Behaviour;
 using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;

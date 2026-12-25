@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
-    <ProjectReference Include="../TestSupport/CommandReceipts.TestSupport.csproj" />
+    <ProjectReference Include="../Behaviour/CommandReceipts.Behaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="xunit.v3.mtp-v2" />

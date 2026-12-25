@@ -2,7 +2,7 @@ using System.Data.Common;
 using Gloaming.StorageVerification;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>What every database package's registration method adds for one store key: the store that
 /// a handler injects, and the table that the one verification call reads back.</summary>

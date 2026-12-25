@@ -1,16 +1,9 @@
 using System.Data.Common;
-using Gloaming.CommandReceipts.TestSupport;
+using Gloaming.CommandReceipts.Behaviour;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.CommandReceipts.Sqlite.Tests;
-
-// Deferred is the hardest case: the store must take the write lock itself.
-public sealed class SqliteReceiptBehaviour() : ReceiptBehaviour(new SqliteHarness(deferred: true));
-
-// The default IMMEDIATE transaction holds the write lock from BEGIN, as EF begins it.
-public sealed class SqliteImmediateReceiptBehaviour()
-    : ReceiptBehaviour(new SqliteHarness(deferred: false));
 
 // No container: each test gets a new database file in WAL mode, which the consumer sets.
 internal sealed class SqliteHarness(bool deferred) : ReceiptHarness

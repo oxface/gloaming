@@ -1,6 +1,6 @@
 using System.Data.Common;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>What a caller who cancelled receives from a store while a statement waits on the server,
 /// whatever its driver reports. SQLite has no server that shows a wait.</summary>

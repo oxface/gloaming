@@ -1,7 +1,7 @@
 using System.Data.Common;
 using System.Text.RegularExpressions;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>What every store's <c>VerifyTableAsync</c> finds in its receipt table. The connection
 /// rules and the comparison itself are shared with the Messaging tables, whose suites prove

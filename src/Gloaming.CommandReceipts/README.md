@@ -238,7 +238,7 @@ receipts. The result is a business DTO or reference, not an HTTP response replay
 
 ## Executable proofs
 
-One [behaviour suite](tests/TestSupport/ReceiptBehaviour.cs) drives each store through the
+One [behaviour suite](tests/Behaviour/ReceiptBehaviour.cs) drives each store through the
 `CommandReceiptStore` base on every database: eight concurrent attempts on one key execute once
 and all return its result, equal attempts replay the retained result exactly and changed input
 conflicts, input outside the text rule or over the size budget is refused before anything
@@ -253,9 +253,9 @@ transaction are refused. It runs on
 immediate caller transactions, and on
 [SQL Server](tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj)
 with `READ_COMMITTED_SNAPSHOT` off and on. Two more shared suites cover the
-[verification](tests/TestSupport/ReceiptTableBehaviour.cs), which passes on a table from the store's text
+[verification](tests/Behaviour/ReceiptTableBehaviour.cs), which passes on a table from the store's text
 and names each difference of a broken one, and the
-[registration](tests/TestSupport/ReceiptRegistrationBehaviour.cs).
+[registration](tests/Behaviour/ReceiptRegistrationBehaviour.cs).
 [Outbox and receipts under one key](../../tests/StorageComposition.IntegrationTests/RegisteredStorageBehaviour.cs)
 are verified by the one call on each database. Each suite adds what only its store does: the
 PostgreSQL V1 lock vector, a cancelled waiter beside a holder that still commits, isolation and

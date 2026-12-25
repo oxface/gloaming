@@ -1,4 +1,4 @@
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>One way in which a live receipt table can differ from the store's DDL: the DDL with one
 /// text replaced, and a statement to run after it.</summary>

@@ -73,6 +73,6 @@ invalid retained states. The [HTTP RLS proof](../../Tests/Api/RowSecurityTests.c
 replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../Tests/Api/OrderLifecycleTests.cs)
 exercise create replay, the stored input, admission, creator scoping, permission checks and the
 409 response for a reused operation ID with different input. The library's
-[behaviour suite](../../../../src/Gloaming.CommandReceipts/tests/TestSupport/ReceiptBehaviour.cs)
+[behaviour suite](../../../../src/Gloaming.CommandReceipts/tests/Behaviour/ReceiptBehaviour.cs)
 covers the receipt protocol in process on each database: the lock, explicit rollback and replay
 from a new transaction. It kills no process; the draft proofs above own real process death.

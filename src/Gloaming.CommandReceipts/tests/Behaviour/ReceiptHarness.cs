@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace Gloaming.CommandReceipts.TestSupport;
+namespace Gloaming.CommandReceipts.Behaviour;
 
 /// <summary>What a database suite supplies to the shared receipt behaviour: a fresh database with
 /// the receipt table and an <c>effects (id)</c> table, caller transactions and the store, which
