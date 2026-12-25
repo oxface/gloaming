@@ -4,7 +4,7 @@ using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using static Gloaming.EventSourcing.EventStoreBehaviour.RebuildConsumer;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // Rebuilds refused before they query, or for what a consumer's reader or Rehydrate returned.
 public sealed class RebuildRefusalTests(SqliteFixture sqlite)

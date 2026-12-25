@@ -3,7 +3,7 @@ using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-namespace Gloaming.EventSourcing.Tests;
+namespace Gloaming.EventSourcing.Sqlite.Tests;
 
 // Composite stream and event keys that start with an owner. The model is built and no connection
 // is opened.
