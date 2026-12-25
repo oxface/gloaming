@@ -1,4 +1,4 @@
-using Gloaming.Persistence.EntityFrameworkCore;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Sales.OrderAllowances;

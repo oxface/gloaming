@@ -31,9 +31,8 @@
         "src/Gloaming.Json/tests",
         "src/Gloaming.Messaging/samples",
         "src/Gloaming.Messaging/tests",
-        "src/Gloaming.Persistence/samples",
-        "src/Gloaming.Persistence/tests",
         "src/Gloaming.StorageVerification/tests",
+        "src/Gloaming.Tenancy/samples",
         "src/Gloaming.Tenancy/tests",
         "tests"
       ],

@@ -428,7 +428,7 @@ Every package that issues raw SQL follows these rules:
    planning and stopping. The PostgreSQL feed's turns and activation require it too. SQLite takes
    the write lock with its first statement.
 
-RLS (`Gloaming.Persistence.EntityFrameworkCore.Postgres`) is a PostgreSQL mechanism by nature,
+RLS (`Gloaming.Tenancy.EntityFrameworkCore.Postgres`) is a PostgreSQL mechanism by nature,
 so it keeps `NpgsqlCommand` and binds `NpgsqlDbType` where a value needs it. It builds every
 command it issues through one internal helper that sets no `CommandTimeout`
 (`RlsCommands.Command`) and quotes through one function (`RlsCommands.Quote`). RLS policy

@@ -48,14 +48,14 @@
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Kafka/Gloaming.Messaging.Kafka.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
     <ProjectReference Include="../../src/Gloaming.Messaging/Gloaming.Messaging.Cronos/Gloaming.Messaging.Cronos.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
-    <ProjectReference Include="../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
     <ProjectReference Include="../../src/Gloaming.StorageVerification/Gloaming.StorageVerification.Postgres/Gloaming.StorageVerification.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.StorageVerification/Gloaming.StorageVerification.SqlServer/Gloaming.StorageVerification.SqlServer.csproj" />
     <ProjectReference Include="../../src/Gloaming.StorageVerification/Gloaming.StorageVerification.Sqlite/Gloaming.StorageVerification.Sqlite.csproj" />
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/Gloaming.Tenancy.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gloaming.EventReactions/tests/Fixtures/ReactionFacts/ReactionFacts.Proof.csproj" />

@@ -1,8 +1,8 @@
 using Gloaming.EventSourcing.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Inventory.StockPositions;
 using Gloaming.Tenancy;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Inventory;

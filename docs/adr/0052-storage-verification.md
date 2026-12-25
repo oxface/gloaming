@@ -94,7 +94,7 @@ What the login needs follows from the temporary table and the catalog queries:
 
 | Database | What the login needs |
 | --- | --- |
-| PostgreSQL | `TEMPORARY` on the database, which every role has by default, and a connection that can write. Tenant row security also needs [what its verifier needs](../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#verify-the-deployment). |
+| PostgreSQL | `TEMPORARY` on the database, which every role has by default, and a connection that can write. Tenant row security also needs [what its verifier needs](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment). |
 | SQL Server | `VIEW DEFINITION` on each table, in a database at compatibility level 110 or higher. The level is a choice: the query that orders the columns of an index needs it, and the stores work at every level. |
 | SQLite | No right. A connection with `PRAGMA query_only` can't verify. |
 

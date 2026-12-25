@@ -53,12 +53,12 @@ is introduced. Separate operations use separate scopes.
 
 See [native operation composition](../docs/composition.md), optional
 [HTTP admission utilities](../Gloaming.Tenancy.AspNetCore/README.md) and
-[ownership validation](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md).
+[ownership validation](../Gloaming.Tenancy.EntityFrameworkCore/README.md).
 
 ## Not supported
 
 - A stable wire or persistence format for the context, and worker or message propagation. Each
   worker or message operation selects and admits its own tenant in a fresh scope.
 - Database isolation. EF ownership filtering and PostgreSQL row security are separate opt-in
-  Persistence packages; neither is a dependency of this core.
+  packages; neither is a dependency of this core.
 - Membership, admission and permission checks.

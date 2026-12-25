@@ -1,7 +1,7 @@
 using Gloaming.Auditing.EntityFrameworkCore;
-using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
+using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 

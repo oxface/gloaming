@@ -1,0 +1,19 @@
+#nullable enable
+Gloaming.Tenancy.EntityFrameworkCore.TenantCapabilityRegistration
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException.EntityTypeName.get -> string!
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException.PropertyName.get -> string?
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException.Reason.get -> Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipException.TenantOwnershipException(Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure reason, string! entityTypeName, string? propertyName, string! detail) -> void
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure.ForeignOwner = 2 -> Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure.InvalidConfiguration = 4 -> Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure.MissingOwner = 1 -> Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure.OwnershipChanged = 3 -> Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipFailure
+const Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions.DefaultFilterName = "TenantOwnership" -> string!
+static Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions.FindTenantOwnershipProperty(this Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType! entity) -> Microsoft.EntityFrameworkCore.Metadata.IReadOnlyProperty?
+static Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions.HasTenantOwnership<TEntity, TContext, TTenant>(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>! entity, System.Linq.Expressions.Expression<System.Func<TEntity!, TTenant>!>! tenantProperty, TContext! context, System.Linq.Expressions.Expression<System.Func<TContext!, TTenant>!>! requiredTenant, string! filterName = "TenantOwnership") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>!
+static Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions.HasTenantOwnership<TEntity, TTenant>(this Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>! entity, System.Linq.Expressions.Expression<System.Func<TEntity!, TTenant>!>! tenantProperty, System.Linq.Expressions.Expression<System.Func<TTenant>!>! requiredTenant, string! filterName = "TenantOwnership") -> Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity!>!
+static Gloaming.Tenancy.EntityFrameworkCore.TenantOwnershipExtensions.SupportsTenantOwnership(this Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType! entity) -> bool
+static Gloaming.Tenancy.EntityFrameworkCore.TenantCapabilityRegistration.AddTenantOwnershipValidation<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

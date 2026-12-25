@@ -9,7 +9,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.SystemTests;
 
-// Composes: Persistence RLS with the Api's three restricted logins in the AppHost graph.
+// Composes: Tenancy RLS with the Api's three restricted logins in the AppHost graph.
 // Protects: a separate finite setup that provisions those logins without giving the Api owner
 // credentials, the start order on an empty database, and the Api's liveness and readiness during a
 // database outage.

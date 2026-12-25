@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using Gloaming.ActorIdentity;
-using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.Sales.DraftOrders;

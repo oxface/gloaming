@@ -1,5 +1,5 @@
-using Gloaming.Persistence.EntityFrameworkCore.Postgres;
 using Gloaming.Tenancy;
+using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 

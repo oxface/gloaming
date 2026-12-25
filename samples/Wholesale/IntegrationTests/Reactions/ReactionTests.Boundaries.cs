@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
-// Composes: EventReactions with Tenancy ownership validation and Persistence RLS.
+// Composes: EventReactions with Tenancy ownership validation and RLS.
 // Protects: the limits of reaction coverage and allowance ownership.
 public sealed partial class ReactionTests
 {

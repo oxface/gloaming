@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.DraftOrders;
 
-// Composes: Tenancy, Persistence RLS and the EntityFrameworkCore save coordinator.
+// Composes: Tenancy with RLS and the EntityFrameworkCore save coordinator.
 // Protects: draft-order root concurrency and tenant keys.
 public sealed partial class OrderTests
 {

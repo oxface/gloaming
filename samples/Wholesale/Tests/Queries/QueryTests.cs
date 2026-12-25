@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Samples.Wholesale.Tests.Queries;
 
-// Composes: ActorIdentity, Tenancy and Persistence RLS.
+// Composes: ActorIdentity and Tenancy with RLS.
 // Protects: draft-order queries.
 public sealed partial class QueryTests(PostgreSqlFixture postgres)
 {

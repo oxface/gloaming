@@ -6,7 +6,7 @@ capability explicitly and apply the module's migrations in their setup modes.
 
 | Registration | Capability | Gloaming library |
 | --- | --- | --- |
-| `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save validation; the last two add [row security](#row-security) | [Persistence](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/README.md) |
+| `AddSalesDatabase`, `AddSalesHttpDatabase`, `AddSalesOperatorDatabase` | Sales context, tenant ownership and save validation; the last two add [row security](#row-security) | [Tenancy](../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/README.md) |
 | `AddCustomerProfiles` | Versioned profile edits with an audit entry | [Auditing](../../../../src/Gloaming.Auditing/Gloaming.Auditing.EntityFrameworkCore/README.md) |
 | `AddDraftOrderQueries`, `AddDraftOrderCommands` | Private drafts and submission with an allowance reaction | [Event reactions](../../../../src/Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md), [command receipts](command-receipts.md) |
 | `AddStockReservationOrders` | The compensating reservation workflow with Inventory | [Inbox](../../../../src/Gloaming.Messaging/docs/inbox.md), [workflows](../../../../src/Gloaming.Messaging/docs/workflows.md), [command receipts](command-receipts.md) |
@@ -56,7 +56,7 @@ their cross-Organization `run` role on its [restricted login](../../Worker/Worke
 
 `SalesRowSecurityPolicies` deploys and checks the policies, using the `TenantSetting` setting.
 `ApplyHttpAsync` runs the library's
-[`ApplyAsync`](../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)
+[`ApplyAsync`](../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)
 as the Sales table owner after the ordinary migrations, which contain no policies.
 `VerifyHttpAsync` runs the library verifier against the same model and also fails on any
 restrictive policy.

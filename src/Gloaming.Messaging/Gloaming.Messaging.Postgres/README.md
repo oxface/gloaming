@@ -401,7 +401,7 @@ Intake, processing and dead-letter reads under row security need the delivery vi
 login; a hidden retained key makes intake throw `DBConcurrencyException`.
 
 Under
-[`UseRls`](../../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+[`UseRls`](../../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 the tenant is fixed before the processing step reads a delivery: the interceptor takes the scope's
 tenant when EF begins the transaction and sets it for that transaction. The step then sees one
 tenant's deliveries, and `NoWork` means that this tenant has none. The tenant can't come from the

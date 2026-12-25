@@ -231,7 +231,7 @@ bypass this integration. Options built by hand on a caller's connection need the
 interception is installed by the owning optional package, outside this save coordinator. No template
 preset is added.
 
-The optional [PostgreSQL ownership adapter](../Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md)
+The optional [PostgreSQL ownership adapter](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
 installs its own native transaction/command interceptor with its registration and composes this save
 coordinator. This package supplies no general native-interceptor registry and retains only
 EF Core and DI abstractions dependencies.

@@ -1,10 +1,10 @@
 using Gloaming.Auditing.EntityFrameworkCore;
 using Gloaming.EventReactions.EntityFrameworkCore;
 using Gloaming.Messaging;
-using Gloaming.Persistence.EntityFrameworkCore;
 using Gloaming.Samples.Wholesale.Sales.DraftOrders;
 using Gloaming.Samples.Wholesale.Sales.OrderAllowances;
 using Gloaming.Tenancy;
+using Gloaming.Tenancy.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 

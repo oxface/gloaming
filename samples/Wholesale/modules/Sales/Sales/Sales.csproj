@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../../../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
-    <ProjectReference Include="../../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
+    <ProjectReference Include="../../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
     <InternalsVisibleTo Include="Wholesale.IntegrationTests" />
     <InternalsVisibleTo Include="Wholesale.Tests" />
     <InternalsVisibleTo Include="Wholesale.TestSupport" />
@@ -24,6 +24,6 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <ProjectReference Include="../Sales.Contracts/Sales.Contracts.csproj" />
     <ProjectReference Include="../../../../../src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
-    <ProjectReference Include="../../../../../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/Gloaming.Tenancy.EntityFrameworkCore.csproj" />
   </ItemGroup>
 </Project>

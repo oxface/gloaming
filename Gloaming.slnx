@@ -142,24 +142,6 @@
     <Project Path="src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/WorkflowDeployment.Proof.csproj" />
     <Project Path="src/Gloaming.Messaging/tests/MessagingWorkflowDeployment.IntegrationTests/MessagingWorkflowDeployment.IntegrationTests.csproj" />
   </Folder>
-  <Folder Name="/Libraries/Persistence/">
-    <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore/Gloaming.Persistence.EntityFrameworkCore.csproj" />
-    <Project Path="src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/Gloaming.Persistence.EntityFrameworkCore.Postgres.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Persistence/Tests/">
-    <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.IntegrationTests/PersistencePostgres.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/PersistencePostgres.Tests/PersistencePostgres.Tests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/PersistenceEntityFrameworkCore.Tests/PersistenceEntityFrameworkCore.Tests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/Persistence.Tests/Persistence.Tests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlite.Tests/PersistenceSqlite.Tests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/PersistenceSqlServer.IntegrationTests/PersistenceSqlServer.IntegrationTests.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/TestSupport/Persistence.TestSupport.csproj" />
-  </Folder>
-  <Folder Name="/Libraries/Persistence/Tests/Fixtures/">
-    <Project Path="src/Gloaming.Persistence/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
-    <Project Path="src/Gloaming.Persistence/tests/Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
-  </Folder>
   <Folder Name="/Libraries/StorageVerification/">
     <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification/Gloaming.StorageVerification.csproj" />
     <Project Path="src/Gloaming.StorageVerification/Gloaming.StorageVerification.Postgres/Gloaming.StorageVerification.Postgres.csproj" />
@@ -172,10 +154,24 @@
   <Folder Name="/Libraries/Tenancy/">
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy/Gloaming.Tenancy.csproj" />
     <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/Gloaming.Tenancy.AspNetCore.csproj" />
+    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore/Gloaming.Tenancy.EntityFrameworkCore.csproj" />
+    <Project Path="src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/Gloaming.Tenancy.EntityFrameworkCore.Postgres.csproj" />
   </Folder>
   <Folder Name="/Libraries/Tenancy/Tests/">
     <Project Path="src/Gloaming.Tenancy/tests/Tenancy.Tests/Tenancy.Tests.csproj" />
     <Project Path="src/Gloaming.Tenancy/tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancyPostgres.IntegrationTests/TenancyPostgres.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancyEntityFrameworkCore.Tests/TenancyEntityFrameworkCore.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancyOwnershipPostgres.Tests/TenancyOwnershipPostgres.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancySqlite.Tests/TenancySqlite.Tests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TenancySqlServer.IntegrationTests/TenancySqlServer.IntegrationTests.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/TestSupport/Tenancy.TestSupport.csproj" />
+  </Folder>
+  <Folder Name="/Libraries/Tenancy/Tests/Fixtures/">
+    <Project Path="src/Gloaming.Tenancy/tests/Fixtures/GuidOwnership/GuidOwnership.Proof.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/Fixtures/JsonOwnership/JsonOwnership.Proof.csproj" />
+    <Project Path="src/Gloaming.Tenancy/tests/Fixtures/RelationalOwnership/RelationalOwnership.Proof.csproj" />
   </Folder>
   <Folder Name="/Sample modules/">
     <Project Path="samples/Wholesale/modules/Sales/Sales/Sales.csproj" />
@@ -196,7 +192,7 @@
     <Project Path="samples/Wholesale/Orchestration/Wholesale.Orchestration.csproj" />
     <Project Path="samples/Wholesale/ServiceDefaults/Wholesale.ServiceDefaults.csproj" />
     <Project Path="samples/Wholesale/Api/Wholesale.Api.csproj" />
-    <Project Path="src/Gloaming.Persistence/samples/PersistenceDemo/PersistenceDemo.csproj" />
+    <Project Path="src/Gloaming.Tenancy/samples/PersistenceDemo/PersistenceDemo.csproj" />
   </Folder>
   <Folder Name="/Samples/Messaging/">
     <Project Path="src/Gloaming.Messaging/samples/Dapper/Messaging.Dapper.csproj" />

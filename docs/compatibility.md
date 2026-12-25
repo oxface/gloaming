@@ -2,7 +2,7 @@
 
 Gloaming packages target .NET 11 (`net11.0`). Other requirements follow the packages an
 application selects: the `.EntityFrameworkCore` packages need EF Core 11,
-`Gloaming.Persistence.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
+`Gloaming.Tenancy.EntityFrameworkCore.Postgres` also Npgsql's EF Core provider 11 (and with it
 Npgsql 11), `Gloaming.Messaging.EntityFrameworkCore.SqlServer` also EF Core's SQL Server provider 11
 (and with it Microsoft.Data.SqlClient), `Gloaming.Messaging.EntityFrameworkCore.Sqlite` also EF
 Core's SQLite provider 11, without a native SQLite library, `Gloaming.CommandReceipts.Postgres` and
@@ -80,7 +80,7 @@ in the shared proof asserts that, and the difference is listed below the table.
 | Package | Proven on PostgreSQL, SQL Server and SQLite | Not proven on every database |
 | --- | --- | --- |
 | [`Gloaming.EntityFrameworkCore`](../src/Gloaming.EntityFrameworkCore/tests/TestSupport) | The save coordinator runs a model-selected capability before the write, and a refusing one writes nothing and leaves the transaction usable. `CallerTransaction.FindOpen` returns the context's open transaction, begun at ReadCommitted or Serializable, and null without one, after a commit through EF and, while EF still holds it as current, after a native commit, rollback or dispose or after its connection closed or reopened. | — |
-| [`Gloaming.Persistence.EntityFrameworkCore`](../src/Gloaming.Persistence/tests/TestSupport) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
+| [`Gloaming.Tenancy.EntityFrameworkCore`](../src/Gloaming.Tenancy/tests/TestSupport) | Ownership filtering of reads and protected-write validation for GUID, relational and JSON complex-value owners, saves and rollback; supported and rejected mappings under each provider's model conventions. | PostgreSQL only: column types and lengths in `information_schema`; row-level security (`.Postgres`). |
 | [`Gloaming.Auditing.EntityFrameworkCore`](../src/Gloaming.Auditing/tests/TestSupport) | Staging, explicit commit and rollback, the guard's refusal of an edited or deleted audit and of an unsaved audit outside its staging transaction, staging in a natively ended transaction, details at the admission limits and text at the length bound. | PostgreSQL only: index definition, JSONB rendering size and a retry after the server ends the session. SQL Server only: columns that round the audit's values. |
 | [`Gloaming.Agents.EntityFrameworkCore`, `Gloaming.Agents.Workflows.EntityFrameworkCore`, `Gloaming.Conversations.EntityFrameworkCore`](../src/Gloaming.Agents/tests/TestSupport) | History, checkpoint and transcript persistence, restoration, branches and isolation, byte budgets, atomic rollback, the unique sequence index, coordinated adoption, lifecycle boundaries and the refusal of a store write after the transaction ended underneath EF. | PostgreSQL only: append-only grants on the runtime role. PostgreSQL and SQL Server only: concurrent unlocked appends colliding on a sequence, and consumer lock acquisition. |
 | [`Gloaming.EventReactions.EntityFrameworkCore`](../src/Gloaming.EventReactions/tests/TestSupport) | None: the package runs no SQL. | SQLite only: ordered capture, source selection, registration, saves with their rollback and the refusal of pending events after the transaction ended underneath EF. PostgreSQL only: a save with reactions stays in the caller's uncommitted transaction. |
@@ -289,6 +289,23 @@ reading can miss:
    the columns of the release it ships in, so a host on the new version fails before a renaming
    migration is applied, and a host still on the previous version fails after it. Rolling back
    across a renamed column needs a reverse migration you write.
+
+### Tenant ownership and row security packages have new names
+
+Since 0.4.0 two packages have the names of their family, and their namespaces follow. Replace the
+package references and the `using`s:
+
+| Up to 0.3.0 | Since 0.4.0 |
+| --- | --- |
+| `Gloaming.Persistence.EntityFrameworkCore` | `Gloaming.Tenancy.EntityFrameworkCore` |
+| `Gloaming.Persistence.EntityFrameworkCore.Postgres` | `Gloaming.Tenancy.EntityFrameworkCore.Postgres` |
+
+The old IDs get no 0.4.0, so a version update doesn't find the new ones. Left at 0.3.0 beside 0.4.0
+packages, they still compile and throw `MissingMethodException` at registration. The rename changes
+nothing stored: deployed policies and model annotations keep their names.
+`Gloaming.Tenancy.EntityFrameworkCore.Postgres` existed up to 0.3.0 with one method,
+`EstablishTenantDatabaseContextAsync`, and returns with the row security that replaced it
+([transaction setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction)).
 
 ### Command receipts move to ADO.NET stores
 
@@ -645,7 +662,7 @@ For each context:
    `MigrateAsync`, need no save coordinator. A context registered with
    `AddPostgresTenantRowSecurity` must migrate with options built by hand: resolved from the
    container it fails with `Tenant context has not been initialized.`
-   ([deployment](../src/Gloaming.Persistence/Gloaming.Persistence.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
+   ([deployment](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
    EF applies every `AddDbContext` and `ConfigureDbContext` configuration of a context in
    registration order, so a later registration that only adds interceptors, as integration tests
    often do, keeps the save coordinator that the module's registration installed. Those

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../../Gloaming.Tenancy.EntityFrameworkCore/Gloaming.Tenancy.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+</Project>

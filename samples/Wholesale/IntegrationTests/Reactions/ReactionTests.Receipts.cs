@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Gloaming.Samples.Wholesale.IntegrationTests.Reactions;
 
 // Composes: CommandReceipts and EventReactions in one Sales transaction, with Tenancy ownership
-// and Persistence RLS.
+// and RLS.
 // Protects: draft submission permissions and stored results.
 public sealed partial class ReactionTests
 {

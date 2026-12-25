@@ -15,8 +15,7 @@ documentation and tests; it does not introduce an umbrella dependency or applica
 | [Agents](src/Gloaming.Agents/README.md) | Optional native MAF history/checkpoint persistence and typed in-process lifecycle helpers. |
 | [Conversations](src/Gloaming.Conversations/README.md) | MAF-free ordered visible envelopes with explicit consumer payload types and versions. |
 | [ActorIdentity](src/Gloaming.ActorIdentity/README.md) | Executing actor/initiator context and optional native ASP.NET Core integration. |
-| [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context and optional HTTP admission. |
-| [Persistence](src/Gloaming.Persistence/README.md) | EF ownership filtering/protected writes and optional PostgreSQL RLS. |
+| [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context, optional HTTP admission, EF ownership filtering/protected writes and optional PostgreSQL RLS. |
 | [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | The save coordinator: explicit preparation and validation through native EF saving. |
 | [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | Logical action/result retention and cooperating-writer serialization on the caller's PostgreSQL, SQL Server or SQLite transaction. |
 | [Events](src/Gloaming.Events/README.md) | Independent JSON serialization/upcasting and event-history utilities. |
@@ -55,7 +54,7 @@ the documents supply the workflow and completion checks.
 - [Workflow evaluations](src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md): one typed set against deterministic and agent workflows, plus recorded output scoring.
 - [Native agent persistence](src/Gloaming.Agents/samples/AgentPersistenceDemo/README.md): deterministic document-editor reconstruction, refinement and acceptance in one consumer-owned transaction.
 - [Native actor/tenant composition](src/Gloaming.Tenancy/docs/composition.md): explicit DI scopes and independent context establishment, without a business sample.
-- [Ownership](src/Gloaming.Persistence/samples/PersistenceDemo/README.md): module-owned contexts/migrations, protected writes and ordinary native transactions.
+- [Ownership](src/Gloaming.Tenancy/samples/PersistenceDemo/README.md): module-owned contexts/migrations, protected writes and ordinary native transactions.
 - [Counter storage](src/Gloaming.EventSourcing/tests/Fixtures/CounterStorage/README.md): a test-owned EventSourcing mapping that the provider tests run.
 - [Durable delivery](src/Gloaming.Messaging/samples/Delivery/README.md): independent module libraries, producer API and separately selected worker roles.
 - [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
