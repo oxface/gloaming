@@ -4,8 +4,9 @@ Explicit logical-command receipts on PostgreSQL, SQL Server and SQLite. Equal re
 return the original business result; different comparison input under the same logical identity
 conflicts. Each store serializes attempts on one key, compares retained input and inserts the
 completed receipt, all on the caller's ADO.NET transaction. The consumer owns admission,
-identity, codecs, schema, migrations and commit. The packages have no EF, Messaging, actor,
-tenancy, HTTP or Hosting dependency. Each database package brings the
+identity, codecs, schema, migrations and commit. The packages have no Messaging, actor, tenancy,
+HTTP or Hosting dependency, and only the optional mappings of the table for EF migrations reference
+EF Core. Each store package brings the
 [storage verification](../Gloaming.StorageVerification/README.md) of its database.
 
 | Package | Store | Serializes attempts with |

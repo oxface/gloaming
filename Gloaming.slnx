@@ -37,12 +37,15 @@
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/">
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts/Gloaming.CommandReceipts.csproj" />
+    <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/Gloaming.CommandReceipts.EntityFrameworkCore.Postgres.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/Gloaming.CommandReceipts.Sqlite.csproj" />
   </Folder>
   <Folder Name="/Libraries/CommandReceipts/Tests/">
+    <Project Path="src/Gloaming.CommandReceipts/tests/Behaviour/CommandReceipts.Behaviour.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceipts.Tests/CommandReceipts.Tests.csproj" />
+    <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsEntityFrameworkCorePostgres.Tests/CommandReceiptsEntityFrameworkCorePostgres.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsPostgres.Tests/CommandReceiptsPostgres.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlite.Tests/CommandReceiptsSqlite.Tests.csproj" />
     <Project Path="src/Gloaming.CommandReceipts/tests/CommandReceiptsSqlServer.IntegrationTests/CommandReceiptsSqlServer.IntegrationTests.csproj" />

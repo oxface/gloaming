@@ -25,6 +25,10 @@ await app.Services.VerifyGloamingStorageAsync<OrdersDbContext>(connection, cance
 Both verifications need the `TEMPORARY` privilege on the database, which PostgreSQL grants to
 every role by default, and no right on the table.
 
+Instead of copying the DDL, an EF application can map the table with the optional
+[Gloaming.CommandReceipts.EntityFrameworkCore.Postgres](../Gloaming.CommandReceipts.EntityFrameworkCore.Postgres/README.md),
+and EF writes the migrations.
+
 The schema and table names are quoted identifiers. Each must be nonblank, contain no NUL and
 have at most 63 UTF-8 bytes, because PostgreSQL truncates a longer identifier and would alias
 differently locked names; the constructor rejects any other name with an `ArgumentException` for
