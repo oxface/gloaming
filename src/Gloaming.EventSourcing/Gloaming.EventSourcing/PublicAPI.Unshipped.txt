@@ -48,9 +48,10 @@ static Gloaming.EventSourcing.AggregateRebuildResult.operator ==(Gloaming.EventS
 static Gloaming.EventSourcing.EventAppendResult.operator !=(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool
 static Gloaming.EventSourcing.EventAppendResult.operator ==(Gloaming.EventSourcing.EventAppendResult? left, Gloaming.EventSourcing.EventAppendResult? right) -> bool
 Gloaming.EventSourcing.StreamVersionMismatchException
+Gloaming.EventSourcing.StreamVersionMismatchException.StreamId.get -> System.Guid
+Gloaming.EventSourcing.StreamVersionMismatchException.StreamVersionMismatchException(System.Guid streamId, long expected, long? actual) -> void
 Gloaming.EventSourcing.StreamVersionMismatchException.Actual.get -> long?
 Gloaming.EventSourcing.StreamVersionMismatchException.Expected.get -> long
-Gloaming.EventSourcing.StreamVersionMismatchException.StreamVersionMismatchException(long expected, long? actual) -> void
 abstract Gloaming.EventSourcing.EventFeed.AdvanceCheckpointAsync(System.Data.Common.DbTransaction! transaction, string! name, string! generation, string! definitionId, string! afterCursor, string! nextCursor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 abstract Gloaming.EventSourcing.EventFeed.FenceAsync(System.Data.Common.DbTransaction! transaction, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Gloaming.EventSourcing.RetainedFeedHead?>!
 abstract Gloaming.EventSourcing.EventFeed.HasEntriesAfterAsync(System.Data.Common.DbTransaction! transaction, Gloaming.EventSourcing.FeedCursor! cursor, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!

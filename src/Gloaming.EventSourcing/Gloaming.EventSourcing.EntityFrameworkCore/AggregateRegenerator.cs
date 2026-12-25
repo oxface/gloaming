@@ -118,6 +118,7 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
                     );
                 }
             },
+            notConfirmed: failure => new(id, failure),
             cancellationToken
         );
 

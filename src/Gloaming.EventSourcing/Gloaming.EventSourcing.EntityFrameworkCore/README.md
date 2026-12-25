@@ -457,7 +457,7 @@ Every other ending is thrown, after the attempt's transaction and scope are disp
 | Exception | Meaning |
 | --- | --- |
 | `OperationCanceledException` | Cancellation before entering commit, also before the first attempt, during a retry delay, or before a rebuild that would end NotFound or Conflict has ended; work/context discarded. |
-| `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed; its InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
+| `CommitNotConfirmedException` | Commit was attempted but acknowledgment failed; `StreamId` is the stream and InnerException is what the commit threw. The repair may be durable, and there is no automatic retry. |
 | Any other | The original pre-commit failure, including integrity, scope creation or SQL errors. |
 
 Cancellation requested once commit has begun is not observed: the commit runs to its outcome. The
@@ -520,12 +520,12 @@ InvalidOperationException; a store refuses an unsupported model when it is const
 persisted state and history metadata use InvalidDataException, including inline state ahead of its header in a repeated observation of the
 store or rebuilder; history range gaps/order, missing or extra trailing positions and
 time regression use EventHistoryException. A stream that is not at the caller's expected version
-uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `Expected` and `Actual`
-(null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the stream doesn't
-have, `AppendAsync` of an aggregate that expects an existing version for a stream loaded as
-missing, and `InlineStateReader.ReadAsync` when the state is ahead of a header the caller read
-separately. It is not a `DbUpdateException`, so `IsStreamConflict` never sees it and an EF retry
-on `DbUpdateConcurrencyException` doesn't retry a stale command; reload only when your
+uses `StreamVersionMismatchException` from `Gloaming.EventSourcing`, with `StreamId`, `Expected`
+and `Actual` (null for a missing stream): `GetForWritingAsync` with an `expectedVersion` the
+stream doesn't have, `AppendAsync` of an aggregate that expects an existing version for a stream
+loaded as missing, and `InlineStateReader.ReadAsync` when the state is ahead of a header the caller
+read separately. It is not a `DbUpdateException`, so `IsStreamConflict` never sees it and an EF
+retry on `DbUpdateConcurrencyException` doesn't retry a stale command; reload only when your
 expectation came from an earlier read rather than from the client.
 An inadmissible or over-budget payload uses `JsonException` (see
 [payload admission](#payload-admission)), and a non-positive
@@ -664,8 +664,9 @@ Poison input, native constraint, checkpoint or save failures and other exception
 occurred, once the transaction and scope are disposed, and so is cancellation before commit,
 including cancellation requested before a turn or activation that commits nothing has ended. Once
 commit starts, cancellation no longer applies, and a missing acknowledgment throws
-`CommitNotConfirmedException`, whose InnerException is what the commit threw. Inspect retained
-state before deciding whether to resume
+`CommitNotConfirmedException`, whose `ProjectionName` and `Generation` name what was being
+committed and whose InnerException is what the commit threw. Inspect retained state before
+deciding whether to resume
 ([PostgreSQL](../Gloaming.EventSourcing.Postgres/README.md#inspect-state-after-an-indeterminate-commit),
 [SQLite](../Gloaming.EventSourcing.Sqlite/README.md#inspect-state-after-an-indeterminate-commit)).
 Never automatically repeat external work. If cleanup fails after an acknowledged commit, the

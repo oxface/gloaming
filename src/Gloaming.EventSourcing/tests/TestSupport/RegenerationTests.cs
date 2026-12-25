@@ -72,6 +72,10 @@ public abstract class RegenerationTests(TestDatabase provider) : RegenerationPro
                 .RegenerateAsync(id, new() { MaxAttempts = 3 }, cancellationToken: Token)
         );
         Assert.Same(loss, uncertain.InnerException);
+        Assert.Equal(
+            (id, null, null),
+            (uncertain.StreamId, uncertain.ProjectionName, uncertain.Generation)
+        );
         Assert.Equal(1, transactions.Commits);
         // PostgreSQL really committed; only the acknowledgment was lost.
         await AssertCommittedAsync(Provider, connection, id);

@@ -392,6 +392,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                 harness.Runner(services).ProjectNextAsync(candidate, counting, Limits, Token)
             );
             Assert.IsType<IOException>(uncertain.InnerException);
+            Assert.Equal(
+                (null, candidate.Name, candidate.Generation),
+                (uncertain.StreamId, uncertain.ProjectionName, uncertain.Generation)
+            );
         }
 
         Assert.Equal(1, reducerCalls);
@@ -561,6 +565,10 @@ public abstract class FeedProjectionTests(FeedHarness harness)
                     .ActivateAsync(candidate.Name, candidate.Generation, "v1", Token)
             );
             Assert.IsType<IOException>(uncertain.InnerException);
+            Assert.Equal(
+                (null, candidate.Name, candidate.Generation),
+                (uncertain.StreamId, uncertain.ProjectionName, uncertain.Generation)
+            );
         }
 
         await using var writer = await harness.OpenAsync(connection);

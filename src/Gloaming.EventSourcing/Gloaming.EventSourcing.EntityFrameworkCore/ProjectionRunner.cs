@@ -90,6 +90,7 @@ public sealed class ProjectionRunner<TContext>
                 );
                 return new(turn, turn.Status == ProjectionTurnStatus.Applied);
             },
+            notConfirmed: failure => new(generation.Name, generation.Generation, failure),
             cancellationToken
         );
         return outcome.Result with { CleanupFailure = outcome.CleanupFailure };
@@ -133,6 +134,7 @@ public sealed class ProjectionRunner<TContext>
                 );
                 return new(activation, activation.Status == ActivationStatus.Activated);
             },
+            notConfirmed: failure => new(name, generation, failure),
             cancellationToken
         );
         return outcome.Result with { CleanupFailure = outcome.CleanupFailure };
@@ -145,6 +147,7 @@ public sealed class ProjectionRunner<TContext>
             CancellationToken,
             Task<OwnedTransaction.Outcome<TResult>>
         > operation,
+        Func<Exception, CommitNotConfirmedException> notConfirmed,
         CancellationToken token
     ) =>
         OwnedTransaction.RunAsync<TContext, TResult>(
@@ -154,6 +157,7 @@ public sealed class ProjectionRunner<TContext>
             requireClosedConnection: true,
             resolve: null,
             operation,
+            notConfirmed,
             token
         );
 
