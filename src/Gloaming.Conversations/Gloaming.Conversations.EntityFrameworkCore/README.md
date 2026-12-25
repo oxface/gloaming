@@ -2,7 +2,8 @@
 
 `EfConversationTranscript<TContext>` retains append-only envelopes in the consumer's native
 EF context. This .NET 11 EF Relational package has no agent framework or model vendor;
-its one Gloaming dependency is the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md).
+its Gloaming dependencies are the [save coordinator](../../Gloaming.EntityFrameworkCore/README.md)
+and [Gloaming.Json](../../Gloaming.Json/README.md#size-budget) for the payload's size budget.
 
 ```csharp
 modelBuilder.ConfigureConversationTranscript("documents");
@@ -42,8 +43,10 @@ var transcript = new EfConversationTranscript<DocumentsDbContext>(
     db, contexts, partition, conversation, maxPayloadBytes: 256 * 1024);
 ```
 
-`AppendAsync` refuses a larger payload with an `ArgumentException` for `payload` before it queries or
-saves anything. Reads don't measure, so lowering the budget leaves retained entries readable.
+`AppendAsync` refuses a larger payload with `JsonException`, from `JsonAdmission.AdmitSize`, before it
+queries or saves anything. The budget is the only `Gloaming.Json` rule it applies: other limits, such
+as nesting, are the consumer's to check with `JsonAdmission.Admit`. Reads don't measure, so lowering
+the budget leaves retained entries readable.
 
 The module owns disclosure, authorship, accepted-business audit selection, schema/migrations and
 SELECT/INSERT-only runtime grants.

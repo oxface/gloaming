@@ -6,5 +6,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <ProjectReference Include="../../Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore/Gloaming.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.Json/Gloaming.Json/Gloaming.Json.csproj" />
   </ItemGroup>
 </Project>

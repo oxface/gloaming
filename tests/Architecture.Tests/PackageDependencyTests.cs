@@ -67,8 +67,9 @@ public sealed class PackageDependencyTests
         ),
         ["Gloaming.CommandReceipts.Sqlite"] = Declares(projects: ["Gloaming.CommandReceipts"]),
         ["Gloaming.CommandReceipts.SqlServer"] = Declares(projects: ["Gloaming.CommandReceipts"]),
+        // Transcript payloads are held to their budget with the shared JSON rule (ADR 0034).
         ["Gloaming.Conversations.EntityFrameworkCore"] = Declares(
-            projects: ["Gloaming.EntityFrameworkCore"],
+            projects: ["Gloaming.EntityFrameworkCore", "Gloaming.Json"],
             packages: [EfRelational]
         ),
         ["Gloaming.EntityFrameworkCore"] = Declares(packages: [Ef]),

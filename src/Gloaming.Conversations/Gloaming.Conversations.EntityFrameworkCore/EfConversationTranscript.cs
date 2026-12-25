@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
+using Gloaming.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -27,7 +27,7 @@ public sealed class EfConversationTranscript<TContext>
     /// <param name="conversationKey">The trusted opaque conversation key.</param>
     /// <param name="maxPayloadBytes">
     /// The largest UTF-8 byte length of one entry's JSON text. An append with a larger payload is
-    /// refused with <see cref="ArgumentException"/> before it queries or saves anything. Defaults to
+    /// refused with <see cref="JsonException"/> before it queries or saves anything. Defaults to
     /// 1 MiB.
     /// </param>
     public EfConversationTranscript(
@@ -35,7 +35,7 @@ public sealed class EfConversationTranscript<TContext>
         IDbContextFactory<TContext> contexts,
         string partitionKey,
         string conversationKey,
-        int maxPayloadBytes = 1024 * 1024
+        int maxPayloadBytes = JsonAdmission.DefaultMaximumBytes
     )
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -80,6 +80,8 @@ public sealed class EfConversationTranscript<TContext>
     /// <exception cref="InvalidOperationException">The context has no open transaction, the store's
     /// context factory pools its contexts, or the save guard refused the record, as for another
     /// partition; nothing is saved.</exception>
+    /// <exception cref="JsonException">The payload's JSON text is longer than the store's budget;
+    /// refused before any query.</exception>
     public async Task<ConversationEntry> AppendAsync(
         Guid id,
         string type,
@@ -100,11 +102,7 @@ public sealed class EfConversationTranscript<TContext>
         if (payload.ValueKind == JsonValueKind.Undefined)
             throw new ArgumentException("A defined JSON payload is required.", nameof(payload));
 
-        if (JsonMarshal.GetRawUtf8Value(payload).Length > _maxPayloadBytes)
-            throw new ArgumentException(
-                $"The transcript payload exceeds {_maxPayloadBytes} bytes of JSON text.",
-                nameof(payload)
-            );
+        JsonAdmission.AdmitSize(payload, "transcript payload", _maxPayloadBytes);
 
         var transaction = CallerTransaction.FindOpen(database)
             ?? throw new InvalidOperationException(

@@ -38,13 +38,10 @@ public abstract partial class PersistenceTests
             );
 
         // An append saves through a context of its own, so a refused one must not ask for one.
-        var refused = await Assert.ThrowsAsync<ArgumentException>(() =>
-            Append(Transcript(new NoContexts()), beyond)
-        );
+        await Assert.ThrowsAsync<JsonException>(() => Append(Transcript(new NoContexts()), beyond));
         await using var transaction = await database.Database.BeginTransactionAsync(Token);
         var stored = await Append(transcript, within);
 
-        Assert.Equal("payload", refused.ParamName);
         var entry = Assert.Single(await transcript.ReadAsync(cancellationToken: Token));
         Assert.Equal(stored.Id, entry.Id);
         Assert.Equal(within.RootElement.GetRawText(), entry.Payload);
