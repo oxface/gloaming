@@ -85,6 +85,30 @@ public abstract class ArgumentBehaviour<TStore>(
             );
     }
 
+    // The rule itself is StorageRulesTests'.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1001)]
+    public async Task RetentionBatchSize_OfZeroOrOneThousandAndOne_IsRejectedBeforeUsingTheTransaction(
+        int size
+    )
+    {
+        var cutoff = DateTimeOffset.UnixEpoch;
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("batchSize", () =>
+            unopened.DeleteCompletedAsync(untouchable, Route, cutoff, size)
+        );
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>("batchSize", () =>
+            unopened.DeleteProcessedAsync(
+                untouchable,
+                Subscription,
+                Producer,
+                cutoff,
+                batchSize: size
+            )
+        );
+    }
+
     [Fact]
     public void PayloadBudget_OfZero_IsRejectedOnConstructionAndRegistration()
     {

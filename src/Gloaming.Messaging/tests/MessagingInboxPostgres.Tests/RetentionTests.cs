@@ -117,22 +117,6 @@ public sealed class RetentionTests(PostgreSqlFixture postgres)
         Assert.Equal(0, await database.DeleteProcessedAsync("render", "exports", Cutoff, 2, Token));
     }
 
-    // The batch rule itself is
-    // StorageRulesTests.RetentionBatchSize_AtOrOutsideTheLimits_IsAdmittedOnlyFromOneThroughOneThousand.
-    [Fact]
-    public async Task InboxRetentionBatchSize_OfOneThousandAndOne_IsRejectedBeforeUsingTheTransaction() =>
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            PostgresInboxRetention.DeleteProcessedBatchAsync(
-                new UntouchableTransaction(),
-                Inbox,
-                "render",
-                "exports",
-                Cutoff,
-                1001,
-                Token
-            )
-        );
-
     [Fact]
     public async Task InboxRetention_WithACancelledToken_IsCancelledAndDeletesNothing()
     {
