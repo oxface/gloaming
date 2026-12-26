@@ -4,53 +4,33 @@ Date: 2026-12-08. Status: Implemented.
 
 ## Context
 
-CI had grown layers by appending: a path map and scope job choosing among `off`, `fast`,
-`affected` and `full` native modes, smoke and full Wholesale modes, package proof modes, a
-script that classified release diffs as version-only, a hard-coded fast project list, Nx
-selection proofs, performance report verifiers and tests of the workflow shell itself. Each
-mode needed its own regression cases, and contributors had to learn which mode a change
-selected.
+CI had grown by appending: a path map and a scope job that chose among modes, further modes for smoke,
+Wholesale and package proofs, a script that classified release diffs, a hard-coded list of fast projects,
+proofs of the selection by Nx, verifiers of performance reports, and tests of the workflow's shell. Each mode
+needed regression cases of its own, and contributors had to learn which mode a change selected.
 
 Gloaming then took one CI shape, kept as reusable workflows in `oxface/workflows`.
 
 ## Decision
 
-A test project's name selects its suite: Fast (`.Tests`), Library (`.IntegrationTests`) or
-Wholesale system (`.SystemTests`). The [test strategy](../../tests/STRATEGY.md) says which
-[suffix](../../tests/STRATEGY.md#suite-suffixes) a suite gets and how a suite is
-[named](../../tests/STRATEGY.md#one-suite-per-package-and-database).
+**A test project's name selects its suite:** Fast (`.Tests`), Library (`.IntegrationTests`) or Wholesale
+system (`.SystemTests`). The [test strategy](../../tests/STRATEGY.md#suite-suffixes) says which suffix a suite
+gets and which tests check it.
 
-On every validated head, and in the release run before publishing, every library is packed once
-and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives into
-its own emptied packages folder. The [suite tests](../../eng/repository/test-suites.test.ts) check
-that no Fast project declares a fixture type more than once. The
-[architecture tests](../../tests/Architecture.Tests/ProjectNameTests.cs) check a suite's name,
-folder and namespaces, that only a project with a suite's name takes the test runner, and that every
-test project is in the solution.
+**Every ready pull request and every push to `main` runs every suite**
+([when they run](../../tests/STRATEGY.md#when-they-run)), and packs every library once for the
+[PackageSmoke consumer](../../tests/PackageSmoke/README.md). One job builds the solution, and the test jobs
+don't build. A draft runs nothing. Runs of `main` pushes are never cancelled, so every merge gets a result of
+its own.
 
-There are two workflows:
+**CI is a call of the shared workflow** of `oxface/workflows`, pinned to the commit of a release. Its
+[jobs](../development.md#ci) run the root npm commands of this repository. The one required check is
+`ci / required`, which passes only when every other job passed, so adding or renaming a job changes no
+ruleset. The release has [a workflow of its own](0035-release-pipeline.md).
 
-- [`ci.yml`](../../.github/workflows/ci.yml), on ready PRs and every `main` push, calls the shared
-  workflow of `oxface/workflows`, pinned to the commit of a release: jobs
-  `checks`, `build`, `test`, `integration`, `app`, `package` and `required`. Each job but
-  `required` runs one root npm command, and `checks` first checks the pull request title and
-  commit messages with Marketplace actions ([CI](../development.md#ci)). The one required check
-  is `ci / required`, which passes only when every other job passed, so adding or renaming a
-  job changes no ruleset.
-  A draft runs nothing and never reports `ci / required`. Runs of `main` pushes are never
-  cancelled, so every merge gets a result of its own.
-- [`release.yml`](../../.github/workflows/release.yml) holds the whole release; see the
-  [release pipeline](0035-release-pipeline.md).
-
-The `build` job builds the solution once; the test jobs restore its outputs and do not build.
-Every pull request and every push to `main` runs every suite
-([when they run](../../tests/STRATEGY.md#when-they-run)) with the platform's own
-`dotnet test --test-modules`, one file pattern for each suffix.
-
-Configuration replaces scripts. The repository provides the commands the shared workflow calls
-(the root `package.json` scripts); pull request titles and commit
-messages are checked by Marketplace actions, and action SHA pins by the repository's Actions
-setting.
+**Configuration replaces scripts.** The platform's own `dotnet test --test-modules` runs a suite, with one file
+pattern for each suffix. Marketplace actions check pull request titles and commit messages, and the
+repository's Actions setting requires pinned actions.
 
 ### Not used
 
