@@ -178,15 +178,31 @@ public sealed class DraftOrderTests(PostgreSqlFixture postgres)
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
     }
 
-    [Theory]
-    [InlineData("/organizations/north-supply/draft-orders")]
-    [InlineData("/organizations/north-supply/draft-orders/a2000000-0000-0000-0000-000000000001")]
-    public async Task PrivateDraftReads_WithoutASignIn_AreUnauthorized(string path)
+    [Fact]
+    public async Task PrivateDraftRoutes_WithoutASignIn_AreUnauthorized()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.SecureClient();
-        using var response = await client.GetAsync(path, Token);
-        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        const string collection = "/organizations/north-supply/draft-orders";
+        var answers = new List<string>();
+        foreach (
+            var (method, path) in new[]
+            {
+                (HttpMethod.Get, collection),
+                (HttpMethod.Get, DraftPath()),
+                (HttpMethod.Post, collection),
+                (HttpMethod.Post, DraftPath() + "/submit"),
+                (HttpMethod.Put, DraftPath() + "/lines"),
+            }
+        )
+        {
+            using var request = new HttpRequestMessage(method, path);
+            using var response = await client.SendAsync(request, Token);
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+                answers.Add($"{method} {path}: {response.StatusCode}");
+        }
+
+        Assert.True(answers.Count == 0, string.Join(Environment.NewLine, answers));
     }
 
     [Fact]
