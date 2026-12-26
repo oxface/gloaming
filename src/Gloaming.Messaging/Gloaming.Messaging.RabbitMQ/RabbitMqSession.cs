@@ -121,6 +121,8 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     /// <param name="cancellationToken">Cancels creating the channel.</param>
     /// <returns>The open channel.</returns>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="global::RabbitMQ.Client.Exceptions.AlreadyClosedException">The connection
+    /// is closed and the session is not disposed.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled before the channel was
     /// created.</exception>
     public async Task<IChannel> CreateChannelAsync(

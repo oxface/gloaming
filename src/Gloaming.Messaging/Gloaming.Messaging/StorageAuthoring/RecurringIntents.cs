@@ -79,8 +79,9 @@ public abstract class RecurringIntents<TStore>
 
     /// <summary>Locks one generation, stages its next occurrences as due intents and writes its
     /// progress.</summary>
-    /// <remarks>An observedAt earlier than one already planned at counts as that one. A stopping or
-    /// stopped generation plans nothing.</remarks>
+    /// <remarks>An <paramref name="observedAt"/> earlier than the latest instant the generation was
+    /// planned at counts as that latest instant. A stopping or stopped generation plans
+    /// nothing.</remarks>
     /// <param name="transaction">The caller's open transaction, at the isolation the storage package
     /// requires.</param>
     /// <param name="key">The generation's complete identity.</param>
@@ -103,9 +104,10 @@ public abstract class RecurringIntents<TStore>
     /// 1.</exception>
     /// <exception cref="InvalidOperationException">No visible generation has the key, its stored
     /// calendar or policy differs, the calendar answered with an instant not after the one given,
-    /// with an offset other than zero or with a fraction of a microsecond, or the factory changed
-    /// the message ID. Also when an ambient transaction is current, the transaction has ended, or
-    /// its isolation is not the one the storage package requires.</exception>
+    /// with an offset other than zero or with a fraction of a microsecond, or the factory returned
+    /// a null message or changed the message ID. Also when an ambient transaction is current, the
+    /// transaction has ended, or its isolation is not the one the storage package
+    /// requires.</exception>
     /// <exception cref="InvalidDataException">The stored progress is unreadable; nothing is
     /// written.</exception>
     /// <exception cref="JsonException">A message's payload is longer than the due intents'

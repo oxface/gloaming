@@ -98,9 +98,10 @@ public sealed class CronRecurrenceCalendar : IRecurrenceCalendar
             ?.ToUniversalTime();
 
     // Only what places an occurrence. The display, standard and daylight names are left out,
-    // because runtimes localize them from the UI culture and ICU data. A rule's internal flag that
-    // fixes its offset for the whole period (Unix zones set it) has no public accessor; the host's
-    // zone source sets it, and the consumer changes rulesVersion when that source changes.
+    // because runtimes localize them from the UI culture and ICU data; JSON numbers are
+    // culture-invariant. A rule's internal flag that fixes its offset for the whole period (Unix
+    // zones set it) has no public accessor; the host's zone source sets it, and the consumer
+    // changes rulesVersion when that source changes.
     private static string ZoneRules(TimeZoneInfo zone) =>
         JsonSerializer.Serialize(
             new

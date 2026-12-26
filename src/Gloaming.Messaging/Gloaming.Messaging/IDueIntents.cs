@@ -2,8 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging;
 
-/// <summary>Stores one owning module's messages that are due later, until it releases or suppresses
-/// them.</summary>
+/// <summary>Stores one owning module's messages that are due later, for release into its outbox or
+/// suppression.</summary>
 /// <remarks>
 /// The caller stages each message with its due instant, can suppress it while it is pending and
 /// releases the due ones into the module's outbox. Every operation writes at once on the caller's
