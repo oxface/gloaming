@@ -56,7 +56,7 @@ with `sqlite_` is reserved by SQLite. Both throw `ArgumentException`.
 The migration creates the same columns, defaults, constraints and indexes as the DDL text. The
 columns are in another order, because EF sorts them by name, and Gloaming's SQL names every column.
 EF also gives each key a name, which the DDL text doesn't. A
-[test](../tests/MessagingEntityFrameworkCoreSqlite.Tests/MappedTableTests.cs) compares the two in
+[test](../tests/Behaviour/Mapping/MappedTableBehaviour.cs) compares the two in
 SQLite's catalog.
 
 A length, precision, collation or converter that your `ConfigureConventions` gives every property

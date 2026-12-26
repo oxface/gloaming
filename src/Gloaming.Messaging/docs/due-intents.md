@@ -202,10 +202,10 @@ decide whether to migrate, drain or discard them.
 Calendars belong to optional [recurrence](recurrence.md), which stages
 into this contract. [Contribution sets](contributions.md) use it for their timeout signal.
 
-The [shared behaviour suite](../tests/Behaviour/Storage/SchedulingBehaviour.DueIntents.cs) states the
-contract and runs through
+The [shared behaviour suite](../tests/Behaviour/Storage/DueIntentBehaviour.cs) states the contract,
+with its [races](../tests/Behaviour/Storage/SchedulingCompetitionBehaviour.cs), and runs through
 [plain Npgsql](../tests/MessagingPostgres.Tests/Behaviour.cs) and
-[plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteSchedulingTests.cs). The release
+[plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteDueIntentTests.cs). The release
 plan, row security and isolation have their own
 [PostgreSQL tests](../tests/MessagingPostgres.Tests/PostgresSchedulingTests.cs).
 An EF context's use is proven on

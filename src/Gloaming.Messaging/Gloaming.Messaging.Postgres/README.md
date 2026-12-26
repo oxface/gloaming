@@ -387,7 +387,7 @@ included, begins with the locking read. Row-level security covers the workflow's
 yours, and the `UPDATE` policy has to pass for the locking read as well: a reply or signal whose row
 it hides fails with "No workflow exists". An ID that a hidden row uses is refused with
 `InvalidOperationException`. The
-[row security tests](../tests/MessagingPostgres.Tests/PostgresWorkflowBehaviour.RowSecurity.cs) run
+[row security tests](../tests/MessagingPostgres.Tests/PostgresWorkflowRowSecurityTests.cs) run
 a start, a turn and a read with these grants under a tenant policy. A table created again starts
 without grants, policies and row security.
 
