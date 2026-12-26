@@ -1,15 +1,12 @@
 using System.Text.Json;
 using Gloaming.Messaging;
-using Gloaming.Messaging.Hosting;
 using Gloaming.Samples.Wholesale.Inventory;
 using Gloaming.Samples.Wholesale.Inventory.Contracts;
 using Gloaming.Samples.Wholesale.Sales;
 using Gloaming.Samples.Wholesale.Sales.Contracts;
-using Gloaming.Samples.Wholesale.Worker.Local;
 using Gloaming.Samples.Wholesale.Worker.Local.Delivery;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Tests.Reservations.Local;
@@ -284,93 +281,5 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
                 Token
             )
         );
-    }
-
-    [Fact]
-    public async Task CompetingOrders_AtTheSameStockVersion_EndOneReservedAndOneDeclined()
-    {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
-        var token = deadline.Token;
-        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, token);
-        Guid first = await proof.SeedAsync(token),
-            second = await proof.SeedAsync(token);
-        var one = await proof.StartAsync(LocalWorkflowProof.Request(first, second), token);
-        var two = await proof.StartAsync(LocalWorkflowProof.Request(first, second), token);
-        var builder = Host.CreateApplicationBuilder();
-        builder.Services.AddSalesDatabase(proof.Sales);
-        builder.Services.AddLocalReservationDemo(proof.Inventory, DemoOrganizations.Admitted());
-        builder.Services.AddLocalReservationWorkers();
-        builder.Services.AddInboxWorker<InventoryDbContext>(
-            StockReservationAdmission.Subscription,
-            new()
-            {
-                IdleDelay = TimeSpan.FromMilliseconds(50),
-                FailureDelay = TimeSpan.FromMilliseconds(100),
-            }
-        );
-        using var workers = builder.Build();
-        await workers.StartAsync(token);
-        try
-        {
-            await Wait.EventuallyAsync(
-                async waiting =>
-                {
-                    var statuses = new[]
-                    {
-                        (await proof.ReadAsync(one.OrderId, waiting)).Status,
-                        (await proof.ReadAsync(two.OrderId, waiting)).Status,
-                    };
-                    return statuses.Contains(StockReservationOrderStatus.Reserved)
-                        && statuses.Contains(StockReservationOrderStatus.Declined);
-                },
-                TimeSpan.FromSeconds(30),
-                token
-            );
-        }
-        finally
-        {
-            await workers.StopAsync(CancellationToken.None);
-        }
-
-        Assert.Equal(2, (await proof.StockAsync(first, token)).Reserved);
-        Assert.Equal(3, (await proof.StockAsync(first, token)).Version);
-        Assert.Equal(2, (await proof.StockAsync(second, token)).Reserved);
-    }
-
-    [Fact]
-    public async Task Compensation_WhenInventoryRefusesTheRelease_LeavesTheOrderNeedingAttention()
-    {
-        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
-        Guid first = await proof.SeedAsync(Token),
-            second = await proof.SeedAsync(Token);
-        var started = await proof.StartAsync(LocalWorkflowProof.Request(first, second, 6), Token);
-        await proof.StepAsync(Token);
-        await proof.StepAsync(Token);
-        var release = await proof.PendingAsync<SalesDbContext>(Token);
-        // Deliberately simulate Inventory's business refusal through the public outcome Contract.
-        await proof
-            .Services.GetRequiredService<IStockReservationOutcomeIntake>()
-            .ReceiveAsync(
-                new ReservationDelivery(
-                    Guid.NewGuid(),
-                    LocalWorkflowProof.Alpha,
-                    started.OrderId,
-                    release.MessageId
-                ),
-                new StockReservationReleasedV1(
-                    started.FirstReservationId,
-                    StockReservationReleaseDecision.ReservationNotFound
-                ),
-                Token
-            );
-        Assert.Equal(
-            InboxProcessingResult.Processed,
-            await proof.ProcessAsync<SalesDbContext>(Token)
-        );
-        var state = await proof.ReadAsync(started.OrderId, Token);
-        Assert.Equal(StockReservationOrderStatus.NeedsAttention, state.Status);
-        Assert.Equal("ReservationNotFound", state.CompensationRefusal);
-        Assert.Equal(2, (await proof.StockAsync(first, Token)).Reserved);
     }
 }

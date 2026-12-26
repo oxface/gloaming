@@ -46,7 +46,7 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotTheOrganizationIdentity()
+    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotTheIdentityOrProtectedStock()
     {
         await using var app = await ApiHost.StartAsync(postgres);
         using var client = app.GetTestClient();
@@ -64,12 +64,19 @@ public sealed class AdmissionTests(PostgreSqlFixture postgres)
             await response.Content.ReadFromJsonAsync<CatalogResponse>(Token)
         );
 
-        using var denied = app.Request(
-            "/organizations/north-supply/identity",
-            "https://other-identity.test"
-        );
-        using var denial = await client.SendAsync(denied, Token);
-        Assert.Equal(HttpStatusCode.NotFound, denial.StatusCode);
+        foreach (
+            string path in new[]
+            {
+                "/organizations/north-supply/identity",
+                "/organizations/north-supply/stock/DEMO-NOTEBOOK",
+            }
+        )
+        {
+            using var denied = app.Request(path, "https://other-identity.test");
+            using var denial = await client.SendAsync(denied, Token);
+            Assert.Equal((path, HttpStatusCode.NotFound), (path, denial.StatusCode));
+        }
+
         using var allowed = app.Request(
             "/organizations/south-supply/identity",
             "https://other-identity.test"

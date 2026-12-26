@@ -90,29 +90,6 @@ public sealed class CatalogTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task NonMember_SignedIn_ReadsThePublicCatalogButNotProtectedStock()
-    {
-        await using var app = await ApiHost.StartAsync(postgres);
-        using var client = app.GetTestClient();
-        using var publicRequest = app.Request(
-            "/organizations/north-supply/catalog",
-            "https://other-identity.test"
-        );
-        using var publicResponse = await client.SendAsync(publicRequest, Token);
-        publicResponse.EnsureSuccessStatusCode();
-        var result = await publicResponse.Content.ReadFromJsonAsync<CatalogResponse>(Token);
-        Assert.Equal("application-beta", result!.Context.ActorId);
-        Assert.Equal("wholesale-alpha", result.Context.TenantId);
-        Assert.Equal(42, result.Stock.AvailableQuantity);
-        using var denied = app.Request(
-            "/organizations/north-supply/stock/DEMO-NOTEBOOK",
-            "https://other-identity.test"
-        );
-        using var protectedResponse = await client.SendAsync(denied, Token);
-        Assert.Equal(HttpStatusCode.NotFound, protectedResponse.StatusCode);
-    }
-
-    [Fact]
     public async Task PublicRead_WhenTheStockTableIsUnavailable_IsAServerErrorUntilItReturns()
     {
         await using var app = await ApiHost.StartAsync(postgres);

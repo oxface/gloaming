@@ -309,6 +309,15 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
                 Token
             )
         );
+        // Each submission reserved its own draft's total from its own Organization's allowance.
+        Assert.Equal(
+            "wholesale-alpha:40:2,wholesale-beta:70:2",
+            await Sql.ScalarAsync<string>(
+                proof.OwnerConnection,
+                "SELECT string_agg(organization_key || ':' || reserved || ':' || version, ',' ORDER BY organization_key) FROM sales.customer_order_allowances",
+                Token
+            )
+        );
         await using (
             var alpha = MembershipTests.AdministrationScope(proof.App, "application-alpha")
         )
@@ -363,10 +372,10 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
     private static async Task SubmitForEachTenantAsync(ApiHost app, Guid operationId)
     {
         foreach (
-            var (tenant, user) in new[]
+            var (tenant, user, customer, total) in new[]
             {
-                ("wholesale-alpha", "application-alpha"),
-                ("wholesale-beta", "application-beta"),
+                ("wholesale-alpha", "application-alpha", SalesDemoSeed.AlphaCustomerId, 40),
+                ("wholesale-beta", "application-beta", SalesDemoSeed.BetaCustomerId, 70),
             }
         )
         {
@@ -374,11 +383,13 @@ public sealed partial class RowSecurityTests(PostgreSqlFixture postgres)
             await using var scope = MembershipTests.AdministrationScope(app, user, tenant);
             var database = scope.ServiceProvider.GetRequiredService<SalesDbContext>();
             await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            Assert.IsType<DraftOrderChangeResult.Changed>(
+            var submitted = Assert.IsType<DraftOrderChangeResult.Changed>(
                 await scope
                     .ServiceProvider.GetRequiredService<DraftOrderStaging>()
                     .SubmitAsync(new(DraftOrderAccessDemoSeed.OrderId, 1, operationId), Token)
             );
+            Assert.Equal(customer, submitted.Proposed.CustomerId);
+            Assert.Equal(total, submitted.Proposed.Total);
             await database.SaveChangesAsync(Token);
             await transaction.CommitAsync(Token);
         }

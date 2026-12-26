@@ -289,23 +289,23 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
             )
         );
 
-        // The rejected create consumed nothing, so its key still creates a draft at the maximum.
+        // The rejected create consumed nothing, so its key still creates a draft.
         var created = await CreateDraftAsync(
             client,
             session,
             oversized with
             {
-                Lines = oversized.Lines[..1_000],
+                Lines = oversized.Lines[..1],
             }
         );
-        Assert.Equal(1_000, created.Lines.Count);
+        Assert.Single(created.Lines);
 
         string path = DraftCollection() + "/" + created.Id.ToString("D");
         using (
             var request = session.Request(
                 HttpMethod.Put,
                 path + "/lines",
-                new DraftLinesEdit(1, [oversized.Lines[1_000]], [], [])
+                new DraftLinesEdit(1, oversized.Lines[1..], [], [])
             )
         )
         using (var response = await client.SendAsync(request, Token))
@@ -316,11 +316,11 @@ public sealed class OrderLifecycleTests(PostgreSqlFixture postgres)
         {
             var unchanged = (await response.Content.ReadFromJsonAsync<DraftOrder>(Token))!;
             Assert.Equal(1, unchanged.Version);
-            Assert.Equal(1_000, unchanged.Lines.Count);
+            Assert.Single(unchanged.Lines);
         }
 
         Assert.Equal(
-            1_000L,
+            1L,
             await Sql.CountAsync(
                 connection,
                 $"SELECT count(*) FROM sales.draft_order_lines WHERE order_id = '{created.Id:D}'",

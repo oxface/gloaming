@@ -129,41 +129,6 @@ public sealed partial class ReactionTests
         Assert.Equal(1, await ReceiptCountAsync(logins.Owner));
     }
 
-    [Fact]
-    public async Task OperationId_SharedByTwoOrganizations_SubmitsEachOrganizationsOwnDraft()
-    {
-        var logins = await SetupAsync();
-        await using var provider = SalesComposition.CreateProvider(logins);
-        Guid operationId = Guid.NewGuid();
-        await SubmitReceiptedAsync(provider, new(First, 1, operationId));
-        await using (var owner = SalesComposition.OwnerContext(logins.Owner, "wholesale-beta"))
-        {
-            SalesDemoSeed.StageOrderAllowance(owner, 100);
-            owner.StageDraft(
-                SalesStaging.Draft(First, 30) with
-                {
-                    CustomerId = SalesDemoSeed.BetaCustomerId,
-                }
-            );
-            await owner.SaveChangesAsync(Token);
-        }
-
-        await using (var beta = SalesComposition.CreateScope(provider, "wholesale-beta"))
-        {
-            await using var transaction = await Db(beta).Database.BeginTransactionAsync(Token);
-            var result = Assert.IsType<DraftOrderChangeResult.Changed>(
-                await Commands(beta).SubmitAsync(new(First, 1, operationId), Token)
-            );
-            Assert.Equal(SalesDemoSeed.BetaCustomerId, result.Proposed.CustomerId);
-            Assert.Equal(30, result.Proposed.Total);
-            await Db(beta).SaveChangesAsync(Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        Assert.Equal(2, await ReceiptCountAsync(logins.Owner));
-        await AssertStateAsync(logins, First, true, 40, 2);
-    }
-
     [Theory]
     [InlineData("format_version = 2", false)]
     [InlineData("result = '{}'", true)]
