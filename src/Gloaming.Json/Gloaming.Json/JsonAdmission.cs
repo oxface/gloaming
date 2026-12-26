@@ -5,24 +5,31 @@ using System.Text.Unicode;
 namespace Gloaming.Json;
 
 /// <summary>
-/// Admits a JSON value for durable storage: one that every supported database can store and every
-/// retained reader can parse. A store bounds the size of what it writes with
-/// <see cref="AdmitSize"/>, in UTF-8 bytes of the value's JSON text.
+/// Checks JSON values before they are stored, so that every database Gloaming supports can hold
+/// them.
 /// </summary>
+/// <remarks>
+/// A reader of a stored value that keeps <c>System.Text.Json</c>'s default depth can parse it
+/// too. A store bounds the size of what it writes with <see cref="AdmitSize"/>, in UTF-8 bytes of
+/// the value's JSON text.
+/// </remarks>
 public static class JsonAdmission
 {
     /// <summary>
-    /// The size budget a store applies unless it is configured with another: 1 MiB (1,048,576
-    /// bytes) of UTF-8 JSON text.
+    /// The default budget for the UTF-8 JSON text of one stored value: 1 MiB (1,048,576 bytes).
     /// </summary>
+    /// <remarks>
+    /// A store that checks its values with <see cref="AdmitSize"/>, such as the outbox, the inbox
+    /// or the conversation transcript, uses it unless it is configured with another budget.
+    /// </remarks>
     public const int DefaultMaxBytes = 1024 * 1024;
 
     // Any larger exponent is outside the numeric range; clamping keeps the arithmetic finite.
     private const long ExponentClamp = 1_000_000_000_000;
 
-    // The strictest number type of the supported databases, which holds every JSON number stored
-    // there. It also refuses a large exponent whatever the digits; some of its versions refuse
-    // the exponent after this one, others the one after that. ADR 0034 names it.
+    // The limits of PostgreSQL's numeric, the strictest number type of the supported databases,
+    // which holds every jsonb number (ADR 0034). It also refuses a large exponent whatever the
+    // digits; some of its versions refuse the exponent after this one, others the one after that.
     private const long MaxIntegerDigits = 131_072;
     private const long MaxFractionDigits = 16_383;
     private const long MaxExponent = 1_073_741_822;
@@ -33,15 +40,16 @@ public static class JsonAdmission
     // double.Epsilon (5E-324), the most of any finite double System.Text.Json writes.
     private const long MaxNumberExpansion = 320;
 
-    /// <summary>
-    /// The most nested JSON containers an admitted value can have: 64. A reader of a stored
-    /// wrapper around an admitted value allows this depth plus the wrapper's own containers.
-    /// </summary>
+    /// <summary>The most nested JSON containers an admitted value can have: 64.</summary>
+    /// <remarks>
+    /// A reader of a stored wrapper around an admitted value allows this depth plus the wrapper's
+    /// own containers.
+    /// </remarks>
     public const int MaxDepth = 64;
 
     /// <summary>
-    /// Admits a JSON value that every supported database can store and every retained reader can
-    /// parse, or refuses it.
+    /// Returns a copy of a JSON value that every supported database can store, or refuses the
+    /// value.
     /// </summary>
     /// <param name="value">
     /// A defined JSON value, possibly from a parser or serializer that allowed more depth or
@@ -56,6 +64,7 @@ public static class JsonAdmission
     /// An independently owned copy with the original JSON text. The source document may be
     /// disposed after this call.
     /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="subject"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
     /// </exception>
@@ -65,7 +74,9 @@ public static class JsonAdmission
     /// JSON, where it is the JSON reader's own. It never quotes a property name, a string or a
     /// number.
     /// </exception>
-    /// <exception cref="ObjectDisposedException">The source document was disposed before admission.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The source document was disposed before admission.
+    /// </exception>
     /// <remarks>
     /// The value is standard JSON in valid UTF-8 with at most 64 nested containers. No object
     /// repeats a property name; names are compared ordinally after decoding escapes. No string or
@@ -104,11 +115,11 @@ public static class JsonAdmission
         }
     }
 
-    /// <summary>
-    /// Refuses a value whose JSON text is longer than a store's budget. The length is the
-    /// number of UTF-8 bytes of the text as given, which is the same for the value on every
-    /// database. The check reads only that length and copies nothing.
-    /// </summary>
+    /// <summary>Refuses a value whose JSON text is longer than a store's budget.</summary>
+    /// <remarks>
+    /// The length is the number of UTF-8 bytes of the text as given, so it is the same for the
+    /// value on every database. The check reads only that length and copies nothing.
+    /// </remarks>
     /// <param name="value">A defined JSON value, admitted or not.</param>
     /// <param name="subject">
     /// The caller-supplied label for a rejected value, such as "message payload". Do not
@@ -118,11 +129,16 @@ public static class JsonAdmission
     /// The store's budget: the most UTF-8 bytes of JSON text it writes for one value, such as
     /// <see cref="DefaultMaxBytes"/>.
     /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="subject"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="value"/> is undefined, or <paramref name="subject"/> is blank.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxBytes"/> is not positive.</exception>
-    /// <exception cref="JsonException">The value's JSON text is longer than <paramref name="maxBytes"/> bytes.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maxBytes"/> is not positive.
+    /// </exception>
+    /// <exception cref="JsonException">
+    /// The value's JSON text is longer than <paramref name="maxBytes"/> bytes.
+    /// </exception>
     /// <exception cref="ObjectDisposedException">The source document was disposed.</exception>
     public static void AdmitSize(JsonElement value, string subject, int maxBytes)
     {
@@ -135,10 +151,8 @@ public static class JsonAdmission
             throw new JsonException($"The {subject} exceeds {maxBytes} bytes of JSON text.");
     }
 
-    // Reads every token once. The reader enforces standard JSON and the retained readers'
-    // default 64-container depth, even when the producer parsed or serialized its document with
-    // a larger limit. A number or string that a database cannot store throws when the walk reaches
-    // it, before the parser compares repeated names.
+    // This reader holds the default depth even when the producer used a larger one. A number or
+    // string that cannot be stored throws here, before the parser compares repeated names.
     private static void RequireStorableTokens(ReadOnlySpan<byte> utf8, string subject)
     {
         var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { MaxDepth = MaxDepth });
