@@ -32,8 +32,8 @@ public static class RabbitMqEnvelope
     /// The sending module's stable key, which the receiver passes to <see cref="Read"/>.
     /// </param>
     /// <param name="activity">
-    /// The activity that publishes, usually <see cref="Activity.Current"/>. Its context replaces the
-    /// message's retained trace context as a whole; <see langword="null"/> writes the retained one.
+    /// The activity that publishes, usually <see cref="Activity.Current"/>. Its context replaces
+    /// the message's own trace context as a whole; <see langword="null"/> writes the message's own.
     /// </param>
     /// <returns>New properties, which the caller may change before publishing.</returns>
     /// <exception cref="ArgumentException">
@@ -55,7 +55,7 @@ public static class RabbitMqEnvelope
         };
         Add(TenantKey, message.TenantKey);
         Add(CausationId, message.CausationId);
-        // One coherent parent and state pair: never the activity's parent with the retained state.
+        // One coherent parent and state pair: never the activity's parent with the message's state.
         Add(TraceParent, activity is null ? message.TraceParent : activity.Id);
         Add(TraceState, activity is null ? message.TraceState : activity.TraceStateString);
 
@@ -82,7 +82,7 @@ public static class RabbitMqEnvelope
     /// in W3C form is omitted instead of rejected. The result states what the delivery says; whether
     /// this receiver accepts the message name, version and tenant is the caller's decision.
     /// </remarks>
-    /// <param name="properties">The delivery's native properties.</param>
+    /// <param name="properties">The delivery's AMQP properties.</param>
     /// <param name="body">The delivery's body, which is not used after the call.</param>
     /// <param name="producerKey">
     /// The key of the only producer the caller trusts on this queue. A delivery whose producer

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Gloaming.Messaging.RabbitMQ;
 
-/// <summary>Owns a native connection and its channels without owning transport or host policy.</summary>
+/// <summary>Owns a RabbitMQ connection and the channels created through it.</summary>
 public sealed partial class RabbitMqSession : IAsyncDisposable
 {
     private readonly Lock _gate = new();
@@ -19,7 +19,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     private readonly bool _automaticRecovery;
     private readonly List<IChannel> _channels = [];
 
-    // Completes with the first terminal shutdown, off the native callback thread; disposal
+    // Completes with the first terminal shutdown, off the client's callback thread; disposal
     // cancels it.
     private readonly TaskCompletionSource<ShutdownEventArgs> _terminal = new(
         TaskCreationOptions.RunContinuationsAsynchronously
@@ -49,26 +49,27 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Opens a connection from the caller's native factory, which the session never changes.</summary>
+    /// <summary>Opens a connection from the caller's connection factory, which the session never
+    /// changes.</summary>
     /// <remarks>
     /// The factory's <see cref="ConnectionFactory.ContinuationTimeout"/> also bounds the internal
     /// channel-zero close continuation during disposal. A factory with
     /// <see cref="ConnectionFactory.AutomaticRecoveryEnabled"/> turned off opens a nonrecovering
     /// session, which observes terminal shutdown.
     /// </remarks>
-    /// <param name="factory">The caller's configured native connection factory.</param>
-    /// <param name="connectionCloseTimeout">
-    /// The native connection abort window during disposal, subject to client minimums.
-    /// </param>
-    /// <param name="logger">
-    /// Records terminal loss and blocked/unblocked notifications of a nonrecovering session, or
-    /// <see langword="null"/>.
-    /// </param>
+    /// <param name="factory">The connection factory, configured by the caller.</param>
+    /// <param name="connectionCloseTimeout">How long disposal lets the connection close before the
+    /// client aborts it. The client applies its own minimum.</param>
+    /// <param name="logger">Records terminal loss and blocked and unblocked notifications of a
+    /// nonrecovering session, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancels opening the connection.</param>
     /// <returns>The open session.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">
-    /// The close timeout isn't a positive finite native timer window.
-    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="connectionCloseTimeout"/> is
+    /// zero or negative, or longer than <c>uint.MaxValue - 1</c> milliseconds.</exception>
+    /// <exception cref="global::RabbitMQ.Client.Exceptions.BrokerUnreachableException">The client
+    /// could not open a connection.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the connection
+    /// opened.</exception>
     public static async Task<RabbitMqSession> OpenAsync(
         ConnectionFactory factory,
         TimeSpan connectionCloseTimeout,
@@ -77,7 +78,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
     )
     {
         ArgumentNullException.ThrowIfNull(factory);
-        // Native abort uses .NET timers: reject infinite and unsupported windows.
+        // The client's abort uses .NET timers: reject infinite and unsupported windows.
         if (
             connectionCloseTimeout <= TimeSpan.Zero
             || connectionCloseTimeout.TotalMilliseconds > uint.MaxValue - 1
@@ -96,23 +97,32 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         );
     }
 
-    /// <summary>The session's native connection, for native features the session does not wrap.</summary>
+    /// <summary>The session's connection, for client features that the session does not
+    /// wrap.</summary>
     /// <remarks>
     /// The session owns the connection: on a nonrecovering session, closing or disposing it is
     /// session loss. A channel created directly on it belongs to the caller, who disposes it. The
     /// session does not observe such a channel, so closing it, or the broker closing it, is not
     /// session loss. Disposing the session closes the connection and every channel on it. Do not
-    /// dispose the session from a native event handler: the close then waits for a timeout. Dispose
-    /// it outside the handler, on a nonrecovering session after
+    /// dispose the session from an event handler of the client: the close then waits for a timeout.
+    /// Dispose it outside the handler, on a nonrecovering session after
     /// <see cref="WaitForTerminalShutdownAsync"/>.
     /// </remarks>
     public IConnection Connection => _connection;
 
-    /// <summary>Creates an owned native channel. Callers retain native publishing and intake APIs.</summary>
+    /// <summary>Creates a channel that the session owns and disposes.</summary>
     /// <remarks>
-    /// The session keeps the channel until its own disposal, and on a nonrecovering session closing
-    /// it is session loss. Create a short-lived channel on <see cref="Connection"/> instead.
+    /// The caller publishes and consumes on the channel with the client's own API. The session
+    /// keeps the channel until its own disposal, and on a nonrecovering session closing it is
+    /// session loss. Create a short-lived channel on <see cref="Connection"/> instead.
     /// </remarks>
+    /// <param name="options">The client's channel options, or <see langword="null"/> for its
+    /// defaults.</param>
+    /// <param name="cancellationToken">Cancels creating the channel.</param>
+    /// <returns>The open channel.</returns>
+    /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the channel was
+    /// created.</exception>
     public async Task<IChannel> CreateChannelAsync(
         CreateChannelOptions? options = null,
         CancellationToken cancellationToken = default
@@ -137,7 +147,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
 
             if (observe)
             {
-                // Late native subscriptions can invoke immediately: never subscribe under gate.
+                // A handler added late can run at once: never subscribe under the gate.
                 channel.ChannelShutdownAsync += OnShutdownAsync;
                 lock (_gate)
                     observe = !_detached;
@@ -154,20 +164,21 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// Waits for the first unexpected terminal shutdown of a nonrecovering session: the loss of
-    /// its connection or of any owned channel.
-    /// </summary>
+    /// <summary>Waits for the first unexpected terminal shutdown of a nonrecovering session: the
+    /// loss of its connection or of any owned channel.</summary>
     /// <remarks>
     /// A shutdown that happened before the call completes the wait at once. Cancelling
-    /// <paramref name="cancellationToken"/> is the intentional stop: the wait ends cancelled
-    /// unless a shutdown already completed it. Disposing the session also ends every pending wait
-    /// cancelled. The wait completes off the native callback thread.
+    /// <paramref name="cancellationToken"/> is the intentional stop: the wait ends cancelled unless
+    /// a shutdown already completed it, and a token already cancelled at the call ends it cancelled
+    /// even after a shutdown. Disposing the session also ends every pending wait cancelled. The
+    /// wait does not complete on the thread that runs the client's shutdown event.
     /// </remarks>
     /// <param name="cancellationToken">Signals the intentional stop.</param>
-    /// <returns>The original native shutdown reason.</returns>
+    /// <returns>The shutdown reason that the client reported.</returns>
     /// <exception cref="InvalidOperationException">The session recovers automatically.</exception>
     /// <exception cref="ObjectDisposedException">The session is disposed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled, or the session was
+    /// disposed, before a shutdown completed the wait.</exception>
     public Task<ShutdownEventArgs> WaitForTerminalShutdownAsync(
         CancellationToken cancellationToken = default
     )
@@ -186,7 +197,11 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
             : _terminal.Task.WaitAsync(cancellationToken);
     }
 
-    /// <summary>Aborts the connection then disposes all acquired resources.</summary>
+    /// <summary>Aborts the connection, then disposes the channels and the connection.</summary>
+    /// <remarks>Every step runs even when an earlier one fails. A later call returns the same
+    /// disposal. A single failure is rethrown as it is.</remarks>
+    /// <returns>A task that completes when the connection and the channels are released.</returns>
+    /// <exception cref="AggregateException">More than one step failed.</exception>
     public ValueTask DisposeAsync()
     {
         lock (_gate)
@@ -253,7 +268,7 @@ public sealed partial class RabbitMqSession : IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
-        // DisposeAsync admits cleanup under gate; native callbacks must run outside it.
+        // DisposeAsync admits cleanup under gate; the client's callbacks must run outside it.
         await Task.Yield();
         await _acquisition.WaitAsync();
         try
