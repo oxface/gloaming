@@ -215,18 +215,21 @@ methods require of the context.
 ### XML documentation
 
 IntelliSense shows the summary first, so `<summary>` is one sentence that says what the member
-does. Limits, ordering and caveats go in `<remarks>`. Every parameter has a `<param>` tag and
-every returned value a `<returns>` tag. Every exception that a caller can act on has an
-`<exception>` tag. Don't mention pull requests, issues or reviews.
-**Check:** CS1591 for a missing comment; review for the rest.
+does. Limits, ordering and caveats go in `<remarks>`. Every parameter has a `<param>` tag, every
+type parameter a `<typeparam>` tag and every returned value a `<returns>` tag. Every exception that
+a caller can act on has an `<exception>` tag. Don't mention pull requests, issues or reviews.
+**Check:** CS1591 for a missing comment;
+[`PublicDocumentationTests`](../../tests/Architecture.Tests/PublicDocumentationTests.cs)
+for a missing `<param>`, `<typeparam>` or `<returns>`, a comment without a `<summary>` or
+`<inheritdoc/>`, and `<para>` in a summary; review for the rest, the one sentence and the
+`<exception>` tags included.
 
 ### Positional parameters
 
 Give every positional parameter of a public record a `<param>` tag on the record. The compiler
 reports a missing tag only when another parameter of the same record has one. Document the
 primary-constructor parameters of a public class the same way. **Check:**
-[`PublicDocumentationTests`](../../tests/Architecture.Tests/PublicDocumentationTests.cs) for
-records; review for classes.
+[`PublicDocumentationTests`](../../tests/Architecture.Tests/PublicDocumentationTests.cs).
 
 ### Delegates
 
@@ -281,9 +284,11 @@ exception as the inner one. Pass an EF call through
 whose guide has the limits. Around consumer code, such as a handler, only an exception with a
 `DbException` in its chain counts, so that the code's own failure stays what it is
 ([inbox recovery](../../src/Gloaming.Messaging/docs/inbox-recovery.md#what-commits-after-a-failure)).
-`Gloaming.EventSourcing.Sqlite` and most operations of `Gloaming.Messaging.Sqlite` are exceptions: they
-let the driver's exception through when a wait for a lock times out after the cancellation
-([SQLite limits](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)).
+`Gloaming.CommandReceipts.Sqlite`, `Gloaming.EventSourcing.Sqlite` and most operations of
+`Gloaming.Messaging.Sqlite` are exceptions: they let the driver's exception through when a wait for a
+lock times out after the cancellation
+([command receipts](../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Sqlite/README.md#the-write-lock-serializes-attempts),
+[SQLite limits](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits)).
 
 Another situation takes the most specific BCL type that fits, such as `DBConcurrencyException` for a
 locked row that changed. A member that implements a framework's interface throws what the framework
