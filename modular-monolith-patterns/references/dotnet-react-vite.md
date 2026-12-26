@@ -83,8 +83,8 @@ dependencies once, then use `.WithPnpm(install: false)` for Vite resources. A ro
 pass their exact project path. Shared editor launch entries select hosts while project launch
 profiles retain runtime settings. Reconcile editor-extension and command-line tool versions.
 
-With Aspire CLI 17.0.2, the observed central `Aspire.Hosting.AppHost` version form is `17.0.2`:
-`[17.0.2]` builds but fails CLI startup with "Could not parse Aspire.Hosting package version".
+With Aspire CLI 17.0.2, write the central `Aspire.Hosting.AppHost` version as `17.0.2`. The exact
+range `[17.0.2]` builds but fails CLI startup with "Could not parse Aspire.Hosting package version".
 Keep the dependency lock and verify actual CLI startup for the selected toolchain; this is not a
 general change to NuGet pinning.
 
