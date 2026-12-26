@@ -2,13 +2,15 @@ using Microsoft.AspNetCore.Builder;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
-/// <summary>Explicit pipeline setup for HTTP actor establishment.</summary>
+/// <summary>Adds HTTP actor establishment to the request pipeline.</summary>
 public static class HttpActorContextApplicationBuilderExtensions
 {
-    /// <summary>
-    /// Completes actor establishment after UseAuthorization and before endpoints execute.
-    /// Requires AddHttpActorContext or equivalent explicit service registration.
-    /// </summary>
+    /// <summary>Adds the middleware that initializes the actor context of requests without
+    /// one.</summary>
+    /// <remarks>Place it after <c>UseAuthorization</c> and before endpoints execute. It needs the
+    /// registrations of <c>AddHttpActorContext</c>, or equivalent ones of your own.</remarks>
+    /// <param name="app">The application's pipeline.</param>
+    /// <returns>The same application builder.</returns>
     public static IApplicationBuilder UseHttpActorContext(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);

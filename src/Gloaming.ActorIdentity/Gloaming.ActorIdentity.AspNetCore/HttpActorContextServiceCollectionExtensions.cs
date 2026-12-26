@@ -4,13 +4,19 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
-/// <summary>Explicit registration for HTTP actor establishment.</summary>
+/// <summary>Registers HTTP actor establishment with dependency injection.</summary>
 public static class HttpActorContextServiceCollectionExtensions
 {
-    /// <summary>
-    /// Registers the scoped actor holder, resolver and wrapper around the native policy evaluator.
-    /// Call once after registering native authentication and authorization.
-    /// </summary>
+    /// <summary>Registers the scoped actor context, the resolver and a policy evaluator that
+    /// establishes the actor.</summary>
+    /// <remarks>Call it once, after registering authentication and authorization. It registers a
+    /// transient <c>IPolicyEvaluator</c> around ASP.NET Core's own <c>PolicyEvaluator</c>: an
+    /// evaluator registered earlier is not used, and one registered later replaces this
+    /// one.</remarks>
+    /// <typeparam name="TResolver">Maps an authenticated principal to its actor
+    /// context.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException">An <see cref="IHttpActorContextResolver"/> is
     /// already registered.</exception>
     public static IServiceCollection AddHttpActorContext<TResolver>(

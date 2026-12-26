@@ -2,15 +2,21 @@ using Microsoft.AspNetCore.Http;
 
 namespace Gloaming.ActorIdentity.AspNetCore;
 
-/// <summary>Consumer mapping from the effective authenticated principal into application attribution.</summary>
+/// <summary>Maps an authenticated principal to the application's actor context.</summary>
 public interface IHttpActorContextResolver
 {
-    /// <summary>Returns null when the authenticated principal cannot be mapped.</summary>
+    /// <summary>Resolves the actor context of the request's authenticated principal.</summary>
     /// <remarks>
-    /// Called only for an authenticated effective principal. Do not modify HttpContext.User.
-    /// Return an identified actor and explicitly supplied attribution; returning anonymity
-    /// is a mapping failure. The host chooses failure responses and owns the request scope.
+    /// It is called only for an authenticated principal. Do not replace or modify
+    /// <c>HttpContext.User</c>: a replaced principal fails the request, but a modification is not
+    /// detected. Return an identified actor, with the initiator if the application knows one;
+    /// returning null or the anonymous actor fails the request with
+    /// <see cref="HttpActorResolutionException"/>. The host chooses the failure response and owns
+    /// the request scope.
     /// </remarks>
+    /// <param name="httpContext">The request.</param>
+    /// <param name="cancellationToken">Cancelled when the request is aborted.</param>
+    /// <returns>The actor context, or null when the principal cannot be mapped.</returns>
     ValueTask<ActorContext?> ResolveAsync(
         HttpContext httpContext,
         CancellationToken cancellationToken
