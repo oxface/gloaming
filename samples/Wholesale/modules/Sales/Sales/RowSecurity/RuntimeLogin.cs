@@ -2,11 +2,6 @@ using Npgsql;
 
 namespace Gloaming.Samples.Wholesale.Sales.RowSecurity;
 
-/// <summary>One privilege a restricted login holds on one table: table-wide when no columns
-/// are named, otherwise on the named columns only. <paramref name="Table"/> is
-/// <c>schema.table</c>.</summary>
-public sealed record TableGrant(string Table, string Privilege, params string[] Columns);
-
 /// <summary>Wholesale's one source for restricted runtime logins. Finite setup creates a login
 /// with its declared grants in the caller's transaction; every host verifies its own login before
 /// it starts. This is disposable-demo provisioning, not role management: an existing role is

@@ -78,7 +78,3 @@ app.MapPost(
     }
 );
 await app.RunAsync();
-
-internal sealed record Draft(Guid Id, int Pages);
-
-internal sealed record Submission(long ExpectedVersion);

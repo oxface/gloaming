@@ -70,7 +70,7 @@ Example `open` input; the caller chooses every identity:
 
 `receive` and `issue` inputs use `id`, `expectedVersion` and a `receipts` or `issues` array of
 entries with `quantity`; receipts may add `deliveryReference`. See the
-[Inventory command Contracts](../modules/Inventory/Inventory.Contracts/IStockPositionCommands.cs).
+[Inventory command Contracts](../modules/Inventory/Inventory.Contracts/).
 
 Each write commits in its own Inventory transaction and prints JSON with `committed`, `outcome`
 and `result`. Exit code 0 means the write committed or the read found its target; 2 means a

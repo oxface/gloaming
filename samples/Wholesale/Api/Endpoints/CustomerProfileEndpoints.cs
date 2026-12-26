@@ -77,10 +77,3 @@ public static class CustomerProfileEndpoints
         };
     }
 }
-
-public sealed record ProfileEdit(
-    Guid AddressId,
-    long ExpectedVersion,
-    string DisplayName,
-    string AddressLine
-);

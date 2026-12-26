@@ -93,5 +93,3 @@ public static class MembershipEndpoints
         };
     }
 }
-
-public sealed record MembershipEdit(long ExpectedRevision);

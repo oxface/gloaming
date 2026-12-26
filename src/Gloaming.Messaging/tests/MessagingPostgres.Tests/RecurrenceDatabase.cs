@@ -56,9 +56,3 @@ public sealed class RecurrenceDatabase(DbContextOptions<RecurrenceDatabase> opti
                 .Options
         );
 }
-
-public sealed class MaintenanceProbe
-{
-    public int Id { get; set; }
-    public string RequiredValue { get; set; } = null!;
-}

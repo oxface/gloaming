@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -191,70 +190,5 @@ internal static class TestApplication
         });
         request.Headers.Add("Cookie", string.Join("; ", cookies));
         return request;
-    }
-}
-
-internal sealed class RequestObservations
-{
-    internal ConcurrentDictionary<string, int> MappingCalls { get; } = new();
-    internal ConcurrentDictionary<string, int> EndpointCalls { get; } = new();
-    internal ConcurrentQueue<string?> Principals { get; } = new();
-    internal string? BaseDomain { get; init; }
-    internal bool FromUser { get; init; }
-    internal Func<HttpContext, CancellationToken, ValueTask<TenantContext?>>? Resolve { get; init; }
-    internal Action<HttpContext>? BeforeTenant { get; init; }
-
-    // Null until the host sees a failure, so an unobserved failure cannot pass as unpublished.
-    internal bool? FailurePublished { get; set; }
-    internal TaskCompletionSource<bool> Cancelled { get; } =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal TaskCompletionSource BothEntered { get; } =
-        new(TaskCreationOptions.RunContinuationsAsynchronously);
-    internal int OverlappingRequests;
-    internal int ResolverInstances;
-}
-
-internal sealed class FixtureResolver(RequestObservations observations)
-    : IHttpTenantContextResolver,
-        IHttpTenantCandidateResolver
-{
-    // Counts constructions, so tests can show when the middleware resolves the resolver.
-    internal int Instance { get; } = Interlocked.Increment(ref observations.ResolverInstances);
-
-    public ValueTask<TenantContext?> ResolveAsync(
-        HttpContext httpContext,
-        CancellationToken cancellationToken
-    )
-    {
-        string? candidate = httpContext.User.FindFirstValue("sub") switch
-        {
-            "user-a" => "acme",
-            "user-b" => "beta",
-            _ => null,
-        };
-        return ResolveAsync(candidate, httpContext, cancellationToken);
-    }
-
-    public ValueTask<TenantContext?> ResolveAsync(
-        string? candidate,
-        HttpContext httpContext,
-        CancellationToken cancellationToken
-    )
-    {
-        observations.MappingCalls.AddOrUpdate(httpContext.Request.Path.Value!, 1, (_, count) =>
-            count + 1
-        );
-        observations.Principals.Enqueue(httpContext.User.FindFirstValue("sub"));
-        if (observations.Resolve is not null)
-            return observations.Resolve(httpContext, cancellationToken);
-        return ValueTask.FromResult<TenantContext?>(
-            candidate?.ToLowerInvariant() switch
-            {
-                "acme" => TenantContext.ForTenant(new TenantId("tenant-alpha")),
-                "beta" => TenantContext.ForTenant(new TenantId("tenant-beta")),
-                null => TenantContext.Tenantless(),
-                _ => null,
-            }
-        );
     }
 }

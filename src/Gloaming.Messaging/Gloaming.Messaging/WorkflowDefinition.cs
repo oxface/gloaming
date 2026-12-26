@@ -34,16 +34,3 @@ public sealed class WorkflowDefinition<TStart, TState>
     internal IReadOnlyDictionary<string, ReplyBinding<TState>> Replies { get; }
     internal IReadOnlyDictionary<string, SignalBinding<TState>> Signals { get; }
 }
-
-internal sealed record ReplyBinding<TState>(
-    string MessageName,
-    int SchemaVersion,
-    Func<WorkflowContext, TState, JsonElement, WorkflowTurn<TState>> Invoke
-)
-    where TState : class;
-
-internal sealed record SignalBinding<TState>(
-    Type SignalType,
-    Func<WorkflowContext, TState, object, WorkflowTurn<TState>> Invoke
-)
-    where TState : class;

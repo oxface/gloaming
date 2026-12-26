@@ -12,10 +12,6 @@ using Microsoft.Extensions.AI.Evaluation.Reporting.Formats.Json;
 
 namespace Gloaming.Samples.WorkflowEvaluationDemo;
 
-public sealed record DocumentInput(string Title);
-
-public sealed record DocumentOutcome(string Title);
-
 public static class DocumentEvaluations
 {
     public static EvaluationSuite<DocumentInput, DocumentOutcome> Suite() =>

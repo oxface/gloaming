@@ -153,9 +153,3 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
         stream.FindProperty(property)
             is { IsConcurrencyToken: true, ValueGenerated: ValueGenerated.Never };
 }
-
-internal sealed record EncodedBatch<TStoredEventRecord>(
-    TStoredEventRecord[] Rows,
-    long NextVersion,
-    DateTimeOffset RecordedAt
-);

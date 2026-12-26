@@ -1,6 +1,4 @@
 using Gloaming.CommandReceipts;
-using Gloaming.CommandReceipts.EntityFrameworkCore.Postgres;
-using Gloaming.CommandReceipts.Postgres;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -84,23 +82,5 @@ public sealed class MappedReceiptsPolicyTests(PostgreSqlFixture postgres)
             (await receipts.AcquireAsync(transaction, Alpha, "input", Token))?.Payload,
             (await receipts.AcquireAsync(transaction, Beta, "input", Token))?.Payload,
         ];
-    }
-}
-
-internal sealed class MappedReceiptsDatabase(DbContextOptions<MappedReceiptsDatabase> options)
-    : DbContext(options)
-{
-    internal static PostgresCommandReceipts Receipts { get; } = new("orders");
-
-    internal static MappedReceiptsDatabase Create(string connection) =>
-        new(new DbContextOptionsBuilder<MappedReceiptsDatabase>().UseNpgsql(connection).Options);
-
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        modelBuilder.HasRlsSetting("app.tenant_id");
-        modelBuilder.ConfigurePostgresCommandReceiptTable("orders");
-        modelBuilder
-            .Entity("Gloaming.CommandReceipt:orders.command_receipts")
-            .HasRlsPolicy("ScopeKey");
     }
 }

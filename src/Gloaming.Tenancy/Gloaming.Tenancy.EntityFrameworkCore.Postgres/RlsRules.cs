@@ -253,10 +253,7 @@ internal static class RlsRules
     }
 
     // The deployed schema once PostgreSQL resolved the relation, else the model's, if it has one.
-    private static string TableName(
-        TenantRlsModelBuilderExtensions.PolicyTarget target,
-        RlsFacts.Relation? relation
-    )
+    private static string TableName(PolicyTarget target, RlsFacts.Relation? relation)
     {
         string? schema = relation?.Schema ?? target.Schema;
         return (schema is null ? "" : RlsCommands.Name(schema) + ".")

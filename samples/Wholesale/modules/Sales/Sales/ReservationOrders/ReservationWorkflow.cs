@@ -5,8 +5,6 @@ using Gloaming.Samples.Wholesale.Sales.Contracts;
 
 namespace Gloaming.Samples.Wholesale.Sales.ReservationOrders;
 
-internal sealed record RetryReservationRelease;
-
 // Explicit continuations: the runner invokes only the saved method, without replaying Start.
 internal static class ReservationWorkflow
 {

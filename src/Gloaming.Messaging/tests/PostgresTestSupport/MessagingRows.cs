@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Messaging.TestSupport;
@@ -6,77 +5,6 @@ namespace Gloaming.Messaging.TestSupport;
 // Read-only views of the provided outbox, inbox and due-intent rows, so proofs can assert stored state with
 // LINQ. Storage creates the tables from its DDL; these mappings are excluded from migrations and
 // never written through EF.
-public sealed class OutboxRow
-{
-    public Guid MessageId { get; private set; }
-    public string RouteKey { get; private set; } = null!;
-    public string MessageName { get; private set; } = null!;
-    public int SchemaVersion { get; private set; }
-    public JsonElement Payload { get; private set; }
-    public string? TenantKey { get; private set; }
-    public string? CorrelationId { get; private set; }
-    public string? CausationId { get; private set; }
-    public string? TraceParent { get; private set; }
-    public string? TraceState { get; private set; }
-    public DateTimeOffset QueuedAt { get; private set; }
-    public DateTimeOffset AvailableAt { get; private set; }
-    public DateTimeOffset? DispatchedAt { get; private set; }
-    public Guid? LeaseToken { get; private set; }
-    public DateTimeOffset? LeaseUntil { get; private set; }
-    public long Attempts { get; private set; }
-    public long Revision { get; private set; }
-    public long FailureCount { get; private set; }
-    public long FailuresSinceRedrive { get; private set; }
-    public DateTimeOffset? LastFailedAt { get; private set; }
-    public string? LastFailureCode { get; private set; }
-    public DateTimeOffset? DeadLetteredAt { get; private set; }
-    public long RedriveCount { get; private set; }
-    public DateTimeOffset? LastRedrivenAt { get; private set; }
-}
-
-public sealed class InboxRow
-{
-    public string SubscriptionKey { get; private set; } = null!;
-    public string ProducerKey { get; private set; } = null!;
-    public Guid MessageId { get; private set; }
-    public Guid ReceiptId { get; private set; }
-    public string MessageName { get; private set; } = null!;
-    public int SchemaVersion { get; private set; }
-    public JsonElement Payload { get; private set; }
-    public string? TenantKey { get; private set; }
-    public string? CorrelationId { get; private set; }
-    public string? CausationId { get; private set; }
-    public string? TraceParent { get; private set; }
-    public string? TraceState { get; private set; }
-    public DateTimeOffset ReceivedAt { get; private set; }
-    public DateTimeOffset AvailableAt { get; private set; }
-    public DateTimeOffset? ProcessedAt { get; private set; }
-    public long Revision { get; private set; }
-    public long FailureCount { get; private set; }
-    public long FailuresSinceRedrive { get; private set; }
-    public DateTimeOffset? LastFailedAt { get; private set; }
-    public string? LastFailureCode { get; private set; }
-    public DateTimeOffset? DeadLetteredAt { get; private set; }
-    public long RedriveCount { get; private set; }
-    public DateTimeOffset? LastRedrivenAt { get; private set; }
-}
-
-public sealed class DueIntentRow
-{
-    public string ScopeKey { get; private set; } = null!;
-    public Guid ScheduleId { get; private set; }
-    public Guid OccurrenceId { get; private set; }
-    public DateTimeOffset DueAt { get; private set; }
-    public DueIntentState State { get; private set; }
-    public DateTimeOffset? ClosedAt { get; private set; }
-    public Guid MessageId { get; private set; }
-    public string RouteKey { get; private set; } = null!;
-    public string MessageName { get; private set; } = null!;
-    public int SchemaVersion { get; private set; }
-    public string Payload { get; private set; } = null!;
-    public string? TenantKey { get; private set; }
-}
-
 public static class MessagingRows
 {
     public static ModelBuilder MapDueIntentRows(

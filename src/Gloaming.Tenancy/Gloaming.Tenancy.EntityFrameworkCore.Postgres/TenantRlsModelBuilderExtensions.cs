@@ -19,21 +19,7 @@ public static class TenantRlsModelBuilderExtensions
     internal const string ExemptRolesAnnotation = "Gloaming:PostgresTenantRlsExemptRoles";
     internal const string Policy = "gloaming_tenant";
     internal const string ExemptPolicy = "gloaming_tenant_exempt";
-    private static readonly ConditionalWeakTable<IModel, Selection> Selections = new();
-
-    private sealed record Selection(string? Setting, IReadOnlyList<PolicyTarget> Targets);
-
-    // One selected table of a completed model, as the deployed-policy verifier expects it.
-    // ExemptRoles are distinct and in ordinal order.
-    internal sealed record PolicyTarget(
-        string? Schema,
-        string Table,
-        string Column,
-        string Setting,
-        TenantColumnType ColumnType,
-        IReadOnlyList<string> ExemptRoles,
-        string Entity
-    );
+    private static readonly ConditionalWeakTable<IModel, RlsSelection> Selections = new();
 
     /// <summary>Declares the context's one tenant setting, which every table selected with
     /// <c>HasRls</c> or <c>HasRlsPolicy</c> uses. It selects no table by itself; a later call
@@ -167,11 +153,11 @@ public static class TenantRlsModelBuilderExtensions
         };
     }
 
-    private static Selection Selected(IModel model)
+    private static RlsSelection Selected(IModel model)
     {
         return Selections.GetValue(model, Validate);
 
-        static Selection Validate(IModel model)
+        static RlsSelection Validate(IModel model)
         {
             var targets = SelectedTables(model);
             return new(targets.FirstOrDefault()?.Setting, targets);

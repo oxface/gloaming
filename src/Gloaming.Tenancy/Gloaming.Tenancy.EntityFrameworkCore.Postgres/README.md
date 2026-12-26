@@ -870,7 +870,7 @@ Consumers:
 - [Mixed `uuid` and text ledger](../tests/TenancyPostgres.Tests/LedgerDatabase.cs)
 - [Adopting journal](../tests/TenancyPostgres.Tests/JournalDatabase.cs)
 - [Audit history](../tests/TenancyPostgres.Tests/AuditHistoryDatabase.cs)
-- [Lane](../tests/TenancyPostgres.Tests/LaneDatabase.cs)
+- [Lane](../tests/TenancyPostgres.Tests/AccountsLane.cs)
 - [Policy and role provisioning](../tests/TenancyPostgres.Tests/ProofDatabase.cs)
 
 Proofs:

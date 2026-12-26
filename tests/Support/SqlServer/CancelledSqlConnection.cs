@@ -6,19 +6,6 @@ using Microsoft.Data.SqlClient;
 
 namespace Gloaming.Tests.Infrastructure;
 
-// The driver's call that CancelledSqlConnection cancels. Transaction check is the query for
-// @@TRANCOUNT, which precedes a transaction of the library's own.
-public enum SqlClientCall
-{
-    TransactionCheck,
-    Scalar,
-    NonQuery,
-    Reader,
-    Read,
-    NextResult,
-    ReadNextResult,
-}
-
 // An open connection without a server. At the chosen call it cancels the caller's token and throws the
 // failure, as SqlClient does for a command cancelled on the server; every call before it succeeds.
 // Without a caller the call only fails, as for a real database error.

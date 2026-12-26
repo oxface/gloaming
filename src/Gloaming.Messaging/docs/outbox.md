@@ -100,6 +100,6 @@ login only what it needs ([grants](outbox-recovery.md#schema-grants-and-deployme
 Delivery is at least once while dispatch continues, the transport accepts and the rows are
 retained; duplicate effects are the receiver's to suppress. Lease fencing protects database
 completion, not external effects. Wholesale's
-[Sales command publisher](../../../samples/Wholesale/Worker/Broker/WorkflowBroker.cs)
+[Sales command publisher](../../../samples/Wholesale/Worker/Broker/SalesCommandPublisher.cs)
 is an executable publisher. The [family README](../README.md#not-supported) lists what is not
 supported.

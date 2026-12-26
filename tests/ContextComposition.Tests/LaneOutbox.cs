@@ -1,18 +1,10 @@
-using System.Collections.Concurrent;
-using System.Data.Common;
 using System.Text.Json;
 using Gloaming.Messaging;
 using Gloaming.Messaging.Postgres;
 using Gloaming.Tests.Infrastructure;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 
 namespace Gloaming.ContextCompositionTests;
-
-// The dispatcher's lane context and store key. It maps nothing: the dispatcher reads and writes
-// the outbox with ADO.NET, so the context supplies only the lane login's connection.
-internal sealed class DispatchLane(DbContextOptions<DispatchLane> options) : DbContext(options);
 
 // One outbox table from the package DDL under tenant row security, with the policies
 // TenantRls.ApplyAsync deploys for a text tenant column that names one exempt
@@ -216,68 +208,5 @@ internal sealed class LaneOutbox : IAsyncDisposable
             await using var command = new NpgsqlCommand(statement, connection);
             await command.ExecuteNonQueryAsync(CancellationToken.None);
         }
-    }
-}
-
-internal sealed record StoredRow(
-    Guid MessageId,
-    string TenantKey,
-    long Attempts,
-    bool Leased,
-    bool Dispatched
-);
-
-// One operation scope of the lane context: an ordinary context on the connection string the
-// consumer binds, with nothing installed by Gloaming.
-internal sealed class LaneScope : IAsyncDisposable
-{
-    internal LaneScope(string connection) =>
-        Database = new(new DbContextOptionsBuilder<DispatchLane>().UseNpgsql(connection).Options);
-
-    internal DispatchLane Database { get; }
-
-    public ValueTask DisposeAsync() => Database.DisposeAsync();
-}
-
-// Counts the transactions EF is about to begin, before any other interceptor can refuse them.
-internal sealed class TransactionCounter : DbTransactionInterceptor
-{
-    private int _starting;
-
-    internal int Starting => Volatile.Read(ref _starting);
-
-    public override InterceptionResult<DbTransaction> TransactionStarting(
-        DbConnection connection,
-        TransactionStartingEventData eventData,
-        InterceptionResult<DbTransaction> result
-    )
-    {
-        Interlocked.Increment(ref _starting);
-        return result;
-    }
-
-    public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
-        DbConnection connection,
-        TransactionStartingEventData eventData,
-        InterceptionResult<DbTransaction> result,
-        CancellationToken cancellationToken = default
-    )
-    {
-        Interlocked.Increment(ref _starting);
-        return ValueTask.FromResult(result);
-    }
-}
-
-internal sealed class RecordingPublisher : IMessagePublisher
-{
-    private readonly ConcurrentQueue<OutgoingMessage> _published = new();
-
-    internal IReadOnlyCollection<OutgoingMessage> Published => _published;
-
-    public Task PublishAsync(OutgoingMessage message, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        _published.Enqueue(message);
-        return Task.CompletedTask;
     }
 }

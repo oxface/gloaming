@@ -6,7 +6,6 @@ using Gloaming.Tenancy;
 using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ContextCompositionTests;
 
@@ -128,67 +127,4 @@ public sealed class RlsContextDispatchTests(PostgreSqlFixture postgres)
                 RetryDelay = TimeSpan.FromSeconds(1),
             }
         );
-}
-
-// A consumer read view of the outbox that selects it for tenant row security. Storage never
-// consults it; it only makes the context's model select an RLS table, so UseRls runs its setup.
-internal sealed class OutboxView
-{
-    public Guid MessageId { get; set; }
-    public string? TenantKey { get; set; }
-}
-
-internal sealed class TenantOutboxDatabase(DbContextOptions<TenantOutboxDatabase> options)
-    : DbContext(options)
-{
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        var outbox = modelBuilder.Entity<OutboxView>();
-        outbox.ToTable(LaneOutbox.Table.Name, LaneOutbox.Table.Schema);
-        outbox.HasKey(row => row.MessageId);
-        outbox.Property(row => row.MessageId).HasColumnName("message_id");
-        outbox.Property(row => row.TenantKey).HasColumnName("tenant_key");
-        outbox.HasRlsPolicy(nameof(OutboxView.TenantKey));
-        modelBuilder.HasRlsSetting(LaneOutbox.Setting);
-    }
-}
-
-// One operation scope of the tenant context, tenantless when tenant is null.
-internal sealed class TenantScope : IAsyncDisposable
-{
-    private readonly ServiceProvider _provider;
-    private readonly AsyncServiceScope _scope;
-
-    internal TenantScope(string connection, RlsScope scope, string? tenant)
-    {
-        var services = new ServiceCollection();
-        services.AddScoped<TenantContextAccessor>();
-        services.AddScoped<ITenantContextAccessor>(provider =>
-            provider.GetRequiredService<TenantContextAccessor>()
-        );
-        services.AddPostgresTenantRls<TenantOutboxDatabase>(scope);
-        services.AddDbContext<TenantOutboxDatabase>(options =>
-            options.UseNpgsql(connection).AddInterceptors(Transactions)
-        );
-        _provider = services.BuildServiceProvider(
-            new ServiceProviderOptions { ValidateScopes = true }
-        );
-        _scope = _provider.CreateAsyncScope();
-        _scope
-            .ServiceProvider.GetRequiredService<TenantContextAccessor>()
-            .Initialize(
-                tenant is null ? TenantContext.Tenantless() : TenantContext.ForTenant(new(tenant))
-            );
-    }
-
-    internal TenantOutboxDatabase Database =>
-        _scope.ServiceProvider.GetRequiredService<TenantOutboxDatabase>();
-
-    internal TransactionCounter Transactions { get; } = new();
-
-    public async ValueTask DisposeAsync()
-    {
-        await _scope.DisposeAsync();
-        await _provider.DisposeAsync();
-    }
 }

@@ -27,9 +27,12 @@ the whole repository. **Check:** review.
 ### One type per file
 
 A file holds one top-level type and has its name, so a type can be found by its file. An
-implementation class is not nested in a static extension class. The one exception is the
-`Behaviour.cs` of a test suite, which holds the classes that only derive the
-[shared test bodies](../../tests/STRATEGY.md#shared-test-bodies). **Check:** review.
+implementation class is not nested in a static extension class. The one file with several types is
+the `Behaviour.cs` of a test suite, which holds the classes that only derive the
+[shared test bodies](../../tests/STRATEGY.md#shared-test-bodies). A file name differs from its
+type's in only three other forms: `<Type>.<Part>.cs` for a part file, the name that EF generates for
+a migration, and, for a generic type that shares its name with another type in the folder, its type
+parameters in braces, as in `IEventSink{TModule}.cs`. **Check:** review.
 
 ### Private fields
 

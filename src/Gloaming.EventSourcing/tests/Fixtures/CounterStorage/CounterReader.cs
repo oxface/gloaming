@@ -36,5 +36,3 @@ public sealed class CounterReader(StorageDbContext database)
         );
     }
 }
-
-public sealed record CounterState(Guid Id, long Version, int Value, DateTimeOffset RecordedAt);

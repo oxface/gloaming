@@ -1,0 +1,9 @@
+namespace Gloaming.Samples.Wholesale.Sales;
+
+internal sealed class AddressRow
+{
+    public Guid Id { get; set; }
+    public Guid CustomerId { get; set; }
+    public required string OrganizationKey { get; set; }
+    public required string AddressLine { get; set; }
+}

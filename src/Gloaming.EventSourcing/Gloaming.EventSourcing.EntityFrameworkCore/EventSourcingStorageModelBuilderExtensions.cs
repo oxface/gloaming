@@ -207,16 +207,4 @@ public static class EventSourcingStorageModelBuilderExtensions
                 $"Use mapped, unconverted identity properties ending in {last}."
             );
     }
-
-    // Only what shapes the header, because event row types with other options may share it. A new
-    // option that shapes the header belongs here too.
-    private sealed record StreamRows(string Table, string? Schema, string Key);
-
-    // A record compares every option, a new one too.
-    private sealed record EventRows(
-        Type Stream,
-        EventSourcingStorageOptions Options,
-        string Key,
-        string StreamKey
-    );
 }

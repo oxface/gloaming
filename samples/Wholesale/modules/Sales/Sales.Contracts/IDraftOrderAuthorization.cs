@@ -10,9 +10,3 @@ public interface IDraftOrderAuthorization
         CancellationToken cancellationToken
     );
 }
-
-public enum DraftOrderAction
-{
-    Read = 1,
-    Edit = 2,
-}
