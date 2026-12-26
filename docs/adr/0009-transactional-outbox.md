@@ -5,140 +5,94 @@ Date: 2026-10-08. Status: Implemented.
 ## Context
 
 A module's outgoing work must commit with its business changes, without a universal unit of work
-or a transaction shared across modules. Publication cannot join that transaction: external
-acceptance and the completion write never commit atomically, and a transaction held across network
-work holds its locks that long. A claim count includes abandoned claims and uncertain completions,
-so it is no publication-failure budget, and an unconditional retry write could overwrite a
-successor's claim. Privileged SQL can retain values that current envelope admission rejects; that
-deterministic failure must not roll back every claim, retry forever by default or stall the lane,
-while provider, storage and commit failures are no evidence against the envelope.
+or a transaction shared across modules. Publication can't join that transaction: the acceptance by a
+transport and the write that records it never commit atomically, and a transaction held across network
+work holds its locks that long.
+
+A count of claims includes abandoned claims and uncertain completions, so it is no budget for failed
+publications. An unconditional write after a failure could overwrite a successor's claim. A stored row can
+hold values that the envelope rejects, for example written with other SQL. Such a row fails every time and
+must neither retry forever nor block the messages behind it, while a failing provider, database or commit
+says nothing against the message.
 
 ## Decision
 
 ### Module-owned enqueue
 
-Each module owns its store key, its outbox table (created by its own migrations), its business
-contracts and its transactions. Enqueue inserts the row at once on the transaction the caller
-passes, so business changes, events and required aggregate state where applicable, and outgoing work
-share one commit; the caller commits only when every write succeeded. No Gloaming unit of work,
-DbContext or event package is required. Modules commit independently, keeping a future service
-boundary open without a distributed transaction. Contracts, storage packages, the EF adapter and
-Hosting form the [Messaging storage seam](0050-messaging-storage-seam.md); there is no SQL dialect,
-lease repository or provider interface. Transports, routes, confirmations and acknowledgements are
-consumer source.
+Each module owns its outbox table, its message contracts and its transactions. Enqueue inserts the row at
+once on the transaction that the caller passes, so business changes, events and outgoing work share one
+commit. It needs no unit of work, `DbContext` or event package. Modules commit independently, so a module
+can later become a service without a distributed transaction. The packages are those of the
+[Messaging storage seam](0050-messaging-storage-seam.md). Transports, routes and confirmations are the
+consumer's code.
 
 ### Claim, publish, complete
 
-Dispatch takes an open connection without a transaction and begins its own short transactions.
-The claim commits a fresh lease token, a database-time expiry and the Attempts and Revision
-increments before publication; competing dispatchers skip a claimed row, by each database's own
-locking (0050). Selection is best effort, optionally limited to
-[selected routes](../../src/Gloaming.Messaging/docs/outbox.md#dispatch-some-routes), and not FIFO.
+A dispatch claims one message and commits the claim with a lease, calls the publisher outside any
+transaction, and records the outcome in another short transaction. The
+[outbox guide](../../src/Gloaming.Messaging/docs/outbox.md#dispatch) describes the steps and results.
 
-Publication runs outside any transaction and holds no lock. Three quarters of the lease after the
-claim began, the dispatcher requests cancellation of the publisher's token; a budget already spent
-cancels it at once, and one longer than the timer limit (about 49.7 days) sets no deadline. The
-cancellation is a request, not a charge. A publisher that honours it by throwing
-`OperationCanceledException` is recorded as a failure (`TimeoutException`) by fenced accounting,
-like any publication failure: the policy decides, and the result is `FailureRecorded` when the
-fence holds. When the fence is gone, a valid decision is dropped, nothing is charged and the result
-is `ClaimLost`. A policy that throws or returns no valid decision surfaces as
-`OutboxFailureAccountingException`, whether or not the fence holds, and nothing is charged. So a
-cooperating publisher slower than the lease is charged and retried by policy instead of republished
-on every expiry ahead of later work; the last quarter leaves time to record the outcome before the
-row can be claimed again.
+**The lease token is the fence, and expiry only permits a successor.** Every claim writes a new token, so a
+matching token proves that nobody has claimed the row since. A slow publisher can therefore record its
+outcome after the lease has expired, as long as no successor has claimed the message. Once one has, the late
+outcome changes nothing.
 
-The lease token is the fence; expiry only permits a successor. Every claim writes a fresh token, so
-a matching token proves that no successor has claimed the row. Completion is one UPDATE on identity
-and token; the published recovery-state check allows a token only on an undispatched,
-non-dead-lettered row. Failure accounting is one UPDATE under the same predicate, in its own short
-transaction. The claim returns the failure counts the policy needs: nothing changes them while the
-row carries the token. A statement that waits on a successor's uncommitted claim evaluates the token
-against the row that claim commits. A publisher that ignores its token can outlast the lease: its
-outcome still commits while no successor has claimed the row. Once one has, the late outcome
-changes nothing and returns `ClaimLost`, and the successor may publish again.
+**A publication gets three quarters of the lease.** Then the publisher's token is cancelled, and a publisher
+that honours it is recorded as failed. Without that limit, a publisher slower than the lease would be
+published again at every expiry, ahead of later work, and no policy would be asked. The last quarter leaves
+time to record the outcome before the row can be claimed again.
+
+**After the publisher has returned or thrown, the caller's token no longer applies.** Cancelling the write
+can't undo the outcome and would only make it uncertain. Shutdown waits for these writes, each bounded by
+its command timeout.
 
 ### Failure accounting and results
 
-Attempts counts committed claims. The row also keeps lifetime and since-retry failure counts,
-a monotonic revision, a safe last-failure code and time, `dead_lettered_at` and redrive evidence. A
-scoped `IOutboxFailurePolicy<TStore>` decides synchronously between a nonnegative delayed retry and
-a dead letter; without one, retry continues at `RetryDelay` with `publication-failed`. An observed
-exception does not establish transport rejection; lost responses, cancellation and process death
-keep their uncertainty.
+The row counts claims and failures separately. The consumer's policy decides between a retry after a delay
+and a dead letter; without a policy a failed publication is retried without end. An exception from the
+publisher doesn't prove that the transport refused the message.
 
-A recorded failure is a result: `FailureRecorded` once it commits under the fence, or `ClaimLost`
-if the fence was gone, logged once. An exception means no durable outcome is known. The claim
-commits before the envelope is rebuilt through current [admission](0034-durable-json-admission.md).
-A row that cannot be rebuilt has no envelope or publisher observation to classify, so it is
-dead-lettered with `materialization-failed` under the same fence, without the publisher or policy,
-and returns `FailureRecorded`.
+**A result means that the outcome is known, and an exception means that it isn't.** A recorded failure and a
+lost claim are results. A failure or a completion that could not be confirmed is an exception that carries
+the message ID and the original errors. Nothing repeats such a write or compensates it, because it may have
+committed.
 
-`OutboxFailureAccountingException` carries the MessageId, the publisher or rebuild error as its
-inner exception and the accounting error; accounting is unconfirmed, not necessarily uncommitted,
-and is neither repeated nor followed by a lease release. `OutboxCompletionException` reports
-unconfirmed completion after the publisher returned, with the MessageId and the original error; it
-never invokes publication policy, consumes the budget, dead-letters or writes a compensation. The
-caller's token governs the claim and the publisher. Once the publisher has returned or thrown,
-completion and accounting ignore it: cancelling them cannot undo the outcome and would only make it
-uncertain, so shutdown waits for these bounded writes and the host's shutdown timeout still ends the
-process.
+**The claim commits before the envelope is rebuilt.** A row that no longer forms an envelope then fails under
+its own fence instead of rolling back at the head of the queue. It is dead-lettered at once, without
+publisher or policy, because the same stored values fail on every claim.
 
-The optional sequential worker invokes the same operation in fresh scopes; it applies no
-migrations, activates no producer publication and discovers no modules. After `FailureRecorded` or
-`ClaimLost` it polls at once, as the recorded delay holds back that message, not the lane. On
-either exception it logs a critical diagnostic naming the MessageId, waits its failure delay and
-polls again in a fresh scope, as after any other exception: unless the unconfirmed write
-committed after all, the message keeps its lease until expiry, and the host's other workers keep
-running. A worker that stopped instead would widen one database's fault to every worker in a
-modular host without making the outcome any more certain. The cost is containment: while
-completion stays broken, each attempt claims the eligible message due first, publishes it and
-leaves it leased. Later attempts reach the messages behind it only while the earlier leases are
-live; once a lease expires, that message is due first again and is published again. The worker
-therefore cycles over the first-due messages it can claim within one lease duration, about one
-per failure delay, and the messages behind them wait; when the failure delay is at least the
-lease duration, every attempt republishes the first-due message and nothing behind it is
-published. No failure budget is consumed, as with a supervisor restarting the host. A
-failure to resolve an attempt's services or to dispose its scope is logged and retried in the same
-way: startup has already resolved every service once, so a missing registration fails there. The
-library sets no host-wide option.
+**The hosted worker goes on after every exception**: it logs, waits and polls again. A worker that stopped
+the host would spread one database's fault to every worker of a modular host without making the outcome any
+more certain. The cost is that a completion that stays broken
+[publishes the first messages again and again](../../src/Gloaming.Messaging/docs/outbox-recovery.md#accounting-and-completion-faults-supervision),
+without using up a failure budget, as a supervisor that restarts the host would.
 
 ### Dead letters and operator redrive
 
-A store-keyed `IOutboxDeadLetters<TStore>` lists and gets bounded metadata for one route, without
-payload, tenant, correlation, tracing, exception text or lease tokens, and redrives on the caller's
-transaction. A redrive applies only to an undispatched, dead-lettered, unleased row at the observed
-revision; it makes the row eligible and resets only the since-redrive count, keeping the envelope,
-Attempts and lifetime evidence, and a stale request cannot reopen a later dead letter. Keyset pages
-in dead-letter time and message-id order observe live state. Each continuation is bound to its store
-kind, table, lane and failure-code filter through the shared `DeadLetterPageRequest`; each storage
-package keeps its paging SQL. Reads see the caller's database visibility, never EF query filters.
-The inbox has its own recovery contract ([0010](0010-durable-inbox.md)); there is no generic queue
-protocol.
+Operators list dead letters of one route without payload or tenant data, and redrive one on the caller's
+transaction. A redrive applies only at the revision that the operator observed, so a stale request can't
+reopen a later dead letter. It resets only the count since the last redrive and keeps the lifetime evidence.
+A page's cursor is bound to its table, route and filter, so it can't continue another list. The inbox has a
+recovery contract of its own ([0010](0010-durable-inbox.md)), and there is no generic queue protocol.
 
-Consumers own classification, budgets, acceptance, admission, operator authority, credentials,
-presentation and audit. Dispatch is privileged table-wide SQL with no per-message tenant binding,
-and column grants do not enforce lifecycle transitions.
+Consumers own the classification of failures, the budgets, the authority of operators and the audit.
 
 ## Consequences
 
-- Delivery is at least once under a stable MessageId; receivers deduplicate. An obsolete
-  publisher's delivery can still be accepted after a successor's dead letter or redrive; only its
-  database writes are fenced. Counts cap committed observations, not executions. After a lost
-  commit response, inspect fresh storage.
-- Redriving an unrepaired row fails rebuild again; a route the operator store cannot select needs
-  native repair. Unreadable rows add no storage state or authority.
-- Consumers apply the DDL and grants before deploying, and every dispatcher and operator of one
-  outbox runs the same Gloaming release; before 1.0 there is no retained-data compatibility
-  ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
-- SQLite serializes every claim and write, so one dispatcher per database is supported; SQL Server
-  needs the claim's index order. See the
-  [SQLite limits](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits) and
-  [SQL Server tables](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#tables).
-- Payload editing, completed-message replay, lease renewal, FIFO, parallel dispatch and exactly-once
-  effects are outside the decision; completed-row
-  [retention](../../src/Gloaming.Messaging/docs/outbox-retention.md) is separate maintenance.
+- Delivery is at least once under a stable message ID, and receivers deduplicate. A late publication can
+  still be accepted after a successor's dead letter or a redrive: the fence protects only the row.
+- A limit on failures caps recorded failures and not executions.
+- Dispatch reads and changes the messages of every tenant in the table, and column grants don't enforce the
+  protocol.
+- Every dispatcher and operator of one outbox runs the same Gloaming release, and a release before 1.0
+  promises nothing about stored rows ([0037](0037-pre-1.0-distribution.md#retained-data-before-10)).
+- One dispatcher per database is the supported setup
+  [on SQLite](../../src/Gloaming.Messaging/Gloaming.Messaging.Sqlite/README.md#limits), and SQL Server needs
+  the [published indexes](../../src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md#keep-these-indexes).
+- The order is a preference and not FIFO. Editing a payload, replaying a completed message, renewing a
+  lease, parallel dispatch by one dispatcher and exactly-once effects are outside the decision.
+  [Retention](../../src/Gloaming.Messaging/docs/outbox-retention.md) of completed rows is a separate
+  operation.
 
-The [outbox](../../src/Gloaming.Messaging/docs/outbox.md) and
-[outbox recovery](../../src/Gloaming.Messaging/docs/outbox-recovery.md) guides define setup, counts,
-grants and supervision.
+The [recovery guide](../../src/Gloaming.Messaging/docs/outbox-recovery.md) has the policy, the counts, the
+exceptions, the redrive and the grants.
