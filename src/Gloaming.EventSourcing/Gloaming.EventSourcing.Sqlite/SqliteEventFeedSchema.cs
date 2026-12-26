@@ -3,7 +3,8 @@ using System.Text;
 
 namespace Gloaming.EventSourcing.Sqlite;
 
-/// <summary>Produces reviewed, one-time SQL for a consumer-owned migration, never startup DDL.</summary>
+/// <summary>Writes the SQL that installs a committed feed, for a consumer's migration.</summary>
+/// <remarks>The script runs once. It is not DDL to run at startup.</remarks>
 public static class SqliteEventFeedSchema
 {
     // Policy: SQLite has no such index limit, but PostgreSQL does, and one bound keeps the keys a
@@ -21,12 +22,11 @@ public static class SqliteEventFeedSchema
         "Feed event keys must be unique per source",
     ];
 
-    /// <summary>
-    /// Checks the source tables' shape, copies a synthetic historical baseline and installs
-    /// capture and append-only triggers. Execute the complete script in one migration
+    /// <summary>Returns the script that installs the feed over a set of source tables.</summary>
+    /// <remarks>The script checks the tables' shape, copies their existing rows as the first
+    /// entries and installs capture and append-only triggers. Run the whole script in one migration
     /// transaction; SQLite's single writer keeps source writers out until it commits. A failed
-    /// check aborts the script with its message.
-    /// </summary>
+    /// check aborts the script with its message.</remarks>
     /// <param name="location">The feed's database on the connection and its identity.</param>
     /// <param name="sources">One to 32 sources with distinct names and tables, all in the feed's
     /// database: a SQLite trigger can write only tables of its own database.</param>
@@ -168,9 +168,9 @@ public static class SqliteEventFeedSchema
             );
         }
 
-        // The baseline gives each retained row its own position in source, stream key, version
-        // and event key order. The head starts at the last baseline position; no retained rows
-        // leaves position 1 empty, so Start can immediately advance past the empty baseline.
+        // The baseline gives each existing row its own position in source, stream key, version and
+        // event key order. The head starts at the last baseline position. With no existing rows,
+        // position 1 stays empty, so Start can advance past the empty baseline at once.
         sql.AppendLine(
             CultureInfo.InvariantCulture,
             $"""
