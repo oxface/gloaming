@@ -13,11 +13,9 @@ it. The refusal is an `InvalidDataException` whose text says to regenerate it.
 
 The local operator supplies the Organization key and stock-position ID. The command trusts that
 selection and its database credentials; establishing the tenant grants no permission. Use an
-already migrated Inventory database and the worker's restricted Inventory login, which a worker
-`--role setup` creates ([Wholesale worker](../README.md#logins)). The command refuses any other
-connection string and verifies that the login holds exactly its
-[declared grants](../WorkerLogins.cs) before it reads any history. It never migrates, seeds or
-creates a stream.
+already migrated Inventory database and the worker's restricted Inventory
+[login](../README.md#logins), which the command verifies before it reads any history. It never
+migrates, seeds or creates a stream.
 
 ```sh
 export ConnectionStrings__Inventory='Host=localhost;Database=wholesale;Username=wholesale_worker_inventory;Password=***'

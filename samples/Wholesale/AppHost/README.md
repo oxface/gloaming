@@ -1,6 +1,6 @@
 # Wholesale local runtime
 
-This Aspire AppHost runs PostgreSQL 18.6 with a `wholesale` database, the [API](../Api/README.md),
+This Aspire AppHost runs PostgreSQL with a `wholesale` database, the [API](../Api/README.md),
 a local [Logto](#local-identity-provider) and a `demo-setup` resource that runs the API's finite
 setup once per AppHost start, before the API. It is for local runs only and cannot be published; a
 deployment needs an AppHost of its own. It needs the Aspire CLI version of the AppHost's
@@ -57,12 +57,11 @@ aspire describe
 ```
 
 `describe` lists the `demo-setup` exit code and the API and dashboard addresses. `demo-setup` runs
-the API's `--initialize-demo` as the administrator: it migrates and seeds, applies the Sales
-policies and creates the three logins. On retained storage it adds only what is missing, so it
-changes no stored row and completes what a failed run left. It never alters an existing role: a
-changed password or a login whose grants differ from the declared ones fails the run and the API
-does not start, so keep the passwords unchanged or start again from a fresh volume. The API also
-refuses a database whose logins or policies differ from the declared ones. The public
+the API's [finite setup](../Api/README.md#configure-and-initialize) as the administrator. On retained
+storage it adds only what is missing, so it also completes what a failed run left. It never alters an
+existing role: a changed password or a login whose grants differ from the declared ones fails the
+run and the API does not start, so keep the passwords unchanged or start again from a fresh volume.
+The public
 `/organizations/north-supply/catalog` then returns 42 available units. Readiness (`/health/ready`)
 checks connectivity and required tables, not seed completion. `aspire stop` stops the graph; the
 named volume remains. [ServiceDefaults](../ServiceDefaults/README.md) sends API telemetry to the

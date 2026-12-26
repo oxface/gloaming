@@ -43,12 +43,10 @@ sequenceDiagram
 
 Use two PostgreSQL databases and configure the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations). No RabbitMQ
-setting is needed. `setup` holds the databases' owner connections (`ConnectionStrings__SalesSetup`,
-`ConnectionStrings__InventorySetup`): it applies the module migrations and creates the two
-restricted logins that `ConnectionStrings__Sales` and `ConnectionStrings__Inventory` name, so the
-owner needs role-creation authority and the logins must not exist yet. Every other role takes only
-the two logins and verifies their [declared grants](../WorkerLogins.cs) before any business work;
-a missing login or table fails there.
+setting is needed. Every role takes the worker's two [restricted logins](../README.md#logins),
+`ConnectionStrings__Sales` and `ConnectionStrings__Inventory`; `setup` also takes the owners'
+connections. `seed`, `start`, `read` and `retry-compensation` act in the first admitted
+Organization, or in the one that [`Organization`](../README.md#logins) names.
 
 ```sh
 export AdmittedOrganizations__0=wholesale-alpha AdmittedOrganizations__1=wholesale-beta
@@ -67,10 +65,8 @@ Seed opens a new position with five units at version 2. Here, `start` requests t
 the first line by default and six on the second, so the order reaches Compensated. Two units on
 both lines reach Reserved. In another terminal with the same environment, use
 `--transport local --role read --OrderId ...`, or `--transport local --role retry-compensation
---OrderId ... --OperationId ...` after a refused release. Operator roles act in `Organization`,
-which must be admitted and defaults to the first one; every Sales transaction carries it, so they
-also work where the API's HTTP policies apply. `LeaseSeconds` sets the outbox lease and defaults
-to 10.
+--OrderId ... --OperationId ...` after a refused release. `LeaseSeconds` sets the outbox lease and
+defaults to 10.
 
 The local tests use PostgreSQL only. `Wholesale.Tests` runs the workflow in process, and
 `Wholesale.IntegrationTests` launches the Worker executable to show recovery after process death:
