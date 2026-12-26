@@ -1,32 +1,19 @@
 # Recurring intents
 
-Recurrence plans repeated work: it keeps how far a calendar is planned and stages each occurrence as
-a [due intent](due-intents.md), in one transaction. It has three parts:
+This guide is for a module that repeats work on a schedule. Recurrence keeps how far a calendar is planned
+and stages each occurrence as a [due intent](due-intents.md), in one transaction. Nothing runs by itself:
+your code polls, passes the current instant and owns the transaction.
 
-- the operations, the interval calendar and the missed-occurrence policies are in
-  [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
-- the stored generations are in the storage packages:
-  [`Gloaming.Messaging.Postgres`](../Gloaming.Messaging.Postgres/README.md) has
-  `PostgresRecurringIntents<TStore>` and
-  [`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#recurrence)
-  `SqliteRecurringIntents<TStore>`;
-- a cron calendar, `CronRecurrenceCalendar`, is in
-  [`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md). Only that package needs
-  [Cronos](https://github.com/HangfireIO/Cronos): recurring intents and the interval calendar don't.
-
-```bash
-dotnet add package Gloaming.Messaging.Postgres
-dotnet add package Gloaming.Messaging.Cronos # only for a cron calendar
-```
-
-There is no worker, clock, migration or commit in any of them: the caller polls, supplies the
-current instant and owns the transaction.
+It needs the storage package of [PostgreSQL](../Gloaming.Messaging.Postgres/README.md) or
+[SQLite](../Gloaming.Messaging.Sqlite/README.md); the SQL Server package has no recurrence. A cron calendar
+is in [`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md); the interval calendar needs no
+further package.
 
 ## Setup
 
-Create the generation table from `PostgresMessagingSchema.CreateRecurringIntentTableSql`, copied into
-a migration you own, or from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
-in the same database as the module's due-intent and outbox tables. Then construct the store, or
+Create the generation table in a migration you own, from
+`PostgresMessagingSchema.CreateRecurringIntentTableSql` or its SQLite counterpart, or from the EF mapping.
+It belongs in the same database as the module's due-intent and outbox tables. Then construct the store, or
 register it:
 
 ```csharp
@@ -39,18 +26,13 @@ services.AddPostgresDueIntents<Maintenance>(dueIntentTable, outboxTable);
 services.AddPostgresRecurrence<Maintenance>(generationTable);
 ```
 
-On SQLite the same names start with `Sqlite`
-([SQLite recurrence](../Gloaming.Messaging.Sqlite/README.md#recurrence)).
-
-`Maintenance` is the module's store key, by convention its context type when it uses EF. A second
-registration for the same key throws `InvalidOperationException`. An EF caller passes
-`GetDbTransaction()` of its context's transaction to every operation.
+On SQLite the names start with `Sqlite`. `Maintenance` is the module's [store
+key](../Gloaming.Messaging/README.md#role-contracts).
 
 ## Register, plan and release
 
-The example uses the cron calendar of
-[`Gloaming.Messaging.Cronos`](../Gloaming.Messaging.Cronos/README.md). Without that package, pass an
-`IntervalRecurrenceCalendar` or your own `IRecurrenceCalendar`.
+The example uses a cron calendar. An `IntervalRecurrenceCalendar` or an `IRecurrenceCalendar` of your own
+takes its place.
 
 ```csharp
 var key = new RecurringIntentKey("maintenance", scheduleId, generationId);
@@ -106,46 +88,48 @@ static OutgoingMessage Envelope(RecurringOccurrence occurrence) =>
 `IDueIntents<Maintenance>`. Releasing is separate from planning and can run in another worker.
 
 Registering stages nothing: the first planning call stages the first occurrence. The envelope factory
-must be pure and use the supplied `MessageId`. The complete envelope is stored when it is staged and
-does not change afterwards.
+returns the message of an occurrence with the message ID it is given, and must be pure; null or another ID
+throws `InvalidOperationException`. The complete message is stored when it is staged and doesn't change
+afterwards. A payload longer than the due intents' budget throws `JsonException`.
 
 Every operation writes at once and never commits, so the progress and its occurrences last or vanish
-together, also after a rollback to a savepoint. When an operation throws, roll the transaction back
-and retry the whole decision on a new one.
+together, also after a rollback to a savepoint. When an operation throws, roll the transaction back and
+decide again on a new one.
 
 ## Calendars
 
-A generation keeps its calendar's description and its missed-occurrence policy. Planning with any
-other description or policy throws `InvalidOperationException` before anything changes.
+A generation is one schedule with its calendar's description and its missed-occurrence policy. Planning with
+any other description or policy throws `InvalidOperationException` before anything changes.
 
 - `IntervalRecurrenceCalendar(version, anchor, interval)` counts elapsed time from the anchor.
-- `CronRecurrenceCalendar`, from `Gloaming.Messaging.Cronos`, evaluates five or six cron fields in
-  one time zone. Use it for local times and for months, whose lengths differ: `0 9 1 * *` is 09:00 on
-  the first of each month. A daily time that a spring change skips is due at the first instant after
-  the gap, and one that an autumn change repeats is due once. An interval expression such as
-  `*/30 * * * *` is due in both repeated hours
-  ([Cronos and daylight saving time](https://github.com/HangfireIO/Cronos#daylight-saving-time)).
+- `CronRecurrenceCalendar` evaluates five or six cron fields in one time zone: `0 9 1 * *` is 09:00 on the
+  first of each month. A daily time that a spring change skips is due at the first instant after the gap,
+  and one that an autumn change repeats is due once. An interval expression such as `*/30 * * * *` is due in
+  both repeated hours ([Cronos and daylight saving
+  time](https://github.com/HangfireIO/Cronos#daylight-saving-time)).
 
-The anchor itself is never an occurrence. No calendar reads the clock or the machine's local zone.
-Holidays, recipients and whether the work is still relevant stay with the consumer. A calendar that
-answers with an instant not after the one given, with an offset other than zero or with a fraction of
-a microsecond makes registration and planning throw `InvalidOperationException` before anything is
-stored: correct the calendar, or [replace the generation](#stop-and-replace). On .NET 11,
-`TimeZoneInfo` is wrong for some hours in some zones around the new year after the last year their
-zone file lists transitions for, 2038 with the usual full files
-([dotnet/runtime#137673](https://github.com/dotnet/runtime/issues/137673)). A cron schedule that
-reaches those hours can be refused that way, and the same generation then continues on a runtime that
-has the fix; or it can skip, move or repeat an occurrence without a refusal.
+The anchor itself is never an occurrence. Neither calendar reads the clock or the machine's local zone.
+Holidays, recipients and whether the work is still relevant stay with your code.
 
-A cron description holds the constructor's arguments, a hash of the zone's rules (its ID, base offset
-and adjustment rules, without the localized names) and the Cronos version. A generation is therefore
-refused after an update that changes the rules or Cronos, even when its instants would be the same.
-A .NET servicing update alone does not refuse it. The hash only detects a difference: it identifies no
-tzdata release and restores no rules. Pass the time-zone data your host really loads, `TZDIR`
-included, as `rulesVersion`, and treat a move to another platform as a change of it.
+A calendar that answers with an instant not after the one given, with an offset other than zero or with a
+fraction of a microsecond makes registration and planning throw `InvalidOperationException` before anything
+is stored: correct the calendar, or [replace the generation](#stop-and-replace).
 
-To change any of this, pin the data and package versions first, then
-[replace the generation](#stop-and-replace).
+On .NET 11, `TimeZoneInfo` is wrong for some hours in some zones around the new year after the last year
+their zone file lists transitions for, 2038 with the usual full files
+([dotnet/runtime#137673](https://github.com/dotnet/runtime/issues/137673)). A cron schedule that reaches
+those hours can be refused that way, and the same generation then continues on a runtime that has the fix;
+or it can skip, move or repeat an occurrence without a refusal.
+
+A cron description holds the constructor's arguments, a hash of the zone's rules (its ID, base offset and
+adjustment rules, without the localized names) and the Cronos version. A generation is therefore refused
+after an update that changes the rules or Cronos, even when its instants would be the same. A .NET servicing
+update alone doesn't refuse it. The hash only detects a difference: it names no tzdata release and restores
+no rules. Pass the time-zone data your host really loads, `TZDIR` included, as `rulesVersion`, and treat a
+move to another platform as a change of it.
+
+To change any of this, pin the data and package versions first, then [replace the
+generation](#stop-and-replace).
 
 ## Bounds and missed occurrences
 
@@ -155,25 +139,26 @@ To change any of this, pin the data and package versions first, then
 | `Coalesce` | Only the latest up to a cutoff is staged, after a scan has reached that cutoff. A scan can take several calls. Its cutoff stays fixed, and a later observation opens the next one. |
 | `CatchUp(maxCount)` | Are staged from the earliest, at most `maxCount` per call, the next future one included. |
 
-When none is left, one future occurrence is staged, and calls before it is due stage nothing more.
-`maxExamined` bounds the passed occurrences one call steps through. `MoreWork` asks for another
-call; it promises neither fairness nor a delay. A calendar with no occurrence left stages nothing, and
-its generation stays active.
+When none is left, one future occurrence is staged, with `CatchUp` only while the call is under its
+`maxCount`. Calls before it is due stage nothing more. `maxExamined`, at least 1, bounds the passed
+occurrences that one call steps through. `MoreWork` asks for another call and says nothing about when. A
+calendar with no occurrence left stages nothing, and its generation stays active.
 
-The latest observed instant is kept, and an earlier one plans at it, so planners whose clocks trail
-one another still progress. Message and occurrence IDs are derived from the generation's key and the
-due instant, so they stay the same however often an occurrence is planned. They are not sortable.
+The latest observed instant is kept, and an earlier one plans at it, so planners whose clocks trail one
+another still progress. Message and occurrence IDs are derived from the generation's key and the due
+instant, so they stay the same however often an occurrence is planned. They are not sortable.
 
 ## Stop and replace
 
 `StopAsync(transaction, key, maxCount, token)` ends planning and suppresses up to `maxCount` pending
-occurrences. Repeat it until `MoreWork` is false. A stopped generation cannot be started again, and a
-released occurrence cannot be recalled: its receiver checks whether the work is still relevant.
+occurrences. Repeat it until `MoreWork` is false. From the first call on, planning the generation stages
+nothing, and it can't be started again. A released occurrence can't be recalled: its receiver checks whether
+the work is still relevant.
 
-To change a calendar, stop the generation, point your own business row at a new generation ID and
-register that. Choose its anchor and policy so that it does not repeat occurrences the old one
-released; it derives new IDs. Registering another generation does not stop the earlier one, and a
-stored key cannot be used again.
+To change a calendar, stop the generation, point your own business row at a new generation ID and register
+that. Choose its anchor and policy so that it doesn't repeat occurrences the old one released: it derives
+new IDs. Registering another generation doesn't stop the earlier one, and a stored key can't be used again:
+the insert fails with the driver's unique violation.
 
 Planning throws `InvalidDataException`, before anything changes, for progress that other SQL left
 unreadable. Nothing skips or repairs such a generation. Stopping reads neither the calendar nor the
@@ -181,27 +166,19 @@ progress, so it still works.
 
 ## Transactions and storage
 
-- Registration accepts any isolation level. On PostgreSQL planning and stopping require ReadCommitted
-  and throw `InvalidOperationException` otherwise. Every operation refuses an ambient
-  `System.Transactions` transaction. All of this happens before any SQL.
-- Planning and stopping lock the generation until the transaction ends. A second caller waits, then
-  decides on what the first committed. PostgreSQL locks no other generation; SQLite holds its one
-  write lock.
-- After a lost commit response, plan again: it continues from whatever was committed and stages
-  nothing twice. Stable IDs do not make external effects happen exactly once.
-- On PostgreSQL the planner's login needs schema `USAGE`, and `SELECT`, `INSERT` and `UPDATE` on the generation and
-  due-intent tables. Where row policies let it read pending occurrences but not update them,
-  `StopAsync` suppresses none of those and `MoreWork` stays true.
-- Keep generations for the module's lifetime; no retention is supplied. [Due-intent
-  retention](due-intents.md#retention) can delete their closed occurrences, because planning
-  only moves forward and stages none of them again.
-- Before 1.0 a release may change the stored form without reading generations stored by an earlier
-  version; you decide whether to migrate, drain or discard them.
+- Planning and stopping refuse some isolation levels; the
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation) and
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions) packages list them.
+- Planning and stopping lock the generation until the transaction ends. A second caller waits, then decides
+  on what the first committed. PostgreSQL locks no other generation; SQLite holds its one write lock.
+- A key with no visible generation throws `InvalidOperationException`.
+- After a lost commit response, plan again: it continues from whatever was committed and stages nothing
+  twice. Stable IDs don't make external effects happen exactly once.
+- On PostgreSQL the planner's login needs schema `USAGE`, and `SELECT`, `INSERT` and `UPDATE` on the
+  generation and due-intent tables. Where row policies let it read pending occurrences but not update them,
+  `StopAsync` suppresses none of those and `MoreWork` stays true, so the loop never ends.
+- Keep generations for the module's lifetime; there is no retention for them. [Due-intent
+  retention](due-intents.md#retention) can delete their closed occurrences, because planning only moves
+  forward and stages none of them again.
 
-The decision is recorded in [ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md). The
-[planner tests](../tests/Messaging.Tests/RecurrencePlannerTests.cs) prove the policies and bounds, the
-[calendar tests](../tests/Messaging.Tests/RecurrenceCalendarTests.cs) daylight saving and changed
-rules, and the [shared behaviour suite](../tests/Behaviour/Storage/RecurrenceBehaviour.cs) the
-transactions, on PostgreSQL and SQLite. PostgreSQL's
-[own tests](../tests/MessagingPostgres.Tests/RecurrenceTransactionTests.cs) add
-competing planners.
+[ADR 0025](../../../docs/adr/0025-bounded-recurring-intents.md) records the decision.
