@@ -1,27 +1,39 @@
-# RabbitMQ session and envelope mapping
+# Gloaming.Messaging.RabbitMQ
 
-Two parts for an application that publishes and receives through the native client, usable apart:
+Two helpers for an application that publishes and receives through RabbitMQ.Client, usable apart:
 
-- `RabbitMqSession` owns a native connection and its channels, with safe acquired-resource cleanup
-  and optional terminal-shutdown observation.
-- `RabbitMqEnvelope` maps an outgoing message to AMQP properties, and a delivery to an incoming
-  message.
+- `RabbitMqEnvelope` maps an outgoing message to AMQP properties, and a delivery to an incoming message.
+- `RabbitMqSession` owns a connection and its channels, closes them safely, and can report the loss of any
+  of them.
 
-The package depends on RabbitMQ.Client, native logging abstractions and
-[Gloaming.Messaging](../Gloaming.Messaging/README.md), whose envelopes it maps. It has no EF,
-Generic Host, DI, OTel SDK or business-contract dependency.
+## When to use it
 
-Reference Gloaming.Messaging.RabbitMQ and continue publishing/receiving through native IChannel:
+Your messages travel over RabbitMQ and you work with the client's own `IChannel`. Exchanges, routing,
+topology, confirms, acknowledgement and dead-lettering stay with you.
+
+## Install
+
+```bash
+dotnet add package Gloaming.Messaging.RabbitMQ
+```
+
+It brings `Gloaming.Messaging` and RabbitMQ.Client, and no hosting, storage or telemetry package.
+
+## Example
+
+A session that stops the host when the broker is lost:
 
 ```csharp
+using Gloaming.Messaging.RabbitMQ;
+using RabbitMQ.Client;
+
 await using var session = await RabbitMqSession.OpenAsync(
     new ConnectionFactory
     {
         Uri = brokerUri,
-        AutomaticRecoveryEnabled = false, // Choose fail-stop explicitly.
+        AutomaticRecoveryEnabled = false, // the session then reports a loss
         ClientProvidedName = "exports-dispatch",
-        ContinuationTimeout = TimeSpan.FromSeconds(5), // Native protocol RPC timeout.
-        // Configure native TLS/credentials/handshake settings here when needed.
+        ContinuationTimeout = TimeSpan.FromSeconds(5),
     },
     connectionCloseTimeout: TimeSpan.FromSeconds(5),
     logger,
@@ -33,7 +45,7 @@ IChannel channel = await session.CreateChannelAsync(
     startupToken);
 await channel.QueueDeclarePassiveAsync(queue, startupToken);
 
-// A small BackgroundService in the host: fail-stop on unexpected loss.
+// In a BackgroundService of the host:
 protected override async Task ExecuteAsync(CancellationToken stoppingToken)
 {
     try
@@ -42,17 +54,20 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     }
     catch (OperationCanceledException)
     {
-        return; // Intentional stop.
+        return; // The host is stopping.
     }
 
-    Environment.ExitCode = 1; // Consumer process authority.
+    Environment.ExitCode = 1;
     lifetime.StopApplication();
 }
 ```
 
-Use `Gloaming.Messaging.RabbitMQ`, `RabbitMQ.Client` and the host's usual namespaces.
-The complete executable examples are [standalone workers](../samples/Delivery/README.md) and the
-[multi-channel workflow](../../../samples/Wholesale/Worker/Broker/README.md).
+## Guides
+
+- [Delivery sample](../samples/Delivery/README.md): a publisher and a receiving worker.
+- [Wholesale's broker](../../../samples/Wholesale/Worker/Broker/README.md): several channels on one session,
+  with the client's automatic recovery.
+- [Process recovery](../docs/worker-recovery.md): what is safe when a worker or the broker stops.
 
 ## Envelope mapping
 
@@ -98,16 +113,16 @@ The names on the wire are fixed:
 | `CausationId` | Header `causation-id` |
 | `TraceParent` and `TraceState` | Headers `traceparent` and `tracestate` |
 
-The properties are persistent with content type `application/json`; the body is the payload's JSON
-text in UTF-8. An absent optional value writes no header, and the route key is never written. The
-activity passed to `ToProperties` replaces the message's retained trace context as a whole.
-RabbitMQ.Client's own instrumentation, when a listener is attached, then replaces it with the send
-span. AMQP limits the `Type` and `CorrelationId` properties to 255 bytes of UTF-8, slightly less
-than an envelope admits, and the client refuses a longer value on publish.
+The properties are persistent with content type `application/json`; the body is the payload's JSON text in
+UTF-8. An absent optional value writes no header, and the route key is never written. The activity passed to
+`ToProperties` replaces the message's own trace context as a whole. RabbitMQ.Client's own instrumentation,
+when a listener is attached, then replaces it with the send span. AMQP limits the `Type` and `CorrelationId`
+properties to 255 bytes of UTF-8, slightly less than an envelope admits, and the client refuses a longer
+value on publish.
 
-`Read` throws `MessageEnvelopeException`, which [Gloaming.Messaging](../Gloaming.Messaging/README.md)
-declares for every transport, for a delivery that is not a valid envelope. Receiving it again cannot
-succeed. Its `Reason` names the invalid part:
+`Read` throws `MessageEnvelopeException`, which
+[Gloaming.Messaging](../Gloaming.Messaging/README.md#envelopes) declares for every transport, for a delivery
+that is not a valid envelope. Receiving it again can't succeed. Its `Reason` names the invalid part:
 
 | Reason | The delivery |
 | --- | --- |
@@ -117,38 +132,29 @@ succeed. Its `Reason` names the invalid part:
 | `InvalidText` | has no `Type` property; or its name, tenant key, correlation ID or causation ID is not text that `IncomingMessage` admits, or one of those headers is not UTF-8 text |
 | `InvalidPayload` | has a body that is not JSON that `IncomingMessage` admits |
 
-A null header counts as absent; an empty one does not. Trace context that is not valid is dropped
-instead.
-Whether the message's name, version and tenant are acceptable here is your admission, after `Read`.
-The producer header is a claim, not authentication: broker permissions decide who can publish.
+A null header counts as absent; an empty one doesn't. Trace context that is not valid is dropped instead.
+Whether the message's name, version and tenant are acceptable here is your check, after `Read`. The producer
+header is a claim, not authentication: broker permissions decide who can publish.
 
-Exchange, routing, topology, confirms, acknowledgement and dead-lettering stay with you.
+## The session and its channels
 
-## Ownership and native configuration
+`OpenAsync` opens a connection from your factory and never changes the factory. The connection close timeout
+is positive and at most 4,294,967,294 ms; another value throws `ArgumentOutOfRangeException` before
+connecting. The client has a minimum of its own, so a very small value doesn't promise a shorter shutdown.
+An error of the client while opening keeps its type.
 
-OpenAsync opens a connection from the caller's configured native factory and never changes it.
-Every native setting, including `ContinuationTimeout` for protocol RPCs, stays with the caller.
-The connection close timeout must be a positive finite value supported by .NET timers (at most
-4,294,967,294 ms); an invalid value fails before connecting. Native minimum close windows still
-apply: smaller positive values do not promise a smaller shutdown duration.
+`CreateChannelAsync` returns a channel that the session owns. Ask for confirms in its options, and create a
+separate channel for each concurrent role: the session serializes neither publishing nor receiving, and the
+client's rules for using a channel concurrently stay yours. Use the channel directly but let the session
+dispose it. It creates, checks and deletes no queue.
 
-CreateChannelAsync returns an owned native channel. Select confirmations/tracking and separate
-channels for concurrent roles explicitly. The session tracks channels before exposing them;
-all acquired channels are included in cleanup after partial consumer setup failure. Use them
-directly but let the session dispose them. All owned channels share its lifetime; on a
-nonrecovering session, closing any of them is session loss. Do not change native lifetime settings
-while relying on the selected cleanup policy. No queue creation/check/deletion, routing or acknowledgement
-is hidden here. Native automatic topology recovery, if enabled by native configuration,
-still performs its own recovery of previously declared topology.
+`Connection` is the client's connection, for what the session doesn't wrap, such as `UpdateSecretAsync`,
+`IsOpen` and your own event handlers. On a session without automatic recovery, closing or disposing it is a
+loss of the session, and so is closing a channel that the session owns.
 
-`Connection` is the session's native connection, for what the session does not wrap, such as
-`UpdateSecretAsync`, `IsOpen`, server properties and your own event handlers. The session owns it:
-on a nonrecovering session, closing or disposing it is session loss. Do not dispose the session from
-a native event handler: the close then waits for a timeout. Dispose it outside the handler, on a
-nonrecovering session after `WaitForTerminalShutdownAsync`. A channel you create on the connection
-is yours. Dispose it yourself; the session does not observe it, so it can close without being
-session loss. Use one for a short-lived task, such as a passive declare, after which the broker
-closes the channel with 404 when the queue is missing:
+A channel you create on `Connection` is yours to dispose. The session doesn't observe it, so it can close
+without a loss. Use one for a short task, such as a passive declare, after which the broker closes the
+channel with 404 when the queue is missing:
 
 ```csharp
 await using IChannel probe = await session.Connection.CreateChannelAsync(cancellationToken: token);
@@ -162,57 +168,42 @@ catch (OperationInterruptedException missing) when (missing.ShutdownReason?.Repl
 }
 ```
 
-Disposing the session closes the connection and with it every channel, yours included.
+## Disposal
 
-Acquisition and disposal share a lifecycle guard. New acquisition after disposal starts fails
-with ObjectDisposedException; an already admitted native creation is included in cleanup.
-Repeated/concurrent disposal observes one cleanup outcome. Publication/intake is not serialized
-or pooled by this guard; native per-channel concurrency rules remain the caller's obligation.
+`DisposeAsync` aborts the connection, then disposes the owned channels, the latest first, then the
+connection, and with it every channel on it, yours included. Every step runs even when an earlier one fails:
+one failure is rethrown as it is, several as an `AggregateException`. Later and concurrent calls get the
+same outcome.
 
-DisposeAsync aborts the connection first, disposes channels in reverse acquisition order, then
-the connection, attempting all acquired resources despite errors. A single cleanup failure
-retains its exception/stack; multiple failures use the BCL AggregateException in attempt order.
-Native startup/protocol errors keep their original types. No transport-rejection result is
-invented. The factory's ContinuationTimeout also covers the internal channel-zero close
-continuation, which can otherwise wait after the connection-abort window finishes.
+- Creating a channel after disposal has started throws `ObjectDisposedException`, also for a call that was
+  still waiting its turn. A channel whose creation was already under way is disposed with the others.
+- Stop your publishers and consumers first. No timeout here bounds your own code. The factory's
+  `ContinuationTimeout` also covers the last step of closing the connection, which can take longer than the
+  close timeout.
+- Don't dispose the session from an event handler of the client: the close then waits for a timeout. Dispose
+  it outside the handler, on a session without automatic recovery after `WaitForTerminalShutdownAsync`.
 
-## Terminal shutdown and recovery choice
+## Losing the broker
 
-Native automatic recovery is not changed. Native defaults enable it. Finite consumers may
-use ownership/cleanup alone. Wholesale's WorkflowBroker keeps recovery enabled and owns
-separate publisher channels and one intake channel per workflow route;
-native connection recovery, topology recovery and their limits remain RabbitMQ.Client behavior.
-The integration does not supply reconnect/session replacement or certify recovery from every
-permanent channel/topology error.
+Whether the client reconnects is your choice, on the factory.
 
-A session whose factory disables automatic recovery observes its connection and every owned
-channel, including later channels, from the moment it opens. WaitForTerminalShutdownAsync
-completes with the original native ShutdownEventArgs of the first unexpected loss, including one
-that happened before the call; later losses do not replace it. Any number of waits may run. On a
-recovery-enabled session it throws InvalidOperationException, so adopting cleanup does not
-silently turn recoverable native disconnects into fail-stop.
+**With `AutomaticRecoveryEnabled`, the client's default,** RabbitMQ.Client recovers connections and topology
+within its own limits, and the session only owns and disposes. `WaitForTerminalShutdownAsync` throws
+`InvalidOperationException`, because a loss may be temporary.
 
-Cancelling the wait's token is the intentional stop: the wait ends cancelled unless a loss already
-completed it, and a token already cancelled when the wait begins wins over a retained loss.
-Disposing the session is intentional too: it stops observation before closing anything, so
-teardown is never a loss, and it ends every pending wait cancelled. The wait continues off the
-native callback thread, so code after it may stop the host or dispose the session. The library
-never sets process exit status or invokes Generic Host itself.
+**Without it,** the session observes its connection and every owned channel from the moment it opens.
+`WaitForTerminalShutdownAsync` completes with the client's `ShutdownEventArgs` of the first unexpected loss,
+also when that happened before the call. Nothing reopens the session: decide whether to stop the process.
 
-The optional logger passed to OpenAsync records, on a nonrecovering session until disposal, the
-first terminal loss as an error and native blocked/unblocked notifications. Resource blocking is
-diagnostic, not terminal loss or confirmed publication rejection. No payload, URI or credential
-is logged.
+- Any number of waits can run. After disposal has started, a new one throws `ObjectDisposedException`.
+- Cancelling the token ends the wait cancelled, unless a loss has completed it already. A token that is
+  cancelled at the call ends it cancelled even after a loss.
+- Disposing the session is no loss, and ends every pending wait cancelled.
+- Code after the wait may stop the host or dispose the session, because it doesn't run in the client's event
+  handler.
+- The logger passed to `OpenAsync` gets the first loss as an error, a blocked connection as a warning and
+  its release as information, until disposal. No payload, URI or credential is logged.
 
-## Delivery and shutdown limits
-
-Stop intended operations cooperatively before disposal. Neither the native continuation timeout
-nor the close window wraps arbitrary publisher/handler code or promises a process wall-clock
-bound. Publisher-confirm attempt timers,
-native handshake/socket settings, protocol continuations and connection close are different
-policies. External supervision still owns restart/backoff, grace and forced termination.
-
-Cancellation, timeout or close does not establish transport rejection. Publication stays
-outside the outbox transaction; identity, lease fencing and claim/failure accounting stay with
-the store. This package does not release claims or replay messages. Intake commits before ack;
-receipt retention controls duplicate suppression. See [recovery/shutdown](../docs/worker-recovery.md).
+A cancelled, timed out or closed publication may still have reached the broker, and a blocked connection
+doesn't say that a message was refused. The outbox publishes such a message again with the same ID. A
+receiver commits its [inbox intake](../docs/inbox.md#intake-before-acceptance) before it acknowledges.
