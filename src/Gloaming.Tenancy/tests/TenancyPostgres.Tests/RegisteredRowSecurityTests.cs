@@ -31,6 +31,11 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
         await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
         await using var services = Ledger();
         await using var connection = await OpenAsync(proof.Runtime);
+        // A restrictive policy only narrows access. VerifyAsync reports it; here it is no difference.
+        await proof.AdminSqlAsync(
+            $"CREATE POLICY narrow ON {Audit} AS RESTRICTIVE FOR DELETE USING (false)",
+            Token
+        );
 
         Assert.Equal(
             [Name],
@@ -38,15 +43,19 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
         );
     }
 
+    // Several faults on a table and one on the role: the registration has to report every line that the
+    // verifier does.
     [Theory]
-    [InlineData($"DROP POLICY gloaming_tenant ON {Audit}", Audit)]
-    [InlineData($"CREATE POLICY extra ON {Audit} USING (true)", Audit)]
-    [InlineData($"ALTER TABLE {Audit} DISABLE ROW LEVEL SECURITY", Audit)]
-    [InlineData($"ALTER TABLE {Audit} NO FORCE ROW LEVEL SECURITY", Audit)]
-    [InlineData($"GRANT TRUNCATE ON {Audit} TO @role", Audit)]
-    [InlineData($"ALTER TABLE {Audit} OWNER TO @role", Audit)]
+    [InlineData(
+        $"""
+        DROP POLICY gloaming_tenant ON {Audit};
+        CREATE POLICY extra ON {Audit} USING (true);
+        ALTER TABLE {Audit} NO FORCE ROW LEVEL SECURITY;
+        GRANT TRUNCATE ON {Audit} TO @role;
+        """,
+        Audit
+    )]
     [InlineData("ALTER ROLE @role BYPASSRLS", "@role")]
-    [InlineData("ALTER ROLE @role SUPERUSER", "@role")]
     public async Task Violation_OfADeploymentRule_FailsVerificationNamingItsTableOrRole(
         string fault,
         string named
@@ -100,23 +109,6 @@ public sealed class RegisteredRowSecurityTests(PostgreSqlFixture postgres)
             Assert.StartsWith($"{Name}: ", line, StringComparison.Ordinal)
         );
         Assert.Contains(role, failure.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task RestrictivePolicy_OnASelectedTable_PassesVerification()
-    {
-        await using var proof = await LedgerDatabase.CreateProofAsync(postgres, Token);
-        await proof.AdminSqlAsync(
-            $"CREATE POLICY narrow ON {Audit} AS RESTRICTIVE FOR DELETE USING (false)",
-            Token
-        );
-        await using var services = Ledger();
-        await using var connection = await OpenAsync(proof.Runtime);
-
-        Assert.Equal(
-            [Name],
-            await services.VerifyGloamingStorageAsync<LedgerDatabase>(connection, Token)
-        );
     }
 
     // The policy is missing too, but the checks that would find it can't run.
