@@ -103,8 +103,8 @@ the database. A Wholesale suite's project is named `Wholesale.<Suite>`, and its 
 with `Gloaming.Samples.Wholesale.<Suite>`. Root suites in `tests/` name no family.
 
 **Check:** [`ProjectNameTests`](Architecture.Tests/ProjectNameTests.cs) checks the family and the
-suffix in a suite's name and folder; the build fails on a namespace that does not follow the root
-namespace and the folder (IDE0130); review checks the rest.
+suffix in a suite's name and folder, and its root namespace, which for a root suite is
+`Gloaming.<Subject>Tests`; review checks the rest.
 
 ### Split a large test class
 

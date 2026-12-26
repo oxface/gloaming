@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Keep generated code out of a root namespace that would hide a referenced type. -->
+    <RootNamespace>Gloaming.ArchitectureTests</RootNamespace>
+  </PropertyGroup>
   <ItemGroup>
     <!-- Declaration checks read project files in place from the checkout that built this suite. -->
     <AssemblyMetadata

@@ -25,7 +25,7 @@ and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the
 its own emptied packages folder. The [suite tests](../../eng/repository/test-suites.test.ts) check that every
 Nx project with a `test` target is in exactly one suite and that no Fast project declares a fixture
 type more than once. The [architecture tests](../../tests/Architecture.Tests/ProjectNameTests.cs)
-check a suite's name and folder, and the build checks its namespaces.
+check a suite's name, folder and namespaces.
 
 There are two workflows:
 
