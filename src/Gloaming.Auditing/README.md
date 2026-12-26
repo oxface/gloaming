@@ -1,10 +1,11 @@
-# Gloaming.Auditing
+# Auditing family
 
-| Package | Responsibility |
+A record of who did what to which subject, written in the transaction of the change that it describes.
+
+| Package | Use it for |
 | --- | --- |
-| [Gloaming.Auditing.EntityFrameworkCore](Gloaming.Auditing.EntityFrameworkCore/README.md) | Explicitly selected accepted-change audit entries, staged in the owning native EF transaction, with a save guard that keeps them to that transaction and refuses edits and deletes. |
+| [Gloaming.Auditing.EntityFrameworkCore](Gloaming.Auditing.EntityFrameworkCore/README.md) | Audit entries that your code chooses and stages in its own EF Core context and transaction, with a save guard that refuses to change or delete one. It references no tenancy, event, messaging or web package. |
 
-The package needs no Tenancy, Events, EventSourcing, Messaging, web, hosting or
-provider package. The [package README](Gloaming.Auditing.EntityFrameworkCore/README.md) states
-the contract: setup, the envelope rules, the save guard's errors, limits, consumer policy and
-tests. The Wholesale Sales and Access modules are its executable consumers.
+The [Sales](../../samples/Wholesale/modules/Sales/README.md) and
+[Access](../../samples/Wholesale/modules/Access/README.md) modules of the Wholesale sample use it. The
+[test guide](../../tests/README.md#maintained-suites) lists the suites.
