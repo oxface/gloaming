@@ -8,8 +8,73 @@ using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
-public sealed partial class RetentionTests
+// A retention batch beside intake, another batch, a processing step and a redrive.
+public sealed class RetentionConcurrencyTests(PostgreSqlFixture postgres)
 {
+    [Fact(Timeout = 60_000)]
+    public async Task Intake_ReceiptDeletedBeforeComparison_QueuesTheDeliveryAgain()
+    {
+        var token = TestContext.Current.CancellationToken;
+        string connection = await DatabaseAsync(postgres);
+        var message = Message();
+        await using (var initial = Provider(connection))
+        {
+            await ReceiveAsync(initial, message);
+            Assert.Equal(InboxProcessingResult.Processed, await ProcessAsync(initial));
+        }
+
+        await using var gate = new NpgsqlConnection(connection);
+        await gate.OpenAsync(token);
+        await using (
+            var install = new NpgsqlCommand(
+                """
+                SELECT pg_advisory_lock(282001);
+                CREATE FUNCTION receiver.pause_intake() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF current_setting('application_name') = 'intake-delete-gap' THEN
+                        PERFORM pg_advisory_xact_lock(282001);
+                    END IF;
+                    RETURN NULL;
+                END; $$;
+                CREATE TRIGGER pause_intake AFTER INSERT ON receiver.inbox
+                    FOR EACH STATEMENT EXECUTE FUNCTION receiver.pause_intake();
+                """,
+                gate
+            )
+        )
+            await install.ExecuteNonQueryAsync(Token);
+
+        string named = new NpgsqlConnectionStringBuilder(connection)
+        {
+            ApplicationName = "intake-delete-gap",
+        }.ConnectionString;
+        await using var contender = Provider(named);
+        var arrival = ReceiveAsync(contender, message);
+        try
+        {
+            await PostgreSqlSessions.WaitForBlockedAsync(
+                connection,
+                applicationName: "intake-delete-gap",
+                waitEvent: "advisory",
+                cancellationToken: Token
+            );
+            await SqlAsync(connection, "DELETE FROM receiver.inbox WHERE processed_at IS NOT NULL");
+        }
+        finally
+        {
+            await using var release = new NpgsqlCommand("SELECT pg_advisory_unlock(282001)", gate);
+            await release.ExecuteNonQueryAsync(Token);
+        }
+
+        Assert.Equal(
+            InboxReceiveResult.Queued,
+            await arrival.WaitAsync(TimeSpan.FromSeconds(10), Token)
+        );
+        await using var fresh = Context(connection);
+        Assert.Null((await fresh.Set<InboxRow>().SingleAsync(Token)).ProcessedAt);
+        Assert.Single(await fresh.Set<HandledItem>().ToArrayAsync(Token));
+    }
+
     [Theory(Timeout = 60_000)]
     [InlineData(true, false)]
     [InlineData(true, true)]

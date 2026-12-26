@@ -19,6 +19,9 @@ internal static class InboxProof
     internal static StorageTable Inbox { get; } = new("receiver", "inbox");
     internal static StorageTable Outbox { get; } = new("receiver", "outbox");
 
+    // The retention cutoff of the proofs that age receipts to 1 January 2020.
+    internal static DateTimeOffset Cutoff { get; } = new(2020, 1, 2, 0, 0, 0, TimeSpan.Zero);
+
     internal static InboxConsumer Context(string connection) =>
         new(new DbContextOptionsBuilder<InboxConsumer>().UseNpgsql(connection).Options);
 
