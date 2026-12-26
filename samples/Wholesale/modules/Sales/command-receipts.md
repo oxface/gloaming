@@ -65,11 +65,12 @@ rollback leaves no receipt.
 submission that waits for the owner and then replays or, with changed input, conflicts. They
 also kill the submitting process after its save, both before and after commit, and check the
 draft, allowance reservation and receipt together on recovery and replay. Other cases cover
-failed required reactions, revoked permissions, independent Organizations and incompatible
-result readers. [Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
+failed required reactions, revoked permissions and incompatible result readers.
+[Signal proofs](../../IntegrationTests/Reservations/Local/CommandReceiptTests.cs)
 cover atomic receipt/progress/outbox, concurrent retries, an old retry after a new pause and
 invalid retained states. The [HTTP RLS proof](../../Tests/Api/RowSecurityTests.cs)
-replays a receipt under PostgreSQL RLS. The [HTTP lifecycle proofs](../../Tests/Api/OrderLifecycleTests.cs)
+replays a receipt under PostgreSQL RLS and uses one operation ID in two Organizations.
+The [HTTP lifecycle proofs](../../Tests/Api/OrderLifecycleTests.cs)
 exercise create replay, the stored input, admission, creator scoping, permission checks and the
 409 response for a reused operation ID with different input. The library's
 [behaviour suites](../../../../src/Gloaming.CommandReceipts/tests/Behaviour)
