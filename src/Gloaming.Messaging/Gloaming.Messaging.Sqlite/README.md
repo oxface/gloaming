@@ -97,8 +97,8 @@ The columns are those of the PostgreSQL tables with SQLite types:
   claim replaces it. The package generates the receipt ID at intake, because SQLite has no UUID function.
 - **If you read or write a table yourself,** bind an identifier as the text of `id.ToString()`.
   Microsoft.Data.Sqlite sends a `Guid` parameter in upper case. When the ID holds a letter from a to f, a
-  read then finds nothing and a write is refused, and `INSERT OR IGNORE` skips the refused row without an
-  error. An ID of digits only is found and written, so a test with such an ID doesn't show the mistake.
+  read then finds nothing. Those checks refuse a write, and `INSERT OR IGNORE` skips the refused row without
+  an error. An ID of digits only is found and written, so a test with such an ID doesn't show the mistake.
 - **An identifier that can't be read,** for example in a table without those checks, throws
   `InvalidDataException`, which names the table and the column.
 - **Times** are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
@@ -114,7 +114,7 @@ that readers don't wait for a committing writer. The stores are tested in WAL mo
 ## Verifying the tables
 
 Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
-DDL text and throws when it lacks something:
+DDL text and throws when something is missing or different:
 
 ```csharp
 await using var connection = new SqliteConnection(connectionString);
@@ -170,8 +170,8 @@ when its `CommandTimeout` option is set: it writes that value to a connection th
 pass to `UseSqlite`, so the package's commands take it too. A connection set with `SetDbConnection` keeps
 its own default.
 
-When the timeout passes, the call throws the driver's `SqliteException`, `SQLITE_BUSY`, and has written
-nothing.
+When the timeout passes, the waiting statement fails with the driver's `SqliteException`, `SQLITE_BUSY`, and
+has written nothing. The call throws that exception, except in the cases below.
 
 **Cancelling the token doesn't end the wait**, because the driver waits synchronously. What a cancelled call
 does depends on which comes first:
@@ -180,14 +180,15 @@ does depends on which comes first:
 | --- | --- | --- |
 | `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | `OperationCanceledException` | `OperationCanceledException` |
 | `EfInboxTransactionSource<TContext>` | `OperationCanceledException` | It returns the transaction, and the processing step throws `OperationCanceledException` |
-| `ReleaseAsync` | `SQLITE_BUSY` | It releases the whole batch and returns the IDs, because it doesn't pass the token on once it has the lock |
-| Any other operation | `SQLITE_BUSY` | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, it completes, such as an enqueue, `RedriveAsync` or a retention batch |
+| `ReleaseAsync` | `SQLITE_BUSY` | The cancellation no longer stops it, because it doesn't pass the token on once it has the lock: it releases the batch and returns the IDs |
+| Any other operation | `SQLITE_BUSY` | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, the cancellation doesn't stop it, as with an enqueue, `RedriveAsync` or a retention batch |
 
-So a call that returns after a cancellation has done its work on your transaction. Go by the result, not by
-the token. A worker that is stopped while it waits to claim or to begin a step ends without an error.
+So a call can return normally although its token was cancelled while it waited. Go by the result, not by the
+token. A worker that is stopped while it waits to claim or to begin a step ends without an error.
 
 A dispatcher that waits to record the outcome of a publication doesn't take the token at all. When the lock
-is released, it records the outcome and returns it. When the timeout passes, it throws
+is released, it resumes the attempt: it records the outcome, or returns `ClaimLost` if its lease token no
+longer matches, for example because a successor claimed the message. When the timeout passes, it throws
 `OutboxCompletionException` or `OutboxFailureAccountingException`, with the driver's exception
 inside, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 
@@ -205,19 +206,20 @@ Begin `IMMEDIATE`, or call the store before reading.
 ### A `COMMIT` sent as SQL text
 
 Microsoft.Data.Sqlite does not learn of a `COMMIT` that is sent as SQL text, so the stores don't either. **An
-operation called after one still runs, and what it writes is committed at once**, outside the transaction
-that you passed. If nothing began another transaction, your own commit or rollback then throws
+enqueue called after one, for example, still runs. If nothing began another transaction, its message is
+committed at once**, outside the transaction that you passed. Your own commit or rollback then throws
 `SqliteException`, and what was written stays.
 
-- **In an inbox handler that sends `COMMIT`,** the completion commits on its own, and the step then throws
-  `InboxFailureAccountingException` because its savepoint is gone. The delivery is processed all the same
-  ([handler obligations](../docs/inbox.md#separate-local-processing)).
-- **In a workflow's method that sends `COMMIT`,** the turn returns, and it is stored outside your
-  transaction. It does not refuse the `COMMIT`, so keep to the
+- **In an inbox handler that sends `COMMIT` and begins no other transaction,** the completion commits on
+  its own, and the step then throws `InboxFailureAccountingException` because its savepoint is gone. The
+  delivery is processed all the same ([handler obligations](../docs/inbox.md#separate-local-processing)).
+- **In a workflow's method that sends `COMMIT` and begins no other transaction,** the turn returns, and it is
+  stored outside your transaction. The workflow does not refuse the `COMMIT`, so keep to the
   [rule that a method does not commit](../docs/workflows.md#guaranteed-protocol-and-integration-obligations).
 
-A `ROLLBACK` sent as SQL text is different: the driver notices it and ends its transaction. The next
-operation and your own commit both throw `InvalidOperationException`, and nothing is written.
+A `ROLLBACK` sent as SQL text is different: the driver notices it and ends its transaction. An enqueue
+called after it and your own commit both throw `InvalidOperationException`, and nothing written in that
+transaction is stored.
 
 End a transaction only through the driver or EF.
 
