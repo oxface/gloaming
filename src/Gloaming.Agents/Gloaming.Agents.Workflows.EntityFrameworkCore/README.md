@@ -51,22 +51,27 @@ comes with your own migrations.
 
 ## The rules of a write
 
+The exceptions below are those of the store. In a workflow turn, MAF reports a checkpoint that the store couldn't write
+as [a failure of the turn](../Gloaming.Agents.Workflows/README.md#when-a-turn-fails).
+
 - **One turn of a conversation at a time.** Hold a lock or a lease of your own for the whole turn. The store takes the
-  highest stored sequence of the session and adds one, and a unique index refuses the second of two equal ones with
-  `DbUpdateException`. That detects two turns at once and doesn't run them one after the other: on PostgreSQL, the
-  second write waits until the transaction of the first has ended, so code that waits for both writes before it commits
-  can hang.
+  highest stored sequence of the session and adds one, so two turns at once can choose the same sequence. A unique index
+  keeps the session from storing it twice, but doesn't run the turns one after the other, and doesn't notice two turns
+  that chose different sequences. On PostgreSQL, the second insert of one sequence waits for the transaction of the
+  first. It fails with `DbUpdateException` if the first commits its row, and can succeed if the first rolls back. Code
+  that waits for both writes before it commits can hang.
 - **In your open transaction on `db`, a checkpoint commits or rolls back with it.** Without a transaction it commits at
   once, by itself.
 - **A pooled factory is refused:** the write throws `InvalidOperationException` and stores nothing.
-- **A cancelled call throws `OperationCanceledException` with the store's token.** MAF's interface has none, so the store
-  uses the one from its constructor for every call. Create a store for each operation. Without a transaction, the
-  checkpoint can have been stored all the same.
+- **A cancellation that stops a call throws `OperationCanceledException` with the store's token.** MAF's
+  interface has none, so the store uses the one from its constructor for every call. Create a store for each operation.
+  Without a transaction, the checkpoint can have been stored all the same.
 - **After a failure or a commit whose outcome you don't know,** throw away the workflow run and the context, and rebuild
   them from the checkpoint that you committed last.
-- **While an event reaction is pending** in the operation's sink or in a `CollectSources` source, a write throws
-  `InvalidOperationException` and stores nothing
-  ([what to do](../README.md#what-both-stores-share)).
+- **While an event reaction is pending** in the operation's sink, or in a buffer that the save of the write collects,
+  such as a shared scoped one, a write throws `InvalidOperationException` and stores nothing
+  ([what to do](../README.md#what-both-stores-share)). If the token is cancelled by then, you get the cancellation
+  instead.
 - **The partition, conversation and session keys** are not blank and have at most 200 characters. Another key throws an
   `ArgumentException`. They grant no access.
 

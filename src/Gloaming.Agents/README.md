@@ -40,17 +40,20 @@ The history provider and the checkpoint store follow the same rules. `db` is the
   on without a transaction. It can't always tell, for example after a `COMMIT` as SQL text on SQLite, or when Npgsql
   uses the same transaction object again
   ([the limits](../Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors)).
-- **A cancelled call throws `OperationCanceledException` with your token,** also when the save guard or a pending event
-  would have refused the write. Without a transaction, a cancelled write can have been stored; see
+- **A cancellation that stops a call throws `OperationCanceledException` with your token.** It wins over a refusal by the
+  save guard or because of a pending event, when the token is cancelled by then. Without a transaction, a cancelled
+  write can have been stored; see
   [the caller's cancellation](../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
-- **A write is refused while an event reaction is pending.** This concerns a context that also uses
+- **A write is refused while an event is pending that its save can see.** This concerns a context that also uses
   `Gloaming.EventReactions`, which
   [doesn't support context factories](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
-  The stores need one, so this is what happens and not a supported combination. While an event waits that was raised
-  through `IEventSink` or in a `CollectSources` source, a write throws `InvalidOperationException` and stores nothing.
-  To handle the event, begin a transaction on `db` and save `db` in it; without an open transaction that save is
-  refused too. An event of an entity that only `db` tracks, from `CollectFrom`, is not seen by the store's own context:
-  the write goes through, and the event waits for your save.
+  The stores need one, so this is what happens and not a supported combination. With the scoped factory of the
+  examples, the save of a write sees the events raised through the operation's `IEventSink`, and those in the buffers
+  that it collects through `CollectSources`, such as the buffer of a scoped object that your code and the source share.
+  While one waits, a write that isn't cancelled throws `InvalidOperationException` and stores nothing. To handle the
+  event, begin a transaction on `db` and save `db` in it; without an open transaction that save is refused too. An
+  event of an entity that only `db` tracks, from `CollectFrom`, is not seen by the store's own context: the write goes
+  through, and the event waits for your save.
 - **Rows are only added.** The [save guard](../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors)
   refuses to change or delete one through the change tracker, and to insert one for another partition. SQL, bulk
   writes and privileged logins go around it, so give the application's login only `SELECT` and `INSERT` on the
