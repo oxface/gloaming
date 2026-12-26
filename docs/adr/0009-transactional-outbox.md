@@ -33,7 +33,7 @@ Dispatch takes an open connection without a transaction and begins its own short
 The claim commits a fresh lease token, a database-time expiry and the Attempts and Revision
 increments before publication; competing dispatchers skip a claimed row, by each database's own
 locking (0050). Selection is best effort, optionally limited to
-[selected routes](../../src/Gloaming.Messaging/docs/route-selection.md), and not FIFO.
+[selected routes](../../src/Gloaming.Messaging/docs/outbox.md#dispatch-some-routes), and not FIFO.
 
 Publication runs outside any transaction and holds no lock. Three quarters of the lease after the
 claim began, the dispatcher requests cancellation of the publisher's token; a budget already spent
