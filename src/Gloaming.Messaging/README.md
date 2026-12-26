@@ -81,7 +81,6 @@ dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreP
 dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlite.Tests/MessagingEntityFrameworkCoreSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlite.Tests/MessagingSqlite.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingSqlServer.IntegrationTests/MessagingSqlServer.IntegrationTests.csproj
-dotnet test --project src/Gloaming.Messaging/tests/MessagingEntityFrameworkCoreSqlServer.IntegrationTests/MessagingEntityFrameworkCoreSqlServer.IntegrationTests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingOutboxPostgres.Tests/MessagingOutboxPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingInboxPostgres.Tests/MessagingInboxPostgres.Tests.csproj
 dotnet test --project src/Gloaming.Messaging/tests/MessagingDelivery.IntegrationTests/MessagingDelivery.IntegrationTests.csproj

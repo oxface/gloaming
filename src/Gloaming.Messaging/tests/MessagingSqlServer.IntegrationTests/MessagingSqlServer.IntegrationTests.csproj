@@ -4,10 +4,11 @@
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <!-- One SQL Server container for the storage package, driven through plain SqlClient and through
-       an EF context. -->
+       an EF context, and for its EF mapping against the DDL text. -->
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.SqlServer/Gloaming.Messaging.SqlServer.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore/Gloaming.Messaging.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../Gloaming.Messaging.EntityFrameworkCore.SqlServer/Gloaming.Messaging.EntityFrameworkCore.SqlServer.csproj" />
     <ProjectReference Include="../Behaviour/Storage/Messaging.StorageBehaviour.csproj" />
     <ProjectReference Include="../../../../tests/Support/SqlServer/TestSupport.SqlServer.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />

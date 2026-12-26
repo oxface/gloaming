@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 
-namespace Gloaming.Messaging.EntityFrameworkCoreSqlServer.IntegrationTests;
+namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
 // The mapping and the DDL text describe the same tables. The verification finds what the mapping
 // lacks; the catalog comparison also finds what it has in addition, and compares names. The
