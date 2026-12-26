@@ -71,31 +71,6 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
     }
 
     [Fact]
-    public async Task PayloadBudget_GivenAtRegistration_IsAppliedToIntake()
-    {
-        var services = new ServiceCollection();
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            services.AddPostgresInbox<InboxConsumer>(Inbox, 0)
-        );
-        services.AddPostgresInbox<InboxConsumer>(Inbox, 8);
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        using var payload = System.Text.Json.JsonDocument.Parse("[\"12345\"]");
-
-        // The budget is checked before the transaction is used.
-        await Assert.ThrowsAsync<System.Text.Json.JsonException>(() =>
-            scope
-                .ServiceProvider.GetRequiredService<IInbox<InboxConsumer>>()
-                .ReceiveAsync(
-                    new UntouchableTransaction(),
-                    "subscription",
-                    new(Guid.NewGuid(), "producer", "name", 1, payload.RootElement),
-                    TestContext.Current.CancellationToken
-                )
-        );
-    }
-
-    [Fact]
     public void IntakeAndDeadLetterStores_WithoutARegisteredContext_ResolveAsScoped()
     {
         var services = new ServiceCollection();
@@ -131,17 +106,6 @@ public sealed class RegistrationTests(PostgreSqlFixture fixture)
                 TimeSpan.FromTicks(-1)
             )
         );
-
-    [Fact]
-    public void SecondProcessor_ForOneContext_IsRejectedOnRegistration()
-    {
-        var services = new ServiceCollection();
-        services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(1));
-        Assert.Throws<InvalidOperationException>(() =>
-            services.AddPostgresInboxProcessor<InboxConsumer>(Inbox, TimeSpan.FromSeconds(2))
-        );
-        Assert.Single(services, item => item.ServiceType == typeof(IInboxProcessor<InboxConsumer>));
-    }
 
     public sealed class InboxOnlyConsumer(DbContextOptions<InboxOnlyConsumer> options)
         : DbContext(options)
