@@ -18,7 +18,7 @@ a preview:
 
 ```sh
 gh skill install oxface/gloaming modular-monolith-patterns --agent universal --scope project \
-  --pin gloaming-v0.3.0
+  --pin gloaming-v0.4.0
 ```
 
 <!-- x-release-please-end -->
@@ -34,7 +34,7 @@ Without `gh skill`, use `curl`, `tar`, `find` and `sed`. For Claude Code, set `s
 <!-- x-release-please-start-version -->
 
 ```sh
-version=0.3.0
+version=0.4.0
 skill=.agents/skills/modular-monolith-patterns
 mkdir -p "$skill"
 curl -fsSL "https://github.com/oxface/gloaming/archive/refs/tags/gloaming-v$version.tar.gz" |

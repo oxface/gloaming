@@ -35,7 +35,7 @@ of them. [Package compatibility](docs/compatibility.md) covers versioning, and t
 <!-- x-release-please-start-version -->
 
 ```sh
-dotnet add package Gloaming.ActorIdentity --version 0.3.0
+dotnet add package Gloaming.ActorIdentity --version 0.4.0
 ```
 
 <!-- x-release-please-end -->
