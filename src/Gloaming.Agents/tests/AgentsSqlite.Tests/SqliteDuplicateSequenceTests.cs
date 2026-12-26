@@ -1,8 +1,10 @@
 using System.Data.Common;
 using System.Text.Json;
+using Gloaming.Agents.Behaviour;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
@@ -11,7 +13,8 @@ namespace Gloaming.Agents.Sqlite.Tests;
 // A single-writer database holds its write lock from BEGIN, so two unlocked appends cannot
 // overlap: the second reads the first's committed sequence, and only a row written past the stores
 // can repeat one.
-public sealed partial class SqlitePersistenceTests
+public sealed class SqliteDuplicateSequenceTests(SqliteFixture sqlite)
+    : PersistenceProof(new SqliteDatabase(sqlite))
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()

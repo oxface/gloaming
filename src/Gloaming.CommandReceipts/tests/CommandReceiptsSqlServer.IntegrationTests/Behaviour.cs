@@ -7,9 +7,13 @@ namespace Gloaming.CommandReceipts.SqlServer.IntegrationTests;
 public sealed class SqlServerReceiptBehaviour(SqlServerFixture sqlServer)
     : ReceiptBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));
 
-// READ_COMMITTED_SNAPSHOT on: ReadCommitted reads use row versions instead of shared locks.
-public sealed class SqlServerSnapshotReceiptBehaviour(SqlServerFixture sqlServer)
-    : ReceiptBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: true));
+public sealed class SqlServerReceiptContentionBehaviour(SqlServerFixture sqlServer)
+    : ReceiptContentionBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));
+
+// READ_COMMITTED_SNAPSHOT on: ReadCommitted reads use row versions instead of shared locks. Only a
+// second open session can tell the difference, so only the contention class is derived again.
+public sealed class SqlServerSnapshotReceiptContentionBehaviour(SqlServerFixture sqlServer)
+    : ReceiptContentionBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: true));
 
 public sealed class SqlServerReceiptRegistrationBehaviour(SqlServerFixture sqlServer)
     : ReceiptRegistrationBehaviour(new SqlServerHarness(sqlServer, readCommittedSnapshot: false));

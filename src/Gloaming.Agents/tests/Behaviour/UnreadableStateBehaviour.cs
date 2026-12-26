@@ -3,13 +3,15 @@ using System.Text.Json.Serialization;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
 namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceBehaviour
+// A stored checkpoint or snapshot that can no longer be read.
+public abstract class UnreadableStateBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     [Fact]
     public async Task StoredCheckpoint_ThatIsNotJson_IsRejectedAsCorruptNamingTheCheckpoint() =>

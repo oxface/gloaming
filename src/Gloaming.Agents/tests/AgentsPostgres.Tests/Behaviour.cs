@@ -5,8 +5,8 @@ using Gloaming.Tests.Infrastructure;
 
 namespace Gloaming.Agents.Postgres.Tests;
 
-public sealed class PostgresPersistenceTests(PostgreSqlFixture postgres)
-    : ServerPersistenceBehaviour(new PostgreSqlDatabase(postgres))
+public sealed class PostgresSampleDocumentTests(PostgreSqlFixture postgres)
+    : ServerSampleDocumentBehaviour(new PostgreSqlDatabase(postgres))
 {
     protected override Task LockDocumentAsync(
         DemoContext database,
@@ -17,3 +17,39 @@ public sealed class PostgresPersistenceTests(PostgreSqlFixture postgres)
     protected override void AssertLockRefused(Exception refused) =>
         Assert.Equal("55P03", Assert.IsAssignableFrom<DbException>(refused).SqlState);
 }
+
+public sealed class PostgresWorkflowTests(PostgreSqlFixture postgres)
+    : WorkflowBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresHistoryTests(PostgreSqlFixture postgres)
+    : HistoryBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCheckpointTests(PostgreSqlFixture postgres)
+    : CheckpointBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresStoreWriteTests(PostgreSqlFixture postgres)
+    : StoreWriteBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresStoreTransactionTests(PostgreSqlFixture postgres)
+    : StoreTransactionBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresUnreadableStateTests(PostgreSqlFixture postgres)
+    : UnreadableStateBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresStoreCancellationTests(PostgreSqlFixture postgres)
+    : ServerStoreCancellationBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresColumnTests(PostgreSqlFixture postgres)
+    : ServerColumnBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCheckpointBudgetTests(PostgreSqlFixture postgres)
+    : CheckpointBudgetBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresHistoryBudgetTests(PostgreSqlFixture postgres)
+    : HistoryBudgetBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresSaveGuardTests(PostgreSqlFixture postgres)
+    : SaveGuardBehaviour(new PostgreSqlDatabase(postgres));
+
+public sealed class PostgresCompetingAppendTests(PostgreSqlFixture postgres)
+    : CompetingAppendBehaviour(new PostgreSqlDatabase(postgres));

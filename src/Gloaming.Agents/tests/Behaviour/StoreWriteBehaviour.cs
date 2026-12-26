@@ -3,6 +3,7 @@ using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -13,7 +14,7 @@ namespace Gloaming.Agents.Behaviour;
 
 // A store call saves its own row through a context of its own, and leaves the consumer's context
 // and its pending changes to the consumer.
-public abstract partial class PersistenceBehaviour
+public abstract class StoreWriteBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     // The transcript requires the caller's transaction, so it has no case without one.
     public static TheoryData<string, bool> StoreCalls =>
@@ -61,7 +62,7 @@ public abstract partial class PersistenceBehaviour
         };
         await using var database = Open(await DatabaseAsync());
         await database.Database.ExecuteSqlRawAsync(
-            provider.RejectInsertsSql("documents", table, "rejected"),
+            Provider.RejectInsertsSql("documents", table, "rejected"),
             Token
         );
         await using var transaction = await BeginAsync(database, inTransaction);
@@ -72,7 +73,7 @@ public abstract partial class PersistenceBehaviour
 
         Assert.Empty(database.ChangeTracker.Entries());
         await database.Database.ExecuteSqlRawAsync(
-            provider.AllowInsertsSql("documents", table, "rejected"),
+            Provider.AllowInsertsSql("documents", table, "rejected"),
             Token
         );
         await StoreAsync(database, database.Contexts, record);
@@ -108,9 +109,9 @@ public abstract partial class PersistenceBehaviour
     [InlineData("entry")]
     public async Task StoreCall_WithAPooledFactory_IsRejectedAndStoresNoRow(string record)
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await Provider.CreateDatabaseAsync(Token);
         var pool = new PooledDbContextFactory<PooledContext>(
-            provider.Use(new DbContextOptionsBuilder<PooledContext>(), connection).Options
+            Provider.Use(new DbContextOptionsBuilder<PooledContext>(), connection).Options
         );
         await using var database = await pool.CreateDbContextAsync(Token);
         await database.Database.EnsureCreatedAsync(Token);

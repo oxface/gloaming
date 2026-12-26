@@ -1,83 +1,11 @@
-using System.Data.Common;
 using System.Text;
 
 namespace Gloaming.CommandReceipts.Behaviour;
 
-/// <summary>The receipt behaviour every database store must show. A database suite derives this
-/// class once per harness; xUnit runs the inherited facts in the deriving assembly.</summary>
-public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncLifetime
+/// <summary>The receipt behaviour every database store must show to one attempt at a time. What
+/// several attempts on one key see is <see cref="ReceiptContentionBehaviour"/>.</summary>
+public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : ReceiptProof(harness)
 {
-    /// <summary>The table each executed business decision writes one row to.</summary>
-    protected const string Effects = "effects";
-
-    /// <summary>The database suite's harness.</summary>
-    protected ReceiptHarness H { get; } = harness;
-
-    /// <summary>The running test's cancellation token.</summary>
-    protected static CancellationToken Token => TestContext.Current.CancellationToken;
-
-    /// <inheritdoc />
-    public async ValueTask InitializeAsync() => await H.CreateDatabaseAsync(Token);
-
-    /// <inheritdoc />
-    public ValueTask DisposeAsync()
-    {
-        GC.SuppressFinalize(this);
-        return H.DisposeAsync();
-    }
-
-    [Fact]
-    public async Task ConcurrentAttempts_OnOneKey_ExecuteOnceAndAllReturnThatResult()
-    {
-        const int attempts = 8;
-        var key = Key();
-        int executions = 0;
-        var results = await Task.WhenAll(
-            Enumerable
-                .Range(0, attempts)
-                .Select(_ =>
-                    Task.Run(
-                        async () =>
-                        {
-                            await using var connection = await H.OpenAsync(Token);
-                            await using var transaction = await H.BeginAsync(connection, Token);
-                            var retained = await H.Receipts.AcquireAsync(
-                                transaction,
-                                key,
-                                "input",
-                                Token
-                            );
-                            if (retained is null)
-                            {
-                                Interlocked.Increment(ref executions);
-                                await InsertEffectAsync(transaction);
-                                // Hold the key while the other attempts queue behind it.
-                                await Task.Delay(50, Token);
-                                retained = new(1, "order-42");
-                                await H.Receipts.RetainAsync(
-                                    transaction,
-                                    key,
-                                    "input",
-                                    retained,
-                                    Token
-                                );
-                            }
-
-                            await transaction.CommitAsync(Token);
-                            return retained;
-                        },
-                        Token
-                    )
-                )
-        );
-
-        Assert.Equal(1, executions);
-        Assert.All(results, result =>
-            Assert.Equal(new CommandReceiptContent(1, "order-42"), result)
-        );
-        await AssertCountsAsync(1);
-    }
-
     /// <summary>Well-formed text every store keeps exactly, as input and as result.</summary>
     public static TheoryData<string> KeptText =>
         ["mixed", "replacement-character", "byte-order-mark", "trailing-space", "empty", "long"];
@@ -111,14 +39,9 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
         await AssertCountsAsync(1);
     }
 
-    /// <summary>Text no store keeps exactly: PostgreSQL text can't hold NUL, Npgsql refuses an
-    /// unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with
-    /// U+FFFD.</summary>
-    public static TheoryData<string> UnstorableText =>
-        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
-
-    /// <summary>Text every store refuses: <see cref="UnstorableText"/>, and text one UTF-8 byte
-    /// over the default budget.</summary>
+    /// <summary>Text every store refuses: text no store keeps exactly, since PostgreSQL text can't
+    /// hold NUL, Npgsql refuses an unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite
+    /// replace it with U+FFFD; and text one UTF-8 byte over the default budget.</summary>
     public static TheoryData<string> RefusedText =>
         ["nul", "unpaired-high", "unpaired-low", "reversed-pair", "over-budget"];
 
@@ -140,26 +63,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
                 H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
             );
             await transaction.CommitAsync(Token);
-        }
-
-        await AssertCountsAsync(0);
-        Assert.Null(await ExecuteAsync(key, "input", new(1, "executed")));
-    }
-
-    [Theory]
-    [MemberData(nameof(UnstorableText))]
-    public async Task Result_OutsideTheTextRule_IsRejectedOnConstruction(string name)
-    {
-        var key = Key();
-        await using (var connection = await H.OpenAsync(Token))
-        {
-            await using var transaction = await H.BeginAsync(connection, Token);
-            Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
-            await InsertEffectAsync(transaction);
-            Assert.Throws<ArgumentException>("payload", () =>
-                new CommandReceiptContent(1, Refused(name))
-            );
-            // The caller disposes the transaction instead of committing it.
         }
 
         await AssertCountsAsync(0);
@@ -228,17 +131,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
         var replayed = await H.BudgetedReceipts(16).AcquireAsync(reading, key, "input", Token);
         Assert.Equal(result, replayed?.Payload);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void TextBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxTextBytes) =>
-        Assert.Equal(
-            "maxTextBytes",
-            Assert
-                .Throws<ArgumentOutOfRangeException>(() => H.BudgetedReceipts(maxTextBytes))
-                .ParamName
-        );
 
     [Fact]
     public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
@@ -338,28 +230,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
     }
 
     [Fact]
-    public async Task WaitingAttempt_WhenTheHolderCommits_ReplaysTheHolderResult()
-    {
-        var key = Key();
-        var held = new CommandReceiptContent(3, "held");
-        await using var connection = await H.OpenAsync(Token);
-        await using var transaction = await H.BeginAsync(connection, Token);
-        Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
-        await InsertEffectAsync(transaction);
-        await H.Receipts.RetainAsync(transaction, key, "input", held, Token);
-
-        // Microsoft.Data.Sqlite's async calls complete synchronously, so start the competitor on
-        // the pool rather than on this thread.
-        var competing = Task.Run(() => ExecuteAsync(key, "input", new(1, "competitor")), Token);
-        await H.WaitForLockWaiterAsync(Token);
-        Assert.False(competing.IsCompleted);
-        await transaction.CommitAsync(Token);
-
-        Assert.Equal(held, await competing);
-        await AssertCountsAsync(1);
-    }
-
-    [Fact]
     public async Task Transaction_AlreadyCommitted_IsRejectedOnAcquireAndRetain()
     {
         await using var connection = await H.OpenAsync(Token);
@@ -377,9 +247,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
         await transaction.DisposeAsync();
         await AssertCountsAsync(0);
     }
-
-    /// <summary>A new key in one scope and operation.</summary>
-    protected static CommandReceiptKey Key() => new("tenant-a", "publish", Guid.NewGuid());
 
     /// <summary>The text a <see cref="RefusedText"/> case names. Theory data carries only the
     /// name, so the test data itself stays well-formed.</summary>
@@ -405,59 +272,5 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : IAsyncL
             + new string('a', CommandReceiptStore.DefaultMaxTextBytes - repeats * 9);
         Assert.Equal(CommandReceiptStore.DefaultMaxTextBytes, Encoding.UTF8.GetByteCount(text));
         return text;
-    }
-
-    /// <summary>One consumer operation in its own transaction: acquire, then replay the
-    /// retained result or write one effect and retain <paramref name="result"/>. Returns the
-    /// retained result, or null when it executed.</summary>
-    protected async Task<CommandReceiptContent?> ExecuteAsync(
-        CommandReceiptKey key,
-        string input,
-        CommandReceiptContent result
-    )
-    {
-        await using var connection = await H.OpenAsync(Token);
-        await using var transaction = await H.BeginAsync(connection, Token);
-        var retained = await H.Receipts.AcquireAsync(transaction, key, input, Token);
-        if (retained is null)
-        {
-            await InsertEffectAsync(transaction);
-            await H.Receipts.RetainAsync(transaction, key, input, result, Token);
-        }
-
-        await transaction.CommitAsync(Token);
-        return retained;
-    }
-
-    /// <summary>Writes one business effect on the caller's transaction.</summary>
-    protected static async Task InsertEffectAsync(DbTransaction transaction)
-    {
-        await using var command = transaction.Connection!.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = $"INSERT INTO {Effects} (id) VALUES (@id)";
-        var id = command.CreateParameter();
-        id.ParameterName = "id";
-        id.Value = Guid.NewGuid().ToString("D");
-        command.Parameters.Add(id);
-        await command.ExecuteNonQueryAsync(Token);
-    }
-
-    /// <summary>Asserts the committed effect and receipt counts.</summary>
-    protected async Task AssertCountsAsync(long expected)
-    {
-        Assert.Equal(expected, await CountAsync(Effects));
-        Assert.Equal(expected, await CountAsync(H.ReceiptTable));
-    }
-
-    /// <summary>Counts a table's committed rows from a new connection.</summary>
-    protected async Task<long> CountAsync(string table)
-    {
-        await using var connection = await H.OpenAsync(Token);
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"SELECT COUNT(*) FROM {table}";
-        return Convert.ToInt64(
-            await command.ExecuteScalarAsync(Token),
-            System.Globalization.CultureInfo.InvariantCulture
-        );
     }
 }
