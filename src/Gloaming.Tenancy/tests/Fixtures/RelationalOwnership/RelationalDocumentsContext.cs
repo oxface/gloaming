@@ -5,7 +5,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace RelationalOwnershipConsumer;
 
-// Independent native consumer: the tenant stays on the entity; values have no entity identity.
+/// <summary>
+/// One tenant-owned entity with required, nested and optional complex values in the columns of its
+/// table, beside a JSON value and a root JSON collection.
+/// </summary>
+/// <remarks>
+/// The tenant is a property of the entity itself. The complex values have no identity and no table
+/// of their own. An optional value has a required member, which tells an absent value from one whose
+/// other members are null.
+/// </remarks>
 public class RelationalDocumentsContext(DbContextOptions options, string tenant)
     : DbContext(options)
 {

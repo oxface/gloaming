@@ -4,8 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.ContextCompositionTests;
 
-// The composition recipe in src/Gloaming.Tenancy/docs/composition.md, run as written: one holder
-// per family and native DI scope, registered by AddActorContext and AddTenantContext. Scope
+// "Actor and tenant in one operation" in src/Gloaming.Tenancy/README.md, run as written: one holder
+// per family and DI scope, registered by AddActorContext and AddTenantContext. Scope
 // lifetimes are Microsoft DI's; single assignment and disposal are proven in each family suite.
 public sealed class CompositionTests
 {

@@ -46,7 +46,7 @@ compared ordinally and canonicalized by the consumer. Context segments publish i
 the host finishes all required establishment before invoking a capability and disposes the
 scope if establishment fails. A worker establishes a fresh scope per operation.
 See [ADR 0001](adr/0001-opaque-operation-identities.md) and the
-[native composition recipe](../src/Gloaming.Tenancy/docs/composition.md).
+[actor and tenant example](../src/Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation).
 
 Most operations stage or write work for caller-owned save/commit. The outbox and inbox roles
 take the caller's transaction, including the inbox processing step, which locks one delivery,

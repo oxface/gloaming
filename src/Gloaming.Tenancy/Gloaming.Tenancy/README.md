@@ -1,64 +1,84 @@
-# Tenancy
+# Gloaming.Tenancy
 
-A package-free, independently adoptable library for an operation's explicitly selected
-isolation boundary. It has no dependency on actor identity, ASP.NET Core, EF, transports,
-Aspire or the sample Access model; its one registration method uses the dependency injection
-abstractions in the .NET shared framework. Membership and permissions remain consumer policy.
+The tenant that an operation works in: one value for each dependency injection scope, which the host sets
+once and business code reads.
 
-## Public interface
+## When to use it
 
-- `TenantId`: a validated opaque string, preserved and compared exactly.
-- `TenantContext.ForTenant(tenant)`: an immutable selected tenant.
-- `TenantContext.Tenantless()`: deliberate execution outside a tenant boundary, distinct
-  from missing initialization. It grants no unrestricted data access.
-- `ITenantContextAccessor.Current`: read-only access to the established context.
-- `ITenantContextInitializer.Initialize`: host-facing, single-assignment establishment.
-- `TenantContextAccessor`: scope-owned holder implementing both interfaces and `IDisposable`.
-- `AddTenantContext()`: registers one scoped holder and resolves both interfaces to it.
-- `RequireTenant()`: explicitly checks selection, throwing `TenantRequiredException` for
-  deliberate tenantless execution. It does not establish membership or permission.
+- The same business code runs in HTTP requests, workers and console commands, and needs to know the tenant.
+- You want a forgotten tenant to fail, not to pass for work outside every tenant.
 
-Consumers choose and resolve a canonical tenant before initialization. The core prescribes
-no route, hostname, principal, user-to-tenant relationship or Organization data model.
-Organization is the sample's domain/UI term; Tenant is the technical isolation boundary.
-A consumer may map an `OrganizationId`, `WorkspaceId` or another domain identifier into
-this key without renaming its domain types.
+It decides nothing: your application finds the tenant and checks that the caller may work in it. It also
+**isolates no data**. For that, add the
+[ownership filter and save guard](../Gloaming.Tenancy.EntityFrameworkCore/README.md) for EF Core, and
+[row security](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) on PostgreSQL.
 
-## Consumer setup
+## Install
+
+```bash
+dotnet add package Gloaming.Tenancy
+```
+
+It references no other package. In ASP.NET Core, install
+[`Gloaming.Tenancy.AspNetCore`](../Gloaming.Tenancy.AspNetCore/README.md), which brings this one and sets
+the tenant of each request.
+
+## Example
 
 ```csharp
 services.AddTenantContext();
 
 await using var scope = serviceProvider.CreateAsyncScope();
 scope.ServiceProvider.GetRequiredService<ITenantContextInitializer>()
-    .Initialize(TenantContext.ForTenant(new TenantId(consumerTenantKey)));
+    .Initialize(TenantContext.ForTenant(new TenantId(admittedTenantKey)));
+
+// Business code injects the reader.
+public sealed class CloseMonth(ITenantContextAccessor tenants)
+{
+    public void Run()
+    {
+        TenantId tenant = tenants.Current.RequireTenant();
+    }
+}
 ```
 
-`AddTenantContext()` resolves the reader and the initializer to the scope's one holder, so the
-context a host initializes is the one business code reads. It registers no selection or
-admission. A worker, console command or test host calls it; an HTTP host calls
-[`AddHttpTenantContext` or one of its presets](../Gloaming.Tenancy.AspNetCore/README.md) instead,
-and each includes it.
+## Guides
 
-Calling `AddTenantContext()` again changes nothing a scope resolves. A host whose scopes must start
-initialized, such as a worker that begins a row-security transaction before any handler runs,
-registers its own scoped `TenantContextAccessor` after this call. A later call replaces that
-registration.
+- [Actor and tenant in one operation](../README.md#actor-and-tenant-in-one-operation): this package
+  together with `Gloaming.ActorIdentity`.
+- [PersistenceDemo](../samples/PersistenceDemo/README.md): a console program with two tenants and EF Core on
+  PostgreSQL.
 
-Business code injects the read accessor. The host finishes required establishment before
-business work and disposes after awaiting all branches. Early reads, repeat initialization
-and access after disposal fail. Concurrent reads of the established value are supported;
-disposal is idempotent. No ambient state, rebinding, permission check or automatic selection
-is introduced. Separate operations use separate scopes.
+## Values
 
-See [native operation composition](../docs/composition.md), optional
-[HTTP admission utilities](../Gloaming.Tenancy.AspNetCore/README.md) and
-[ownership validation](../Gloaming.Tenancy.EntityFrameworkCore/README.md).
+- **`TenantId`** is your key for one tenant: any string that is not blank, kept as given and compared
+  ordinally. Choose one spelling for each tenant. Your domain can call it an organization or a workspace,
+  with an ID type of its own that you map to this key.
+- **`TenantContext`** is `TenantContext.ForTenant(tenant)`, or `TenantContext.Tenantless()` for work that is
+  deliberately outside every tenant. Tenantless work gets no access to the data of all tenants by that.
+
+`RequireTenant()` returns the tenant and throws `TenantRequiredException` when the context is tenantless. It
+checks no membership and no permission.
+
+## The holder of a scope
+
+`AddTenantContext()` registers one `TenantContextAccessor` for each scope and resolves both the reader,
+`ITenantContextAccessor`, and the initializer, `ITenantContextInitializer`, to it. It registers nothing that
+finds or checks the tenant: a worker, a console command or a test host initializes each scope itself.
+
+- **Initialize once,** before business work starts. A second call throws `InvalidOperationException` and
+  keeps the first value.
+- **Reading too early fails.** `Current` throws `InvalidOperationException` until the scope is initialized.
+- **Reading is safe from parallel branches.** The host disposes the scope after all of them finished;
+  `Current` and `Initialize` then throw `ObjectDisposedException`.
+- **A new scope starts empty,** also a child scope.
+
+Calling `AddTenantContext()` again changes nothing that a scope resolves. A host whose scopes must start
+initialized, such as a worker that begins a row security transaction before any handler runs, registers its
+own scoped `TenantContextAccessor` after this call. A later `AddTenantContext()` replaces that registration.
 
 ## Not supported
 
-- A stable wire or persistence format for the context, and worker or message propagation. Each
-  worker or message operation selects and admits its own tenant in a fresh scope.
-- Database isolation. EF ownership filtering and PostgreSQL row security are separate opt-in
-  packages; neither is a dependency of this core.
-- Membership, admission and permission checks.
+- A stored or wire format for the context, and passing it to another process or message. A worker or
+  message handler finds and admits its own tenant in a fresh scope.
+- Finding the tenant, membership and permission checks.

@@ -1,0 +1,219 @@
+# Row security with a second context
+
+Two ways to use a second EF context beside the one that
+[`Gloaming.Tenancy.EntityFrameworkCore.Postgres`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
+protects:
+
+- [Same-tenant adoption](#same-tenant-adoption): a second context writes for the same tenant, in the same
+  transaction.
+- [Tenantless lanes](#tenantless-lanes): a second context works on the rows of all tenants, with a login of
+  its own.
+
+The package's README has the setup, the policies and the verification that both build on.
+
+## Same-tenant adoption
+
+Use it for a module with a second context of its own, such as a journal beside its notes, whose rows must
+commit together with the rows of the first. The owning context begins the transaction as usual, and the
+adopting context joins it with EF's `UseTransaction`.
+
+Contexts of two modules pass the same checks, but one transaction then couples the modules, and Gloaming
+doesn't recommend that for most cases
+([data ownership](../../../modular-monolith-patterns/references/data-ownership.md#no-transaction-across-modules)).
+Let each module commit its own change, and connect them with [messages](../../Gloaming.Messaging/README.md) or
+a [workflow](../../Gloaming.Messaging/docs/workflows.md).
+
+Register the adopting type at startup, beside the usual registration of the owning type:
+
+```csharp
+services.AddPostgresTenantRls<JournalContext>();
+services.AddTenantOwnershipSaveGuard<JournalContext>();
+```
+
+In the operation, `provider` is its scoped service provider:
+
+```csharp
+await using var transaction = await notes.Database.BeginTransactionAsync(cancellationToken);
+notes.Notes.Add(decision);
+await notes.SaveChangesAsync(cancellationToken);
+
+// Options on the owner's connection, then UseRls with the same operation's provider.
+var options = new DbContextOptionsBuilder<JournalContext>()
+    .UseNpgsql(notes.Database.GetDbConnection());
+options.UseRls<JournalContext>(provider);
+await using var journal = new JournalContext(options.Options, tenancy);
+await journal.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+
+journal.Entries.Add(entry);
+await journal.SaveChangesAsync(cancellationToken);
+await transaction.CommitAsync(cancellationToken); // Both writes commit or roll back together.
+```
+
+**Always call `UseRls`.** Options with only `UseNpgsql(connection)` have neither the adoption check nor the
+check of each command, and are not supported.
+
+### What is accepted
+
+Gloaming records each transaction that a protected context begins in the operation. `UseTransaction` on a
+protected context accepts only such a transaction, while it is open, for the same setting name and tenant. It
+then reads the setting on the transaction, and the value must still equal the tenant exactly. These are refused
+with `InvalidOperationException`, and the transaction is left as it was:
+
+- a transaction whose setting was cleared, or set to another tenant;
+- a context with another setting name;
+- a transaction that you or an unprotected context began, or that began in another operation scope;
+- one that you began yourself on a connection from
+  [connection scope](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#opt-in-connection-scope). It
+  carries the tenant, but Gloaming didn't see it begin;
+- one that was committed, rolled back or disposed, or whose commit or rollback failed;
+- an ambient transaction.
+
+A check that is refused or fails records nothing and never ends the transaction. Cancelling while the check
+runs on the server aborts the transaction, as with any cancelled statement, so the owner can only roll it back.
+
+### Only the owner ends it
+
+- **The adopting context's commit and rollback are refused** before any SQL, whatever transaction ID you passed
+  to `UseTransaction`. The transaction stays open for its owner.
+- **Disposing the adopted EF transaction doesn't end the database transaction,** because EF doesn't own it.
+- **After the owner's transaction ends,** the adopting context's commands, saves and savepoints are refused, even
+  when Npgsql reuses the same transaction object for a newer transaction.
+- **Savepoints** that the adopting context makes keep the tenant when it rolls back to them.
+
+### Limits of adoption
+
+- **Commit, roll back and dispose only through the owner.** Gloaming refuses the adopting context's commit and
+  rollback and nothing else. Ending the transaction on the ADO.NET object, with SQL text, or through a context
+  without `UseRls` or without a selected table is not detected, and is not supported.
+- **A context that selects no table is not checked at all.** When it joins the owner's transaction, its SQL,
+  savepoints, commit and rollback run there unchecked.
+- **All contexts share one operation scope and its tenant.** There is no count of participants and no coordinated
+  commit.
+- **Connection scope doesn't extend to the adopting context,** which gets the connection open. If EF later reopens
+  the connection for it, after the owner closed it, that is an ordinary open, and the adopted transaction is gone.
+- **One connection to one database.** Adoption across connections isn't supported.
+
+## Tenantless lanes
+
+Some work crosses tenants on purpose: maintenance, a message relay, a transfer. A lane gives it a context type
+and a login of its own. Its only access to the rows is a deployed policy that names an exempt role.
+
+### Declare the exempt role
+
+Declare it on the tenant context, which keeps the ownership, the migrations and the policies:
+
+```csharp
+modelBuilder.HasRlsSetting("consumer.tenant_id");
+accounts.HasTenantOwnership(row => row.TenantId, () => RequiredTenant)
+    .HasRls(exemptRoles: ["accounts_lane"]);
+```
+
+`HasRlsPolicy` takes the same `exemptRoles`. They are PostgreSQL role names in lowercase that need no quotes, each
+listed once. `public`, `none` and `pg_` roles are refused, because PostgreSQL reads even a quoted `"public"` in a
+policy as every role.
+[`ApplyAsync`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify) then
+creates a second policy beside `gloaming_tenant`. The roles must exist when it runs:
+
+```sql
+CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accounts_lane"
+    USING (true) WITH CHECK (true);
+```
+
+PostgreSQL combines the two with OR. **A session with the privileges of the exempt role reads and writes every
+row,** as far as its grants allow, and every other session gets only what `gloaming_tenant` admits. When you
+remove a table's last exempt role from the model, the next `ApplyAsync` drops the policy.
+
+### Map the lane
+
+Map a separate context type to the same tables, without ownership and without row security, and exclude the tables
+from its migrations. It is an ordinary context on the lane's connection string. Gloaming installs nothing on it, and
+it sets no tenant.
+
+A lane reads every tenant's rows, so let its constructor refuse an operation that has a tenant. It runs when the
+container builds the context, so initialize the tenant context first:
+
+```csharp
+internal sealed class AccountsLane : DbContext
+{
+    public AccountsLane(DbContextOptions<AccountsLane> options, ITenantContextAccessor tenancy)
+        : base(options)
+    {
+        if (tenancy.Current.Tenant is not null) // Current also throws when uninitialized.
+            throw new InvalidOperationException("AccountsLane requires TenantContext.Tenantless().");
+    }
+
+    public DbSet<Account> Accounts => Set<Account>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+        modelBuilder.Entity<Account>()
+            .ToTable("accounts", "workspace", table => table.ExcludeFromMigrations());
+}
+
+services.AddDbContext<AccountsLane>(options => options.UseNpgsql(laneConnection));
+```
+
+```csharp
+tenancy.Initialize(TenantContext.Tenantless());
+var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
+```
+
+Keep `HasTenantOwnership`, `HasRls` and `HasRlsPolicy` out of the lane's model, and don't call
+`AddPostgresTenantRls` or `UseRls` for it. Gloaming doesn't check that. The tenant contexts stay as they are: in a
+tenantless operation they still fail.
+
+### Create the login
+
+Give the login the exempt role with `INHERIT`, and the grants to the role:
+
+```sql
+CREATE ROLE accounts_lane NOLOGIN;
+GRANT USAGE ON SCHEMA workspace TO accounts_lane;
+GRANT SELECT, INSERT, UPDATE, DELETE ON workspace.accounts TO accounts_lane;
+CREATE ROLE accounts_lane_login LOGIN PASSWORD '...' INHERIT;
+GRANT accounts_lane TO accounts_lane_login;
+```
+
+### Verify both logins
+
+At deployment or startup, verify the lane's login with the connection string that the lane uses, beside
+[`VerifyAsync`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment) for the tenant
+context:
+
+```csharp
+await TenantRls.VerifyLaneAsync(laneConnection, "accounts_lane", cancellationToken);
+
+// Or through the data source of the lane's login.
+await TenantRls.VerifyLaneAsync(laneDataSource, "accounts_lane", cancellationToken);
+```
+
+**`VerifyLaneAsync`** refuses an unsupported role name with `ArgumentException` before it connects. It then reports
+every violation in one `InvalidOperationException`:
+
+- the session runs as another role than the one it connected as. Grant the exempt role to the login instead of
+  switching to it;
+- the login is a superuser or has `BYPASSRLS`. Both skip row security on every table, so the policy would not limit
+  the lane;
+- the exempt role doesn't exist;
+- the login doesn't hold the role's privileges, because it was granted the role without `INHERIT` or not at all.
+
+**`VerifyAsync`**, with the runtime login of the tenant contexts, checks the roles that this context's model
+declares. It returns each table's exempt roles in `TenantRlsTable.ExemptRoles`, and fails when:
+
+- a declared exempt policy is missing, or isn't a permissive policy for all commands, without a condition, to exactly
+  the declared roles;
+- a table has a permissive `gloaming_tenant_exempt` policy and the model declares no exempt role for it;
+- the runtime login is an exempt role or a member of one, directly or not, even without `INHERIT` or `SET`.
+
+So a tenant context that is configured with the lane's login by mistake fails here. Nothing else detects that
+mistake, under which the context's queries would no longer be limited to one tenant by the database.
+
+### Limits of lanes
+
+- **Nothing checks the lane's login at run time,** so verify again after you change it. A login without the role
+  gets PostgreSQL's permission errors, or, if it has grants of its own, reads no rows and has its inserts refused. An
+  outbox relay then returns `NoWork` on every call. A login that became a superuser or got `BYPASSRLS` skips row
+  security on every table.
+- **`VerifyLaneAsync` checks one session.** A `SET ROLE` that the lane's code sends later is not detected.
+- **Lane code is privileged.** Nothing checks the owner of a row that it writes, so it must set the owner itself. It is
+  the only place where a row can move to another tenant.
+- **Source tables of the committed event feed** stay without row security; a lane doesn't change that.

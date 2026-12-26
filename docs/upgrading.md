@@ -59,7 +59,7 @@ restore accepts them, and they fail at run time. The rename changes nothing stor
 policies and model annotations keep their names.
 `Gloaming.Tenancy.EntityFrameworkCore.Postgres` existed up to 0.3.0 with one method,
 `EstablishTenantDatabaseContextAsync`, and returns with the row security that replaced it
-([transaction setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#existing-operation-owner-begins-the-transaction)).
+([transaction setup](../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#the-transaction-carries-the-tenant)).
 
 ## Command receipts move to ADO.NET stores
 

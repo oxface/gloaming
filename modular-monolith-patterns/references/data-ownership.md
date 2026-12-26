@@ -76,7 +76,7 @@ Mapping alone protects nothing. Either way:
   or with `HasRls` where the entity has tenant ownership. A table that is not selected gets no
   policy, and the policy verification does not check it.
 - **Set up the context once,** with the tenant setting and the
-  [registration](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#setup-once)
+  [registration](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#registration)
   that passes the tenant to PostgreSQL.
 - **Deploy the policies** after the migrations, then verify them with the runtime login
   ([apply, then verify](https://github.com/oxface/gloaming/blob/main/src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).

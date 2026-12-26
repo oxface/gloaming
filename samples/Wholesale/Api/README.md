@@ -105,7 +105,7 @@ The [exception handler](ContextExceptionHandler.cs) maps actor mapping failure t
 Organization selection to 400 and an unknown or inaccessible Organization to 404.
 [Program](Program.cs) composes the host, maps the endpoints and selects the Organization from the
 route; [DemoComposition](DemoComposition.cs) holds the services and the middleware order (see
-[selection utilities](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md#optional-selection-utilities)).
+[pipeline order](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.AspNetCore/README.md#pipeline-order)).
 
 All writes require an authenticated active member and an `X-CSRF-TOKEN` header from
 `GET /antiforgery`. The [filter](HttpIntegration/ValidateAntiforgeryFilter.cs) validates it after

@@ -5,6 +5,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace RelationalOwnershipConsumer;
 
+/// <summary>
+/// One tenant-owned entity with required and nullable record structs, arrays and lists of primitive
+/// values, a converted property inside a complex value, and an optional complex value whose presence
+/// a discriminator records.
+/// </summary>
 public class ValueShapesContext(DbContextOptions options, string tenant) : DbContext(options)
 {
     public string RequiredTenant => tenant;
