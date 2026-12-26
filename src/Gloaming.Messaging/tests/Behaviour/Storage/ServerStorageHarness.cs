@@ -1,7 +1,7 @@
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // A database whose transactions write concurrently and lock rows: a test can hold one writer and
-// observe another waiting for it. CompetingWriterBehaviour needs this harness.
+// observe another waiting for it. The competition classes need this harness.
 public abstract class ServerStorageHarness<TStore> : StorageHarness<TStore>
 {
     // Waits until a session of this database waits for another session's lock.

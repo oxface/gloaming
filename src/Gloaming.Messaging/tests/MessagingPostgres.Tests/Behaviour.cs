@@ -79,9 +79,16 @@ public sealed class NpgsqlIdentityTests(PostgreSqlFixture postgres)
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
-// Two writers with open transactions, also through plain Npgsql.
-public sealed class NpgsqlCompetingWriterTests(PostgreSqlFixture postgres)
-    : CompetingWriterBehaviour<BillingStore>
+// Competing writers, also through plain Npgsql.
+public sealed class NpgsqlOutboxCompetitionTests(PostgreSqlFixture postgres)
+    : OutboxCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlInboxCompetitionTests(PostgreSqlFixture postgres)
+    : InboxCompetitionBehaviour<BillingStore>
 {
     protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
         await NpgsqlHarness<BillingStore>.CreateAsync(postgres);

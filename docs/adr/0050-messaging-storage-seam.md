@@ -474,12 +474,12 @@ was opened, so the other cases would run the same code again
 EF adapter's dispatch connection on all three databases. On SQLite the plain driver's caller
 transactions are deferred, so that each operation must take the write lock itself, and EF's are
 `IMMEDIATE`. A storage proof never asks which database it runs on. What needs two open writers is in
-a class that only the PostgreSQL and SQL Server suites derive, with the plain driver; SQL Server
-repeats that class with `READ_COMMITTED_SNAPSHOT` off. SQLite's own suite proves what a second writer
-meets there; mutations of SQLite's write lock, lease fences and intake comparison each turn a proof
-red. The command-receipt suites, and the
-provider-neutral EF packages with an EF harness that supplies provider options, also share one
-suite per family; some of their proofs still branch on the database ([database
+two classes, for the outbox and the inbox, that only the PostgreSQL and SQL Server suites derive,
+with the plain driver; SQL Server repeats both with `READ_COMMITTED_SNAPSHOT` off. SQLite's own
+suite proves what a second writer meets there; mutations of SQLite's write lock, lease fences and
+intake comparison each turn a proof red. The command-receipt suites, and the provider-neutral EF
+packages with an EF harness that supplies provider options, also share one suite per family; some of
+their proofs still branch on the database ([database
 support](../compatibility.md#database-support)). The workflow suite is shared too and, like the
 storage suite, never asks which database it runs on.
 

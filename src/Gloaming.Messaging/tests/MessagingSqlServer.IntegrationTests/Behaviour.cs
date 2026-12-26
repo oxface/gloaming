@@ -18,7 +18,7 @@ namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 //
 // READ_COMMITTED_SNAPSHOT is on. With it off a plain read waits for another transaction's
 // uncommitted write. No proof here meets one, so these do not run again in that mode; the
-// competing-writer proofs do (SqlClientLockingReadTests). The cost: a plain read added later to a
+// competing-writer proofs do (SqlClientLockingRead…Tests). The cost: a plain read added later to a
 // path that only these proofs cover is not tried with the snapshot off.
 public sealed class SqlClientCallerTests(SqlServerFixture sqlServer) : CallerBehaviour<BillingStore>
 {
@@ -120,8 +120,19 @@ public sealed class SqlClientIdentityTests(SqlServerFixture sqlServer)
 
 // Competing writers through plain SqlClient with READ_COMMITTED_SNAPSHOT on: a plain read beside an
 // open write returns the last committed row.
-public sealed class SqlClientCompetingWriterTests(SqlServerFixture sqlServer)
-    : CompetingWriterBehaviour<BillingStore>
+public sealed class SqlClientOutboxCompetitionTests(SqlServerFixture sqlServer)
+    : OutboxCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: true,
+            Token
+        );
+}
+
+public sealed class SqlClientInboxCompetitionTests(SqlServerFixture sqlServer)
+    : InboxCompetitionBehaviour<BillingStore>
 {
     protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(
@@ -139,8 +150,19 @@ public sealed class SqlClientCompetingWriterTests(SqlServerFixture sqlServer)
 // one-session proofs cover is not tried with the snapshot off. EF is not run in this mode either.
 // A context opens the connection and begins and ends the transaction, and the same stores send the
 // same statements on it.
-public sealed class SqlClientLockingReadTests(SqlServerFixture sqlServer)
-    : CompetingWriterBehaviour<BillingStore>
+public sealed class SqlClientLockingReadOutboxTests(SqlServerFixture sqlServer)
+    : OutboxCompetitionBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
+            sqlServer,
+            readCommittedSnapshot: false,
+            Token
+        );
+}
+
+public sealed class SqlClientLockingReadInboxTests(SqlServerFixture sqlServer)
+    : InboxCompetitionBehaviour<BillingStore>
 {
     protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
         await SqlServerBilling.SqlClientAsync<BillingStore>(
