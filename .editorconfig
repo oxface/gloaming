@@ -55,6 +55,11 @@ indent_style = space
 indent_size = 2
 max_line_length = 100
 
+[**/*Tests/**.cs]
+# In a test project a namespace follows the root namespace and the folder, so that one outside the
+# root namespace fails the build.
+dotnet_diagnostic.IDE0130.severity = warning
+
 [tests/**/*.cs]
 # Test names optimize behavior readability rather than public API shape.
 dotnet_diagnostic.CA1707.severity = none

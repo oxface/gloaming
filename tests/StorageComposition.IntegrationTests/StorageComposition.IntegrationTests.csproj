@@ -1,9 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-    <RootNamespace>Gloaming.StorageCompositionTests</RootNamespace>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.Postgres/Gloaming.CommandReceipts.Postgres.csproj" />
     <ProjectReference Include="../../src/Gloaming.CommandReceipts/Gloaming.CommandReceipts.SqlServer/Gloaming.CommandReceipts.SqlServer.csproj" />
@@ -17,7 +12,5 @@
     <PackageReference Include="Microsoft.Data.SqlClient" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <Using Include="Xunit" />
   </ItemGroup>
 </Project>

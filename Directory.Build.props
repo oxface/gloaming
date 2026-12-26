@@ -12,4 +12,26 @@
     <!-- Projects under this file pack only when src/Directory.Build.props opts them in. -->
     <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <!-- A project's name makes it a test project and selects its suite
+       (tests/STRATEGY.md#suite-suffixes). -->
+  <PropertyGroup Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(MSBuildProjectName)', '\.(Tests|IntegrationTests|SystemTests)$'))">
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+    <!-- Its name and place give its root namespace: Gloaming.<Family>[.<Area>].<Suite> under src/,
+         Gloaming.Samples.<Sample>.<Suite> under samples/ and Gloaming.<Subject>Tests under tests/. It
+         also keeps generated code out of a root namespace that would hide a referenced type. -->
+    <_TestProjectPath>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)', '$(MSBuildProjectDirectory)').Replace('\', '/'))</_TestProjectPath>
+    <_TestFamily Condition="$(_TestProjectPath.StartsWith('src/'))"
+      >$(_TestProjectPath.Split('/')[1].Replace('Gloaming.', ''))</_TestFamily>
+    <RootNamespace Condition="'$(_TestFamily)' != ''"
+      >Gloaming.$([System.Text.RegularExpressions.Regex]::Replace('$(MSBuildProjectName)', '^$(_TestFamily)(?=\w)', '$(_TestFamily).'))</RootNamespace>
+    <RootNamespace Condition="$(_TestProjectPath.StartsWith('samples/'))"
+      >Gloaming.Samples.$(MSBuildProjectName)</RootNamespace>
+    <RootNamespace Condition="$(_TestProjectPath.StartsWith('tests/'))"
+      >Gloaming.$([System.Text.RegularExpressions.Regex]::Replace('$(MSBuildProjectName)', '\.\w*Tests$', 'Tests'))</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsTestProject)' == 'true'">
+    <PackageReference Include="xunit.v3.mtp-v2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
 </Project>

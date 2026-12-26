@@ -102,8 +102,9 @@ A family suite's namespaces start with `Gloaming.<Family>[.<Area>].<Suite>`, whe
 the database. A Wholesale suite's project is named `Wholesale.<Suite>`, and its namespaces start
 with `Gloaming.Samples.Wholesale.<Suite>`. Root suites in `tests/` name no family.
 
-**Check:** the [suite tests](../eng/repository/test-suites.test.ts) check the family and the suffix
-in a family suite's name and its root namespace; review checks the rest.
+**Check:** [`ProjectNameTests`](Architecture.Tests/ProjectNameTests.cs) checks the family and the
+suffix in a suite's name and folder; the build fails on a namespace that does not follow the root
+namespace and the folder (IDE0130); review checks the rest.
 
 ### Split a large test class
 

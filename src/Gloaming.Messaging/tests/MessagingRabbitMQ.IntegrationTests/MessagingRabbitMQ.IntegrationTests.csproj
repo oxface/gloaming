@@ -1,13 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../Gloaming.Messaging.RabbitMQ/Gloaming.Messaging.RabbitMQ.csproj" />
-    <PackageReference Include="xunit.v3.mtp-v2" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <ProjectReference Include="../../../../tests/Support/RabbitMq/TestSupport.RabbitMq.csproj" />
-    <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -1,8 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
   <ItemGroup>
     <ProjectReference
       Include="../../samples/Delivery/Producer/Messaging.Producer.csproj"
@@ -12,8 +8,6 @@
       Include="../../samples/Delivery/Worker/Messaging.Worker.csproj"
       ChildHost="true"
     />
-    <PackageReference Include="xunit.v3.mtp-v2" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.RabbitMq" />
     <PackageReference Include="Testcontainers.Kafka" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
@@ -24,7 +18,6 @@
     <ProjectReference Include="../TestSupport/Messaging.TestSupport.csproj" />
     <ProjectReference Include="../PostgresTestSupport/Messaging.PostgresTestSupport.csproj" />
     <ProjectReference Include="../../Gloaming.Messaging.Postgres/Gloaming.Messaging.Postgres.csproj" />
-    <Using Include="Xunit" />
     <Using Include="Gloaming.Samples.Messaging.Exports" />
     <Using Include="Gloaming.Samples.Messaging.Rendering" />
     <Using Include="Gloaming.Samples.Messaging.Worker" />
