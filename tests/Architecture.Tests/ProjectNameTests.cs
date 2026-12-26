@@ -5,10 +5,15 @@ namespace Gloaming.ArchitectureTests;
 // The Package IDs and Namespaces rules of docs/conventions/library-design.md and the suite names of
 // tests/STRATEGY.md: a project's folder, name and namespaces agree. A package keeps the SDK's
 // defaults, so that its name is its package ID and root namespace. A test project's name and folder
-// give the root namespace of its sources.
+// give the root namespace of its sources. The name also selects the suite, among the built projects
+// of the solution, so a test project that has no suite name or is not in the solution never runs.
 public sealed class ProjectNameTests
 {
     private const string Suite = "(Tests|IntegrationTests|SystemTests)";
+
+    private const string TestRunner = "xunit.v3.mtp-v2";
+
+    private static readonly string[] ProjectFolders = ["src", "samples", "tests"];
 
     private static readonly string[] Places =
     [
@@ -46,6 +51,56 @@ public sealed class ProjectNameTests
             .ToArray();
 
         Assert.True(elsewhere.Length == 0, string.Join(Environment.NewLine, elsewhere));
+    }
+
+    // Directory.Build.props references the runner for a project that has a suite's name.
+    [Fact]
+    public void TestRunner_InAProjectWithoutASuiteName_IsNotReferenced()
+    {
+        string[] unselected = ProjectPathsOnDisk()
+            .Where(path => !RepositoryProjects.IsTestProject(path))
+            .Where(ReferencesTestRunner)
+            .Select(path =>
+                $"{Relative(path)}: takes {TestRunner}, but no suite runs a project of this name. "
+                + "Name it *.Tests, *.IntegrationTests or *.SystemTests, or reference only "
+                + "xunit.v3.assert or xunit.v3.extensibility.core."
+            )
+            .ToArray();
+
+        Assert.True(unselected.Length == 0, string.Join(Environment.NewLine, unselected));
+    }
+
+    [Fact]
+    public void TestProject_OnDisk_IsInTheSolution()
+    {
+        string[] unbuilt = ProjectPathsOnDisk()
+            .Where(RepositoryProjects.IsTestProject)
+            .Except(RepositoryProjects.SolutionProjectPaths)
+            .Select(path =>
+                $"{Relative(path)}: not in Gloaming.slnx, so it is not built and no suite runs it. "
+                + $"Run: dotnet sln Gloaming.slnx add {Relative(path)}"
+            )
+            .ToArray();
+
+        Assert.True(unbuilt.Length == 0, string.Join(Environment.NewLine, unbuilt));
+    }
+
+    private static IEnumerable<string> ProjectPathsOnDisk() =>
+        ProjectFolders.SelectMany(folder =>
+            Directory.EnumerateFiles(
+                Path.Combine(RepositoryProjects.Root, folder),
+                "*.csproj",
+                SearchOption.AllDirectories
+            )
+        );
+
+    private static bool ReferencesTestRunner(string path)
+    {
+        var project = ProjectDeclaration.Load(path);
+        return project.Packages.Contains(TestRunner)
+            || project
+                .Document.Descendants("IsTestProject")
+                .Any(element => bool.TryParse(element.Value, out bool value) && value);
     }
 
     private static string Relative(string path) =>
