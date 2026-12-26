@@ -37,9 +37,10 @@ codes are the sample's own.
 ## What commits after a failure
 
 The step locks the delivery before it sets the savepoint. When the handler or the completion fails, it rolls
-back to the savepoint, which removes every write of the handler, saved or sent as SQL, new outbox messages
-included. The lock stays. In the same transaction it then records the failure, and returns
-`FailureRecorded`. Your commit stores it.
+back to the savepoint, which removes every write that the handler made on the step's transaction, saved or
+sent as SQL, new outbox messages included. A write that it committed on another connection stays. The lock
+stays. In the same transaction it then records the failure, and returns `FailureRecorded`. Your commit
+stores it.
 
 | Column | What it counts |
 | --- | --- |
@@ -63,10 +64,15 @@ its context still tracks the changes that were rolled back.
 | The process dies or the connection is lost before your commit | Nothing | The database rolls back; the delivery is eligible again |
 | Recording the failure fails | Nothing; the step throws `InboxFailureAccountingException` | [Below](#supervision-when-accounting-is-unconfirmed) |
 
-A selection that fails on the database is not a failure of the delivery and isn't counted. SQLite stores the
-message ID and the receipt ID as text: one that can't be read makes every step that selects the row throw
-`InvalidDataException`, until someone repairs it. Only other SQL can leave one, and the table's own checks
-refuse nearly every such write.
+A selection that fails on the database is not a failure of the delivery and isn't counted.
+
+**On SQLite, one unreadable message ID can stop a whole subscription.** The IDs are stored as text. When the
+message ID can't be read, every step that selects the row throws `InvalidDataException`, and the row keeps
+its place: no delivery of the subscription behind it is processed, of any producer, until someone repairs
+it. Other subscriptions go on. An unreadable receipt ID doesn't stop the step, which never reads it, but
+`ListAsync` and `GetAsync` of the [dead letters](#authorized-redrive-of-retained-work) throw
+`InvalidDataException` when they reach the row, and `ListAsync` does so for an unreadable message ID too.
+Only other SQL can leave such an ID, and the table's own checks refuse nearly every such write.
 
 **After you have cancelled**, an exception of the handler that is, or contains, a `DbException` also counts
 as the cancellation, because a driver can report a cancelled statement as a failure ([the
@@ -86,8 +92,14 @@ the savepoint failed, or the policy, or the write. It carries the subscription, 
 `ProcessingFailure` (also the inner exception) and `AccountingFailure`. Roll the transaction back, as
 disposal does. Nothing is counted, and the handler can run again.
 
-A handler that ended the step's transaction causes it too. `ProcessingFailure` is then the driver's error
-about the savepoint `gloaming_inbox_work`, or an `InvalidOperationException`.
+The same exception comes when a stored row doesn't form an envelope and recording that failed. No handler
+ran then, `RetainedEnvelopeUnreadable` is true, and `ProcessingFailure` is the error of reading the row.
+
+A handler that ended the step's transaction causes it too, because the savepoint is gone. If the handler
+returned, `ProcessingFailure` is the driver's error about the savepoint `gloaming_inbox_work`, or an
+`InvalidOperationException`; if it threw, its own exception. What it committed stays, and on SQLite a
+`COMMIT` sent as SQL text can leave the delivery [processed all the
+same](../Gloaming.Messaging.Sqlite/README.md#a-commit-sent-as-sql-text).
 
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) rolls back, logs
 it as critical, waits and tries again. A loop of your own does the same. After a lost connection the next
@@ -144,9 +156,9 @@ once.
 `RedriveAsync` applies only to a dead letter that still has the receipt ID and the revision you pass. The
 receipt ID keeps an old request from reaching a new receipt of the same message, stored after
 [retention](inbox-retention.md) deleted the first. It makes the delivery eligible at once, sets
-`failures_since_redrive` to zero, and raises `revision` and `redrive_count`. The message, the receipt ID,
-`failure_count` and the last failure stay as they are. The next step runs the same handler and policy, so a
-delivery whose cause isn't repaired fails again.
+`failures_since_redrive` to zero, raises `revision` and `redrive_count`, and stores the time in
+`last_redriven_at`. The message, the receipt ID, `failure_count` and the last failure stay as they are. The
+next step runs the same handler and policy, so a delivery whose cause isn't repaired fails again.
 
 `Redriven` means that the change is written in your transaction, and takes effect when you commit.
 `NotApplied` means that nothing changed: the delivery is missing, hidden, waiting, processed, or was changed
@@ -164,7 +176,7 @@ The storage package's README has the table for
 Server](../Gloaming.Messaging.SqlServer/README.md#tables) and
 [SQLite](../Gloaming.Messaging.Sqlite/README.md#tables). Apply the migration and the grants before you
 deploy; no worker creates or changes a table. Run every processor, operator and retention job of one inbox
-on the same Gloaming release.
+on the same Gloaming release. Going back to an earlier release after its table has changed isn't supported.
 
 On PostgreSQL, besides `USAGE` on the schema, a login needs on the inbox table:
 

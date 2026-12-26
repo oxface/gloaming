@@ -65,24 +65,30 @@ public sealed class ExportFailurePolicy : IOutboxFailurePolicy<ExportDbContext>
 A recorded failure raises both failure counts, stores the code and the time, ends the lease, and sets either
 the time of the next attempt or the time of the dead letter, in one update.
 
-**A limit on failures is not a limit on publications.** A crash, a cancellation, a lost claim and an
-unconfirmed outcome record no failure. And a publisher's exception doesn't prove a refusal: a transport can
-accept a message and lose the response.
+**A limit on failures is not a limit on publications.** A crash, a lost claim and a publication that ends
+because you cancelled it record no failure, and a failure whose recording could not be confirmed may or may
+not have been counted. And a publisher's exception doesn't prove a refusal: a transport can accept a message
+and lose the response.
 
 What becomes of an attempt:
 
 | An attempt | Recorded | Then |
 | --- | --- | --- |
-| The publisher throws, or runs out of [its time](outbox.md#the-time-a-publication-has) | A failure, as the policy decides | A retry after the delay, or a dead letter |
+| You haven't cancelled, and the publisher throws or runs out of [its time](outbox.md#the-time-a-publication-has) | A failure, as the policy decides | A retry after the delay, or a dead letter |
 | The stored row doesn't form an envelope | A dead letter with the code `materialization-failed`; neither publisher nor policy is called | A redrive fails the same way until someone repairs the row |
 | Another dispatcher has claimed the message | Nothing (`ClaimLost`). After a failed publication the policy is asked, but its decision is dropped | The other claim decides |
-| You cancel during the publication | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
+| You cancel, and the publisher throws an `OperationCanceledException`, or an exception that is or contains a `DbException` | Nothing; the call throws `OperationCanceledException` | The message is claimed again after the lease expires |
+| You cancel, and the publisher returns | The completion; the result is `Published` | Nothing more to do |
+| You cancel, and the publisher throws another exception | A failure, as the policy decides; the result is `FailureRecorded` | A retry after the delay, or a dead letter |
 | The process dies | Nothing | The message is claimed again after the lease expires |
 
-A claim that fails on the database is not a failure of the message and isn't counted. SQLite stores the
-message ID as text: an ID that can't be read makes every dispatch that reaches the row throw
-`InvalidDataException`, until someone repairs it. Only other SQL can leave one, and the table's own checks
-refuse nearly every such write.
+A claim that fails on the database is not a failure of the message and isn't counted.
+
+**On SQLite, one unreadable message ID can stop the whole queue.** The ID is stored as text. When it can't
+be read, every dispatch that reaches the row throws `InvalidDataException`, and the row keeps its place: a
+dispatcher that claims its route publishes no message behind it, of any route, until someone repairs it. A
+dispatcher that is [limited to other routes](outbox.md#dispatch-some-routes) goes on. Only other SQL can
+leave such an ID, and the table's own checks refuse nearly every such write.
 
 **After you have cancelled**, an exception of the publisher that is, or contains, a `DbException` also
 counts as the cancellation, because a driver can report a cancelled statement as a failure ([the
@@ -95,11 +101,11 @@ run to their end, each statement within its command timeout.
 ## Accounting and completion faults, supervision
 
 Two exceptions say that a write could not be confirmed. The write may have committed all the same. Nothing
-tries it a second time, and nothing ends the lease early.
+tries it a second time, and if it didn't commit, the lease lasts until it expires.
 
 | Exception | When | What it carries |
 | --- | --- | --- |
-| `OutboxFailureAccountingException` | The publication failed, and recording that failed, the policy included | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
+| `OutboxFailureAccountingException` | The publication failed, and then the policy or the recording failed. A policy that throws gives this also when the claim was lost. Or the stored row doesn't form an envelope, and recording that failed: then nothing was published, `RetainedEnvelopeUnreadable` is true, and `PublicationFailure` is the error of reading the row | `MessageId`, `PublicationFailure` (also the inner exception) and `AccountingFailure` |
 | `OutboxCompletionException` | The publisher returned, and recording the completion failed | `MessageId` and the inner exception. The policy isn't asked, and no failure is counted |
 
 The [hosted worker](../Gloaming.Messaging.Hosting/README.md#execution-and-failure-contract) logs both as
@@ -108,8 +114,9 @@ critical and goes on. A loop of your own does the same: log the message ID, wait
 Then repair what failed and read the row again:
 
 - **Completed:** nothing to do. The write had committed.
-- **Neither completed nor dead-lettered:** the message is published again after the lease expires, with the
-  same ID. No command is needed, and a redrive doesn't apply.
+- **Neither completed nor dead-lettered:** the message is published again, with the same ID. If its failure
+  was recorded after all, the lease is gone and the retry delay counts; otherwise it waits for the lease to
+  expire. No command is needed, and a redrive doesn't apply.
 - **Dead-lettered:** a redrive starts it again.
 
 Don't write these columns yourself.
@@ -171,6 +178,9 @@ These rules hold for the outbox and the inbox:
   subscription and producer) and code filter; with any other, or when it is malformed, the call throws
   `ArgumentException` before it reads. The page size may change.
 - The order is the time of the dead letter, then the message ID in the database's own order.
+- A route, subscription or producer that isn't a [valid
+  key](../Gloaming.Messaging/README.md#shared-storage-rules) throws `ArgumentException`. So no query or
+  redrive reaches a stored row with such a key, which only other SQL can leave: repair the row with SQL.
 - Pages show the live state, without a total. A redriven message disappears; one that is dead-lettered again
   can appear a second time; a continuation can return an empty page.
 - A cursor is a position, not a permission. Authorize every page.
@@ -178,9 +188,10 @@ These rules hold for the outbox and the inbox:
 ### Operator redrive
 
 `RedriveAsync` applies only to a dead letter that still has the revision you pass. It makes the message
-eligible at once, sets `failures_since_redrive` to zero, and raises `revision` and `redrive_count`. The
-message, its queued time, `attempts`, `failure_count` and the last failure stay as they are. The next
-attempt runs the same publisher and policy, so a message whose cause isn't repaired fails again.
+eligible at once, sets `failures_since_redrive` to zero, raises `revision` and `redrive_count`, and stores
+the time in `last_redriven_at`. The message, its queued time, `attempts`, `failure_count` and the last
+failure stay as they are. The next attempt runs the same publisher and policy, so a message whose cause
+isn't repaired fails again.
 
 `Redriven` means that the change is written in your transaction, and takes effect when you commit.
 `NotApplied` means that nothing changed: the message is missing, hidden, of another route, waiting,
@@ -196,7 +207,7 @@ The storage package's README has the table for
 Server](../Gloaming.Messaging.SqlServer/README.md#tables) and
 [SQLite](../Gloaming.Messaging.Sqlite/README.md#tables). Apply the migration and the grants before you
 deploy; no worker creates or changes a table. Run every dispatcher and operator of one outbox on the same
-Gloaming release.
+Gloaming release. Going back to an earlier release after its table has changed isn't supported.
 
 On PostgreSQL, besides `USAGE` on the schema, a login needs on the outbox table:
 

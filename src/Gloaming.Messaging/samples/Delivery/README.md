@@ -76,8 +76,12 @@ from what this version needs, so its login needs the `TEMPORARY` privilege on th
 - **Stopping.** A storage or broker failure in receive, and the loss of the broker in dispatch or receive,
   stops the process with exit code 1; the unacknowledged delivery becomes available again. Restarting it is
   your supervisor's work ([process recovery](../../docs/worker-recovery.md)).
+- **Credentials.** In a deployment, give each role only what it needs: the producer and dispatch the Exports
+  database, receive and process the Rendering database, and only dispatch and receive the broker. Setup
+  needs all three.
 - **Times.** A dispatch lease is 30 seconds (`Worker__LeaseSeconds`), a publication has five seconds, and
-  the workers wait 100 milliseconds when idle and one second after a failed attempt.
+  dispatch, receive and process each wait 100 milliseconds when they find nothing to do. Dispatch and
+  process also wait one second after an attempt that throws; after a recorded failure they go on at once.
 - **Polling the queue.** Receive uses `BasicGet`, which is simple. RabbitMQ [recommends a long-lived
   consumer](https://www.rabbitmq.com/docs/consumers); with a prefetch of 1 it keeps the same order of commit
   and acknowledgement.
