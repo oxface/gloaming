@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Gloaming.StorageVerification.Postgres.StorageAuthoring;
 using Gloaming.StorageVerification.Sqlite.StorageAuthoring;
 using Gloaming.StorageVerification.SqlServer.StorageAuthoring;
 using Gloaming.StorageVerification.StorageAuthoring;
@@ -100,6 +101,30 @@ public sealed class StorageVerificationsTests
         Assert.All(found, difference =>
             Assert.Contains("primary key", difference, StringComparison.Ordinal)
         );
+    }
+
+    [Theory]
+    [InlineData(null, typeof(ArgumentNullException))]
+    [InlineData("", typeof(ArgumentException))]
+    [InlineData(" \n", typeof(ArgumentException))]
+    public void ExpectedTableScript_NullOrBlank_IsRejectedByEveryDatabase(
+        string? script,
+        Type refusal
+    )
+    {
+        Func<TableVerification>[] verifications =
+        [
+            () => new PostgresTableVerification("sample", "public", "first", script!, "expected"),
+            () => new SqlServerTableVerification("sample", "dbo", "first", script!, "#expected"),
+            () => new SqliteTableVerification("sample", "main", "first", script!, "expected"),
+        ];
+
+        Assert.All(verifications, create =>
+        {
+            var failure = Assert.ThrowsAny<ArgumentException>(create);
+            Assert.IsType(refusal, failure);
+            Assert.Equal("createExpectedSql", failure.ParamName);
+        });
     }
 
     // The DDL text would create an ordinary table under this name.
