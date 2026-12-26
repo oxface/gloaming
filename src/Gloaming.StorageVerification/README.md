@@ -1,33 +1,40 @@
 # Gloaming.StorageVerification
 
-The comparison of live storage with what a Gloaming version needs, and the
-[one call](#verify-everything-that-is-registered) that makes it for everything an application
-registered. You get these packages transitively with the PostgreSQL, SQL Server and SQLite packages of
-[Messaging](../Gloaming.Messaging/README.md) and
-[CommandReceipts](../Gloaming.CommandReceipts/README.md), whose `Verify…TableAsync` methods use them for
-one table. The PostgreSQL package of [tenant row
-security](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-brings only `Gloaming.StorageVerification`, to join the one call. This page states what every
-verification of a table [needs](#what-it-needs) and [reports](#what-a-verification-reports).
+One call that compares the live tables of Gloaming's stores, and the row security of your tenants, with
+what this version of Gloaming needs.
+
+## When to use it
+
+- Your application registers stores of [Messaging](../Gloaming.Messaging/README.md) or
+  [CommandReceipts](../Gloaming.CommandReceipts/README.md), or
+  [tenant row security](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) on
+  PostgreSQL.
+- You want a missed migration, a dropped check or a login without a right to fail in a test, a deployment
+  or at startup, and not in the first message.
+
+It doesn't look at [tables in your own EF model](#what-it-doesnt-cover), such as events and audit entries.
+
+## Install
+
+The storage packages bring it, with the comparison for their database. For a project that only makes the
+call:
+
+```bash
+dotnet add package Gloaming.StorageVerification
+```
 
 | Package | Contents |
 | --- | --- |
-| `Gloaming.StorageVerification` | `VerifyGloamingStorageAsync`, for applications. For storage packages: `IStorageVerification`; `StorageVerifications`, which runs verifications and writes the one message; `TableVerification`, the abstract base that holds the sequence, the comparison and its wording |
+| `Gloaming.StorageVerification` | `VerifyGloamingStorageAsync`, for applications. For storage packages: `IStorageVerification`, `StorageVerifications` and `TableVerification` |
 | `Gloaming.StorageVerification.Postgres` | `PostgresTableVerification`, which reads PostgreSQL's catalog |
 | `Gloaming.StorageVerification.SqlServer` | `SqlServerTableVerification`, which reads SQL Server's catalog |
 | `Gloaming.StorageVerification.Sqlite` | `SqliteTableVerification`, which reads SQLite's catalog and the statements it stores |
 
-They are separate packages because storage packages of different families need the same comparison and
-share no other package. They reference no other Gloaming family, no EF and no database driver: the
-caller's connection supplies the driver. The types for storage packages are in `StorageAuthoring`
-namespaces. They are not extension points for other libraries, and can change in any release together
-with Gloaming's storage packages.
+The PostgreSQL package of tenant row security brings only `Gloaming.StorageVerification`. The four
+packages reference no other Gloaming family, no EF and no database driver: your connection supplies the
+driver.
 
-## Verify everything that is registered
-
-Each registration method of a storage package that takes a table records that table under its store
-key, and `AddPostgresTenantRls<TContext>` records the row security of that context under
-`TContext`. One call compares all of them with what this version of Gloaming needs:
+## Example
 
 ```csharp
 using Gloaming.StorageVerification;
@@ -43,6 +50,23 @@ var verified = await app.Services.VerifyGloamingStorageAsync<SalesDbContext>(con
 // command-receipt table sales.command_receipts, inbox table sales.inbox, outbox table sales.outbox,
 // tenant row security of Sales.SalesDbContext
 ```
+
+## Guides
+
+- [Verify everything that is registered](#verify-everything-that-is-registered): which connection to
+  pass, when to call it, how it ends, and what it doesn't cover.
+- [What it needs](#what-it-needs): the state of the connection and the rights of the login.
+- [What a verification reports](#what-a-verification-reports): what is reported, accepted and not seen on
+  each database.
+- [Gloaming's tables in your EF migrations](../Gloaming.EntityFrameworkCore/docs/mapped-tables.md): why
+  EF doesn't see a change made by hand.
+
+## Verify everything that is registered
+
+Each registration method of a storage package that takes a table records that table under its store
+key, and `AddPostgresTenantRls<TContext>` records the row security of that context under
+`TContext`. `VerifyGloamingStorageAsync` compares all of them. For one table, call the storage package's
+own `Verify…TableAsync` method.
 
 Pass a connection of the module's **runtime login**, not of the login that migrates or owns the
 tables. [Tenant row security](#tenant-row-security) verifies the login itself: the call fails on one
@@ -154,8 +178,13 @@ On SQL Server:
   `STRING_AGG … WITHIN GROUP`. Below that, it fails at once with a syntax error.
 
 A verification reads the catalog, not the rows, so its cost doesn't grow with the table. It changes
-nothing in your schema. On PostgreSQL and SQL Server it waits while an uncommitted migration changes its
-table, and on SQL Server not for one that changes other tables. On SQLite it waits for no writer and holds none up.
+nothing in your schema, and what it creates for the comparison is temporary and rolled back.
+
+- On PostgreSQL and SQL Server it waits while an uncommitted migration changes its table, and on SQL
+  Server not for one that changes other tables.
+- On SQLite in WAL mode, which EF sets when it creates a database, it waits for no writer and holds none
+  up. In another journal mode it reads as any reader does: beside a writer that holds the exclusive lock
+  it fails as busy after the timeout, and a writer's commit can fail the same way beside it.
 
 ## What a verification reports
 
@@ -207,12 +236,14 @@ SQLite stores a check or an index predicate only as the text it was written in. 
 that text without regard to case, quotes, spacing and comments. A check rewritten to mean the same in other
 words is reported, so keep the wording of the DDL text.
 
-## How a table is verified
+## For storage packages
+
+The types for storage packages are in `StorageAuthoring` namespaces. They are not extension points for
+other libraries, and can change in any release together with Gloaming's storage packages.
 
 A storage package gives its DDL text, written for a temporary table. The verification begins a
 transaction, creates the temporary table, reads both tables from the catalog, compares them and rolls
-back. So a verification compares with the DDL text and no other description of a table, and nothing is
-left behind.
+back. So it compares with the DDL text and no other description of a table.
 
 ```csharp
 var verification = new PostgresTableVerification(
@@ -225,13 +256,9 @@ var verification = new PostgresTableVerification(
 await StorageVerifications.VerifyAsync([verification], connection, cancellationToken);
 ```
 
-It refuses a connection that has a transaction, so the rollback never ends the caller's work.
 `TightenableColumns`, and `NamedIndex` on SQL Server, hold what differs from
 [the lists above](#what-a-verification-reports) for one table.
 
-`StorageVerifications.VerifyAsync` runs each verification in turn on one connection. When any finds a
-difference, it throws one `InvalidOperationException` that lists all of them, one per line. It runs a
-verification also when an earlier one had the same name, because a name doesn't always identify one:
-table `c` in schema `a.b` and table `b.c` in schema `a` share theirs. A verification that can't run,
-such as one whose login lacks a right, ends the call at once with its own message, because it has
-found nothing.
+`StorageVerifications.VerifyAsync` runs each verification in turn on one connection and writes the one
+message. It runs a verification also when an earlier one had the same name, because a name doesn't always
+identify one: table `c` in schema `a.b` and table `b.c` in schema `a` share theirs.
