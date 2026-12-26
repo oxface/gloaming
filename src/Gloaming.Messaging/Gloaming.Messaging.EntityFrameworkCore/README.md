@@ -15,7 +15,10 @@ transaction, its dispatch connection and its business writes, run through a cont
 as `EfContextStorageTests`, on PostgreSQL
 ([PostgreSQL suite](../tests/MessagingPostgres.Tests/Behaviour.cs)),
 SQL Server ([SQL Server suite](../tests/MessagingSqlServer.IntegrationTests/Behaviour.cs))
-and SQLite ([SQLite suite](../tests/MessagingSqlite.Tests/Behaviour.cs));
+and SQLite ([SQLite suite](../tests/MessagingSqlite.Tests/Behaviour.cs)).
+On PostgreSQL and SQL Server its
+[competing outbox cases](../tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) run through
+contexts too, as `EfContextOutboxCompetitionTests`;
 see [database support](../../../docs/compatibility.md#database-support).
 
 ## Transactions from the context

@@ -240,8 +240,8 @@ test, [`DapperSampleTests`](../tests/MessagingPostgres.Tests/DapperSampleTests.c
 [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs) through that code
 against PostgreSQL. Commit keeps the invoice and its message, rollback leaves neither, a redelivered
 order leaves one invoice, and a failed handler leaves none. It also verifies the tables that the
-sample's migration creates. The storage behaviours that don't depend on the caller are proven with
-plain Npgsql only.
+sample's migration creates. The storage behaviours that don't depend on the caller are not repeated
+through the sample.
 
 The consumer owns everything around the stores: the
 [migration](../samples/Dapper/BillingMigration.cs), with the outbox and inbox DDL copied in as
@@ -285,6 +285,9 @@ await transaction.CommitAsync(CancellationToken.None);
 [`EfContextStorageTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs the behaviour suite's
 [cases about what the caller brings](../tests/Behaviour/Storage/CallerBehaviour.cs) through a context:
 its transaction, its dispatch connection and its business writes.
+[`EfContextOutboxCompetitionTests`](../tests/MessagingPostgres.Tests/Behaviour.cs) runs its
+[competing outbox cases](../tests/Behaviour/Storage/OutboxCompetitionBehaviour.cs) through contexts
+too: competing dispatchers, and an open transaction beside a dispatch.
 
 ## Registration
 
