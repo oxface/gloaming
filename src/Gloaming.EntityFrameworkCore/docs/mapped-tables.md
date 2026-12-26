@@ -53,6 +53,10 @@ Replace your mapping with Gloaming's call in one change, and read the migration.
 column names, EF alters the table and keeps its rows. Where a constraint differs, also only in its name,
 EF drops it and adds the one of the mapping. A column that only your class has is dropped with its data.
 
+On SQL Server, a migration that changes the collation of a key's columns fails when the key already has
+Gloaming's name and columns, because EF then leaves the key in place. Drop the key before the `AlterColumn`
+operations and add it again after them.
+
 On SQLite, EF [rebuilds](../Gloaming.EntityFrameworkCore.Sqlite/README.md#when-a-migration-rebuilds-a-table)
 the table where constraints differ. A table that is not `STRICT` stays so until EF rebuilds it.
 
