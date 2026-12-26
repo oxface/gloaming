@@ -28,7 +28,8 @@ the row with the current checkpoint. The stores save only their own rows, so the
 This is an example, not a deployment:
 
 - `EnsureCreated` stands in for migrations and for the rights of a runtime login.
-- A PostgreSQL advisory lock with one fixed key serializes the turns, because there is one document.
+- A PostgreSQL advisory lock with one fixed key serializes the turns, because there is one document. In your application,
+  choose the lock keys and decide what a second turn does while the first one runs.
 - A transaction stays open while the model answers. To avoid that, run the two agent stores without a transaction, with a
   lock or a lease that outlives a save, and update the current checkpoint in a short transaction of its own
   ([what both stores share](../../README.md#what-both-stores-share)).

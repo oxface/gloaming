@@ -12,7 +12,8 @@ choose no model vendor.
 
 What the user sees of a conversation is a separate record: the transcript of the
 [Conversations family](../Gloaming.Conversations/README.md), which doesn't reference MAF. Neither an agent's history
-nor its checkpoints are copied to it, and neither is a business audit.
+nor its checkpoints are copied to it, and neither is a business audit. An AI agent is a program that runs, not the
+trusted [actor](../Gloaming.ActorIdentity/README.md) of an operation, and it gives nobody a permission.
 
 The [document editor](samples/AgentPersistenceDemo/README.md) uses all three packages with a transcript. The
 [test guide](../../tests/README.md#maintained-suites) lists the suites, and
@@ -34,17 +35,22 @@ The history provider and the checkpoint store follow the same rules. `db` is the
 - **You let one turn of a conversation run at a time.** A lock that lasts as long as a transaction, such as
   `pg_advisory_xact_lock`, can't cover a turn without one. Use a lock or a lease there that outlives a save: a
   session-level advisory lock on a connection that you keep open, or a lease row of your own.
-- **A transaction that was ended underneath EF is refused.** When the transaction of `db` was committed, rolled back
-  or disposed without EF, a read or a write throws `InvalidOperationException` before it sends a command. The store
-  doesn't go on without a transaction.
-- **A cancelled call throws `OperationCanceledException` with your token.** Without a transaction, a cancelled write
-  can have been stored; see
+- **End your transaction through EF.** When a store can tell that the transaction of `db` was committed, rolled back or
+  disposed without EF, a read or a write throws `InvalidOperationException` before it sends a command, instead of going
+  on without a transaction. It can't always tell, for example after a `COMMIT` as SQL text on SQLite, or when Npgsql
+  uses the same transaction object again
+  ([the limits](../Gloaming.EntityFrameworkCore/README.md#the-callers-transaction-for-capability-authors)).
+- **A cancelled call throws `OperationCanceledException` with your token,** also when the save guard or a pending event
+  would have refused the write. Without a transaction, a cancelled write can have been stored; see
   [the caller's cancellation](../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
-- **Event reactions run in your own save, not in a store's.** When the context also uses
-  [`Gloaming.EventReactions`](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md) and
-  comes from a scoped `AddDbContextFactory`, a write throws `InvalidOperationException` and stores nothing while an
-  event waits that was raised through `IEventSink` or in a `CollectSources` source. Save `db` first, which handles the event. Events of entities that
-  `db` tracks don't stop a write; they wait for your save.
+- **A write is refused while an event reaction is pending.** This concerns a context that also uses
+  `Gloaming.EventReactions`, which
+  [doesn't support context factories](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
+  The stores need one, so this is what happens and not a supported combination. While an event waits that was raised
+  through `IEventSink` or in a `CollectSources` source, a write throws `InvalidOperationException` and stores nothing.
+  To handle the event, begin a transaction on `db` and save `db` in it; without an open transaction that save is
+  refused too. An event of an entity that only `db` tracks, from `CollectFrom`, is not seen by the store's own context:
+  the write goes through, and the event waits for your save.
 - **Rows are only added.** The [save guard](../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors)
   refuses to change or delete one through the change tracker, and to insert one for another partition. SQL, bulk
   writes and privileged logins go around it, so give the application's login only `SELECT` and `INSERT` on the
