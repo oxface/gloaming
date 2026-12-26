@@ -32,7 +32,7 @@ reuses it.
 
 | Decision | What it says |
 | --- | --- |
-| [0001 Opaque operation identities](0001-opaque-operation-identities.md) | Tenants and actors are identified by text keys that the consumer chooses. |
+| [0001 Opaque application keys for operation context](0001-opaque-operation-identities.md) | Tenants and actors are identified by text keys that the consumer chooses. |
 | [0002 Establish HTTP actors after the endpoint's authentication](0002-explicit-http-actor-establishment.md) | The actor of an HTTP request comes from the user that the endpoint's policy authenticated, through a mapping that the consumer writes. |
 | [0005 Aggregate writes and rebuilding](0005-aggregate-writes-and-rebuilding.md) | Events, stream header and current state are saved in the caller's transaction; a stamp on the header detects lost races; a repair of the state is an operation that somebody calls. |
 | [0009 Transactional outbox](0009-transactional-outbox.md) | A message is stored with the business change and published later under a lease; what a failed publication, a dead letter and a redrive mean. |
@@ -41,8 +41,8 @@ reuses it.
 | [0012 Durable diagnostic context and .NET telemetry](0012-durable-diagnostic-context-and-native-telemetry.md) | A message carries its trace context through the database; dispatch and processing use .NET's own tracing, metrics and logging. |
 | [0014 Durable continuations](0014-bounded-durable-continuations.md) | A process that waits for replies is stored as its state and the name of the method that continues it, and advances on the caller's transaction. |
 | [0016 Event reactions before the save](0016-local-domain-event-dispatch.md) | Any object can raise events; their reactions run in order inside the save, without a base class. |
-| [0021 Message transports](0021-optional-rabbitmq-session-lifecycle.md) | Applications use the broker's own client; one package per broker maps the envelope; no transport interface; an optional session for RabbitMQ connections. |
-| [0023 Logical command receipts](0023-logical-command-receipts.md) | A retried command gets its first result, from a receipt that commits with the work; one lock and one text rule per key. |
+| [0021 Message transports: the broker's own client and one envelope mapping per broker](0021-optional-rabbitmq-session-lifecycle.md) | Applications use the broker's own client; one package per broker maps the envelope; no transport interface; an optional session for RabbitMQ connections. |
+| [0023 Logical command receipts on the caller's transaction](0023-logical-command-receipts.md) | A retried command gets its first result, from a receipt that commits with the work; one lock and one text rule per key. |
 | [0024 Finite due intents and their handoff to the outbox](0024-finite-due-intent-handoff.md) | A message for a later time is stored with the business change, can be cancelled until its release, and is copied into the outbox inside the database. |
 | [0025 Bounded recurring intents](0025-bounded-recurring-intents.md) | A schedule stages its next occurrences as due intents, in bounded steps; missed occurrences are an explicit choice. |
 | [0027 Technical contribution completion](0027-technical-contribution-completion.md) | Several expected contributions reach one outcome, completed or timed out, and send one message for it. |
@@ -52,7 +52,7 @@ reuses it.
 | [0033 Compatible library assembly identities](0033-compatible-library-assembly-identities.md) | Every Gloaming assembly keeps version 1.0.0.0, so that stored type names stay valid. |
 | [0034 Durable JSON and text admission](0034-durable-json-admission.md) | One rule for which JSON and text Gloaming accepts, the same on every database; each store sets its own size budget. |
 | [0035 Release pipeline](0035-release-pipeline.md) | Validate once on the release PR; merging tags a draft release, packs and smokes the tag, publishes from an isolated job after the maintainer's approval, fails closed on an already-published version, then publishes the release. |
-| [0037 Pre-1.0 distribution](0037-pre-1.0-distribution.md) | Public versions start at 0.1.0; a release before 1.0 may change stored formats; the application patterns install from a release tag. |
+| [0037 Start public distribution at 0.1.0](0037-pre-1.0-distribution.md) | Public versions start at 0.1.0; a release before 1.0 may change stored formats; the application patterns install from a release tag. |
 | [0039 Test suites and CI layers](0039-test-suites-and-ci-layers.md) | Suite selection by project name; a caller of the shared CI workflow with one required check, every suite on every pull request and on `main`; the [test strategy](../../tests/STRATEGY.md) says which suffix and name a suite gets. |
 | [0041 PostgreSQL tenant row security scope](0041-postgres-tenant-row-security-scope.md) | PostgreSQL row security takes the tenant from the transaction; opt-in reads without one, a transaction shared by two contexts, policies deployed from the EF model, and logins for work across tenants. |
 | [0049 Package boundaries without friend access](0049-package-boundaries-without-friend-access.md) | Packages share code only as public API; no friend access, linked source or copies; what counts as a core, utility, adapter or vendor package. |
