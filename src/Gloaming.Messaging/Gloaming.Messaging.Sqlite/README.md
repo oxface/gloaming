@@ -96,8 +96,9 @@ The columns are those of the PostgreSQL tables with SQLite types:
   row whose identifiers are in any other form that has no NUL. The lease token has no check, because each
   claim replaces it. The package generates the receipt ID at intake, because SQLite has no UUID function.
 - **If you read or write a table yourself,** bind an identifier as the text of `id.ToString()`.
-  Microsoft.Data.Sqlite sends a `Guid` parameter in upper case, so a read finds nothing and a
-  write is refused. `INSERT OR IGNORE` skips a refused row without an error.
+  Microsoft.Data.Sqlite sends a `Guid` parameter in upper case. When the ID holds a letter from a to f, a
+  read then finds nothing and a write is refused, and `INSERT OR IGNORE` skips the refused row without an
+  error. An ID of digits only is found and written, so a test with such an ID doesn't show the mistake.
 - **An identifier that can't be read,** for example in a table without those checks, throws
   `InvalidDataException`, which names the table and the column.
 - **Times** are `INTEGER` Unix milliseconds from the host clock, which SQLite keeps constant within
@@ -112,8 +113,8 @@ that readers don't wait for a committing writer. The stores are tested in WAL mo
 
 ## Verifying the tables
 
-Beside each DDL method, a `Verify…TableAsync` method compares a live table with the table that this
-version's DDL text creates:
+Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
+DDL text and throws when it lacks something:
 
 ```csharp
 await using var connection = new SqliteConnection(connectionString);
@@ -122,14 +123,11 @@ await SqliteMessagingSchema.VerifyOutboxTableAsync(connection, outboxTable, canc
 await SqliteMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancellationToken);
 ```
 
-Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table. Gloaming calls none of them. Call them in a test that runs
-your migrations, in a deployment step after the migrations, or at startup, so that an application stops
-instead of running on a table it can't use.
-
-[What a verification reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
-[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs) are the same for every storage
-package. Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
+[Storage verification](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) says
+when to call it and has one call for everything that is registered, and it lists
+[what the check reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
+[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs).
+Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
 
 ## Transactions
 
@@ -173,20 +171,25 @@ pass to `UseSqlite`, so the package's commands take it too. A connection set wit
 its own default.
 
 When the timeout passes, the call throws the driver's `SqliteException`, `SQLITE_BUSY`, and has written
-nothing. A dispatcher that waits to record the outcome of a publication throws
-`OutboxCompletionException` or `OutboxFailureAccountingException` instead, with the driver's exception
-inside, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
+nothing.
 
 **Cancelling the token doesn't end the wait**, because the driver waits synchronously. What a cancelled call
 does depends on which comes first:
 
-| | The timeout passes | The lock is released |
+| Waiting call | The timeout passes | The lock is released |
 | --- | --- | --- |
 | `DispatchNextAsync` that waits to claim, `ProcessNextAsync` | `OperationCanceledException` | `OperationCanceledException` |
 | `EfInboxTransactionSource<TContext>` | `OperationCanceledException` | It returns the transaction, and the processing step throws `OperationCanceledException` |
-| Any other operation | `SQLITE_BUSY` | It throws `OperationCanceledException` before its next statement; one that needs no other statement, such as an enqueue, completes |
+| `ReleaseAsync` | `SQLITE_BUSY` | It releases the whole batch and returns the IDs, because it doesn't pass the token on once it has the lock |
+| Any other operation | `SQLITE_BUSY` | It goes on to its next statement that takes the token, which throws `OperationCanceledException`. With none left, it completes, such as an enqueue, `RedriveAsync` or a retention batch |
 
-A worker that is stopped while it waits to claim or to begin a step therefore ends without an error.
+So a call that returns after a cancellation has done its work on your transaction. Go by the result, not by
+the token. A worker that is stopped while it waits to claim or to begin a step ends without an error.
+
+A dispatcher that waits to record the outcome of a publication doesn't take the token at all. When the lock
+is released, it records the outcome and returns it. When the timeout passes, it throws
+`OutboxCompletionException` or `OutboxFailureAccountingException`, with the driver's exception
+inside, and [the outcome is not recorded](../docs/outbox-recovery.md#accounting-and-completion-faults-supervision).
 
 ### After a read in a deferred transaction
 
@@ -201,17 +204,22 @@ Begin `IMMEDIATE`, or call the store before reading.
 
 ### A `COMMIT` sent as SQL text
 
-Microsoft.Data.Sqlite does not learn of a `COMMIT` or `ROLLBACK` that is sent as SQL text, so the stores
-don't either. **An operation called after one still runs, and what it writes is committed at once**, outside
-the transaction that you passed. If nothing began another transaction, your own commit or rollback then
-throws `SqliteException`, and what was written stays. End a transaction only through the driver or EF.
+Microsoft.Data.Sqlite does not learn of a `COMMIT` that is sent as SQL text, so the stores don't either. **An
+operation called after one still runs, and what it writes is committed at once**, outside the transaction
+that you passed. If nothing began another transaction, your own commit or rollback then throws
+`SqliteException`, and what was written stays.
 
-- **In an inbox handler,** the completion commits on its own, and the step then throws
+- **In an inbox handler that sends `COMMIT`,** the completion commits on its own, and the step then throws
   `InboxFailureAccountingException` because its savepoint is gone. The delivery is processed all the same
   ([handler obligations](../docs/inbox.md#separate-local-processing)).
-- **In a workflow's method,** the turn returns, and it is stored outside your transaction. It does not
-  refuse the `COMMIT`, so keep to the
+- **In a workflow's method that sends `COMMIT`,** the turn returns, and it is stored outside your
+  transaction. It does not refuse the `COMMIT`, so keep to the
   [rule that a method does not commit](../docs/workflows.md#guaranteed-protocol-and-integration-obligations).
+
+A `ROLLBACK` sent as SQL text is different: the driver notices it and ends its transaction. The next
+operation and your own commit both throw `InvalidOperationException`, and nothing is written.
+
+End a transaction only through the driver or EF.
 
 ## Registration
 
