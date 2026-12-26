@@ -16,22 +16,15 @@ through [Gloaming.Messaging.RabbitMQ](../../../../src/Gloaming.Messaging/Gloamin
 
 ## Run the executable
 
-Use the .NET SDK from `global.json`, PostgreSQL and RabbitMQ. Configure the worker's two
-restricted logins, `ConnectionStrings__Sales` and `ConnectionStrings__Inventory`, for separate
-databases, and `ConnectionStrings__RabbitMq` for `setup` and `run`. Only `setup` also holds the
-databases' owner connections (`ConnectionStrings__SalesSetup`, `ConnectionStrings__InventorySetup`):
-it creates the two logins with their [declared grants](../WorkerLogins.cs), so the owner needs
-role-creation authority and the logins must not exist yet. Every other workflow role refuses any
-connection string besides the two logins and RabbitMQ, and verifies the logins' grants before any
-business work. `QueuePrefix` names the queues
-`<QueuePrefix>.<route>` and defaults to `wf1`. `setup`, `seed`, `run`,
-`reserve-order`, `read-order`, `retry-compensation` and `inspect-sales-outbox` require the
+Use the .NET SDK from `global.json`, PostgreSQL and RabbitMQ. Every role takes the worker's two
+[restricted logins](../README.md#logins), `ConnectionStrings__Sales` and
+`ConnectionStrings__Inventory`, for separate databases. `setup` also takes the owners' connections,
+and `setup` and `run` take `ConnectionStrings__RabbitMq`. `QueuePrefix` names the queues
+`<QueuePrefix>.<route>` and defaults to `wf1`. Every role requires the
 [admitted Organizations](../../modules/Access/README.md#admitted-organizations),
 for example `AdmittedOrganizations__0=wholesale-alpha` and `AdmittedOrganizations__1=wholesale-beta`.
-`seed`, `reserve-order`, `read-order` and `retry-compensation` use `Organization`, which must be
-admitted and defaults to the first one. They register Sales with `AddSalesOperatorDatabase`, so
-every Sales transaction carries that Organization and they also work where the API's HTTP
-policies apply.
+`seed`, `reserve-order`, `read-order` and `retry-compensation` act in the first of them, or in the
+one that [`Organization`](../README.md#logins) names.
 
 ```sh
 ConnectionStrings__SalesSetup='Host=localhost;Database=sales;Username=postgres;Password=***' \

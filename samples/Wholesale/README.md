@@ -50,25 +50,13 @@ _Avoid_: Actor identity, tenant selection, permission
 
 ## Run
 
-Start with the [AppHost](AppHost/README.md), or run the API on its own against a disposable
-PostgreSQL database:
+Start with the [AppHost](AppHost/README.md), which starts PostgreSQL, sets up the demo and runs the
+API. To run one host on its own, follow the [API guide](Api/README.md#configure-and-initialize) or
+the [Worker guide](Worker/README.md). Each guide lists the configuration and the restricted logins
+of its host.
 
-```bash
-dotnet run --project samples/Wholesale/Api/Wholesale.Api.csproj -- --initialize-demo
-```
-
-`--initialize-demo` applies the Access, Sales and Inventory migrations and seeds users,
-Organizations, catalog stock, customers, a private draft per Organization and an EUR 1000
-allowance per customer, then creates the API's three restricted logins. A later run adds only what
-is missing. The API's HTTP startup never migrates or seeds. The [API guide](Api/README.md) lists the configuration
-and the seeded data.
-
-The API runs only on [those logins](Api/README.md#restricted-logins-and-sales-row-security), and
-every Sales profile and draft operation runs under PostgreSQL row security. The Worker runs on
-its own logins, which its finite `--role setup` creates; see the [Worker guide](Worker/README.md).
-Every Wholesale login is created and verified by the
-[same helper](modules/Sales/Sales/RowSecurity/RuntimeLogin.cs), and every Wholesale runtime path
-refuses a superuser or table-owner login.
+No host migrates or seeds at startup. That takes an explicit command; the AppHost runs the API's
+setup command before it starts the API.
 
 ## Packaging and proofs
 

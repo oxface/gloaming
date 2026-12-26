@@ -50,8 +50,8 @@ commands and reads begin one. The [API](../../Api/README.md#restricted-logins-an
 restricted Sales login. The Worker's one-Organization operator roles call
 `AddSalesOperatorDatabase(connection)`: the same model registered with
 `RlsScope.TransactionOrConnection`, so connections EF opens for reads outside a transaction also
-carry the Organization. `AddSalesDatabase` without row security remains for trusted hosts that rely
-on EF filters and save guards: the workers' finite setup on the table owner's connection and
+carry the Organization. `AddSalesDatabase`, without row security, is for trusted hosts that rely on
+EF filters and save guards: the workers' finite setup on the table owner's connection and
 their cross-Organization `run` role on its [restricted login](../../Worker/WorkerLogins.cs).
 
 `SalesRowSecurityPolicies` deploys and checks the policies, using the `TenantSetting` setting.

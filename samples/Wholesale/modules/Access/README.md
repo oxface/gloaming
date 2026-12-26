@@ -48,10 +48,9 @@ still pass membership admission.
 The Worker binds the set from the `AdmittedOrganizations` configuration array through
 [`WorkerOptions`](../../Worker/WorkerOptions.cs).
 An empty set, a blank ID, surrounding whitespace or a repeated ID is refused. Comparison is
-ordinal, so an ID with different casing is not admitted. Workflow operator roles select one
-admitted Organization with the `Organization` setting or, where the role allows it, use the
-first configured one. The separate `inventory` maintenance role takes an explicit
-`Organization`; it does not use this set.
+ordinal, so an ID with different casing is not admitted. The workflow operator roles that serve one
+Organization take it from the `Organization` setting, or use the first one of the set. The separate
+`inventory` maintenance role takes an explicit `Organization`; it does not use this set.
 
 ```sh
 AdmittedOrganizations__0=wholesale-alpha

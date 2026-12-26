@@ -25,9 +25,11 @@ Long-running roles never migrate, seed or create queues; the explicit setup and 
 
 Every runtime role refuses a superuser or table-owner login. Only the finite `--role setup` of
 either transport holds the Sales and Inventory owners' connections (`ConnectionStrings__SalesSetup`,
-`ConnectionStrings__InventorySetup`). It migrates and creates the worker's two restricted logins
-from [one declaration](WorkerLogins.cs) through the sample's shared
-[login helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). Every other workflow role, the
+`ConnectionStrings__InventorySetup`). It migrates and creates the worker's two restricted logins,
+the ones that `ConnectionStrings__Sales` and `ConnectionStrings__Inventory` name, from
+[one declaration](WorkerLogins.cs) through the sample's shared
+[login helper](../modules/Sales/Sales/RowSecurity/RuntimeLogin.cs). The owner needs role-creation
+authority, and the logins must not exist yet. Every other workflow role, the
 Inventory operations and stock regeneration take only those logins (broker roles may add
 `ConnectionStrings__RabbitMq`). The [credential guard](../ServiceDefaults/HostCredentials.cs)
 refuses any other connection string and the PostgreSQL administrator password, and each login's
@@ -40,20 +42,18 @@ differs. Both logins need the `TEMPORARY` privilege on their database for this, 
 grants to every role by default.
 
 The workflow operator roles (`seed`, `retry-compensation`, the broker's `reserve-order` and
-`read-order`, and the local `start` and `read`) serve one Organization, which must be admitted; otherwise they
-exit nonzero before opening a database connection. They register Sales with
-`AddSalesOperatorDatabase`, which puts that Organization in `app.tenant_key` for every Sales
-transaction and every connection EF opens for a read outside one, so they also work where the
-API's HTTP policies are applied. The cross-Organization `run` role sets no tenant.
+`read-order`, and the local `start` and `read`) serve one Organization: the `Organization` setting,
+or the first [admitted Organization](../modules/Access/README.md#admitted-organizations) without it.
+One that is not admitted makes them exit nonzero before they open a database connection. They
+register Sales [with row security](../modules/Sales/README.md#row-security), so they also work where
+the API's HTTP policies are applied. The cross-Organization `run` role sets no tenant.
 
 ## Module operations
 
 `--role inventory` runs one Inventory command or read and exits. It is a trusted local operator
 entry point: OS and database access control who can run it and which Organization it selects.
 It establishes that tenant and the `wholesale.operations` system actor, and needs only
-`ConnectionStrings__Inventory`: the worker's restricted Inventory login, which a worker
-`--role setup` creates after migrating the module schemas. A refused login exits nonzero before
-any business work.
+`ConnectionStrings__Inventory`, the worker's restricted Inventory [login](#logins).
 
 ```bash
 dotnet run --project samples/Wholesale/Worker -- --role inventory --Organization wholesale-alpha --Operation open --Input /absolute/path/open-stock.json

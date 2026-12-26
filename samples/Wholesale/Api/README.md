@@ -25,7 +25,7 @@ Use normal .NET configuration and secret providers; environment variables use `_
 | `ConnectionStrings:Access` | Restricted Access login. |
 | `ConnectionStrings:Sales` | Restricted Sales login, under the Sales HTTP row security policies. |
 | `ConnectionStrings:Inventory` | Restricted Inventory login; it only reads the stock catalog. |
-| `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), read only by `--initialize-demo`. The HTTP host refuses to start with it. |
+| `ConnectionStrings:Setup` | A login with CREATEROLE that owns the module schemas (the AppHost uses the PostgreSQL administrator), for `--initialize-demo` and `dotnet ef`. The HTTP host refuses to start with it. |
 | `RuntimePasswords:Access`, `RuntimePasswords:Sales`, `RuntimePasswords:Inventory` | Optional passwords added to the matching connection string through Npgsql. |
 | `Oidc:Authority`, `Oidc:ClientId`, `Oidc:ClientSecret` | OIDC authority and authorization-code client, required for every HTTP start; the client secret is optional. |
 | `Authentication:Schemes:oidc:Scope:0`, `:1`, … | Optional scopes to request, read by ASP.NET Core itself. They replace the default, `openid` and `profile`. |
@@ -204,19 +204,19 @@ passwords are not rotated. The ordinary Sales migrations stay policy-free.
 
 Every HTTP start refuses any connection string other than `Access`, `Sales` and `Inventory`, and the
 database administrator's password in `Parameters:postgres-password`; other secret names are not
-detected. It then runs the library's [deployment
-verifier](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)
-with the Sales login, checks that each login holds exactly its declared privileges, and [verifies
-the Gloaming storage it registers for Sales](ApiStorage.cs) by [one
-call](../../../src/Gloaming.StorageVerification/README.md); a failed check stops startup. The one
-call compares `sales.command_receipts`, the only Gloaming table this host registers, with the DDL
-text of the Gloaming version it runs on. It also repeats the checks of the deployment verifier,
-because it covers everything registered. The sample keeps the verifier's own call for what only that
-returns: the restrictive policies, any of which Sales refuses. The audit tables come from the
-modules' EF models, and the worker verifies the Messaging tables. Row security enforces tenant
-equality only; Sales grants still decide which drafts a member sees. The Sales module begins and
-commits its own transactions, so the host opens none; a caller begins one only to read several
-things from one snapshot.
+detected. It then checks three things, and a failed check stops startup:
+
+- the policies and the Sales login, with the library's
+  [deployment verifier](../../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment).
+  Sales also refuses every restrictive policy that the verifier returns;
+- that each login holds exactly its declared privileges;
+- the [Gloaming storage registered for Sales](ApiStorage.cs), with
+  [one call](../../../src/Gloaming.StorageVerification/README.md). `sales.command_receipts` is the only
+  Gloaming table this host registers; the worker verifies the Messaging tables.
+
+Row security enforces tenant equality only; Sales grants still decide which drafts a member sees.
+The Sales module begins and commits its own transactions, so the host opens none; a caller begins
+one only to read several things from one snapshot.
 
 ## Proofs
 
