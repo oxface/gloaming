@@ -106,14 +106,7 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
             "run"
         );
         // The restricted logins alone are enough to start the relays: one claims this row.
-        await Sql.ExecuteAsync(
-            sales,
-            """
-            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
-            VALUES (gen_random_uuid(), 'inventory.reserve-stock', 'claimed.message', 1, '{}', 'wholesale-alpha', 0)
-            """,
-            token
-        );
+        await QueueClaimableMessageAsync(sales, token);
         await Wait.EventuallyAsync(
             async waiting =>
                 await Sql.CountAsync(
@@ -127,8 +120,9 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
         await ready.StopAsync(token);
     }
 
+    // The row waits before the role starts, so a relay that ran before the login check would claim it.
     [Fact]
-    public async Task LocalRunRole_OnTheSetupLogin_ExitsWithAnError()
+    public async Task LocalRunRole_OnTheSetupLogin_ExitsBeforeClaimingAMessage()
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(
             TestContext.Current.CancellationToken
@@ -145,39 +139,33 @@ public sealed class ProcessRecoveryTests(PostgreSqlFixture postgres)
                 ["ConnectionStrings__Inventory"] = proof.Inventory,
             }
         );
-        string stock = Guid.NewGuid().ToString("D");
+        await QueueClaimableMessageAsync(proof.Sales, token);
         await using var child = new ChildHost(
             typeof(LocalWorkflowComposition).Assembly,
             environment,
             "--role",
-            "run",
-            "--StockId",
-            stock,
-            "--OrderId",
-            Guid.NewGuid().ToString("D"),
-            "--FirstStockId",
-            stock,
-            "--SecondStockId",
-            Guid.NewGuid().ToString("D")
+            "run"
         );
         Assert.NotEqual(0, await child.WaitForExitAsync(token));
         Assert.Equal(
-            0,
-            await Sql.CountAsync(
-                proof.Inventory,
-                "SELECT count(*) FROM inventory.event_streams",
-                token
-            )
-        );
-        Assert.Equal(
-            0,
+            1,
             await Sql.CountAsync(
                 proof.Sales,
-                "SELECT count(*) FROM sales.workflow_instances",
+                "SELECT count(*) FROM sales.outbox_messages WHERE attempts = 0",
                 token
             )
         );
     }
+
+    private static Task QueueClaimableMessageAsync(string sales, CancellationToken token) =>
+        Sql.ExecuteAsync(
+            sales,
+            """
+            INSERT INTO sales.outbox_messages (message_id, route_key, message_name, schema_version, payload, tenant_key, attempts)
+            VALUES (gen_random_uuid(), 'inventory.reserve-stock', 'claimed.message', 1, '{}', 'wholesale-alpha', 0)
+            """,
+            token
+        );
 
     // The seed reads StockId although the order's own stock IDs are configured beside it.
     [Fact]
