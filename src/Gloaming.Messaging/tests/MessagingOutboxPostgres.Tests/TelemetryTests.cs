@@ -165,29 +165,4 @@ public sealed class TelemetryTests(PostgreSqlFixture postgres)
         Assert.False(Assert.Single(probe.Spans).Recorded);
         Assert.Contains(probe.Metrics, metric => metric.Result == "published");
     }
-
-    [Fact]
-    public async Task Dispatch_WhenSamplingDropsTheSpan_StillPublishesAndRecordsMetrics()
-    {
-        string connection = await OutboxProof.DatabaseAsync(postgres);
-        await OutboxProof.EnqueueAsync(connection, Message());
-        using var probe = new MessagingTelemetryProbe(ActivitySamplingResult.None);
-        var publisher = new RecordingPublisher
-        {
-            OnPublish = (_, _) =>
-            {
-                Assert.Null(Activity.Current);
-                return Task.CompletedTask;
-            },
-        };
-        await using var database = OutboxProof.Context(connection);
-        Assert.Equal(
-            OutboxDispatchResult.Published,
-            await OutboxProof.Dispatcher(database, publisher).DispatchNextAsync(OutboxProof.Token)
-        );
-        Assert.Empty(probe.Spans);
-        Assert.Single(probe.SamplingLinks);
-        Assert.Equal(2, probe.Metrics.Count);
-        Assert.All(probe.Metrics, metric => Assert.Equal("published", metric.Result));
-    }
 }

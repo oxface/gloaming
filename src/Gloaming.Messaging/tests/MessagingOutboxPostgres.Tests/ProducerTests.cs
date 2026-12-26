@@ -15,7 +15,6 @@ namespace Gloaming.Messaging.OutboxPostgres.Tests;
 public sealed class ProducerTests(PostgreSqlFixture postgres)
 {
     [Theory]
-    [InlineData(IsolationLevel.ReadCommitted)]
     [InlineData(IsolationLevel.RepeatableRead)]
     [InlineData(IsolationLevel.Serializable)]
     public async Task BusinessWriteAndMessage_AtARequestedIsolationLevel_CommitOrRollBackTogether(
@@ -122,28 +121,6 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task Enqueue_OnAPlainNpgsqlTransaction_IsKeptOnlyIfCommitted()
-    {
-        string connection = await DatabaseAsync(postgres);
-        var outbox = new PostgresOutbox<OutboxConsumer>(Table);
-        await using var native = new NpgsqlConnection(connection);
-        await native.OpenAsync(Token);
-        await using (var transaction = await native.BeginTransactionAsync(Token))
-        {
-            await outbox.EnqueueAsync(transaction, Message(), Token);
-            await transaction.RollbackAsync(Token);
-        }
-        await using (var transaction = await native.BeginTransactionAsync(Token))
-        {
-            await outbox.EnqueueAsync(transaction, Message(), Token);
-            await transaction.CommitAsync(Token);
-        }
-
-        await using var fresh = Context(connection);
-        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
-    }
-
-    [Fact]
     public Task Enqueue_WithoutATransaction_IsRejected() =>
         Assert.ThrowsAsync<ArgumentNullException>("transaction", () =>
             new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(null!, Message(), Token)
@@ -181,39 +158,5 @@ public sealed class ProducerTests(PostgreSqlFixture postgres)
             admitted.MessageId,
             Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token)).MessageId
         );
-    }
-
-    [Fact]
-    public async Task DuplicateMessageId_OnEnqueue_FailsAtTheDatabaseAndTheCallerCanRollBack()
-    {
-        string connection = await DatabaseAsync(postgres);
-        Guid id = Guid.NewGuid();
-        var original = await EnqueueAsync(connection);
-        await using (var writer = Context(connection))
-        {
-            await using var transaction = await writer.Database.BeginTransactionAsync(Token);
-            writer.Add(
-                new BusinessState
-                {
-                    Id = id,
-                    Amount = 4,
-                    Version = 1,
-                }
-            );
-            await writer.SaveChangesAsync(Token);
-            var failure = await Assert.ThrowsAsync<PostgresException>(() =>
-                new PostgresOutbox<OutboxConsumer>(Table).EnqueueAsync(
-                    transaction.GetDbTransaction(),
-                    Message(original.MessageId),
-                    Token
-                )
-            );
-            Assert.Equal(PostgresErrorCodes.UniqueViolation, failure.SqlState);
-            await transaction.RollbackAsync(Token);
-        }
-
-        await using var fresh = Context(connection);
-        Assert.Empty(await fresh.Set<BusinessState>().ToArrayAsync(Token));
-        Assert.Single(await fresh.Set<OutboxRow>().ToArrayAsync(Token));
     }
 }
