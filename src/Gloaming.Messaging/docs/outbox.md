@@ -7,7 +7,8 @@ publisher must do; [outbox recovery](outbox-recovery.md) covers failed publicati
 The [PostgreSQL](../Gloaming.Messaging.Postgres/README.md), [SQL
 Server](../Gloaming.Messaging.SqlServer/README.md) and [SQLite](../Gloaming.Messaging.Sqlite/README.md)
 packages implement `IOutbox<TStore>` and `IOutboxDispatcher<TStore>`. Each README has the table, the
-registration and what differs on its database.
+registration and what differs on its database. The [first outbox](../samples/FirstOutbox/README.md) is a
+complete program, with the packages to install.
 
 ## Enqueue
 

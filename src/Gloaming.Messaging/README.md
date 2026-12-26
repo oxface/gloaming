@@ -22,8 +22,9 @@ Install the storage package of your database; it brings `Gloaming.Messaging`. Th
 without EF Core. Each module owns its tables, publisher and registrations: there is no bus, no shared
 context and no transaction across modules.
 
-Start with the [Delivery sample](samples/Delivery/README.md), a producer and a worker on EF Core, or the
-[Dapper sample](samples/Dapper/), a module without EF. The [Wholesale
+Start with the [first outbox](samples/FirstOutbox/README.md), one small program that needs no server. The
+[Delivery sample](samples/Delivery/README.md) is a producer and a worker on EF Core, and the
+[Dapper sample](samples/Dapper/) a module without EF. The [Wholesale
 worker](../../samples/Wholesale/Worker/Broker/README.md) has request and reply over RabbitMQ.
 
 ## Guides

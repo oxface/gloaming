@@ -208,6 +208,7 @@
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Rendering/Messaging.Rendering.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/ServiceDefaults/Messaging.ServiceDefaults.csproj" />
     <Project Path="src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj" />
+    <Project Path="src/Gloaming.Messaging/samples/FirstOutbox/Messaging.FirstOutbox.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/ContextComposition.Tests/ContextComposition.Tests.csproj" />

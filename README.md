@@ -1,36 +1,108 @@
 # Gloaming
 
-Gloaming provides independently selectable .NET libraries
-for native APIs and workers. Consumers own application composition, domain rules, identity
-admission, persistence setup, transport routing and deployment. Explicitly selected library
-operations may own a bounded transaction and invoke consumer handlers under their documented
-contracts.
+Gloaming is a set of .NET libraries for durable messages, retried commands, event sourcing, auditing,
+multi-tenant data and the stored state of AI agents.
 
-Start with a selected family's setup and guarantees. A family folder groups packages,
-documentation and tests; it does not introduce an umbrella dependency or application runtime.
+It is a library, not a framework: a package is something that your code calls. A package that stores
+something takes your connection or your EF Core context, writes its rows in the transaction that you began,
+and leaves the commit to you. A few operations commit by themselves;
+[one section](docs/adr/0051-persistence-model.md#operations-that-own-a-transaction) names them. Your application
+keeps its host, its composition, its database migrations, its message broker and its deployment. No package
+brings a runtime, a bus or a base application, and nothing runs unless you call or install it.
 
-| Family | Packages and purpose |
+## How it differs
+
+**From a framework that owns the host and the message pipeline.** Such a framework receives the
+messages and calls your handlers, and it can also open a transaction around them and set up the broker. You
+write less, and your handlers and startup follow its conventions. With Gloaming you wire more yourself: the
+registrations of each module, the migrations with Gloaming's tables, the publisher and the receiver for your
+broker, and the process that runs them. In return that code is ordinary code in your repository, and you can
+adopt one part without the rest. If you would rather not make these decisions, a framework fits better.
+
+**From writing it yourself.** A first outbox is one table and one loop. The work comes later: two workers
+that take the same message, a process that stops between publishing and recording it, a message that fails
+every time. The packages have code for these cases, tested on
+[real databases](docs/compatibility.md#database-support). The cost is a dependency whose API and tables
+[can change](docs/compatibility.md#pre-10-versions) in a minor release before 1.0.
+
+## A first outbox
+
+An order and a message about it, stored in one EF Core transaction and dispatched afterwards. The database
+is SQLite here; [PostgreSQL](src/Gloaming.Messaging/Gloaming.Messaging.Postgres/README.md) and
+[SQL Server](src/Gloaming.Messaging/Gloaming.Messaging.SqlServer/README.md) have the same two classes, named
+`Postgres…` and `SqlServer…`.
+
+```csharp
+var outbox = new SqliteOutbox<ShopDbContext>(outboxTable);
+var order = new Order { Id = Guid.NewGuid(), Quantity = 3 };
+var message = OutgoingMessage.FromPayload(
+    messageId: Guid.NewGuid(),
+    routeKey: "orders",
+    messageName: "order-placed",
+    schemaVersion: 1,
+    payload: new { order.Id, order.Quantity },
+    serializerOptions: JsonSerializerOptions.Web
+);
+
+// Your transaction: the order and its message are committed together, or neither is.
+await using (var transaction = await database.Database.BeginTransactionAsync())
+{
+    database.Add(order);
+    await database.SaveChangesAsync();
+    await outbox.EnqueueAsync(transaction.GetDbTransaction(), message);
+    await transaction.CommitAsync();
+}
+
+// Later, usually in a worker: claim one message, call your publisher, record the outcome.
+var dispatcher = new SqliteOutboxDispatcher<ShopDbContext>(
+    outboxTable,
+    new ConsolePublisher(),
+    new OutboxDispatchOptions()
+);
+await using var connection = new SqliteConnection(connectionString);
+await connection.OpenAsync();
+OutboxDispatchResult result = await dispatcher.DispatchNextAsync(connection);
+```
+
+`Order`, `ShopDbContext` and `ConsolePublisher` are your code; the publisher is where your broker client
+goes. If something fails before the commit, neither the order nor the message is stored. A committed message
+is published at least once, as long as you keep dispatching, the broker accepts it and its row stays in the
+table. It can be published more than once, so a receiver must expect repeats.
+
+**[The complete program](src/Gloaming.Messaging/samples/FirstOutbox/README.md)** adds the table and the
+publisher, and says how to run it from this repository or from an empty project. It needs the .NET 11 SDK
+and no server.
+
+## Packages
+
+This page describes `main`, which can be ahead of the latest release: a package named here may not be in it
+yet. The README of a release is at its tag, `gloaming-v<version>`.
+
+A family is a folder of related packages, and its README says which one to install. The packages that store
+something work on PostgreSQL, SQL Server and SQLite, but not every feature is on all three:
+[database support](docs/compatibility.md#database-support) has the differences.
+
+| Family | What it is for |
 | --- | --- |
-| [Evaluations](src/Gloaming.Evaluations/README.md) | Typed evaluation sets across ordinary code, agents and workflows, with native metrics and bounded execution. |
-| [Agents](src/Gloaming.Agents/README.md) | Optional native MAF history/checkpoint persistence and typed in-process lifecycle helpers. |
-| [Conversations](src/Gloaming.Conversations/README.md) | MAF-free ordered visible envelopes with explicit consumer payload types and versions. |
-| [ActorIdentity](src/Gloaming.ActorIdentity/README.md) | Executing actor/initiator context and optional native ASP.NET Core integration. |
-| [Tenancy](src/Gloaming.Tenancy/README.md) | Selected-tenant/tenantless context, optional HTTP admission, EF ownership filtering/protected writes and optional PostgreSQL RLS. |
-| [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | The save coordinator: explicit preparation and validation through native EF saving. |
-| [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | Logical action/result retention and cooperating-writer serialization on the caller's PostgreSQL, SQL Server or SQLite transaction. |
-| [Events](src/Gloaming.Events/README.md) | Independent JSON serialization/upcasting and event-history utilities. |
-| [EventReactions](src/Gloaming.EventReactions/README.md) | Local event buffers, ordered reactions and optional EF preparation. |
-| [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregate bookkeeping, optional native EF write/rebuild operations and a committed feed with secondary projection generations on PostgreSQL or SQLite. |
-| [Json](src/Gloaming.Json/README.md) | Depth, PostgreSQL JSONB storability and number-expansion admission and a store-owned UTF-8 size budget for durable JSON values, and length and PostgreSQL text admission for identity text, shared by Messaging, event storage and Auditing; conversation transcripts use its size budget. |
-| [Auditing](src/Gloaming.Auditing/README.md) | Explicit accepted-change envelopes and transactional EF staging. |
-| [StorageVerification](src/Gloaming.StorageVerification/README.md) | One call that compares the Gloaming storage an application registered with what the running version needs: Messaging and receipt tables and tenant row security. The storage packages bring it. |
-| [Messaging](src/Gloaming.Messaging/README.md) | Incoming/outgoing envelopes, callable inbox/outbox roles, optional polling hosts, PostgreSQL, SQL Server and SQLite delivery and bounded continuations. |
+| [Messaging](src/Gloaming.Messaging/README.md) | Durable messages between modules and services: a transactional outbox, an inbox that recognizes a repeated delivery while it keeps the first one, messages for a later time, and workflows that continue on a reply. RabbitMQ and Kafka have a package each that maps a message; publishing and receiving are your code on every transport. |
+| [CommandReceipts](src/Gloaming.CommandReceipts/README.md) | A command that is sent again with the same ID and input gets its first result back instead of running twice, for as long as you keep its receipt: a row that is stored in the transaction of the work. |
+| [EventSourcing](src/Gloaming.EventSourcing/README.md) | Aggregates that are stored as their events, and a feed of a module's committed events for its projections. The feed is on PostgreSQL and SQLite. |
+| [Events](src/Gloaming.Events/README.md) | Two tools for stored events, usable without the event store: JSON under names and versions that you register, and a check that a range of events is complete and in order. |
+| [EventReactions](src/Gloaming.EventReactions/README.md) | Events that your objects raise, and reactions that handle them before the same transaction commits. |
+| [Auditing](src/Gloaming.Auditing/README.md) | A record of who did what to which subject, written in the transaction of the change that it describes. |
+| [Tenancy](src/Gloaming.Tenancy/README.md) | The tenant that an operation works in, and what keeps the data of tenants apart: an HTTP middleware, an EF Core filter with a save guard for the entities that you declare, and PostgreSQL row security for the tables that you select. |
+| [ActorIdentity](src/Gloaming.ActorIdentity/README.md) | Who performs an operation, and optionally who caused it. |
+| [Agents](src/Gloaming.Agents/README.md) | Chat history and workflow checkpoints of the Microsoft Agent Framework in your own EF Core context, and a runner that takes a workflow one turn at a time. |
+| [Conversations](src/Gloaming.Conversations/README.md) | What the users of an application see of a conversation, as an ordered transcript, apart from what an agent works from. |
+| [Evaluations](src/Gloaming.Evaluations/README.md) | One set of cases and checks, run against several implementations, with a report of what each of them did. |
+| [EntityFrameworkCore](src/Gloaming.EntityFrameworkCore/README.md) | The save coordinator: one EF Core interceptor per context, through which Tenancy, Auditing, EventReactions, Agents and Conversations check, or add to, what a context saves. Their EF Core packages bring it. |
+| [Json](src/Gloaming.Json/README.md) | One fixed rule for JSON values and identity text, so that an accepted value can be stored and read back on every supported database. Messaging, EventSourcing and Auditing apply it themselves. |
+| [StorageVerification](src/Gloaming.StorageVerification/README.md) | One call that compares the live tables of the Messaging and CommandReceipts stores that you register, and tenant row security on PostgreSQL, with what this version of Gloaming needs. |
 
-## Use Gloaming
+## Install
 
-Select the independently needed packages from NuGet.org and pin one Gloaming version for all
-of them. [Package compatibility](docs/compatibility.md) covers versioning, and the
-[changelog](CHANGELOG.md) lists each release's changes. To install from the current release:
+The packages target .NET 11, and each release publishes its packages on
+[NuGet.org](https://www.nuget.org/packages?q=Gloaming). Pin one version for all that you use:
 
 <!-- x-release-please-start-version -->
 
@@ -40,52 +112,26 @@ dotnet add package Gloaming.ActorIdentity --version 0.3.0
 
 <!-- x-release-please-end -->
 
-The [development guide](docs/development.md) covers native builds and tests. The
-[package smoke consumer](tests/PackageSmoke/README.md) restores and compiles against unpublished
-SDK-packed candidates before release; [release operations](docs/releases.md) covers publication.
+[Package compatibility](docs/compatibility.md) lists what each package needs, the
+[changelog](CHANGELOG.md) the changes of each release, and [Upgrading](docs/upgrading.md) the steps.
 
-[Modular monolith patterns](modular-monolith-patterns/README.md) describe how to initialize
-or adapt an application and add named modules, state-stored or event-sourced aggregates,
-identity setup and durable handoff. Give an agent that folder and the requested module map;
-the documents supply the workflow and completion checks.
+[Modular monolith patterns](modular-monolith-patterns/README.md) are documents, written for a coding agent
+and readable by a person, on structuring an application of several modules that uses Gloaming.
 
-## Examples and proofs
+## Samples
 
-- [Workflow evaluations](src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md): one typed set against deterministic and agent workflows, plus recorded output scoring.
-- [Native agent persistence](src/Gloaming.Agents/samples/AgentPersistenceDemo/README.md): deterministic document-editor reconstruction, refinement and acceptance in one consumer-owned transaction.
-- [Native actor/tenant composition](src/Gloaming.Tenancy/README.md#actor-and-tenant-in-one-operation): explicit DI scopes and independent context establishment, without a business sample.
-- [Ownership](src/Gloaming.Tenancy/samples/PersistenceDemo/README.md): module-owned contexts/migrations, protected writes and ordinary native transactions.
-- [Durable delivery](src/Gloaming.Messaging/samples/Delivery/README.md): independent module libraries, producer API and separately selected worker roles.
-- [Wholesale](samples/Wholesale/README.md): Access, Sales and Inventory compose the cross-family reference application, with consumer-owned business policy and real runtime/browser proofs.
-
-Fault injection and process hosts belong to tests, including the
-[Messaging workflow deployment](src/Gloaming.Messaging/tests/Fixtures/WorkflowDeployment/README.md).
+| Sample | What it shows |
+| --- | --- |
+| [FirstOutbox](src/Gloaming.Messaging/samples/FirstOutbox/README.md) | The program above |
+| [Delivery](src/Gloaming.Messaging/samples/Delivery/README.md) | An HTTP producer and a worker with a role for each step, over PostgreSQL and RabbitMQ |
+| [Dapper](src/Gloaming.Messaging/samples/Dapper/) | A module that sends and receives messages with Dapper and without EF Core. It has no program to run; the tests of the PostgreSQL package use it |
+| [PersistenceDemo](src/Gloaming.Tenancy/samples/PersistenceDemo/README.md) | Two modules in one PostgreSQL database, with a tenant filter and save guard |
+| [AgentPersistenceDemo](src/Gloaming.Agents/samples/AgentPersistenceDemo/README.md) | A document that an agent workflow proposes and refines, rebuilt from the database between the steps |
+| [WorkflowEvaluationDemo](src/Gloaming.Evaluations/samples/WorkflowEvaluationDemo/README.md) | One evaluation set against a workflow, an agent and recorded results |
+| [Wholesale](samples/Wholesale/README.md) | The reference application: three modules, an API and a worker that use the families together. It is a worked sample, not a template |
 
 ## Develop
 
-Use the .NET SDK pinned by `global.json`, Node 24 for repository/release tools, and a
-Docker Engine for provider/process tests.
-
-**[Find and run tests](tests/README.md):** library suites live under each
-`src/Gloaming.*/tests` directory. Root `tests` covers cross-family composition and architecture;
-Wholesale owns its application integration/runtime suites. The solution includes all of them.
-
-```bash
-dotnet tool restore
-dotnet build Gloaming.slnx
-dotnet test --project src/Gloaming.EntityFrameworkCore/tests/EntityFrameworkCore.Tests/EntityFrameworkCore.Tests.csproj --no-build --no-restore
-dotnet test --project tests/ContextComposition.Tests/ContextComposition.Tests.csproj
-dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
-```
-
-The [test guide](tests/README.md) lists the suites of each family. See the
-[development commands](docs/development.md), [repository workflow](docs/conventions/repository.md)
-and [.NET conventions](docs/conventions/dotnet.md).
-Test project names select their suite; [CI](docs/development.md#ci) runs every test suite and the
-package smoke on every pull request and on `main`.
-
-Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
-
-See the [public documentation](docs/README.md), [glossary](CONTEXT.md) and
-[test guide](tests/README.md). Current capabilities, setup and supported limits remain beside
-their owning libraries.
+[Development](docs/development.md) has the prerequisites, the build and the test commands, and
+[the documentation index](docs/README.md) lists the rest. Start a report or a proposal in an issue
+([Contributing](CONTRIBUTING.md)); report a vulnerability [privately](SECURITY.md).
