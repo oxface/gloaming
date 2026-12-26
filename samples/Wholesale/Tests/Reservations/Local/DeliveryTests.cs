@@ -65,6 +65,34 @@ public sealed class DeliveryTests(PostgreSqlFixture postgres)
         Assert.Equal(5, (await proof.StockAsync(first, Token)).OnHand);
     }
 
+    // Two orders that race at one stock version end as one reservation and one version conflict
+    // (ReservationRecoveryTests). Here the second order names the version that the first one left.
+    [Fact]
+    public async Task ReservationOrder_ForMoreThanAnEarlierOrderLeft_IsDeclinedForInsufficientStock()
+    {
+        await using var proof = await LocalWorkflowProof.CreateAsync(postgres, Token);
+        Guid other = await proof.SeedAsync(Token),
+            stock = await proof.SeedAsync(Token);
+        var earlier = await proof.StartAsync(LocalWorkflowProof.Request(other, stock, 4), Token);
+        await proof.StepAsync(Token);
+        await proof.StepAsync(Token);
+        Assert.Equal(
+            StockReservationOrderStatus.Reserved,
+            (await proof.ReadAsync(earlier.OrderId, Token)).Status
+        );
+
+        // Five units are on hand and one of them is free.
+        var later = await proof.StartAsync(
+            new(Guid.NewGuid(), new(stock, 3, 2), new(other, 3, 1)),
+            Token
+        );
+        await proof.StepAsync(Token);
+        var declined = await proof.ReadAsync(later.OrderId, Token);
+        Assert.Equal(StockReservationOrderStatus.Declined, declined.Status);
+        Assert.Equal("InsufficientStock", declined.Refusal);
+        Assert.Equal(4, (await proof.StockAsync(stock, Token)).Reserved);
+    }
+
     [Fact]
     public async Task Command_PublishedFromAnotherOrganizationsScope_ReservesStockOnlyWhenProcessed()
     {
