@@ -2,7 +2,9 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Explicitly authorized SQLite maintenance for retained completed outbox work.</summary>
+/// <summary>Deletes completed work from a SQLite outbox table, only when the consumer calls
+/// it.</summary>
+/// <remarks>Authorize each call in consumer code.</remarks>
 public static class SqliteOutboxRetention
 {
     /// <summary>Deletes at most one bounded batch of completed work in an exact route, on the caller's
@@ -24,7 +26,11 @@ public static class SqliteOutboxRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">A key is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended, or an ambient
+    /// transaction is current.</exception>
     public static async Task<int> DeleteCompletedBatchAsync(
         DbTransaction transaction,
         StorageTable table,

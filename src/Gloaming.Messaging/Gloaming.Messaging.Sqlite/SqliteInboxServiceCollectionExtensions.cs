@@ -11,8 +11,8 @@ namespace Gloaming.Messaging.Sqlite;
 /// worker or creates a table.</remarks>
 public static class SqliteInboxServiceCollectionExtensions
 {
-    /// <summary>Registers scoped retained intake into one inbox table. Requires no handler, outbox,
-    /// publisher or worker.</summary>
+    /// <summary>Registers scoped intake into one inbox table.</summary>
+    /// <remarks>Requires no handler, outbox, publisher or worker.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>
@@ -40,8 +40,9 @@ public static class SqliteInboxServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers scoped dead-letter inspection and conditional redrive for one inbox table.
-    /// Authorize each invocation in consumer code.</summary>
+    /// <summary>Registers scoped dead-letter inspection and conditional redrive for one inbox
+    /// table.</summary>
+    /// <remarks>Authorize each invocation in consumer code.</remarks>
     /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
     /// <param name="services">The service collection.</param>
     /// <param name="table">The inbox table.</param>

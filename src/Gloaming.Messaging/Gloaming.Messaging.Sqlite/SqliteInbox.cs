@@ -6,11 +6,11 @@ namespace Gloaming.Messaging.Sqlite;
 
 /// <summary>SQLite intake into one inbox table, on the caller's transaction.</summary>
 /// <remarks>
-/// Inserts the delivery, or compares it with the retained one under the same subscription, producer
-/// and message identity. The insert is the first statement and a write, so intake holds the database
-/// write lock from then on and no concurrent intake or retention can change the row it compares. The
-/// caller commits. The object holds only the table identity and opens no connection, so it can be
-/// constructed directly or registered with
+/// Inserts the delivery, or compares it with the stored one under the same subscription, producer
+/// and message identity. The insert is the first statement and a write, so intake holds the
+/// database write lock from then on and no concurrent intake or retention can change the row it
+/// compares. The caller commits. The object holds only the table identity and opens no connection,
+/// so it can be constructed directly or registered with
 /// <see cref="SqliteInboxServiceCollectionExtensions.AddSqliteInbox{TStore}"/>.
 /// </remarks>
 /// <typeparam name="TStore">The key naming the module's inbox registration.</typeparam>
@@ -35,7 +35,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
     }
 
     /// <inheritdoc />
-    /// <exception cref="DBConcurrencyException">The insert found a retained row that the comparison
+    /// <exception cref="DBConcurrencyException">The insert found a stored row that the comparison
     /// then could not read, which the write lock rules out unless another process changed the
     /// database file outside SQLite's locking.</exception>
     public async Task<InboxReceiveResult> ReceiveAsync(
@@ -69,7 +69,7 @@ public sealed class SqliteInbox<TStore> : IInbox<TStore>
             return InboxReceiveResult.Queued;
 
         // Compare business content only (RetainedIncoming.HasSameContent): a retry may carry a
-        // different transport span, and the first committed intake retains its diagnostic context.
+        // different transport span, and the first committed intake keeps its trace context.
         await using var compare = SqliteSql.Command(
             transaction,
             $"""

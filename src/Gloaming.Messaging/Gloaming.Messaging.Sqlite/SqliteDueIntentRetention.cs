@@ -2,7 +2,8 @@ using System.Data.Common;
 
 namespace Gloaming.Messaging.Sqlite;
 
-/// <summary>Explicit SQLite maintenance that deletes released and cancelled due intents.</summary>
+/// <summary>Deletes released and cancelled due intents from a SQLite table, only when the consumer
+/// calls it.</summary>
 public static class SqliteDueIntentRetention
 {
     /// <summary>Deletes at most one bounded batch of released and cancelled occurrences in an exact
@@ -27,7 +28,11 @@ public static class SqliteDueIntentRetention
     /// <exception cref="ArgumentOutOfRangeException">The batch size is out of range.</exception>
     /// <exception cref="ArgumentException">The scope is one that
     /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
-    /// <exception cref="InvalidOperationException">An ambient transaction exists.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the operation
+    /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
+    /// exception instead.</exception>
+    /// <exception cref="InvalidOperationException">The transaction has ended, or an ambient
+    /// transaction is current.</exception>
     public static async Task<int> DeleteClosedBatchAsync(
         DbTransaction transaction,
         StorageTable table,
