@@ -117,6 +117,7 @@ public abstract class TableVerification : IStorageVerification
     /// <returns>The transaction, which the caller of this step disposes.</returns>
     /// <exception cref="InvalidOperationException">The connection is not open, has a transaction or
     /// cannot create a temporary table; the message names what is missing.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     protected virtual async Task<DbTransaction> BeginAsync(
         DbConnection connection,
         CancellationToken cancellationToken
@@ -157,6 +158,8 @@ public abstract class TableVerification : IStorageVerification
     /// <returns>The command, which the caller of this step disposes.</returns>
     /// <exception cref="InvalidOperationException">The login cannot read part of the description;
     /// the message names the missing right.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled while the step ran a
+    /// statement of its own.</exception>
     protected abstract Task<DbCommand> DescribeAsync(
         DbTransaction transaction,
         string schema,
