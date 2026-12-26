@@ -11,7 +11,8 @@ public sealed class SqliteWorkflowCompetitionTests(SqliteFixture sqlite)
     : WorkflowCompetitionBehaviour(new SqliteWorkflowHarness(sqlite))
 {
     // A deferred transaction holds no lock when it begins, so the turn itself takes the write lock,
-    // before it reads the row. Reading first would run the method on a row another turn is changing.
+    // before it reads the row. Reading first would run the method on a row another turn is
+    // changing.
     [Fact]
     public async Task Turn_InADeferredTransactionBesideAnOpenTurn_FailsBeforeItsMethodRuns()
     {

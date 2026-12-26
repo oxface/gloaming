@@ -246,7 +246,8 @@ public sealed class RegisteredStorageTests : RegisteredStorageBehaviour
 public sealed class InboxTransactionSourceTests(SqliteFixture sqlite)
     : InboxTransactionSourceBehaviour(new SqliteDatabase(sqlite));
 
-// The shared workflow classes. SqliteWorkflowCompetitionTests has cases of its own and is in its own file.
+// The shared workflow classes. SqliteWorkflowCompetitionTests has cases of its own and is in its
+// own file.
 public sealed class SqliteWorkflowTurnTests(SqliteFixture sqlite)
     : WorkflowTurnBehaviour(new SqliteWorkflowHarness(sqlite));
 

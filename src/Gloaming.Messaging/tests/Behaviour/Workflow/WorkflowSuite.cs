@@ -8,8 +8,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// What the shared workflow classes have in common: a database with the provided tables, single turns
-// in transactions of their own, two turns that compete, and reads of the stored rows.
+// What the shared workflow classes have in common: a database with the provided tables, single
+// turns in transactions of their own, two turns that compete, and reads of the stored rows.
 public abstract class WorkflowSuite(WorkflowHarness harness)
 {
     protected static CancellationToken Token => TestContext.Current.CancellationToken;

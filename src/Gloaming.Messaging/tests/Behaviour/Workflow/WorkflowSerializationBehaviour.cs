@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// What a workflow writes and reads as JSON: the input, the state and the replies, by the definition's own
-// options and up to the depth limit.
+// What a workflow writes and reads as JSON: the input, the state and the replies, by the
+// definition's own options and up to the depth limit.
 public abstract class WorkflowSerializationBehaviour(WorkflowHarness harness)
     : WorkflowSuite(harness)
 {

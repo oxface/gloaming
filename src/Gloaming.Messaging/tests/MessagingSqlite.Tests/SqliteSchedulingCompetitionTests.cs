@@ -4,7 +4,8 @@ using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// Caller transactions begin deferred, the hardest case: each operation must take the write lock itself.
+// Caller transactions begin deferred, the hardest case: each operation must take the write lock
+// itself.
 public sealed class SqliteSchedulingCompetitionTests : SchedulingCompetitionBehaviour<BillingStore>
 {
     // None of these writes a row, so only the lock taken before the read can hold the other writer

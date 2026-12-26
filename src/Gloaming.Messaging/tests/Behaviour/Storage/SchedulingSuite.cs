@@ -4,8 +4,8 @@ using System.Text.Json;
 namespace Gloaming.Messaging.StorageBehaviour;
 
 // What the shared due-intent and contribution-set classes have in common: the occurrences, sets and
-// envelopes their proofs use, single operations in transactions of their own, and reads of the stored
-// rows.
+// envelopes their proofs use, single operations in transactions of their own, and reads of the
+// stored rows.
 public abstract class SchedulingSuite<TStore>
 {
     protected const string Scope = "billing";

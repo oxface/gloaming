@@ -3,12 +3,11 @@ using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
-// A turn is part of its caller's transaction: it commits and rolls back with it, and a method can't end
-// or replace it.
+// A turn is part of its caller's transaction: it commits and rolls back with it, and a method can't
+// end or replace it.
 public abstract class WorkflowTransactionBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Fact]

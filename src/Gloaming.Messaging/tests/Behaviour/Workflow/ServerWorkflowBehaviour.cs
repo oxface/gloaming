@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // The isolation a turn requires, and the race of two starts that both found no row. Only a database
-// with concurrent writers depends on them, so PostgreSQL's and SQL Server's suites derive this class.
-// SQLite accepts every level, and its second writer waits before it reads.
+// with concurrent writers depends on them, so PostgreSQL's and SQL Server's suites derive this
+// class. SQLite accepts every level, and its second writer waits before it reads.
 public abstract class ServerWorkflowBehaviour(WorkflowHarness harness) : WorkflowSuite(harness)
 {
     [Theory]

@@ -3,8 +3,8 @@ using System.Data.Common;
 namespace Gloaming.Messaging.WorkflowBehaviour;
 
 // A turn cancelled while one of its statements waits on the server: a start behind an open equal
-// start, a reply behind an open reader of the table. Only a database with concurrent writers has such a
-// wait.
+// start, a reply behind an open reader of the table. Only a database with concurrent writers has
+// such a wait.
 public abstract class ServerWorkflowCancellationBehaviour(WorkflowHarness harness)
     : WorkflowSuite(harness)
 {
