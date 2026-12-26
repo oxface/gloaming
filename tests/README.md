@@ -9,24 +9,26 @@ the workflow deployment fixture runs as a process. Proofs follow the
 
 Suites share code through `ProjectReference` rather than by compiling another project's
 source files. Shared test code lives in ordinary non-packable class libraries; their names
-do not start with `Gloaming.`, the prefix that makes a project under `src/` a package:
+do not start with `Gloaming.`, the prefix that makes a project under `src/` a package. A family's
+own are its `tests/Behaviour` ([shared test bodies](STRATEGY.md#shared-test-bodies)),
+`tests/TestSupport` ([helpers](#test-support)) and `tests/Fixtures`, consumer code that the tests
+use. The other shared projects, with what uses them:
 
 | Project | Contents | Consumers |
 | --- | --- | --- |
 | [`TestSupport.EntityFrameworkCore`](Support/EntityFrameworkCore/TestDatabases.cs) | The PostgreSQL and SQL Server implementations of `TestDatabase`; it references the SQLite project below. | Shared behaviour suites and the database suites that derive them. |
 | [`TestSupport.EntityFrameworkCoreSqlite`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs) | `TestDatabase` and its SQLite implementation: an EF provider, a fresh database and the per-database SQL a shared behaviour suite needs. It brings no server database's driver or container. | The Messaging workflow behaviour, the CommandReceipts behaviour and the CommandReceipts mapping suite on SQLite; every other suite through `TestSupport.EntityFrameworkCore`. |
-| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18 container with a fresh database per call. | PostgreSQL provider suites. |
-| [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites. |
-| [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | RabbitMQ and delivery suites. |
+| [`TestSupport.PostgreSql`](Support/PostgreSql/PostgreSqlFixture.cs) | Disposable PostgreSQL 18 container with a fresh database per call. | PostgreSQL provider suites, the Messaging delivery and workflow deployment suites, the composition suites, `TestSupport.EntityFrameworkCore` and `Wholesale.TestSupport`. |
+| [`TestSupport.SqlServer`](Support/SqlServer/SqlServerFixture.cs) | Disposable SQL Server 2022 container; each proof creates its own database in it. | SQL Server provider suites, the storage composition suite and `TestSupport.EntityFrameworkCore`. |
+| [`TestSupport.RabbitMq`](Support/RabbitMq/RabbitMqFixture.cs) | Disposable RabbitMQ broker. | The Messaging RabbitMQ and delivery suites and `Wholesale.IntegrationTests`. |
 | [`TestSupport.Kafka`](Support/Kafka/KafkaFixture.cs) | Disposable Kafka broker, with a private topic for each proof. | The Messaging delivery suite. |
-| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | Process and deployment suites. |
+| [`TestSupport.Processes`](Support/Processes/ChildHost.cs) | Linux child-process host with output capture, signals and kill; runs each executable from its own complete output. | The Messaging delivery and workflow deployment suites, the Tenancy sample program suite and `Wholesale.IntegrationTests`. |
 | [`Wholesale.TestSupport`](../samples/Wholesale/TestSupport/Wholesale.TestSupport.csproj) | The sample's hosts, logins and seeds for tests, and its SQL and wait helpers. | `Wholesale.Tests` and `Wholesale.IntegrationTests`. |
 
 A family fixture that several of its suites use is its own project under the family's
-`tests/Fixtures` (consumer code the tests use) or `tests/TestSupport`
-([helpers](#test-support)). A data fixture belongs to one project, which copies it to its output. A
-suite reads its own data fixtures from its output; a suite that references a fixture project
-receives that project's copied data in its output too.
+`tests/Fixtures` or `tests/TestSupport`. A data fixture belongs to one project, which copies it to
+its output. A suite reads its own data fixtures from its output; a suite that references a fixture
+project receives that project's copied data in its output too.
 
 A suite that starts an executable through `ChildHost` imports
 [`ChildHost.targets`](Support/Processes/ChildHost.targets) and marks that project's
@@ -45,10 +47,10 @@ their dependencies and runs each with xUnit on Microsoft Testing Platform. The t
 [when it runs](STRATEGY.md#when-they-run), and
 [test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) records the decision.
 
-The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package`
-builds it from packed archives on every validated head, and before a release publishes. Run one
-project with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to
-preview its xUnit cases.
+The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package` [packs
+the libraries and builds it](../docs/development.md#package-candidates-and-smoke). Run one project
+with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to preview
+its xUnit cases.
 
 The coordinator suite uses native EF/Npgsql model-only probes without opening a database.
 Core identity, codec and history suites also need no running infrastructure. The reaction suites
@@ -87,22 +89,30 @@ local/container prerequisites.
 ## Test rules
 
 The [test strategy](STRATEGY.md) says which test to write and where it goes. These rules say how to
-write it. Cite a rule by its name. Review enforces each one unless its **Check** says otherwise.
-Some older suites predate a rule; new and moved ones follow it.
+write it. Cite a rule by its name. Review enforces each one unless its **Check** says otherwise. An
+exception that a rule names is no precedent for another one.
 
 ### Test support
 
 Keep a family's helpers in its `tests/TestSupport`, and no tests, so that the name has one meaning.
+The one exception is Messaging: its helpers that use Npgsql are in `tests/PostgresTestSupport`, so
+that the others bring no database driver.
 Helpers that only the shared test bodies and their deriving suites use sit beside the bodies in
 `tests/Behaviour`. Put the container fixture of a database or broker in [`tests/Support`](Support/),
-where every family can use it.
+where every family can use it. The one exception is the RabbitMQ suite's `RecoveryBrokerFixture`, a
+second broker for outages, so that they don't disturb the suite's other tests.
 
 ### Fixtures and harnesses
 
 Declare the container fixture that a suite's tests share in `AssemblyInfo.cs`, so that a reader finds
 in one place what the suite starts. Where the package under test writes through EF, take the
 databases from [`TestDatabase`](Support/EntityFrameworkCoreSqlite/TestDatabase.cs). Where it writes
-with SQL, write one harness for each database, named `<Database>Harness`.
+with SQL, write one harness for each database, named `<Database>Harness`. Two exceptions:
+
+- The EventSourcing feed adds its subject: `PostgresFeedHarness` and `SqliteFeedHarness`.
+- Messaging runs its storage through several callers on each database. It names a harness for the
+  caller (`NpgsqlHarness`, `SqlClientHarness`, `EfContextHarness`, `DapperSampleHarness`), or nests a
+  `Harness` in the class that uses it (such as `PostgresScheduling.Harness`).
 
 ### Assert the type and the state
 
@@ -154,13 +164,11 @@ Every package not named for a vendor (`.Postgres`, `.SqlServer`, `.Sqlite`, `.Ra
 keeps the named database drivers, EF providers and broker clients (`Npgsql`,
 `Microsoft.Data.SqlClient`, `Microsoft.Data.Sqlite`, the SQL Server and SQLite EF providers,
 `RabbitMQ` and `Confluent`) out of its closure.
-`Gloaming.Json`, `Gloaming.Messaging.RabbitMQ` and `Gloaming.Messaging.Kafka` also have an allowlist
-of compiled references, which catches a dependency that arrives transitively or through a declared project.
+The packages in the same file's `ReferenceAllowlists` also have an allowlist of compiled references,
+which catches a dependency that arrives transitively or through a declared project.
 Use executable adoption tests to verify a fixture's behavior.
 
-The [development guide](../docs/development.md#package-candidates-and-smoke) describes `npm run package`,
-which packs the candidates with the SDK and builds the [PackageSmoke consumer](PackageSmoke/README.md)
-from them. The Delivery suite proves the
+The Delivery suite proves the
 [Kafka recipe](../modular-monolith-patterns/references/kafka.md)'s adapters against a real broker.
 
 ## Reports
@@ -186,6 +194,6 @@ traces.
 ## Repository tooling
 
 The tests in [`eng/repository`](../eng/repository/README.md) check suite membership and naming,
-test method names, fixture declarations, the changelog exclusions, image pins and the accepted
-package set. They run without .NET builds or containers. They do not replace native restore/build,
-package README rendering, provider/runtime proofs or independent code/architecture review.
+test method names, fixture declarations, the changelog exclusions and image pins. They run without
+.NET builds or containers. They do not replace native restore/build, package README rendering,
+provider/runtime proofs or independent code/architecture review.
