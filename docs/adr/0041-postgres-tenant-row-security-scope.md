@@ -4,188 +4,128 @@ Date: 2026-12-09. Status: Implemented.
 
 ## Context
 
-`Gloaming.Tenancy.EntityFrameworkCore.Postgres` supplies optional tenant row-level security
-(RLS) for consumer-owned tables. A consumer adopting RLS across several tenant-owned
-contexts needs `uuid` ownership, reads outside a transaction, atomic writes across contexts,
-policies on tables that other Gloaming packages configure, policies derived from the model and
-deliberate tenantless work. This record states the decisions, their reasons and the rejected
-alternatives. The
-[package contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-owns the setup, mechanics, checks, consumer obligations and limits; each decision links to the
-section it governs.
+`Gloaming.Tenancy.EntityFrameworkCore.Postgres` supplies optional tenant row-level security (RLS) for
+consumer-owned tables. A consumer that adopts it across several contexts needs ownership by `uuid`, reads
+outside a transaction, atomic writes across contexts, policies on tables that other Gloaming packages
+configure, policies derived from the model and deliberate tenantless work. The
+[package README](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md) has the
+setup, the checks and the consumer's obligations; each decision links to its section.
 
 ## Decision
 
 ### Transaction-local default
 
-The tenant setting is transaction-local by default, set by an interceptor that the capability's
-registration installs, or `UseRls` on options built by hand. Every option below extends this default
-without changing it
+An interceptor sets the tenant for one transaction
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#the-transaction-carries-the-tenant)).
-
-A transaction-local setting ends with the work it scopes, and the existing operation owner
-already begins and ends that transaction, so the package needs no transaction owner of its own.
+Such a setting ends with the work that it scopes, and the operation already begins and ends that
+transaction, so the package needs no owner of transactions. Every option below extends this default without
+changing it.
 
 ### `Guid` ownership on `uuid` columns
 
-`HasRls` also accepts `Guid` ownership mapped to PostgreSQL `uuid`, and transaction setup adds
-no runtime tenant-format rule
-([policy shape and spelling](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
-
+`HasRls` also accepts a `Guid` owner mapped to `uuid`
+([tenant-owned tables](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenant-owned-tables)).
 Rejected alternatives:
 
 - Casting the column (`"col"::text = setting`): the policy can't use the uuid index.
 - Requiring a text ownership column: this contradicts EF's native `Guid` mapping.
-- Requiring the canonical "D" `Guid` at transaction setup: it adds a runtime rule but no
+- Requiring the canonical "D" form when the transaction begins: it adds a rule at run time but no
   isolation, because malformed tenants already fail and other spellings only hide text rows.
 
 ### Opt-in connection-scoped reads
 
-Reads outside a transaction are an opt-in per context type, chosen at registration with
-`RlsScope.TransactionOrConnection`. The opt-in adds one record per open connection lifetime, not
-a general connection-lease state machine
+A context type can opt in to reads outside a transaction
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#opt-in-connection-scope)).
+The choice belongs to the registration and not to each `UseRls` call, so contexts of one type can't
+disagree within an operation. Rejected alternatives:
 
-The scope is a registration value rather than an argument to each `UseRls` call, so contexts of
-one type can't disagree about it within an operation scope.
-
-Rejected alternatives:
-
-- A `BeginOrJoinRlsTransactionAsync` helper that begins a transaction or joins the current one:
-  with connection scope, reads don't need it, and its "commit only if owned" semantics
-  duplicate EF's transaction ownership with a second ambiguous owner.
+- A helper that begins a transaction or joins the current one: with connection scope, reads don't need it,
+  and "commit only if owned" adds a second, ambiguous owner beside EF's.
 - Prefixing each command with `set_config`: the interceptor would rewrite SQL.
-- Session setup on caller-supplied open connections: the package can't observe the connection's
-  lifetime or reset.
-- `ConnectionClosing` `RESET` as the primary guarantee: it can fail or be cancelled without a
-  supported way to discard the connection.
+- Setting up a connection that the caller opened: the package can't observe its lifetime or its reset.
+- Relying on a `RESET` when the connection closes: it can fail or be cancelled, with no supported way to
+  discard the connection.
 
 ### Same-setting, same-tenant adoption
 
-An atomic write across selected contexts uses EF's own `UseTransaction`, admitted only for a
-transaction whose whole lifetime Gloaming observed through a selected owner. The check is not
-optional, and there is no separate adoption API
+Contexts share one atomic write through EF's own `UseTransaction`, and only for a transaction whose whole
+lifetime Gloaming observed through a protected owner
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#same-tenant-adoption)).
+Only the owner ends it. If the adopter could, the owner's EF transaction would still point at a native
+object that Npgsql reuses for the next transaction. Rejected alternatives:
 
-- An opt-in flag could only turn the check's success into a rejection, so it adds no isolation.
-- The adopter's commit and rollback are refused because ending the native transaction behind
-  the owner would leave the owner's EF transaction pointing at a native object that Npgsql
-  reuses for the next transaction.
-
-Rejected alternatives:
-
-- Accepting any native transaction whose effective setting equals the tenant: the check would
-  accept reused native objects and transactions whose beginning Gloaming never saw.
-- A second transaction-local marker setting: the marker can be forged like the tenant setting,
-  and it doesn't bind the adopter to one lifetime either.
-- An adoption opt-in passed to `UseRls`: it gates the same check, adds no isolation, and every
-  context of one type in an operation scope would have to repeat the same value.
-- Refusing every non-owner's commit and rollback through a process-wide owner record, keyed by
-  native transaction: it closes only one of the routes to the same state (the native object,
-  transaction-control SQL and contexts without `UseRls` stay open), and it would be the
-  package's only process-wide record of consumer transactions. The binding that holds
-  isolation is on the adopter side.
-- Lifecycle state shared across participants, such as join counts or coordinated commit: the
-  owner already decides the outcome, and binding each adopter to the owner's lifetime is
-  enough to reject stale use.
+- Accepting any transaction whose setting equals the tenant: this admits reused native objects and
+  transactions whose beginning Gloaming never saw.
+- A second setting as a marker: it can be forged like the first, and it doesn't bind the adopter to one
+  lifetime either.
+- An opt-in flag for adoption: it could only turn a successful check into a refusal, so it adds no
+  isolation.
+- Refusing every non-owner's commit through a process-wide record of owners: it closes one of several
+  routes to the same state and would be the package's only process-wide record of consumer transactions.
+- State shared by the participants, such as a count or a coordinated commit: the owner already decides the
+  outcome.
 
 ### Policy-only tables and a deployed-policy verifier
 
-`entity.HasRlsPolicy(propertyName)` selects a table that only its deployed policy scopes, on
-any `EntityTypeBuilder`. A consumer applies it to entities that other Gloaming packages
-configure, so those packages need no dependency on the RLS package
+`HasRlsPolicy` selects a table that only its deployed policy scopes, on any `EntityTypeBuilder`
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+The consumer applies it to entities that other Gloaming packages configure, so those packages need no
+dependency on this one.
 
-`TenantRls.VerifyAsync` certifies a deployment against PostgreSQL's own
-rendering of the expected policy, so the comparison doesn't depend on one server version's
-deparser output
-([checks and requirements](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
-`AddPostgresTenantRls<TContext>` also records these checks for the one [storage
-verification](0052-storage-verification.md), which makes them on a connection that the application
-passes.
-
-Rejected alternative: hard-coding one reference expression per column type. That avoids
-`TEMPORARY` but ties verification to one version's deparser output.
+`TenantRls.VerifyAsync` compares a deployed policy with PostgreSQL's own rendering of the expected one
+([checks](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#verify-the-deployment)).
+A reference expression for each column type was rejected: it would need no `TEMPORARY` right, but would tie
+the check to the text that one server version prints. The same checks run in the one
+[storage verification](0052-storage-verification.md).
 
 ### Policy deployment from the model
 
-Policies are deployed from the completed model by `TenantRls.ApplyAsync`, not
-written into migrations
-([contract and costs](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
+`TenantRls.ApplyAsync` deploys the policies from the completed model, and no migration contains them
+([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#deploy-policies-apply-then-verify)).
+The model knows each column's type and the exempt roles, so nothing is written by hand for each table, and
+no EF service is replaced. A consumer with its own deployment tooling gets the same SQL as text.
 
-The model already knows each policy column's type and exempt roles, so nothing is written by
-hand per table, and deployment needs no EF provider service replacement, migration operation or
-provider-internal type. Selecting a table does annotate the model, so EF writes the
-`Gloaming:PostgresTenantRls*` annotations into the context's snapshot; they deploy nothing. For a
-consumer that deploys with its own tooling, `GenerateApplyScript` returns the SQL that
-`ApplyAsync` executes.
+`ApplyAsync` runs in the context's current transaction or in one of its own. It refuses an ambient
+transaction, because the policies would not roll back with it, and it reports a commit of its own that isn't
+confirmed instead of repeating it. Rejected alternatives:
 
-`ApplyAsync` runs in the context's current transaction, or else in one of its own. Like the other
-writes with SQL, it refuses an ambient `System.Transactions` transaction, because the policies
-would not roll back with it. A commit of its own that is not confirmed is reported as
-`TenantRlsCommitNotConfirmedException` and not repeated, although running `ApplyAsync` again is
-safe.
-
-Rejected alternatives:
-
-- Scaffolding policies into EF migrations: a table annotation in the snapshot and migration
-  operations, an `NpgsqlAnnotationProvider` override and an `NpgsqlMigrationsSqlGenerator`
-  override. It replaces two EF provider services in the options of every host that generates
-  or applies migrations, derives from a type in Npgsql's internal namespace, and applies table
-  changes without policies, silently, when the options that apply migrations omit it.
-- Explicit migration helpers that emit the policy SQL per table: a helper can't read the column
-  type from the model, so every `uuid` table needs a hand-written flag, and a consumer with many
-  selected tables writes one call per table.
-- Comparing the deployed policies and changing only those that differ: dropping and recreating
-  them in one transaction reaches the same state with less code, and the verifier already
-  compares exactly.
-- A one-time catalog check in the runtime interceptor: the library would inspect the consumer's
-  deployed catalog on its own initiative and cache the result process-wide.
+- Scaffolding policies into EF migrations: it replaces two EF services in every host that generates or
+  applies migrations, derives from an internal type of Npgsql's provider, and silently creates tables
+  without policies when the options that apply migrations omit it.
+- Migration helpers for each table: a helper can't read the column type from the model, so each `uuid`
+  table needs a flag written by hand.
+- Changing only the policies that differ: dropping and creating them in one transaction reaches the same
+  state with less code, and the verifier already compares exactly.
+- A check of the catalog by the interceptor at run time: the library would inspect the consumer's
+  deployment on its own initiative and cache the result for the process.
 
 ### Tenantless lanes with exempt-role policies
 
-Deliberate [tenantless execution](../../CONTEXT.md) under row security uses a lane: its own
-DbContext type and login, authorized by an exempt-role policy deployed from the tenant context's
-model
+Deliberate [tenantless execution](../../CONTEXT.md) uses a lane: a context type and login of its own, which
+an exempt-role policy admits
 ([contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#tenantless-lanes)).
+The exemption is visible for each table in the deployed policies, and the verifier checks it. The lane's
+login is checked at deployment by `VerifyLaneAsync` and not at run time: Gloaming installs nothing on a
+lane. Rejected alternatives:
 
-- The exempt policy is visible per table in the deployed policies and checked by the verifier.
-- The lane's login is checked at deployment, not at runtime:
-  `TenantRls.VerifyLaneAsync` certifies that the exempt role exists and that the
-  login holds its privileges and is neither a superuser nor `BYPASSRLS`. The lane is an ordinary
-  context; Gloaming installs nothing on it.
-- No ownership or core Tenancy change is required: `TenantContext.Tenantless()` already
-  exists.
-
-Rejected alternatives:
-
-- `BYPASSRLS`: it applies to every table in the database, including tables with policies
-  Gloaming doesn't own, and per-table policies can't express or audit it.
-- Tenantless-aware ownership filters in core, such as `context.IsTenantless || owner == tenant`,
-  with validation skipped when tenantless: this couples every ordinary context to a fail-open
-  runtime switch and contradicts the glossary rule that tenantless isn't unrestricted.
-- One context type with a per-call `IgnoreQueryFilters` and unregistered validation: every query
-  site would need the bypass, and the context type would no longer identify the lane.
-- A runtime lane interceptor that checks the login with a catalog query on every connection EF
-  opens and every transaction the lane begins, and refuses a lane model with ownership or RLS
-  selection, `UseRls` on the lane's type, a tenant-selected operation and commands on a
-  connection it hasn't checked. Like the runtime catalog check rejected for policy deployment,
-  the library would inspect the consumer's deployment on its own initiative, here at a round trip
-  per open and per transaction, and it still missed the transactions the outbox dispatcher
-  begins with ADO.NET ([0050](0050-messaging-storage-seam.md)). Its other checks guard against
-  the consumer's own code. The database already fails closed for a login without the exempt
-  role: it gets permission errors or reads no rows and has its writes rejected. What is lost is
-  detection when the host skips verification or a lane login changes after it: such a login
-  fails without naming the cause, and a login that becomes a superuser or `BYPASSRLS` skips row
-  security on every table instead of being refused at the open.
-- Connection-name binding in a lane registration: this is consumer configuration.
+- `BYPASSRLS`: it applies to every table of the database, also to tables with policies that Gloaming
+  doesn't own, and no policy shows it.
+- Ownership filters in core Tenancy that let a tenantless operation pass: this couples every ordinary
+  context to a switch that fails open, and contradicts the glossary, where tenantless isn't unrestricted.
+- One context type that ignores the query filter for each call: every query would need the bypass, and the
+  type would no longer identify the lane.
+- An interceptor that checks the lane's login at every open and transaction: it inspects the consumer's
+  deployment on its own initiative, at a round trip each, and misses the transactions that the outbox
+  dispatcher begins with ADO.NET. The database already refuses a login without the exempt role. What is lost
+  is the clear message, and the refusal of a lane login that later becomes a superuser or gets `BYPASSRLS`.
+- Binding a lane's registration to a connection name: this is the consumer's configuration.
 
 ## Consequences
 
-Connection scope, adoption, policy-only selection and lanes are optional modes over the
-unchanged transaction-local default, and policies come from the model. Core Tenancy and
-tenant ownership keep their interfaces. A consumer can adopt RLS without wrapping every read in
-a transaction, while keeping atomic writes across contexts and model-derived policies. Deliberate
-cross-tenant work gets a lane whose authority is visible in deployed policies and checked by the
-verifier, and whose login is certified at deployment. The consumer obligations are in the
-[contract](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#limits-and-consumer-obligations).
+- A consumer can adopt row security without a transaction around every read and keep atomic writes across
+  contexts. Core Tenancy and tenant ownership keep their interfaces.
+- Work across tenants has an authority that the deployed policies show, on a login that is checked at
+  deployment.
+- A login change after the last verification goes unnoticed until the next one. The consumer's
+  [obligations](../../src/Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#limits-and-consumer-obligations)
+  are in the README.
