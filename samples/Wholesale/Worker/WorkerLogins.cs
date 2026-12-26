@@ -20,15 +20,14 @@ public static class WorkerLogins
         new("sales.command_receipts", "INSERT"),
     ];
 
-    // Stock position events and their inline views, reservations and both messaging tables. Events
-    // are append-only.
+    // Stock position events and their inline state, reservations and both messaging tables. Events
+    // are append-only. The stock catalog is left out: no worker host reads or writes it.
     internal static readonly TableGrant[] Inventory =
     [
         .. Writable("inventory.event_streams"),
         new("inventory.events", "SELECT"),
         new("inventory.events", "INSERT"),
         .. Writable("inventory.stock_position_current"),
-        .. Writable("inventory.stock_availability"),
         .. Writable("inventory.stock_reservations"),
         .. Writable("inventory.inbox_messages"),
         .. Writable("inventory.outbox_messages"),
