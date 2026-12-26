@@ -29,6 +29,8 @@ public static class InboxServiceCollectionExtensions
     /// <param name="subscriptionKey">The subscription to process.</param>
     /// <param name="options">The polling delays.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A delay in <paramref name="options"/> is zero
+    /// or negative, or longer than <see cref="int.MaxValue"/> milliseconds.</exception>
     /// <exception cref="ArgumentException"><see cref="MessagingStorageRules.AdmitKey"/> refuses
     /// <paramref name="subscriptionKey"/>.</exception>
     public static IServiceCollection AddInboxWorker<TStore>(

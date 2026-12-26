@@ -3,13 +3,17 @@ namespace Gloaming.Messaging.Hosting;
 /// <summary>Polling delays for an optional sequential inbox or outbox worker.</summary>
 public sealed record WorkerPollingOptions
 {
-    /// <summary>Positive delay after no claimable work is found; 100 milliseconds by default.</summary>
+    /// <summary>The delay after an attempt finds no claimable work.</summary>
+    /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 100
+    /// milliseconds by default. Registering a worker checks it.</remarks>
     public TimeSpan IdleDelay { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>Positive delay after an attempt throws, which means no durable outcome is known; 1 second by
-    /// default.</summary>
-    /// <remarks>Unconfirmed failure accounting or outbox completion is such an exception: it is logged as
-    /// critical and waits this delay too. A committed, recorded failure is found work and waits for neither
-    /// delay. Durable retry eligibility is separate.</remarks>
+    /// <summary>The delay after an attempt throws, which means that no durable outcome is
+    /// known.</summary>
+    /// <remarks>Greater than zero and at most <see cref="int.MaxValue"/> milliseconds; 1 second by
+    /// default. Registering a worker checks it. Unconfirmed failure accounting or outbox completion
+    /// is such an exception: it is logged as critical and waits this delay too. A committed,
+    /// recorded failure is found work and waits for neither delay. When a stored message is tried
+    /// again is a separate setting.</remarks>
     public TimeSpan FailureDelay { get; init; } = TimeSpan.FromSeconds(1);
 }

@@ -25,6 +25,8 @@ public static class OutboxServiceCollectionExtensions
     /// <param name="services">The service collection.</param>
     /// <param name="options">The polling delays.</param>
     /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">A delay in <paramref name="options"/> is zero
+    /// or negative, or longer than <see cref="int.MaxValue"/> milliseconds.</exception>
     public static IServiceCollection AddOutboxWorker<TStore>(
         this IServiceCollection services,
         WorkerPollingOptions options

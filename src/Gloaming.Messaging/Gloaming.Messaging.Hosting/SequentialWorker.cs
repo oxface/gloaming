@@ -3,13 +3,11 @@ using Microsoft.Extensions.Hosting;
 
 namespace Gloaming.Messaging.Hosting;
 
-// The polling loop shared by the inbox and outbox workers. Each attempt resolves what it calls
-// in a fresh async scope that is disposed before any delay. Found work, including a recorded
-// failure, re-polls at once; no work waits the idle delay. An exception from the operation, from
-// resolving what it needs or from disposing the scope is logged and waits the failure delay, so one
-// store's storage or connection faults never stop the host's other workers. Startup has already
-// proven the registrations, so a later failure to resolve comes from a consumer's factory.
-// Requested shutdown stops the loop without a fault.
+// The polling loop of both workers. Each attempt resolves what it calls in a fresh async scope,
+// disposed before any delay. Every exception of an attempt, its scope included, is logged and
+// waits the failure delay, so that one store's faults never stop the host's other workers.
+// Startup has proven the registrations, so a later failure to resolve comes from a consumer's
+// factory. Requested shutdown stops the loop without a fault.
 internal abstract class SequentialWorker(
     IServiceScopeFactory scopes,
     PollingDelays delays,

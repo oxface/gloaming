@@ -33,6 +33,8 @@ public abstract class EfInboxHandler<TContext> : IInboxHandler<TContext>
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The delivery's transaction is not this context's
     /// transaction, or the handler replaced or ended it.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the context was
+    /// saved.</exception>
     public async Task HandleAsync(InboxDelivery delivery, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(delivery);
