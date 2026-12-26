@@ -59,16 +59,19 @@ arrangement for business applications. The browser holds a cookie that is:
 - `SameSite=Lax`, so that a link from another site arrives signed in. With `Strict`, which the RFC
   prefers, it arrives signed out. The protection comes from the check below, not from this value.
 
-The RFC names the stricter prefix `__Host-Http-`, which also refuses a cookie that a script sets.
-[Chrome and Edge 140 and Firefox 143](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#browser_compatibility)
-enforce it; Safari does not yet. A browser that knows only `__Host-` still applies the `__Host-`
-rules, because the name starts the same.
+The RFC names the stricter prefix `__Host-Http-`, which also refuses a cookie that a script sets. Not
+every browser enforces it; MDN lists
+[which ones do](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#browser_compatibility).
+A browser that knows only `__Host-` still applies the `__Host-` rules, because the name starts the
+same.
 
 `Secure` and `__Host-` need HTTPS at the browser, and with `SecurePolicy.Always` the host must see
 the request as HTTPS too. Behind a proxy that ends TLS, issuing or checking an antiforgery token
-answers 500 until the host trusts the proxy's forwarded headers. Use HTTPS locally as well:
-Chromium accepted these cookies on `http://localhost` when tried, but Safari supports them there
-only [from version 27](https://developer.apple.com/documentation/safari-release-notes/safari-27-release-notes).
+answers 500 until the host trusts the proxy's forwarded headers. Use HTTPS locally as well: browsers
+make an exception for
+[`Secure` cookies on `http://localhost`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie#secure),
+but Safari only
+[from version 27](https://developer.apple.com/documentation/safari-release-notes/safari-27-release-notes).
 
 ## Cross-site requests
 
