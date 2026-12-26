@@ -29,8 +29,7 @@ public sealed class ProjectNameTests
                 RepositoryProjects.IsTestProject(path)
                 || Path.GetFileName(path).StartsWith("Gloaming.", StringComparison.Ordinal)
             )
-            .Where(path => !IsInItsPlace(path) || OverridesAName(path))
-            .Select(Relative)
+            .SelectMany(Disagreements)
             .ToArray();
 
         Assert.True(disagreeing.Length == 0, string.Join(Environment.NewLine, disagreeing));
@@ -41,6 +40,8 @@ public sealed class ProjectNameTests
     {
         string[] elsewhere = RepositoryProjects
             .SolutionProjectPaths.Where(RepositoryProjects.IsTestProject)
+            // A suite out of its place has no root namespace; the fact above reports it.
+            .Where(IsInItsPlace)
             .SelectMany(NamespacesElsewhere)
             .ToArray();
 
@@ -54,19 +55,27 @@ public sealed class ProjectNameTests
         Places.Any(place => Regex.IsMatch(Relative(path), place));
 
     // A test project may state its root namespace, as the one its name gives.
-    private static bool OverridesAName(string path) =>
-        ProjectDeclaration
-            .Load(path)
+    private static IEnumerable<string> Disagreements(string project)
+    {
+        if (!IsInItsPlace(project))
+            return [$"{Relative(project)}: not in its place"];
+
+        return ProjectDeclaration
+            .Load(project)
             .Document.Descendants()
-            .Any(element =>
+            .Where(element =>
                 element.Name.LocalName switch
                 {
                     "AssemblyName" or "PackageId" => true,
-                    "RootNamespace" => !RepositoryProjects.IsTestProject(path)
-                        || element.Value != RootNamespace(path),
+                    "RootNamespace" => !RepositoryProjects.IsTestProject(project)
+                        || element.Value != RootNamespace(project),
                     _ => false,
                 }
+            )
+            .Select(element =>
+                $"{Relative(project)}: overrides {element.Name.LocalName} with {element.Value}"
             );
+    }
 
     // Gloaming.<Family>[.<Area>].<Suite> under src/, Gloaming.Samples.<Sample>.<Suite> under
     // samples/ and Gloaming.<Subject>Tests under tests/.
