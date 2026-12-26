@@ -135,10 +135,10 @@ public abstract class MappedTableBehaviour(MappedTableHarness harness)
             }));
     }
 
-    // The README's steps for an application that has the table. An older release, which names one
-    // column differently and has another check, wrote it as DDL text. The application then maps it
-    // and empties the first migration, which leaves that release's model as the snapshot and runs
-    // nothing.
+    // The mapping guide's steps for an application that has the table. An older release, which
+    // names one column differently and has another check, wrote it as DDL text. The application then
+    // maps it and empties the first migration, which leaves that release's model as the snapshot and
+    // runs nothing.
     [Fact]
     public async Task MappedTable_AddedAfterTheDdlTextCreatedIt_IsAlteredWithItsRowsByTheNextMigration()
     {

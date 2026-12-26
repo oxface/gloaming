@@ -108,4 +108,5 @@ separate.
 The wait follows the session's `LOCK_TIMEOUT` and the command timeout. When `sp_getapplock` refuses the
 lock (status -1 to -3 or -999: its timeout, a cancelled request or a deadlock victim), `AcquireAsync`
 throws `InvalidOperationException` with that status. A command timeout surfaces as SqlClient's own
-exception. In every case the caller disposes the transaction.
+exception. When your own token is cancelled, you get `OperationCanceledException` instead, with
+SqlClient's exception as the inner one. In every case the caller disposes the transaction.
