@@ -26,9 +26,9 @@ package metadata own versions and package selection; the version source is in
 
 ### Validate once, on the release PR
 
-The same-repository Release Please PR runs every check an ordinary PR runs, and every suite in
-full rather than only the affected ones: Fast, Library and the Wholesale system/browser suite,
-plus the NuGet pack with PackageSmoke; [test suites and CI layers](0039-test-suites-and-ci-layers.md)
+The same-repository Release Please PR runs every check an ordinary PR runs: Fast, Library and the
+Wholesale system/browser suite, plus the NuGet pack with PackageSmoke;
+[test suites and CI layers](0039-test-suites-and-ci-layers.md)
 owns the workflows and the required `ci / required` check. Squash-merging that green PR is the
 maintainer's decision to release, after confirming that the successful run validated the
 current `main` and the current PR head

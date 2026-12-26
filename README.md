@@ -81,9 +81,8 @@ dotnet test --project tests/Architecture.Tests/Architecture.Tests.csproj
 The [test guide](tests/README.md) lists the suites of each family. See the
 [development commands](docs/development.md), [repository workflow](docs/conventions/repository.md)
 and [.NET conventions](docs/conventions/dotnet.md).
-Test project names select their suite; [CI](docs/development.md#ci) runs the suites a pull
-request affects and the package smoke, and every test suite in full on `main` and the release
-PR.
+Test project names select their suite; [CI](docs/development.md#ci) runs every test suite and the
+package smoke on every pull request and on `main`.
 
 Start reports and proposals in an issue; see [Contributing](CONTRIBUTING.md).
 

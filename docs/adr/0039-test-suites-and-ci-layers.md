@@ -22,10 +22,11 @@ Wholesale system (`.SystemTests`). The [test strategy](../../tests/STRATEGY.md) 
 
 On every validated head, and in the release run before publishing, every library is packed once
 and the [PackageSmoke consumer](../../tests/PackageSmoke/README.md) restores the archives into
-its own emptied packages folder. The [suite tests](../../eng/repository/test-suites.test.ts) check that every
-Nx project with a `test` target is in exactly one suite and that no Fast project declares a fixture
-type more than once. The [architecture tests](../../tests/Architecture.Tests/ProjectNameTests.cs)
-check a suite's name, folder and namespaces.
+its own emptied packages folder. The [suite tests](../../eng/repository/test-suites.test.ts) check
+that no Fast project declares a fixture type more than once. The
+[architecture tests](../../tests/Architecture.Tests/ProjectNameTests.cs) check a suite's name,
+folder and namespaces, that only a project with a suite's name takes the test runner, and that every
+test project is in the solution.
 
 There are two workflows:
 
@@ -42,10 +43,9 @@ There are two workflows:
   [release pipeline](0035-release-pipeline.md).
 
 The `build` job builds the solution once; the test jobs restore its outputs and do not build.
-An ordinary pull request tests only the projects that its change affects, and a push to `main`
-and a Release Please pull request test every project; the test strategy says
-[when each stage runs](../../tests/STRATEGY.md#when-they-run), and [CI](../development.md#ci) how
-Nx finds the affected projects.
+Every pull request and every push to `main` runs every suite
+([when they run](../../tests/STRATEGY.md#when-they-run)) with the platform's own
+`dotnet test --test-modules`, one file pattern for each suffix.
 
 Configuration replaces scripts. The repository provides the commands the shared workflow calls
 (the root `package.json` scripts); pull request titles and commit
@@ -54,9 +54,14 @@ setting.
 
 ### Not used
 
-- A path map, scope job or selection modes beyond Nx affected selection on pull requests.
+- Nx, or another selection of the projects a pull request affects. In December 2026 a full run took
+  10:45 without Nx (median of 3) and 10:40 with it (median of 20 `main` runs). Selection saved about
+  2 minutes on a typical pull request, less than two runs of the same tests can differ by. It cost
+  about 1,650 lines and a dependency with five update pull requests in five weeks, and it could miss
+  a test that reads another project's files without referencing it. The .NET SDK's own
+  `dotnet test --affected-tests`, which is experimental, could bring selection back without Nx.
+- A path map, scope job or selection modes.
 - A release version-only classifier or a hard-coded fast project list.
-- Nx selection proofs; the suite membership test covers selection.
 - Performance suites, run wrappers or report verifiers: no threshold or reader consumed the
   reports.
 - Host-smoke runs or system/browser runs separate from the Wholesale suite.
@@ -64,11 +69,8 @@ setting.
 
 ## Consequences
 
-An ordinary pull request runs only the tests its change reaches through project references and
-the shared build inputs. A test that reads another project's files without referencing that
-project can miss a change on its pull request; the merge's `main` push runs those suites in
-full and
-reports which merge broke it. A change that breaks packing or the smoke consumer fails its own
-PR. A test placed in the wrong suite runs at the wrong time, so suite names are reviewed like
-code. Coverage can grow by adding projects to a suite rather than adding modes. A change to the
-CI shape is made in `oxface/workflows` and reaches Gloaming when the pin moves.
+A change that breaks a test, packing or the smoke consumer fails its own PR. A pull request that
+changes only documents takes as long as any other. A test placed in the wrong suite runs in the
+wrong job, so suite names are reviewed like code. Coverage can grow by adding projects to a suite
+rather than adding modes. A change to the CI shape is made in `oxface/workflows` and reaches
+Gloaming when the pin moves.

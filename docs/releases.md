@@ -8,9 +8,8 @@ retain exact versions and locks.
 
 ## From PR to publish
 
-Ordinary PRs run the repository checks, the NuGet pack with the package smoke, and the test
-suites their changes affect. The rolling release PR runs every suite in full, Wholesale
-included, once before merge ([CI](development.md#ci)).
+Every PR runs the repository checks, the NuGet pack with the package smoke, and every test suite,
+Wholesale included ([CI](development.md#ci)); so does the rolling release PR, before its merge.
 Squash-merging a green release PR is the decision to release. Publication does not wait for
 the merge's `main`-push validation; the release run checks only the archives it packs from
 the tag, with the package smoke. Each release then needs the maintainer's approval before anything

@@ -1,37 +1,12 @@
-// Runs one test suite with Nx: `node eng/repository/test-suite.ts <suite>`, called by the root
-// `test`, `test:integration` and `test:app` scripts. With NX_BASE set (an ordinary pull request
-// in CI) it runs the suite's projects that Nx finds affected between NX_BASE and NX_HEAD;
-// otherwise every project of the suite. In CI (`CI` set) it runs the build that the `build` job
-// made instead of building, and writes reports to CI_REPORTS_DIR when that is set.
+// Runs the Wholesale system suite on the existing build, called by the root `test:app` script. In CI
+// (`CI` set) it first prepares the runner for the browser journeys. With CI_REPORTS_DIR set it
+// writes the reports and the Wholesale diagnostics there.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
-const nx = resolve(root, "node_modules/.bin/nx");
-
-// Suites are selected by project name (tests/STRATEGY.md#suite-suffixes).
-const suites = {
-  fast: { target: "test", projects: "*.Tests" },
-  library: { target: "test", projects: "*.IntegrationTests" },
-  system: { target: "test", projects: "*.SystemTests" },
-} as const;
-
-const name = process.argv[2];
-if (name === undefined || !Object.hasOwn(suites, name)) {
-  console.error(
-    `Usage: node eng/repository/test-suite.ts <${Object.keys(suites).join("|")}>`,
-  );
-  process.exit(2);
-}
-const suite = suites[name as keyof typeof suites];
-const ci = Boolean(process.env.CI);
-const base = process.env.NX_BASE ?? "";
-const head = process.env.NX_HEAD || "HEAD";
-const reports = process.env.CI_REPORTS_DIR
-  ? resolve(process.env.CI_REPORTS_DIR, name)
-  : undefined;
 
 const run = (command: string, args: string[], env = process.env) => {
   const result = spawnSync(command, args, { cwd: root, stdio: "inherit", env });
@@ -45,51 +20,40 @@ const read = (command: string, args: string[]) =>
     maxBuffer: 16 * 1024 * 1024,
   }).trim();
 
-const selected = JSON.parse(
-  read(nx, [
-    "show",
-    "projects",
-    "--json",
-    `--with-target=${suite.target}`,
-    `--projects=${suite.projects}`,
-    ...(base ? ["--affected", `--base=${base}`, `--head=${head}`] : []),
-  ]),
-) as string[];
-if (selected.length === 0) {
-  console.log(
-    base
-      ? `No ${name} project is affected between ${base} and ${head}; nothing to run.`
-      : `No ${name} project exists; nothing to run.`,
-  );
-  process.exit(0);
-}
-console.log(
-  `${base ? `Affected between ${base} and ${head}` : "All"} ${name} projects: ${selected.join(", ")}`,
-);
-
 const env = { ...process.env };
-if (name === "system" && ci) prepareBrowserJourneys(env);
+if (process.env.CI) prepareBrowserJourneys(env);
 
-const args = [
-  "run-many",
-  `-t=${suite.target}`,
-  `--projects=${selected.join(",")}`,
-  "--outputStyle=static",
-  ...(ci ? ["--excludeTaskDependencies"] : []),
-  ...(ci ? ["--parallel=3"] : []),
-];
-if (reports) {
-  mkdirSync(reports, { recursive: true });
-  // nx.json names each project's reports after it, so suites can share the folder.
-  args.push(`--results-directory=${reports}`);
-  // The Wholesale host keeps AppHost state and recent logs here as well.
-  if (name === "system") env.WHOLESALE_RUNTIME_RESULTS = reports;
-}
+const reports = resolve(
+  root,
+  process.env.CI_REPORTS_DIR || ".artifacts/reports",
+  "system",
+);
+mkdirSync(reports, { recursive: true });
+// The Wholesale host keeps AppHost state and recent logs beside the reports.
+if (process.env.CI_REPORTS_DIR) env.WHOLESALE_RUNTIME_RESULTS = reports;
 
-if (name === "system")
-  // A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
-  run("timeout", ["--signal=INT", "--kill-after=20s", "20m", nx, ...args], env);
-else run(nx, args, env);
+// A hung AppHost must not hold the job until its timeout; SIGINT lets the host clean up.
+run(
+  "timeout",
+  [
+    "--signal=INT",
+    "--kill-after=20s",
+    "20m",
+    "dotnet",
+    "test",
+    "--test-modules=**/bin/Debug/net11.0/*.SystemTests.dll",
+    "--no-progress",
+    "--no-ansi",
+    "--output=Normal",
+    "--show-stdout=Failed",
+    "--show-stderr=Failed",
+    "--report-xunit-trx",
+    "--report-xunit-markdown",
+    "--results-directory-layout=per-module",
+    `--results-directory=${reports}`,
+  ],
+  env,
+);
 
 // The Wholesale journeys need the Aspire CLI bundle of the AppHost's SDK, a trusted development
 // HTTPS certificate and Playwright's Chromium. Developers set these up once

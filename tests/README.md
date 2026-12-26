@@ -40,17 +40,17 @@ depend on the installed shared framework patch. A suite starts its own test asse
 
 ## Suites
 
-A test project's name selects its suite. Nx selects the projects by name pattern, builds
-their dependencies and runs each with xUnit on Microsoft Testing Platform. The test strategy says
+A test project's name selects its suite. The suite commands find the built test assemblies by name
+pattern and run each with xUnit on Microsoft Testing Platform. The test strategy says
 [which suffix a suite gets](STRATEGY.md#suite-suffixes),
 [how it is named](STRATEGY.md#one-suite-per-package-and-database) and
 [when it runs](STRATEGY.md#when-they-run), and
 [test suites and CI layers](../docs/adr/0039-test-suites-and-ci-layers.md) records the decision.
 
-The [PackageSmoke consumer](PackageSmoke/README.md) is not an Nx project; `npm run package` [packs
-the libraries and builds it](../docs/development.md#package-candidates-and-smoke). Run one project
-with `npm run nx -- run-many -t test -p Messaging.Tests`, and append `-- --list-tests` to preview
-its xUnit cases.
+The [PackageSmoke consumer](PackageSmoke/README.md) is not a test project; `npm run package` [packs
+the libraries and builds it](../docs/development.md#package-candidates-and-smoke). Build and run one
+project with `dotnet test --project <path to its .csproj>`, and append `--list-tests` to preview its
+xUnit cases.
 
 The coordinator suite uses native EF/Npgsql model-only probes without opening a database.
 Core identity, codec and history suites also need no running infrastructure. The reaction suites
@@ -175,18 +175,14 @@ The Delivery suite proves the
 
 ## Reports
 
-A run of an Nx `test` target writes a TRX and a Markdown report named for the project, such as
-`Json.Tests.trx` and `Json.Tests.md` ([`nx.json`](../nx.json)). They go to the project's
-`TestResults/` directory, which Git ignores, and the next run replaces them. To keep a suite's
-reports elsewhere, set `CI_REPORTS_DIR` to an absolute path, such as one under the ignored
-`.artifacts/`, before the suite command: they go to a directory named for the suite (`fast/`,
-`library/`, `system/`), with the Wholesale runtime diagnostics in `system/`. For a single
-project's Nx run, append `--results-directory=<absolute-path>`; for Wholesale runtime diagnostics,
-also set `WHOLESALE_RUNTIME_RESULTS` to the same path. An Nx run already names the report files, so
-it refuses a `--report-xunit-trx-filename` or `--report-xunit-markdown-filename` of your own. A
-direct `dotnet test` writes reports only with `--report-xunit-trx --report-xunit-markdown`, under
-names made of the user, host and time, into `TestResults/` of the current directory, and a later run
-adds files.
+A suite command writes a TRX and a Markdown report for each project into a folder named for the
+project, under names made of the user, host and time, so a later run adds files. The folders are in
+`.artifacts/reports/`, which Git ignores, under the suite's name (`fast/`, `library/`, `system/`).
+Set `CI_REPORTS_DIR` to an absolute path to write them there instead, with the Wholesale runtime
+diagnostics in `system/`. A `dotnet test --project` run writes reports only with
+`--report-xunit-trx --report-xunit-markdown`, into `TestResults/` of the current directory or the
+`--results-directory` you give; for Wholesale runtime diagnostics, set `WHOLESALE_RUNTIME_RESULTS`
+to an absolute path.
 
 CI keeps each job's `CI_REPORTS_DIR` as a run artifact for seven days, in the run's
 **Artifacts** section: `reports-test-…`, `reports-integration-…` and `reports-app-…`. The

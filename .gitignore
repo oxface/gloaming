@@ -437,6 +437,5 @@ FodyWeavers.xsd
 # Local research, plans, audit reports and working notes
 /docs/internal/
 
-# Nx workspace state and JavaScript dependencies
+# JavaScript dependencies
 node_modules/
-/.nx/
