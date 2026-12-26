@@ -12,7 +12,7 @@ internal sealed class StrictTablesSqlGenerator(
     IRelationalAnnotationProvider annotations
 ) : SqliteMigrationsSqlGenerator(dependencies, annotations)
 {
-    // On the entity. The consumer's migrations store it, so its name never changes.
+    // On the entity. The application's migrations store it, so its name never changes.
     internal const string StrictAnnotation = "Gloaming:SqliteStrict";
 
     // What EF puts before the name of the new table while it rebuilds one.
