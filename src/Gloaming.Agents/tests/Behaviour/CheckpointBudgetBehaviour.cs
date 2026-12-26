@@ -1,22 +1,16 @@
-using System.Text.Json;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceBehaviour
+// The checkpoint store's budget in UTF-8 bytes.
+public abstract class CheckpointBudgetBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     private const int DefaultCheckpointBudget = 8 * 1024 * 1024;
-
-    // "Å" is one UTF-16 code unit and two UTF-8 bytes, so a length-based measure would admit
-    // the over-budget value.
-    private static JsonDocument Checkpoint(int bytes) =>
-        JsonDocument.Parse(
-            "\"" + new string('Å', (bytes - 2) / 2) + new string('x', (bytes - 2) % 2) + "\""
-        );
 
     [Fact]
     public async Task Checkpoint_AtTheBudgetOrOneUtf8ByteOver_IsAdmittedOnlyAtTheBudget()

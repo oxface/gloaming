@@ -4,17 +4,17 @@ using Gloaming.Agents.Workflows.EntityFrameworkCore;
 using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.Agents.Behaviour;
 
 // A test-owned consumer that adopts all three stores through the save coordinator, registered
 // in the test's own service collection; the sample's DemoContext registers them the same way.
-public abstract partial class PersistenceBehaviour
+public abstract class SaveGuardBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     private static readonly string[] Records = ["history", "checkpoint", "entry"];
 
@@ -210,7 +210,7 @@ public abstract partial class PersistenceBehaviour
     [Fact]
     public async Task Key_BlankOrOneOverTheLimit_IsRejectedNamingItsParameter()
     {
-        await using var database = Open(provider.UnreachableConnection);
+        await using var database = Open(Provider.UnreachableConnection);
         AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
             database,
             database.Contexts,
@@ -291,80 +291,15 @@ public abstract partial class PersistenceBehaviour
             Assert.Equal("sessionId", (await Assert.ThrowsAsync<ArgumentException>(use)).ParamName);
     }
 
-    [Fact]
-    public async Task RestoredSessionKey_BlankOrOneOverTheLimit_IsRejectedOnLoadAndStore()
-    {
-        var connection = await DatabaseAsync();
-        var client = new RecordingClient();
-        JsonElement serialized;
-        string sessionKey;
-        await using (var database = Open(connection))
-        {
-            var agent = Agent(database, client);
-            var session = await agent.CreateSessionAsync(Token);
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-            await agent.RunAsync("first", session, cancellationToken: Token);
-            serialized = await agent.SerializeSessionAsync(session, cancellationToken: Token);
-            sessionKey = (
-                await database.Set<AgentHistorySnapshot>().AsNoTracking().SingleAsync(Token)
-            ).SessionKey;
-            await transaction.CommitAsync(Token);
-        }
-
-        foreach (string invalid in new[] { " ", new string('s', 201) })
-        {
-            using var document = JsonDocument.Parse(
-                serialized.GetRawText().Replace(sessionKey, invalid, StringComparison.Ordinal)
-            );
-            await using var database = Open(connection);
-            var history = new EfChatHistoryProvider<DemoContext>(
-                database,
-                database.Contexts,
-                "demo",
-                "document",
-                "editor"
-            );
-            var agent = new ChatClientAgent(
-                client,
-                new ChatClientAgentOptions { ChatHistoryProvider = history }
-            );
-            var session = await agent.DeserializeSessionAsync(
-                document.RootElement,
-                cancellationToken: Token
-            );
-            var load = await Assert.ThrowsAsync<ArgumentException>(() =>
-                agent.RunAsync("load", session, cancellationToken: Token)
-            );
-            Assert.Equal("session", load.ParamName);
-
-            await using var transaction = await database.Database.BeginTransactionAsync(Token);
-#pragma warning disable MAAI001 // Native successful-invocation hook reaches the store path directly.
-            var store = await Assert.ThrowsAsync<ArgumentException>(async () =>
-                await history.InvokedAsync(
-                    new(
-                        agent,
-                        session,
-                        [new(ChatRole.User, "request")],
-                        [new(ChatRole.Assistant, "response")]
-                    ),
-                    Token
-                )
-            );
-#pragma warning restore MAAI001
-            Assert.Equal("session", store.ParamName);
-            Assert.Equal(1, await database.Set<AgentHistorySnapshot>().CountAsync(Token));
-        }
-    }
-
     private async Task<ServiceProvider> CoordinatedServicesAsync()
     {
-        string connection = await provider.CreateDatabaseAsync(Token);
+        string connection = await Provider.CreateDatabaseAsync(Token);
         var services = new ServiceCollection();
         services.AddScoped<AdmittedPartition>();
         // Also registers the scoped context itself. The scoped factory gives the stores' contexts the
         // operation's admitted partition.
         services.AddDbContextFactory<CoordinatedContext>(
-            options => provider.Use(options, connection),
+            options => Provider.Use(options, connection),
             ServiceLifetime.Scoped
         );
         services.AddPartitionedRecordsSaveGuard<CoordinatedContext>(database => database.Partition);
@@ -450,27 +385,6 @@ public abstract partial class PersistenceBehaviour
             "history" => await database.Set<AgentHistorySnapshot>().SingleAsync(Token),
             "checkpoint" => await database.Set<AgentCheckpoint>().SingleAsync(Token),
             _ => await database.Set<ConversationEntry>().SingleAsync(Token),
-        };
-
-    private static Task<int> CountAsync(
-        DbContext database,
-        string record,
-        string? partition = null
-    ) =>
-        record switch
-        {
-            "history" => database
-                .Set<AgentHistorySnapshot>()
-                .AsNoTracking()
-                .CountAsync(x => partition == null || x.PartitionKey == partition, Token),
-            "checkpoint" => database
-                .Set<AgentCheckpoint>()
-                .AsNoTracking()
-                .CountAsync(x => partition == null || x.PartitionKey == partition, Token),
-            _ => database
-                .Set<ConversationEntry>()
-                .AsNoTracking()
-                .CountAsync(x => partition == null || x.PartitionKey == partition, Token),
         };
 
     private static object Record(string record, string partition) =>

@@ -5,7 +5,8 @@ namespace Gloaming.Agents.Behaviour;
 
 // What a caller who cancelled receives from the three stores while a statement of theirs waits on the
 // server for another session's lock. A single-writer database shows no such wait.
-public abstract partial class ServerPersistenceBehaviour
+public abstract class ServerStoreCancellationBehaviour(TestDatabase provider)
+    : StoreCancellationBehaviour(provider)
 {
     [Theory]
     [InlineData("checkpoint", "agent_checkpoints")]
