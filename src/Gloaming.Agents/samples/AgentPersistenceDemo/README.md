@@ -1,40 +1,34 @@
-# Reconstructing document editor
+# Document editor
 
-An independent deterministic consumer of the four selected agent/conversation packages.
-It uses a document-editor graph with native MAF agent binding and review request/response ports;
-it imports no consuming application DTOs, authorization or module policy and makes no paid inference calls.
+A console program that proposes a document, refines it after a review and accepts it, with everything rebuilt from the
+database between the steps. It uses a Microsoft Agent Framework (MAF) workflow, all three
+[agent packages](../../README.md) and a
+[conversation transcript](../../../Gloaming.Conversations/Gloaming.Conversations.EntityFrameworkCore/README.md). The
+model client is a [stand-in](RecordingClient.cs) that answers without a call, so running it costs nothing.
 
-The sample's [context](DemoContext.cs) maps the three capabilities and its own selected document
-head into schema `documents`. Both native save paths invoke the selected guards. The
-[journey](AdoptionJourney.cs) starts a typed input, disposes graph/context/agent state, restores
-and refines, then reconstructs and accepts without another model call. Visible proposals retain
-their explicit schema version and survive working-context changes. A native transaction commits
-all retained stores and the consumer-selected head/business result together. The stores save only
-their own rows, so the journey saves the head itself.
+Run it from the repository root against an empty PostgreSQL database that you can throw away:
 
-```sh
-# Supply only a disposable empty database through the environment.
+```bash
+export GLOAMING_AGENT_TEST_CONNECTION_STRING='<disposable, empty PostgreSQL database>'
 dotnet run --project src/Gloaming.Agents/samples/AgentPersistenceDemo/AgentPersistenceDemo.csproj
 ```
 
-`GLOAMING_AGENT_TEST_CONNECTION_STRING` is required. `EnsureCreated` is explicit disposable
-proof setup; production modules own versioned migrations/provisioning and runtime grants.
-The sample uses a fixed PostgreSQL transaction advisory lock namespace for its one document.
-Real consumers choose complete lock keys, admission and contention behavior. The sample holds
-one native transaction and connection across inference; a consumer can instead run the
-checkpoint and history stores without a transaction, serialize turns with a lock or lease that
-outlives one save, and update its head in a short transaction of its own (see the
-[checkpoint store](../../Gloaming.Agents.Workflows.EntityFrameworkCore/README.md#ordering-writes-and-recovery)).
-This sample is not a deployment model.
+It ends with one line that starts with `PASS`. A second run needs an empty database again.
 
-The [owning tests](../../tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj) add isolation,
-older-history branching, native tools/reduction, atomic rollback, grants/guards, concurrency,
-pending-request type correlation and a failed turn that leaves no rows. Turn failure and
-cancellation are proven [without a database](../../tests/Agents.Tests/Agents.Tests.csproj). Run:
+The [journey](AdoptionJourney.cs) has three steps, each with a new context, graph and agent, and in one transaction:
 
-```sh
-dotnet test --project src/Gloaming.Agents/tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj
-```
+1. Start the workflow, and store the first proposal.
+2. Resume it with a correction. The agent still knows the first input, from its stored history.
+3. Resume it with an acceptance. This makes no model call.
 
-Tests create/remove their own disposable PostgreSQL container through Testcontainers, at the
-[provider-proof version](../../../../docs/compatibility.md#dependency-baseline).
+A transaction commits all that its step stored together: the agent history, the checkpoints, the visible proposal and
+the row with the current checkpoint. The stores save only their own rows, so the journey saves that last row itself. The
+[context](DemoContext.cs) maps all of them into the schema `documents`.
+
+This is an example, not a deployment:
+
+- `EnsureCreated` stands in for migrations and for the rights of a runtime login.
+- A PostgreSQL advisory lock with one fixed key serializes the turns, because there is one document.
+- A transaction stays open while the model answers. To avoid that, run the two agent stores without a transaction, with a
+  lock or a lease that outlives a save, and update the current checkpoint in a short transaction of its own
+  ([what both stores share](../../README.md#what-both-stores-share)).

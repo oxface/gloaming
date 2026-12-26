@@ -1,50 +1,77 @@
-# Native agent persistence
+# Agents family
 
-Optional .NET 11 integrations with Microsoft Agent Framework (MAF). Existing Gloaming cores gain
-no AI dependencies. MAF owns agents, graph execution, native messages, sessions, checkpoint
-serialization and external-request correlation. These packages add native EF persistence and
-bounded in-process lifecycle helpers; they select no model vendor. Visible transcripts belong to
-the independent [Conversations family](../Gloaming.Conversations/README.md), which has no MAF
-dependency.
+Durable state for agents and workflows of the Microsoft Agent Framework (MAF), in your own EF Core context. MAF
+owns the agents, the workflow execution, the messages, the sessions and the form of a checkpoint. The packages
+choose no model vendor.
 
-| Package | Responsibility and dependencies |
+| Package | Use it for |
 | --- | --- |
-| [Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | Native `ChatHistoryProvider`, immutable working-history versions; MAF abstractions, EF Relational and the save coordinator, no workflow dependency. |
-| [Agents.Workflows](Gloaming.Agents.Workflows/README.md) | Typed native start/resume helpers and JSON checkpoint-manager construction; MAF Workflows, no EF. |
-| [Agents.Workflows.EntityFrameworkCore](Gloaming.Agents.Workflows.EntityFrameworkCore/README.md) | Native `ICheckpointStore<JsonElement>`; MAF Workflows, EF Relational and the save coordinator. |
+| [Gloaming.Agents.EntityFrameworkCore](Gloaming.Agents.EntityFrameworkCore/README.md) | The chat history of an agent, one immutable snapshot for each run. It references no workflow package. |
+| [Gloaming.Agents.Workflows](Gloaming.Agents.Workflows/README.md) | Starting and resuming a workflow in process, one turn at a time, with one failure rule. It references no EF Core. |
+| [Gloaming.Agents.Workflows.EntityFrameworkCore](Gloaming.Agents.Workflows.EntityFrameworkCore/README.md) | The checkpoints of a workflow. |
 
-## Composition and proof
+What the user sees of a conversation is a separate record: the transcript of the
+[Conversations family](../Gloaming.Conversations/README.md), which doesn't reference MAF. Neither an agent's history
+nor its checkpoints are copied to it, and neither is a business audit.
 
-The [independent document-editor consumer](samples/AgentPersistenceDemo/README.md) composes
-these packages with the Conversations transcript. It configures one module-owned context/schema
-and commits checkpoints, history, visible entries and its business-selected head together. Its
-context registers one save guard with the save coordinator. One
-[behaviour suite](tests/Behaviour) runs on PostgreSQL
-([AgentsPostgres.Tests](tests/AgentsPostgres.Tests/AgentsPostgres.Tests.csproj)), SQLite
-and SQL Server, and exercises restoration, branching/isolation, tool protocol, reduction,
-checkpoint and history byte budgets, rollback, store writes without a transaction, the refusal of a
-store write after its transaction ended underneath EF, tracked-save guards, the unique sequence
-index, multiple pending ports and a failed turn's rollback. Turn
-failure and cancellation, and each mapping's demand for the save guard, are proved without a
-database ([Agents.Tests](tests/Agents.Tests/Agents.Tests.csproj)). Consumer
-lock acquisition and sequence collisions between concurrent unlocked appends are proved on
-PostgreSQL and SQL Server, database grants on PostgreSQL. A test-owned context with the
-[save coordinator](../Gloaming.EntityFrameworkCore/README.md) proves each store's appends,
-guard rejections and key bounds.
+The [document editor](samples/AgentPersistenceDemo/README.md) uses all three packages with a transcript. The
+[test guide](../../tests/README.md#maintained-suites) lists the suites, and
+[compatibility](../../docs/compatibility.md#database-support) the databases and what is proven on each.
 
-Consumers own admission, authorship, trusted opaque partition/conversation keys, workflow
-definitions/versions, selected heads, model configuration, quotas, schema/migrations and grants.
-An AI agent is a native execution component; it is not Gloaming's actor attribution or an
-authorization rule. Private model context is not automatically visible history or business audit.
+## What both stores share
 
-EF mappings avoid provider-specific SQL. PostgreSQL, SQL Server and SQLite are the verified
-providers; the [database support table](../../docs/compatibility.md#database-support) states what
-each proves and each database's limits, such as SQL Server's case-insensitive default collation
-for scope keys. Persist native payloads as text without JSON reordering.
-Full snapshots trade storage for exact historical restoration. Retention/pruning, incremental
-history, background scheduling, durable hosting, automatic retries and exactly-once external
-effects are outside this contract. Data conversions and backfills are not supplied.
+The history provider and the checkpoint store follow the same rules. `db` is the context that you pass to them.
 
-See the [compatibility contract](../../docs/compatibility.md) for the pinned MAF and EF versions,
-the verified PostgreSQL version, assembly identities and separate native-checkpoint, payload and
-mapping obligations.
+- **A write saves its one row and nothing else.** It goes through
+  [a context of its own](../Gloaming.EntityFrameworkCore/README.md#the-context-factory-of-a-store), on the
+  connection of `db`. You save your own changes on `db` yourself. Settings that you make on the `db` instance, such
+  as `SetCommandTimeout`, don't apply to the write; set them in the options of the factory.
+- **In your transaction, the row commits or rolls back with it.** A store never commits it.
+- **Without a transaction, each write commits at once.** So a turn doesn't have to hold a transaction and its row
+  locks while a model answers. A row that a turn wrote before it failed stays, and your own record of the current
+  checkpoint or session decides whether anything refers to it. A context that needs a transaction for another
+  reason, such as writes under PostgreSQL row security, still needs one here.
+- **You let one turn of a conversation run at a time.** A lock that lasts as long as a transaction, such as
+  `pg_advisory_xact_lock`, can't cover a turn without one. Use a lock or a lease there that outlives a save: a
+  session-level advisory lock on a connection that you keep open, or a lease row of your own.
+- **A transaction that was ended underneath EF is refused.** When the transaction of `db` was committed, rolled back
+  or disposed without EF, a read or a write throws `InvalidOperationException` before it sends a command. The store
+  doesn't go on without a transaction.
+- **A cancelled call throws `OperationCanceledException` with your token.** Without a transaction, a cancelled write
+  can have been stored; see
+  [the caller's cancellation](../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors).
+- **Event reactions run in your own save, not in a store's.** When the context also uses
+  [`Gloaming.EventReactions`](../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md) and
+  comes from a scoped `AddDbContextFactory`, a write throws `InvalidOperationException` and stores nothing while an
+  event waits that was raised through `IEventSink` or in a `CollectSources` source. Save `db` first, which handles the event. Events of entities that
+  `db` tracks don't stop a write; they wait for your save.
+- **Rows are only added.** The [save guard](../Gloaming.EntityFrameworkCore/README.md#partitioned-records-for-capability-authors)
+  refuses to change or delete one through the change tracker, and to insert one for another partition. SQL, bulk
+  writes and privileged logins go around it, so give the application's login only `SELECT` and `INSERT` on the
+  tables. The stores delete nothing; how long rows stay is yours to decide.
+- **After a failed save, commit or rollback, start again from committed state.** Throw away the context, the session
+  and the workflow run, and rebuild them from the checkpoint or session that you committed last. The stores undo no
+  state in memory, retry nothing, recognize no repeated call and don't make a model's or a tool's effect happen
+  exactly once.
+
+### Keys
+
+The partition, conversation, agent and session keys are your strings. They must not be blank and have at most 200
+characters; a store refuses another key with an `ArgumentException` that names the parameter. **They grant no
+access:** check first that the caller may use the partition and the conversation.
+
+- The database compares them. SQL Server's default collation ignores case, and its `=` ignores trailing spaces, so
+  two keys that differ only there read each other's rows
+  ([database support](../../docs/compatibility.md#database-support)). Collations other than the databases' defaults are
+  untested.
+- The mapping gives the key columns a maximum length of 200, except on SQLite, where EF declares no length.
+- Under a PostgreSQL row security policy on `partition_key`, the partition key must be exactly the value of the
+  tenant setting
+  ([policy-only tables](../Gloaming.Tenancy/Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md#policy-only-tables)).
+
+## Not supported
+
+- Pruning, and histories stored as differences. Every snapshot and checkpoint is a full copy.
+- Background or durable execution of workflows, scheduling and automatic retries.
+- Conversion of rows that another version of MAF or of your types wrote; see
+  [stored agent data](../../docs/compatibility.md#native-history-and-checkpoint-guarantees).
