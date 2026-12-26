@@ -1,20 +1,28 @@
 namespace Gloaming.Tenancy;
 
-/// <summary>An immutable, explicitly selected tenant or deliberate tenantless operation.</summary>
+/// <summary>The tenant that an operation works in, or its deliberate tenantless
+/// designation.</summary>
 public sealed record TenantContext
 {
     private TenantContext(TenantId? tenant) => Tenant = tenant;
 
-    /// <summary>Null means deliberate tenantless execution in an established context.</summary>
+    /// <summary>The tenant; null for deliberate tenantless work.</summary>
     public TenantId? Tenant { get; }
 
-    /// <summary>Selects one already admitted opaque tenant identity; selection itself grants no permission.</summary>
+    /// <summary>Creates the context of an operation that works in one tenant.</summary>
+    /// <remarks>The application decides beforehand that the operation may work in the tenant;
+    /// creating the context grants no permission.</remarks>
+    /// <param name="tenant">The tenant.</param>
+    /// <returns>The tenant context.</returns>
     public static TenantContext ForTenant(TenantId tenant)
     {
         ArgumentNullException.ThrowIfNull(tenant);
         return new TenantContext(tenant);
     }
 
-    /// <summary>Creates an explicit tenantless operation, distinct from uninitialized context and unrestricted access.</summary>
+    /// <summary>Creates the context of deliberately tenantless work.</summary>
+    /// <remarks>It differs from a scope with no context and grants no unrestricted
+    /// access.</remarks>
+    /// <returns>The tenantless context.</returns>
     public static TenantContext Tenantless() => new(tenant: null);
 }
