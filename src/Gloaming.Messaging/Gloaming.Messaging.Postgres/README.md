@@ -104,12 +104,12 @@ has the complete text.
   consistent failure and redrive metadata, and that a row is not both completed and dead-lettered.
 - **JSONB** keeps JSON values, not the original text formatting, property order or numeric spelling.
 - **Grants and row security** stay yours. The stores consult no EF mapping and no EF query filter.
+  Write the names in your grants and policies quoted, with the same spelling as in the `StorageTable`.
 
 ## Verifying the tables
 
-Beside each DDL method, a `Verify…TableAsync` method compares a live table with the table that this
-version's DDL text creates. Call it after you change a table by hand, or to check that your
-migrations produce the tables of the version you upgrade to:
+Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
+DDL text and throws when it lacks something:
 
 ```csharp
 await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
@@ -117,19 +117,12 @@ await PostgresMessagingSchema.VerifyOutboxTableAsync(connection, outboxTable, ca
 await PostgresMessagingSchema.VerifyInboxTableAsync(connection, inboxTable, cancellationToken);
 ```
 
-Each returns when the table lacks nothing. Otherwise it throws `InvalidOperationException`, whose
-message lists every difference of that table. [What a verification
-reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
-[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs) are the same for every storage
-package. Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`.
-
-Gloaming calls none of the methods. You choose where to:
-
-- **In a test** that runs your migrations against a real PostgreSQL. An upgrade that needs a table
-  change then fails there.
-- **In a deployment step**, after the migrations and before the new version starts.
-- **At startup**, so that a worker stops instead of running on a table it can't use. The
-  [Delivery worker](../samples/Delivery/Worker/WorkerSetup.cs) does this.
+[Storage verification](../../Gloaming.StorageVerification/README.md#verify-everything-that-is-registered) says
+when to call it and has one call for everything that is registered, and it lists
+[what the check reports](../../Gloaming.StorageVerification/README.md#what-a-verification-reports) and
+[what it needs](../../Gloaming.StorageVerification/README.md#what-it-needs).
+Messaging's tables also accept a `tenant_key` tightened to `NOT NULL`. The
+[Delivery worker](../samples/Delivery/Worker/WorkerSetup.cs) verifies its tables at startup.
 
 ## Transactions and isolation
 
@@ -300,7 +293,7 @@ registration are plain inserts.
 ## Workflows
 
 `PostgresWorkflow` stores [durable continuations](../docs/workflows.md), one row per workflow with the
-primary key `(workflow_type, id)`, both key texts under the `C` collation, and JSONB input, state and
+primary key `(workflow_type, id)`, `workflow_type` and `tenant_key` under the `C` collation, and JSONB input, state and
 operations. `status` is 1 while the workflow waits for a reply, 2 when it is completed and 3 while it waits
 for input. The definition's workflow type is text of at most 256 characters, like the tenant key.
 
