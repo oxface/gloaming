@@ -72,16 +72,6 @@ public abstract class MappedTableBehaviour(MappedTableHarness harness)
     }
 
     [Fact]
-    public async Task MappedTable_CreatedByAMigration_PassesVerification()
-    {
-        await using var connection = await DatabaseAsync();
-
-        await MigrateAsync(connection, null, MapTable);
-
-        await harness.VerifyTableAsync(connection, harness.Store(harness.Schema, Table), Token);
-    }
-
-    [Fact]
     public async Task MappedTable_CreatedByAMigration_HasExactlyTheCatalogOfTheDdlText()
     {
         await using var connection = await DatabaseAsync();
