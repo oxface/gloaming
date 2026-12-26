@@ -300,3 +300,12 @@ public sealed class SqlServerWorkflowIsolationTests(SqlServerFixture sqlServer)
 
 public sealed class SqlServerWorkflowCancellationTests(SqlServerFixture sqlServer)
     : ServerWorkflowCancellationBehaviour(new SqlServerWorkflowHarness(sqlServer));
+
+// The shared verification of a table's columns. The other verification classes have cases of their
+// own and are in their own files.
+public sealed class ColumnVerificationTests(SqlServerFixture sqlServer)
+    : ColumnVerificationBehaviour
+{
+    protected override async Task<TableVerificationHarness> HarnessAsync() =>
+        await SqlServerTableVerificationHarness.CreateAsync(sqlServer);
+}
