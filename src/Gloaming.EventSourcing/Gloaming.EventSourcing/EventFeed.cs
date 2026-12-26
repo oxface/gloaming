@@ -3,25 +3,19 @@ using System.Text.Json;
 
 namespace Gloaming.EventSourcing;
 
-/// <summary>
-/// Bounded reads, projection turns and generation activation over one installed committed feed,
-/// on the caller's connection and transaction. The sequences are the same on every database and
-/// live here; each database package derives a sealed feed whose protected steps issue that
-/// database's statements.
-/// </summary>
+/// <summary>Reads pages, runs projection turns and activates generations over one installed
+/// committed feed, on the caller's connection and transaction.</summary>
 /// <remarks>
-/// <para>
-/// The object holds the feed location and opens no connection. A turn or activation runs on the
-/// caller's transaction, and the caller commits it when the result asks for it
-/// (<see cref="ProjectionTurnStatus.Applied"/>, <see cref="ActivationStatus.Activated"/>) or
-/// rolls it back; any exception leaves the outcome to the caller, who rolls back. A caller that
-/// wants the commit and its uncertainty handled, and an EF context for the reducer, uses the EF
-/// projection runner instead.
-/// </para>
-/// <para>
-/// Gloaming's database packages derive this class; it is not a supported extension point, and its
-/// protected steps may change in any release together with those packages.
-/// </para>
+/// <para>The sequences are the same on every database and are defined here; each database package
+/// derives a sealed feed that issues its database's statements.</para>
+/// <para>The object holds the feed location and opens no connection. A turn or activation runs on
+/// the caller's transaction, and the caller commits it when the result asks for it
+/// (<see cref="ProjectionTurnStatus.Applied"/>, <see cref="ActivationStatus.Activated"/>) or rolls
+/// it back; any exception leaves the outcome to the caller, who rolls back. A caller that wants the
+/// commit and its uncertainty handled, and an EF context for the reducer, uses the EF projection
+/// runner instead.</para>
+/// <para>Gloaming's database packages derive this class; it is not a supported extension point, and
+/// its protected steps may change in any release together with those packages.</para>
 /// </remarks>
 public abstract class EventFeed
 {
@@ -29,7 +23,7 @@ public abstract class EventFeed
     // admitted payload fits, and rows that other writers nest deeper are refused.
     private const int MaxEnvelopeDepth = 65;
 
-    /// <summary>Called by a database package's feed; see the class remarks.</summary>
+    /// <summary>Binds a database package's feed to an installed feed's location.</summary>
     /// <param name="location">The installed feed's schema and identity.</param>
     protected EventFeed(EventFeedLocation location)
     {
@@ -41,23 +35,28 @@ public abstract class EventFeed
     /// <summary>The installed feed's schema and identity.</summary>
     public EventFeedLocation Location { get; }
 
-    /// <summary>Reads one bounded page of committed events after a cursor, in one snapshot, with
-    /// no writes or consumer callback.</summary>
+    /// <summary>Reads one page of committed events after a cursor, in one snapshot, with no writes
+    /// or consumer callback.</summary>
     /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The caller's transaction on that connection, or null to read
     /// outside one. It must not have captured feed rows it has not committed.</param>
     /// <param name="after">The cursor to read after; it must belong to this feed.</param>
-    /// <param name="limits">The page's event and byte bounds.</param>
+    /// <param name="limits">The page's event and byte limits.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The events, the continuation and the observed head.</returns>
+    /// <returns>The events, the cursor to continue from and the feed head.</returns>
     /// <exception cref="ArgumentException">The cursor belongs to another feed.</exception>
     /// <exception cref="FeedEventTooLargeException">The first event after the cursor exceeds the
-    /// byte bound.</exception>
-    /// <exception cref="InvalidDataException">The installed feed's identity or a retained event can
+    /// byte limit.</exception>
+    /// <exception cref="InvalidDataException">The installed feed's identity or a stored event can
     /// no longer be read, such as an envelope that nests deeper than 65 containers; the inner
     /// exception can quote a fragment of the event.</exception>
     /// <exception cref="InvalidOperationException">The transaction has ended or belongs to another
-    /// connection, or the installed feed differs from this one.</exception>
+    /// connection, the connection is not one the database package accepts, the installed feed
+    /// differs from this one, the cursor is past the feed's head, or, on PostgreSQL, the
+    /// transaction has captured rows it has not committed.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read
+    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
+    /// driver's exception.</exception>
     public Task<FeedPage> ReadAsync(
         DbConnection connection,
         DbTransaction? transaction,
@@ -86,36 +85,44 @@ public abstract class EventFeed
         return PageAsync(connection, transaction, after, limits, cancellationToken);
     }
 
-    /// <summary>
-    /// Runs one projection turn on the caller's transaction: takes the generation lock, creates
-    /// the checkpoint at <see cref="FeedCursor.Start"/> on the first turn, reads the next page
-    /// after it, lets the reducer write that page's output and advances the checkpoint.
-    /// </summary>
+    /// <summary>Runs one projection turn on the caller's transaction, applying the next page of
+    /// events and advancing the generation's checkpoint.</summary>
     /// <remarks>
-    /// The reducer writes generation-qualified output on the turn's transaction; it must not end
-    /// that transaction, append source facts or perform external effects, and it can run again
+    /// <para>The turn takes the generation lock, creates the checkpoint at
+    /// <see cref="FeedCursor.Start"/> on the first turn, reads the page after it, lets the reducer
+    /// write that page's output and advances the checkpoint.</para>
+    /// <para>The reducer writes generation-qualified output on the turn's transaction; it must not
+    /// end that transaction, append source events or perform external effects, and it can run again
     /// after a rollback. Commit when the result is <see cref="ProjectionTurnStatus.Applied"/>;
     /// <see cref="ProjectionTurnStatus.NoWork"/> and <see cref="ProjectionTurnStatus.Busy"/> wrote
     /// nothing. Roll back after an exception. A reducer that ends the transaction, whether or not
     /// it then begins another, fails the turn before the checkpoint advances, but what it committed
     /// stays committed. Microsoft.Data.Sqlite does not learn of a <c>COMMIT</c> sent as SQL text:
-    /// after one, the turn does not fail and the checkpoint is stored apart from the output.
+    /// after one, the turn does not fail and the checkpoint is stored apart from the output.</para>
     /// </remarks>
     /// <param name="transaction">The caller's open transaction, under the database package's
     /// isolation rule.</param>
     /// <param name="generation">The generation to advance.</param>
     /// <param name="projection">The reducer that writes a page's output.</param>
-    /// <param name="limits">The page's event and byte bounds.</param>
+    /// <param name="limits">The page's event and byte limits.</param>
     /// <param name="cancellationToken">Cancels the turn.</param>
-    /// <returns><see cref="ProjectionTurnStatus.Applied"/>, <see cref="ProjectionTurnStatus.NoWork"/>
-    /// or <see cref="ProjectionTurnStatus.Busy"/>, with the page read for the first two.</returns>
-    /// <exception cref="InvalidOperationException">An ambient transaction is current, the
-    /// transaction has ended or breaks the isolation rule, the generation retains another
-    /// definition, the checkpoint belongs to another feed or was changed outside this turn, or the
-    /// reducer ended the transaction (see the remarks).</exception>
-    /// <exception cref="InvalidDataException">The checkpoint's retained cursor, the installed
-    /// feed's identity or a retained event can no longer be read; the inner exception can quote a
-    /// fragment of it.</exception>
+    /// <returns><see cref="ProjectionTurnStatus.Applied"/>,
+    /// <see cref="ProjectionTurnStatus.NoWork"/> or <see cref="ProjectionTurnStatus.Busy"/>, with
+    /// the page read for the first two.</returns>
+    /// <exception cref="FeedEventTooLargeException">The first event after the checkpoint exceeds
+    /// the byte limit.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current; the
+    /// transaction has ended or is not one the database package accepts; the generation's
+    /// checkpoint holds another definition, belongs to another feed or was changed outside this
+    /// turn; the installed feed differs from this one or the checkpoint is past its head; on
+    /// PostgreSQL, the transaction has captured rows it has not committed; or the reducer ended the
+    /// transaction (see the remarks).</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's stored cursor, the installed feed's
+    /// identity or a stored event can no longer be read; the inner exception can quote a fragment
+    /// of it.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the turn
+    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
+    /// driver's exception.</exception>
     public async Task<ProjectionTurnResult> ProjectNextAsync(
         DbTransaction transaction,
         ProjectionGeneration generation,
@@ -197,15 +204,15 @@ public abstract class EventFeed
         return new(ProjectionTurnStatus.Applied, page);
     }
 
-    /// <summary>
-    /// Changes a projection's active pointer to a caught-up candidate generation on the caller's
-    /// transaction. It takes the candidate's generation lock, fences source writers, and changes
-    /// the pointer only when it still names the expected generation and no retained event remains
-    /// after the candidate's checkpoint.
-    /// </summary>
+    /// <summary>Makes a caught-up candidate generation the active one, on the caller's
+    /// transaction.</summary>
     /// <remarks>
-    /// Commit when the result is <see cref="ActivationStatus.Activated"/>; the other results wrote
-    /// nothing. Roll back after an exception. The fence holds until the transaction ends.
+    /// <para>The activation takes the candidate's generation lock and locks the feed head, so no
+    /// source writer captures until the transaction ends. It changes the pointer only when the
+    /// pointer names the expected generation and the feed holds no event after the candidate's
+    /// checkpoint.</para>
+    /// <para>Commit when the result is <see cref="ActivationStatus.Activated"/>; the other results
+    /// wrote nothing. Roll back after an exception.</para>
     /// </remarks>
     /// <param name="transaction">The caller's open transaction, under the database package's
     /// isolation rule.</param>
@@ -218,11 +225,15 @@ public abstract class EventFeed
     /// <exception cref="ArgumentException">A name or generation is blank, longer than 256
     /// characters or contains NUL.</exception>
     /// <exception cref="InvalidOperationException">An ambient transaction is current, the
-    /// transaction has ended or breaks the isolation rule, the candidate has no checkpoint, or the
-    /// installed feed or checkpoint belongs to another feed.</exception>
-    /// <exception cref="InvalidDataException">The checkpoint's retained cursor or the installed
+    /// transaction has ended or is not one the database package accepts, the candidate has no
+    /// checkpoint, the installed feed or the checkpoint belongs to another feed, or the checkpoint
+    /// is past the feed's head.</exception>
+    /// <exception cref="InvalidDataException">The checkpoint's stored cursor or the installed
     /// feed's identity can no longer be read; the inner exception can quote a fragment of
     /// it.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the activation
+    /// completed. SQLite doesn't interrupt a wait for a lock: a wait that times out ends with the
+    /// driver's exception.</exception>
     public async Task<ActivationResult> ActivateAsync(
         DbTransaction transaction,
         string name,
@@ -259,21 +270,24 @@ public abstract class EventFeed
         return new(ActivationStatus.Activated);
     }
 
-    /// <summary>Checks the database's rule for a turn's or activation's transaction, such as its
-    /// isolation level and driver; called before any statement.</summary>
+    /// <summary>Refuses a transaction that the database's turns and activations cannot run
+    /// on.</summary>
+    /// <remarks>It checks what the database package requires, such as the driver and the isolation
+    /// level, and is called before any statement.</remarks>
     /// <param name="transaction">The caller's open transaction.</param>
+    /// <exception cref="InvalidOperationException">The transaction does not meet the database
+    /// package's requirements.</exception>
     protected abstract void RequireTransaction(DbTransaction transaction);
 
-    /// <summary>
-    /// Reads, in one snapshot, the feed head and at most <see cref="FeedLimits.MaxEvents"/> plus
-    /// one entries after the cursor through the head, in feed order. An entry carries its envelope
-    /// text only when it is among the first <see cref="FeedLimits.MaxEvents"/> and the stored
-    /// envelope bytes through it stay within <see cref="FeedLimits.MaxPayloadBytes"/>.
-    /// </summary>
+    /// <summary>Reads the feed head and the entries after a cursor, in one snapshot.</summary>
+    /// <remarks>It returns at most <see cref="FeedLimits.MaxEvents"/> plus one entries after the
+    /// cursor through the head, in feed order. An entry carries its envelope text only when it is
+    /// among the first <see cref="FeedLimits.MaxEvents"/> and the stored envelope bytes through it
+    /// stay within <see cref="FeedLimits.MaxPayloadBytes"/>.</remarks>
     /// <param name="connection">The caller's open connection.</param>
     /// <param name="transaction">The caller's transaction on it, or null.</param>
     /// <param name="after">The cursor to read after.</param>
-    /// <param name="limits">The page bounds.</param>
+    /// <param name="limits">The page limits.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The head, null when no head row exists, and the entries.</returns>
     protected abstract Task<RetainedFeedPage> ReadRetainedAsync(
@@ -284,8 +298,8 @@ public abstract class EventFeed
         CancellationToken cancellationToken
     );
 
-    /// <summary>Takes the generation lock for the rest of the transaction, or reports that
-    /// another transaction holds it.</summary>
+    /// <summary>Takes the generation lock for the rest of the transaction, or reports that another
+    /// transaction holds it.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="name">The projection name.</param>
     /// <param name="generation">The generation.</param>
@@ -298,11 +312,12 @@ public abstract class EventFeed
         CancellationToken cancellationToken
     );
 
-    /// <summary>Inserts the generation's checkpoint at the given cursor unless one exists.</summary>
+    /// <summary>Inserts the generation's checkpoint at the given cursor unless one
+    /// exists.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="name">The projection name.</param>
     /// <param name="generation">The generation.</param>
-    /// <param name="definitionId">The reducer's definition identity.</param>
+    /// <param name="definitionId">The reducer's definition identifier.</param>
     /// <param name="cursor">The starting cursor value.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     /// <returns>True when the step inserted the checkpoint.</returns>
@@ -315,12 +330,13 @@ public abstract class EventFeed
         CancellationToken cancellationToken
     );
 
-    /// <summary>Reads the generation's checkpoint and holds it until the transaction ends.</summary>
+    /// <summary>Reads the generation's checkpoint and holds it until the transaction
+    /// ends.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="name">The projection name.</param>
     /// <param name="generation">The generation.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
-    /// <returns>The retained checkpoint, or null when none exists.</returns>
+    /// <returns>The stored checkpoint, or null when none exists.</returns>
     protected abstract Task<RetainedCheckpoint?> ReadCheckpointAsync(
         DbTransaction transaction,
         string name,
@@ -333,8 +349,7 @@ public abstract class EventFeed
     /// <remarks>Called once in every turn that advances its checkpoint, just before the reducer,
     /// also when the page is empty and no reducer runs. Does nothing by default, which is enough
     /// where the driver refuses an ended transaction from then on. Where the transaction can look
-    /// open again, the feed marks it here, and <see cref="AdvanceCheckpointAsync"/> throws
-    /// <see cref="InvalidOperationException"/> when the mark is gone.</remarks>
+    /// open again, the feed marks it here.</remarks>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     /// <returns>A task that completes when the reducer may run.</returns>
@@ -343,16 +358,18 @@ public abstract class EventFeed
         CancellationToken cancellationToken
     ) => Task.CompletedTask;
 
-    /// <summary>Moves the checkpoint from one cursor to the next when it still holds the first
-    /// and the definition.</summary>
+    /// <summary>Moves the checkpoint from one cursor to the next when it still holds the first and
+    /// the definition.</summary>
     /// <param name="transaction">The caller's transaction.</param>
     /// <param name="name">The projection name.</param>
     /// <param name="generation">The generation.</param>
-    /// <param name="definitionId">The retained definition identity.</param>
+    /// <param name="definitionId">The stored definition identifier.</param>
     /// <param name="afterCursor">The cursor value the turn read after.</param>
-    /// <param name="nextCursor">The cursor value to retain.</param>
+    /// <param name="nextCursor">The cursor value to store.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     /// <returns>True when exactly one checkpoint moved.</returns>
+    /// <exception cref="InvalidOperationException">The mark that
+    /// <see cref="GuardTransactionAsync"/> set is gone.</exception>
     protected abstract Task<bool> AdvanceCheckpointAsync(
         DbTransaction transaction,
         string name,
@@ -385,10 +402,10 @@ public abstract class EventFeed
         CancellationToken cancellationToken
     );
 
-    /// <summary>Checks whether any retained entry follows the cursor, without reading
+    /// <summary>Checks whether any feed entry follows the cursor, without reading
     /// envelopes.</summary>
     /// <param name="transaction">The caller's transaction.</param>
-    /// <param name="cursor">The candidate's retained cursor.</param>
+    /// <param name="cursor">The candidate's checkpoint cursor.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     /// <returns>True when an entry follows the cursor.</returns>
     protected abstract Task<bool> HasEntriesAfterAsync(

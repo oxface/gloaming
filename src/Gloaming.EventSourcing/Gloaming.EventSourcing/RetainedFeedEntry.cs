@@ -1,13 +1,13 @@
 namespace Gloaming.EventSourcing;
 
-/// <summary>One retained feed entry a read step returned. Exchanged between
-/// <see cref="EventFeed"/> and its database packages' steps.</summary>
+/// <summary>One stored feed entry, as a database package's read step returns it to
+/// <see cref="EventFeed"/>.</summary>
 /// <param name="Position">The entry's feed position.</param>
 /// <param name="Source">The source name.</param>
 /// <param name="StreamKey">The stream key's stored JSON text.</param>
 /// <param name="Version">The stream version.</param>
 /// <param name="EventKey">The event key's stored JSON text.</param>
-/// <param name="Envelope">The envelope's stored JSON text, or null when the page bounds hold the
+/// <param name="Envelope">The envelope's stored JSON text, or null when the page limits hold the
 /// entry back.</param>
 /// <param name="EnvelopeBytes">The stored envelope's UTF-8 length.</param>
 public sealed record RetainedFeedEntry(

@@ -1,7 +1,7 @@
 namespace Gloaming.EventSourcing;
 
-/// <summary>A generation's retained checkpoint. Exchanged between <see cref="EventFeed"/> and its
-/// database packages' steps.</summary>
-/// <param name="DefinitionId">The retained reducer definition identity.</param>
-/// <param name="Cursor">The retained cursor value.</param>
+/// <summary>A generation's stored checkpoint, as a database package's step returns it to
+/// <see cref="EventFeed"/>.</summary>
+/// <param name="DefinitionId">The stored definition identifier of the reducer.</param>
+/// <param name="Cursor">The stored cursor value.</param>
 public sealed record RetainedCheckpoint(string DefinitionId, string Cursor);

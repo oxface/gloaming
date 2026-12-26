@@ -1,7 +1,8 @@
 namespace Gloaming.EventSourcing;
 
-/// <summary>How a captured column's value is rendered in the envelope and keys. The rendering is
-/// the same on every database, so a reducer reads one envelope wherever the feed runs.</summary>
+/// <summary>How a captured column's value is rendered in the envelope and keys.</summary>
+/// <remarks>The rendering is the same on every database, so a reducer reads one envelope wherever
+/// the feed runs.</remarks>
 public enum EventFeedColumnType
 {
     /// <summary>Text, rendered as a JSON string.</summary>
@@ -17,7 +18,8 @@ public enum EventFeedColumnType
     /// <c>2026-12-20T01:02:03.123456Z</c>; finer digits are truncated.</summary>
     Timestamp = 4,
 
-    /// <summary>A JSON document, embedded as its JSON value. Each database may normalize the
-    /// document's whitespace, member order and number spelling, never its value.</summary>
+    /// <summary>A JSON document, embedded as its JSON value.</summary>
+    /// <remarks>Each database may normalize the document's whitespace, member order and number
+    /// spelling, never its value.</remarks>
     Json = 5,
 }

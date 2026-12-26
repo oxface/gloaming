@@ -2,7 +2,10 @@ using System.Collections.ObjectModel;
 
 namespace Gloaming.EventSourcing;
 
-/// <summary>Explicit append-only source binding. Keys contain every ownership component.</summary>
+/// <summary>One append-only table that a feed captures, with its captured columns and
+/// keys.</summary>
+/// <remarks>The stream and event keys contain every column that separates one owner's rows from
+/// another's.</remarks>
 public sealed class EventFeedSource
 {
     /// <summary>The most columns one source declares.</summary>
@@ -19,19 +22,23 @@ public sealed class EventFeedSource
     /// <remarks>Policy, not a database limit.</remarks>
     public const int MaxSources = 32;
 
-    /// <summary>Freezes an ordinary table's captured columns and keys; installation verifies
-    /// them against the table.</summary>
-    /// <param name="name">Stable ordinal source identity retained in captured entries.</param>
+    /// <summary>Declares one source table's captured columns, keys and version column.</summary>
+    /// <remarks>The lists are copied. Installation verifies the declaration against the
+    /// table.</remarks>
+    /// <param name="name">The source's name, compared ordinally, which every captured entry
+    /// holds.</param>
     /// <param name="schema">The source table's schema, or on SQLite its database name.</param>
-    /// <param name="table">The ordinary append-only source table.</param>
+    /// <param name="table">The append-only source table.</param>
     /// <param name="columns">The columns each envelope holds, one to 32 distinct names.</param>
-    /// <param name="streamKeyColumns">The complete ordered stream key, including ownership
-    /// columns.</param>
-    /// <param name="versionColumn">The positive integer stream version column.</param>
-    /// <param name="eventKeyColumns">The complete primary-key columns in primary-key order.</param>
+    /// <param name="streamKeyColumns">The complete stream key in order, ownership columns included,
+    /// one to eight columns.</param>
+    /// <param name="versionColumn">The column that holds the positive integer stream
+    /// version.</param>
+    /// <param name="eventKeyColumns">The complete primary-key columns in primary-key order, one to
+    /// eight.</param>
     /// <exception cref="ArgumentException">An identifier is invalid, a column list is empty, too
-    /// long or repeats a name, or a key or version column is not a declared column of a text,
-    /// UUID or integer type (integer for the version).</exception>
+    /// long or repeats a name, or a key or version column is not a declared column of a text, UUID
+    /// or integer type (integer for the version).</exception>
     public EventFeedSource(
         string name,
         string schema,
@@ -78,25 +85,25 @@ public sealed class EventFeedSource
         EventKeyColumns = Keys(eventKeyColumns, declared, nameof(eventKeyColumns));
     }
 
-    /// <summary>Stable ordinal source identity retained in captured entries.</summary>
+    /// <summary>The source's name, compared ordinally, which every captured entry holds.</summary>
     public string Name { get; }
 
     /// <summary>The source table's schema or database name.</summary>
     public string Schema { get; }
 
-    /// <summary>The ordinary append-only source table.</summary>
+    /// <summary>The append-only source table.</summary>
     public string Table { get; }
 
     /// <summary>The columns each envelope holds, in declared order.</summary>
     public IReadOnlyList<EventFeedColumn> Columns { get; }
 
-    /// <summary>Complete ordered stream key, including ownership columns.</summary>
+    /// <summary>The complete stream key in order, ownership columns included.</summary>
     public IReadOnlyList<string> StreamKeyColumns { get; }
 
-    /// <summary>Positive integer stream version column.</summary>
+    /// <summary>The column that holds the positive integer stream version.</summary>
     public string VersionColumn { get; }
 
-    /// <summary>Complete primary-key columns in primary-key order.</summary>
+    /// <summary>The complete primary-key columns in primary-key order.</summary>
     public IReadOnlyList<string> EventKeyColumns { get; }
 
     /// <summary>Refuses a source selection that no database package installs.</summary>

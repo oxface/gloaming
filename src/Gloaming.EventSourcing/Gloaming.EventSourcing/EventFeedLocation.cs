@@ -2,15 +2,18 @@ using System.Text;
 
 namespace Gloaming.EventSourcing;
 
-/// <summary>One installed committed feed: where its tables live and its permanent identity.</summary>
+/// <summary>One installed committed feed: where its tables are and its permanent
+/// identity.</summary>
 public sealed class EventFeedLocation
 {
-    /// <summary>Selects a trusted schema and an immutable nonempty feed identity.</summary>
-    /// <param name="schema">The feed tables' schema: a PostgreSQL schema, or on SQLite the name of
-    /// the database on the connection (<c>main</c>, or an attached database) that also holds every
-    /// source table.</param>
-    /// <param name="feedId">The identity retained in the installed head and every cursor.</param>
-    /// <exception cref="ArgumentException">The schema is not an identifier the feed accepts.</exception>
+    /// <summary>Names the schema that holds a feed's tables and the feed's identity.</summary>
+    /// <param name="schema">The feed tables' schema, which the consumer creates: a PostgreSQL
+    /// schema, or on SQLite the name of the database on the connection (<c>main</c>, or an attached
+    /// database) that also holds every source table.</param>
+    /// <param name="feedId">The identity that the installed head row and every cursor hold.</param>
+    /// <exception cref="ArgumentException">The schema is not an identifier the feed accepts: at
+    /// most 63 ASCII letters, digits or underscores, starting with a letter or
+    /// underscore.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The identity is empty.</exception>
     public EventFeedLocation(string schema, Guid feedId)
     {
@@ -21,10 +24,10 @@ public sealed class EventFeedLocation
         FeedId = feedId;
     }
 
-    /// <summary>Consumer-created trusted schema or database name.</summary>
+    /// <summary>The schema, or on SQLite the database name, that holds the feed's tables.</summary>
     public string Schema { get; }
 
-    /// <summary>Immutable identity retained in the installed head and every cursor.</summary>
+    /// <summary>The feed's permanent identity, which its head row and every cursor hold.</summary>
     public Guid FeedId { get; }
 
     // Correctness on PostgreSQL, which truncates a longer identifier. It applies to every feed, so
