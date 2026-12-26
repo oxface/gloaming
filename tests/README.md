@@ -192,6 +192,6 @@ traces.
 ## Repository tooling
 
 The tests in [`eng/repository`](../eng/repository/README.md) check test method names, fixture
-declarations, the changelog exclusions and image pins. They run without
+declarations, the changelog exclusions, image pins and the root README's example. They run without
 .NET builds or containers. They do not replace native restore/build, package README rendering,
 provider/runtime proofs or independent code/architecture review.

@@ -16,7 +16,7 @@ about suites and CI.
 | System | The real host, identity provider, origin, cookies, browser and processes work together: the host establishes the intended graph, provisions it, exposes health and recovers across a process boundary. | Business rules and refusals that a lower level proves. | `Wholesale.SystemTests`: [runtime](../samples/Wholesale/SystemTests/RuntimeTests.cs), [Chromium journeys](../samples/Wholesale/SystemTests/BrowserTests.cs). |
 | Architecture | Project references, package closures, the public surface and the package READMEs follow the reviewed lists and rules. | Behaviour. | [`Architecture.Tests`](Architecture.Tests/PackageDependencyTests.cs). |
 | Package smoke | A consumer outside the repository restores the packed archives and compiles against them. | Behaviour. | [PackageSmoke](PackageSmoke/README.md). |
-| Repository checks | Names, suites, links, image pins and changelog exclusions follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
+| Repository checks | Names, suites, links, image pins, changelog exclusions and the root README's example follow the rules. | Anything the compiler or an analyzer checks. | [`eng/repository`](../eng/repository/README.md). |
 
 ## Where a new test goes
 

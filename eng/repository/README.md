@@ -17,9 +17,10 @@ checks the [local Markdown links](#local-links). The tests check that every xUni
 [named by the rule](../../tests/README.md#test-method-names), that a Fast suite declares each xUnit
 fixture type once, that Release Please's
 [changelog exclusions](../../docs/releases.md#changelog-selection) list every family directory
-that holds no package, and that every container image is [pinned](#container-images). The root
-`npm run verify` runs `check` after
-the C# formatting check, and [CI](../../docs/development.md#ci) runs it in the `checks` job.
+that holds no package, that every container image is [pinned](#container-images), and that the C#
+example in the [root README](../../README.md#a-first-outbox) equals the region of the sample program
+that the build compiles. The root `npm run verify` runs `check` after the C# formatting check, and
+[CI](../../docs/development.md#ci) runs it in the `checks` job.
 
 Commands with a script in this directory:
 
