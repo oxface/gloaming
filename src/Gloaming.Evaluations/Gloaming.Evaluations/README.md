@@ -63,14 +63,17 @@ You write ordinary classes and pass instances of them; nothing is discovered or 
   prompt and the name of the model. It creates and disposes what an attempt needs, such as a scope, a workflow graph or an
   agent session, inside `ExecuteAsync`.
 - **A case** has an ID, a function that creates its input, the expected result and tags. The function runs anew for each
-  attempt, so copy an input there that a target could change. All attempts share the expected result.
+  attempt, so copy an input there that a target could change. All attempts share the expected result, so it must not change,
+  or be safe to share.
 - **A check** compares the result with the expected one and returns metrics. It declares the names of all its metrics;
   no two checks may declare the same. It can call an `IEvaluator` with the chat messages that you give it.
 - **A judge** is a check with `IsJudge` set, usually one that asks a model. It runs only with `IncludeJudges`, and after
   the other checks. A judge can't turn a failed check into a pass.
 
-The runner reads the names and versions once, before the first attempt. `MaxConcurrency` above 1 runs your functions,
-targets, checks and observer at the same time, so they must allow that. They must not leave work running when they return.
+A metric that fails doesn't stop the checks after it; an exception does. The runner reads the names and versions once,
+before the first attempt, and compares IDs and names exactly, with their case. `MaxConcurrency` above 1 runs your
+functions, targets, checks and observer at the same time, so they must allow that. They must not leave work running when
+they return, or keep the `EvaluationExecution` that they got.
 
 ## What runs
 
@@ -93,7 +96,8 @@ unknown ID, a selection without a case, target or check, and more attempts than 
 
 An attempt passes when every metric that its checks declare is there and passes:
 
-- It has an interpretation that isn't marked as failed, with a rating other than `Unknown` and `Inconclusive`.
+- It has an interpretation that isn't marked as failed, with a rating that `EvaluationRating` defines, other than
+  `Unknown` and `Inconclusive`.
 - None of its diagnostics is an error.
 - A `BooleanMetric` is `true`, a `StringMetric` isn't null, and a `NumericMetric` is a finite number.
 
@@ -159,9 +163,10 @@ long as neither you nor the timeout cancelled.
 metrics, duration, number of wrapped calls, and the JSON that your code added with `execution.RecordArtifact(name, value)`;
 a name can be used once in an attempt. `OutputAvailable` tells a result that is null from none.
 
-- **With `BaselineTargetId`,** the report compares each other target with that one, for the same case and repetition: both
-  statuses, and the differences of the numeric metrics when both attempts passed or failed. It names no winner and says
-  nothing about statistical significance.
+- **With `BaselineTargetId`,** the report compares each other target with that one, for the same case and repetition. It
+  has both statuses and, when both attempts passed or failed, a difference for each numeric metric that both have: the
+  other target's value minus the baseline's, left out where that isn't a finite number. It names no winner and says nothing
+  about statistical significance.
 - **The versions and the kind are what you state.** `Deterministic`, `Fixture`, `Recorded` and `Live` only say where results
   come from. A fixture proves nothing about a real model, and nothing stops it from calling one.
 - **Results and artifacts can hold sensitive text.** Who sees a report and how long it is kept is yours to decide.
