@@ -1,5 +1,6 @@
 using Gloaming.Messaging.Postgres;
 using Gloaming.Messaging.TestSupport;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +9,8 @@ using static Gloaming.Messaging.InboxPostgres.IntegrationTests.InboxProof;
 
 namespace Gloaming.Messaging.InboxPostgres.IntegrationTests;
 
-public sealed partial class RetentionTests
+// What each database role may do with the inbox table, and what it is denied.
+public sealed class DatabaseRoleTests(PostgreSqlFixture postgres)
 {
     [Fact]
     public async Task Intake_OfAReceiptRowSecurityHides_FailsAsAConcurrencyErrorWithoutAccepting()
