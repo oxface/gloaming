@@ -15,12 +15,14 @@ public sealed record RecurringIntentKey
     /// <param name="generationId">The generation, never reused. A changed calendar is another
     /// generation.</param>
     /// <exception cref="ArgumentException"><paramref name="scopeKey"/> is one that
-    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses, or an identity is empty.</exception>
+    /// <see cref="MessagingStorageRules.AdmitKey"/> refuses.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="scheduleId"/> or
+    /// <paramref name="generationId"/> is empty.</exception>
     public RecurringIntentKey(string scopeKey, Guid scheduleId, Guid generationId)
     {
         MessagingStorageRules.AdmitKey(scopeKey, nameof(scopeKey));
-        if (scheduleId == Guid.Empty || generationId == Guid.Empty)
-            throw new ArgumentException("Use nonempty schedule and generation identities.");
+        ArgumentOutOfRangeException.ThrowIfEqual(scheduleId, Guid.Empty);
+        ArgumentOutOfRangeException.ThrowIfEqual(generationId, Guid.Empty);
 
         ScopeKey = scopeKey;
         ScheduleId = scheduleId;

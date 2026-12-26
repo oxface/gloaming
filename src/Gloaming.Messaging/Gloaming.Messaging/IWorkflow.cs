@@ -40,8 +40,8 @@ public interface IWorkflow<TStart, TState>
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">The workflow exists with other input, its ID is
-    /// used under another tenant or the login cannot see its row, or the start method returned an
-    /// invalid turn. Also when the transaction is refused, as the type's remarks
+    /// used under another tenant or the login cannot see its row, or the start method returned null
+    /// or an invalid turn. Also when the transaction is refused, as the type's remarks
     /// describe.</exception>
     /// <exception cref="InvalidDataException">The workflow exists and its stored definition version
     /// is another one, or its stored input, state or pending request ID can no longer be read; the
@@ -75,8 +75,8 @@ public interface IWorkflow<TStart, TState>
     /// read; the inner exception can then quote a fragment of the payload or stored
     /// value.</exception>
     /// <exception cref="InvalidOperationException">No workflow exists for the key, or the
-    /// continuation returned an invalid turn. Also when the transaction is refused, as the type's
-    /// remarks describe.</exception>
+    /// continuation returned null or an invalid turn. Also when the transaction is refused, as the
+    /// type's remarks describe.</exception>
     /// <exception cref="System.Data.DBConcurrencyException">The turn's own transaction changed the
     /// row while the continuation ran.</exception>
     /// <exception cref="System.Text.Json.JsonException">The state that the continuation
@@ -103,8 +103,8 @@ public interface IWorkflow<TStart, TState>
     /// completed. SQLite can't interrupt a wait for its write lock, which ends with the driver's
     /// exception instead.</exception>
     /// <exception cref="InvalidOperationException">No workflow exists for the key, it is not
-    /// waiting for this signal, or the signal method returned an invalid turn. Also when the
-    /// transaction is refused, as the type's remarks describe.</exception>
+    /// waiting for this signal, or the signal method returned null or an invalid turn. Also when
+    /// the transaction is refused, as the type's remarks describe.</exception>
     /// <exception cref="InvalidDataException">The stored definition version is another one, or the
     /// stored state, operation ledger or pending request ID can no longer be read; the inner
     /// exception can then quote a fragment of the stored value.</exception>
