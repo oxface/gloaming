@@ -28,16 +28,18 @@ dotnet_diagnostic.IDE0330.severity = warning
 # unless told otherwise.
 dotnet_code_quality.CA1852.ignore_internalsvisibleto = true
 # Constants and static readonly fields are PascalCase; other private fields are _camelCase. The
-# more specific symbols win.
+# more specific symbols win. The build reports a naming rule only through the diagnostic's own
+# severity, not through the rule's.
+dotnet_diagnostic.IDE1006.severity = warning
 dotnet_naming_rule.constants.symbols = constant_fields
 dotnet_naming_rule.constants.style = pascal_case
-dotnet_naming_rule.constants.severity = suggestion
+dotnet_naming_rule.constants.severity = warning
 dotnet_naming_rule.static_readonly_fields.symbols = static_readonly_fields
 dotnet_naming_rule.static_readonly_fields.style = pascal_case
-dotnet_naming_rule.static_readonly_fields.severity = suggestion
+dotnet_naming_rule.static_readonly_fields.severity = warning
 dotnet_naming_rule.private_fields.symbols = private_fields
 dotnet_naming_rule.private_fields.style = underscore_camel_case
-dotnet_naming_rule.private_fields.severity = suggestion
+dotnet_naming_rule.private_fields.severity = warning
 dotnet_naming_symbols.constant_fields.applicable_kinds = field
 dotnet_naming_symbols.constant_fields.required_modifiers = const
 dotnet_naming_symbols.static_readonly_fields.applicable_kinds = field

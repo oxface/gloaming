@@ -34,8 +34,7 @@ implementation class is not nested in a static extension class. The one exceptio
 ### Private fields
 
 Private instance fields are `_camelCase`, so a field is never mistaken for a parameter. Constants
-and static readonly fields are `PascalCase`. **Check:** review; IDE1006 reports it at suggestion,
-which the build does not report.
+and static readonly fields are `PascalCase`. **Check:** IDE1006, a build failure.
 
 ### Constructors
 
