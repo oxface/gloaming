@@ -6,8 +6,11 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // Payloads: the envelopes admit any JSON value except null, so every store keeps a number, a
 // string, a boolean, an object and an array through enqueue, dispatch, intake and processing.
-public abstract partial class StorageBehaviour<TStore>
+public abstract class PayloadBehaviour<TStore> : StorageSuite<TStore>
 {
+    // A fresh database with the outbox, inbox and invoices tables.
+    protected abstract Task<StorageHarness<TStore>> HarnessAsync();
+
     [Theory]
     [InlineData("7")]
     [InlineData("\"text\"")]
@@ -306,6 +309,83 @@ public abstract partial class StorageBehaviour<TStore>
         Assert.True(JsonElement.DeepEquals(bound, handled), handled.GetRawText());
     }
 
+    // Every store keeps the payload's value, not its insignificant whitespace, and never a longer
+    // spelling of its strings than the text it measured: a padded payload is retained in a few
+    // bytes, and characters such as emoji and CJK text are kept as written, not escaped.
+    [Fact]
+    public async Task StoredPayload_WithPaddingAndNonAsciiText_DropsThePaddingAndKeepsTheTextUnescaped()
+    {
+        await using var harness = await HarnessAsync();
+        string padding = new(' ', 100_000);
+        JsonElement padded = Json(
+            "{" + padding + "\"amount\"" + padding + ":" + padding + "7" + padding + "}"
+        );
+        string text = string.Concat(Enumerable.Repeat("請求書😀<&'>", 1_000));
+        JsonElement unescaped = Json("{\"text\":\"" + text + "\"}");
+        Assert.Equal(text.Length + 11, unescaped.GetRawText().Length);
+
+        var paddedIn = new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, padded);
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(
+                transaction.Transaction,
+                new OutgoingMessage(Guid.NewGuid(), Route, Route, 1, padded),
+                Token
+            );
+            await harness.Outbox.EnqueueAsync(
+                transaction.Transaction,
+                new OutgoingMessage(Guid.NewGuid(), "billing.text", Route, 1, unescaped),
+                Token
+            );
+            await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                paddedIn,
+                Token
+            );
+            await harness.Inbox.ReceiveAsync(
+                transaction.Transaction,
+                Subscription,
+                new IncomingMessage(Guid.NewGuid(), Producer, "orders.placed", 1, unescaped),
+                Token
+            );
+            await transaction.CommitAsync();
+        }
+
+        foreach (string table in new[] { harness.OutboxTable, harness.InboxTable })
+        {
+            string[] stored = await StoredPayloadsAsync(harness, table);
+            Assert.Equal(2, stored.Length);
+            // PostgreSQL renders a space after each ':' and ','; nothing else is kept.
+            string small = Assert.Single(stored, payload => payload.Length < 64);
+            Assert.True(JsonElement.DeepEquals(padded, Json(small)), small);
+            string large = Assert.Single(stored, payload => payload.Length >= 64);
+            Assert.Equal(unescaped.GetRawText(), JsonText.Compact(large));
+        }
+
+        // The retained value still identifies the padded redelivery as the same delivery.
+        Assert.Equal(
+            InboxReceiveResult.AlreadyReceived,
+            await ReceiveCommittedAsync(harness, paddedIn)
+        );
+    }
+
+    // Only the harness's quoted table name is concatenated.
+    private static async Task<string[]> StoredPayloadsAsync(
+        StorageHarness<TStore> harness,
+        string table
+    )
+    {
+        await using var command = harness.Reads.CreateCommand();
+        command.CommandText = "SELECT payload FROM " + table;
+        await using var reader = await command.ExecuteReaderAsync(Token);
+        var payloads = new List<string>();
+        while (await reader.ReadAsync(Token))
+            payloads.Add(reader.GetString(0));
+
+        return [.. payloads];
+    }
+
     // A JSON value of exactly the given UTF-8 length: about a quarter of it separators, then a
     // string holding ", " and ": " between two escaped quotes and an escaped backslash.
     private static JsonElement SeparatorHeavy(int bytes)
@@ -324,11 +404,5 @@ public abstract partial class StorageBehaviour<TStore>
     {
         const string Prefix = "[ \"\\u00e9\", \"";
         return Json(Prefix + new string('x', bytes - Prefix.Length - 2) + "\"]");
-    }
-
-    private static JsonElement Json(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        return document.RootElement.Clone();
     }
 }

@@ -1,19 +1,12 @@
 using System.Data.Common;
 using Gloaming.Messaging.StorageBehaviour;
-using Microsoft.Data.Sqlite;
 
 namespace Gloaming.Messaging.Sqlite.Tests;
 
-// The storage behaviour suite on SQLite through plain Microsoft.Data.Sqlite, as a consumer without
-// EF (or with Dapper, which adds only extension methods on the same connection) calls it: the
-// caller opens each connection, begins and ends each transaction and creates the tables from the
-// package's DDL. Nothing is registered and no DbContext exists. Caller transactions begin
-// deferred, the hardest case: each operation must take the write lock itself.
-public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Billing>
+// The shared transaction cases through plain Microsoft.Data.Sqlite, and what this driver does with a
+// transaction that ended.
+public sealed class SqliteTransactionTests : TransactionBehaviour<BillingStore>
 {
-    // The store key: a plain type, since no context exists.
-    public sealed class Billing;
-
     // Microsoft.Data.Sqlite does not learn of a COMMIT sent as SQL text, so the completion commits
     // on its own before the step finds its savepoint gone: the delivery does not stay pending.
     [Fact]
@@ -21,7 +14,7 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
     {
         await using var harness = await HarnessAsync();
         await ReceiveCommittedAsync(harness, Incoming());
-        var handler = new InvoiceHandler<Billing>(harness)
+        var handler = new InvoiceHandler<BillingStore>(harness)
         {
             AfterWrite = (delivery, token) => ExecuteAsync(delivery.Transaction, "COMMIT", token),
         };
@@ -62,18 +55,8 @@ public sealed class SqliteStorageTests : StorageBehaviour<SqliteStorageTests.Bil
         await AssertRefusedByNameAsync(harness, ended.Transaction);
     }
 
-    // CompetingWriterBehaviour's proof for the servers. The dispatchers hold no transaction while they
-    // publish, so it holds here too, where the driver polls for the write lock.
-    [Fact]
-    public async Task Dispatchers_ConcurrentOnOneBacklog_ShareItAndPublishEachMessageOnce()
-    {
-        await using var harness = await HarnessAsync();
-
-        await DispatchConcurrentlyAsync(harness);
-    }
-
-    protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
-        await SqliteCaller.CreateAsync<Billing>(deferred: true);
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await SqliteCaller.CreateAsync<BillingStore>();
 
     private static async Task ExecuteAsync(
         DbTransaction transaction,

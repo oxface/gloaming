@@ -84,7 +84,7 @@ public sealed class FailureSupervisionTests(PostgreSqlFixture postgres)
     // The step's accounting cannot be confirmed, so the worker logs it as critical, rolls back,
     // waits the failure delay and selects the same uncharged delivery again; it never faults.
     // Which faults produce an InboxFailureAccountingException is proven at step level:
-    // StorageBehaviour.InboxFailure_CannotBeRecorded_KeepsBothErrorsAndChargesNothing (policy,
+    // InboxFailureBehaviour.InboxFailure_CannotBeRecorded_KeepsBothErrorsAndChargesNothing (policy,
     // SQL, invalid decisions) and
     // FailureRecoveryTests.UnreadableDelivery_WhenAccountingFails_KeepsTheProcessingErrorAndStaysUncharged
     // (an unreadable row).

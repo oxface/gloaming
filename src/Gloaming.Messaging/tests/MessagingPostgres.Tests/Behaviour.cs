@@ -2,43 +2,96 @@ using System.Data.Common;
 using System.Reflection;
 using Gloaming.Messaging.StorageBehaviour;
 using Gloaming.Messaging.WorkflowBehaviour;
-using Gloaming.Samples.Messaging.Dapper;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Gloaming.Messaging.Postgres.Tests;
 
-// The storage behaviour suite on PostgreSQL through plain Npgsql, as a consumer without EF calls
-// it: the caller opens each connection, begins and ends each transaction and creates the tables
-// from the package's DDL. Nothing is registered and no DbContext exists.
-// NpgsqlCompetingWriterTests runs the rest of the suite this way, and the DapperSample classes run
-// the same suite through the Dapper sample's own code.
-public sealed class NpgsqlStorageTests(PostgreSqlFixture postgres)
-    : ServerStorageBehaviour<NpgsqlStorageTests.Billing>
+// The storage behaviour on PostgreSQL in full, through plain Npgsql, as a consumer without EF calls it:
+// the caller opens each connection, begins and ends each transaction and creates the tables from the
+// package's DDL. Nothing is registered and no DbContext exists.
+public sealed class NpgsqlCallerTests(PostgreSqlFixture postgres) : CallerBehaviour<BillingStore>
 {
-    // The store key: a plain type, since no context exists.
-    public sealed class Billing;
-
-    protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
-        await NpgsqlHarness<Billing>.CreateAsync(postgres);
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
-// Competing writers through plain Npgsql, the way NpgsqlStorageTests runs one session at a time.
-public sealed class NpgsqlCompetingWriterTests(PostgreSqlFixture postgres)
-    : CompetingWriterBehaviour<NpgsqlStorageTests.Billing>
+public sealed class NpgsqlOutboxClaimTests(PostgreSqlFixture postgres)
+    : OutboxClaimBehaviour<BillingStore>
 {
-    protected override async Task<
-        ServerStorageHarness<NpgsqlStorageTests.Billing>
-    > HarnessAsync() => await NpgsqlHarness<NpgsqlStorageTests.Billing>.CreateAsync(postgres);
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlOutboxFailureTests(PostgreSqlFixture postgres)
+    : OutboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlInboxFailureTests(PostgreSqlFixture postgres)
+    : InboxFailureBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlUnreadableRowTests(PostgreSqlFixture postgres)
+    : UnreadableRowBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlTransactionTests(PostgreSqlFixture postgres)
+    : ServerTransactionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlDeadLetterTests(PostgreSqlFixture postgres)
+    : DeadLetterBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlRetentionTests(PostgreSqlFixture postgres)
+    : RetentionBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlPayloadTests(PostgreSqlFixture postgres) : PayloadBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+public sealed class NpgsqlIdentityTests(PostgreSqlFixture postgres)
+    : IdentityBehaviour<BillingStore>
+{
+    protected override async Task<StorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
+}
+
+// Two writers with open transactions, also through plain Npgsql.
+public sealed class NpgsqlCompetingWriterTests(PostgreSqlFixture postgres)
+    : CompetingWriterBehaviour<BillingStore>
+{
+    protected override async Task<ServerStorageHarness<BillingStore>> HarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 }
 
 public sealed class NpgsqlCancellationTests(PostgreSqlFixture postgres)
-    : ServerCancellationBehaviour<NpgsqlStorageTests.Billing>
+    : ServerCancellationBehaviour<BillingStore>
 {
-    protected override async Task<
-        ServerStorageHarness<NpgsqlStorageTests.Billing>
-    > ServerHarnessAsync() => await NpgsqlHarness<NpgsqlStorageTests.Billing>.CreateAsync(postgres);
+    protected override async Task<ServerStorageHarness<BillingStore>> ServerHarnessAsync() =>
+        await NpgsqlHarness<BillingStore>.CreateAsync(postgres);
 
     protected override string LockTableSql(string table) =>
         $"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE";
@@ -84,11 +137,12 @@ public sealed class NpgsqlRecurrenceTests(PostgreSqlFixture postgres)
     }
 }
 
-// The storage behaviour suite on PostgreSQL through an EF context (EfContextHarness).
-// EfContextCompetingWriterTests runs the rest of the suite this way, and the plain-Npgsql path runs
-// the same suite in NpgsqlStorageTests.
+// The second run through an EF context (EfContextHarness). What it is there for: EF begins, commits and
+// rolls back each transaction, and the adapter's OpenDispatchConnectionAsync opens each dispatch
+// connection. The stores get the same Npgsql objects as in the plain run, so only the cases about what
+// the caller brings run again.
 public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
-    : ServerStorageBehaviour<EfContextStorageTests.BillingContext>
+    : CallerBehaviour<EfContextStorageTests.BillingContext>
 {
     // The store key and the caller's data access; it maps no Messaging table.
     public sealed class BillingContext(DbContextOptions<BillingContext> options)
@@ -96,34 +150,6 @@ public sealed class EfContextStorageTests(PostgreSqlFixture postgres)
 
     protected override async Task<StorageHarness<BillingContext>> HarnessAsync() =>
         await EfContextHarness.CreateAsync(postgres);
-}
-
-// Competing writers through an EF context, the way EfContextStorageTests runs one session at a time.
-public sealed class EfContextCompetingWriterTests(PostgreSqlFixture postgres)
-    : CompetingWriterBehaviour<EfContextStorageTests.BillingContext>
-{
-    protected override async Task<
-        ServerStorageHarness<EfContextStorageTests.BillingContext>
-    > HarnessAsync() => await EfContextHarness.CreateAsync(postgres);
-}
-
-// The storage behaviour suite run through the Dapper sample's own code (DapperSampleHarness). The
-// suite's caller opens the connections and begins, commits or rolls back the transactions, as the
-// sample's caller would. DapperSampleCompetingWriterTests runs the rest of the suite this way.
-public sealed class DapperSampleTests(PostgreSqlFixture postgres)
-    : ServerStorageBehaviour<DapperModule>
-{
-    protected override async Task<StorageHarness<DapperModule>> HarnessAsync() =>
-        await DapperSampleHarness.CreateAsync(postgres);
-}
-
-// Competing writers through the Dapper sample's own code, the way DapperSampleTests runs one session
-// at a time.
-public sealed class DapperSampleCompetingWriterTests(PostgreSqlFixture postgres)
-    : CompetingWriterBehaviour<DapperModule>
-{
-    protected override async Task<ServerStorageHarness<DapperModule>> HarnessAsync() =>
-        await DapperSampleHarness.CreateAsync(postgres);
 }
 
 // The suite over registered storage on PostgreSQL.

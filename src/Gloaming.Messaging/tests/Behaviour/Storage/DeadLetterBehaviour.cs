@@ -2,8 +2,11 @@ namespace Gloaming.Messaging.StorageBehaviour;
 
 // Dead letters: pages follow the time each was dead-lettered, and an operator's redrive applies
 // only to what the operator observed.
-public abstract partial class StorageBehaviour<TStore>
+public abstract class DeadLetterBehaviour<TStore> : StorageSuite<TStore>
 {
+    // A fresh database with the outbox, inbox and invoices tables.
+    protected abstract Task<StorageHarness<TStore>> HarnessAsync();
+
     [Fact]
     public async Task OutboxDeadLetterPages_DistinctAndTiedTimes_ListEachLetterOnceInTimeOrder()
     {

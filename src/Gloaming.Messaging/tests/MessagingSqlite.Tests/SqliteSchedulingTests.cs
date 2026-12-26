@@ -261,7 +261,7 @@ public sealed class SqliteSchedulingTests : SchedulingBehaviour<SqliteScheduling
     internal static async Task<SchedulingHarness<TStore>> CreateAsync<TStore>()
     {
         var harness = new SqliteScheduling.Harness<TStore>(
-            await SqliteCaller.CreateAsync<TStore>(deferred: true)
+            await SqliteCaller.CreateAsync<TStore>()
         );
         await harness.ExecuteAsync(SqliteScheduling.Ddl);
         return harness;

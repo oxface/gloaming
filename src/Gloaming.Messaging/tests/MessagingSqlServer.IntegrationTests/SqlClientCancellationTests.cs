@@ -4,7 +4,7 @@ using Gloaming.Tests.Infrastructure;
 namespace Gloaming.Messaging.SqlServer.IntegrationTests;
 
 public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
-    : ServerCancellationBehaviour<SqlClientStorageTests.Billing>
+    : ServerCancellationBehaviour<BillingStore>
 {
     // SqlClient itself throws a cancellation without the caller's token here.
     [Theory]
@@ -22,10 +22,8 @@ public sealed class SqlClientCancellationTests(SqlServerFixture sqlServer)
         Assert.Equal(caller.Token, cancelled.CancellationToken);
     }
 
-    protected override async Task<
-        ServerStorageHarness<SqlClientStorageTests.Billing>
-    > ServerHarnessAsync() =>
-        await SqlServerBilling.SqlClientAsync<SqlClientStorageTests.Billing>(
+    protected override async Task<ServerStorageHarness<BillingStore>> ServerHarnessAsync() =>
+        await SqlServerBilling.SqlClientAsync<BillingStore>(
             sqlServer,
             readCommittedSnapshot: true,
             Token

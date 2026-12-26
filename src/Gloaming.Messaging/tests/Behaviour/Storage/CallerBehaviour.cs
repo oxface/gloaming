@@ -1,13 +1,11 @@
-using System.Text.Json;
-
 namespace Gloaming.Messaging.StorageBehaviour;
 
-// The outbox and inbox behaviours every storage path keeps. A suite derives this class once and
-// supplies the harness; xUnit runs the inherited facts under the derived class's name. The
-// caller owns every connection and transaction, and nothing is registered. Every fact holds on
-// every database, so none asks which one it runs on. What needs two concurrent writers is in
-// CompetingWriterBehaviour, which only the server databases' suites derive beside this one.
-public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
+// What the stores do with what their caller brings: the transaction it begins, commits or rolls back,
+// the connections it opens for dispatch, and its business writes beside a message and in a handler.
+// Every way of calling the stores runs this class. A second run on a database, through an EF context
+// or a sample's own code, derives only this one of the storage classes, because the other cases reach
+// no code of the caller; the plain driver's run derives them all.
+public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.
     protected abstract Task<StorageHarness<TStore>> HarnessAsync();
@@ -76,92 +74,6 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
             1L,
             await CountAsync(harness, harness.OutboxTable, "dispatched_at IS NOT NULL")
         );
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Claim_ContestedByOtherDispatchers_HoldsUntilExpiryAndFencesTheLateOutcome(
-        bool lateFailure
-    )
-    {
-        await using var harness = await HarnessAsync();
-        var message = Message();
-        await using (var transaction = await harness.BeginAsync())
-        {
-            await harness.Outbox.EnqueueAsync(transaction.Transaction, message, Token);
-            await transaction.CommitAsync();
-        }
-
-        var oldConnection = await harness.DispatchConnectionAsync();
-        var newConnection = await harness.DispatchConnectionAsync();
-        var probeConnection = await harness.DispatchConnectionAsync();
-        var old = new BlockedPublisher(lateFailure);
-        var winner = new BlockedPublisher();
-        var probe = new RecordingPublisher();
-        var probeDispatcher = harness.Dispatcher(probe);
-        var timeout = TimeSpan.FromSeconds(10);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        deadline.CancelAfter(timeout);
-        var staleDispatch = harness
-            .Dispatcher(old, new OutboxPolicy<TStore>("billing.publish-failed"))
-            .DispatchNextAsync(oldConnection, deadline.Token);
-        Task<OutboxDispatchResult>? winningDispatch = null;
-        try
-        {
-            Assert.Equal(
-                message.MessageId,
-                (await old.Entered.WaitAsync(deadline.Token)).MessageId
-            );
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
-            );
-
-            await harness.ExpireOutboxLeaseAsync(message.MessageId);
-            winningDispatch = harness
-                .Dispatcher(winner)
-                .DispatchNextAsync(newConnection, deadline.Token);
-            Assert.Equal(
-                message.MessageId,
-                (await winner.Entered.WaitAsync(deadline.Token)).MessageId
-            );
-
-            // Do this before the winner completes: a completed-row predicate alone cannot fence
-            // the stale publisher while a new lease is active.
-            var winningClaim = await ReadOutboxStateAsync(harness);
-            old.Release();
-            Assert.Equal(OutboxDispatchResult.ClaimLost, await staleDispatch);
-            Assert.Equal(winningClaim, await ReadOutboxStateAsync(harness));
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
-            );
-
-            winner.Release();
-            Assert.Equal(OutboxDispatchResult.Published, await winningDispatch);
-            Assert.Equal(
-                OutboxDispatchResult.NoWork,
-                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
-            );
-            Assert.Empty(probe.Messages);
-            Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
-            Assert.Equal(
-                1L,
-                await CountAsync(
-                    harness,
-                    harness.OutboxTable,
-                    "dispatched_at IS NOT NULL AND lease_token IS NULL AND attempts = 2 AND failure_count = 0"
-                )
-            );
-        }
-        finally
-        {
-            old.Release();
-            winner.Release();
-            await Task.WhenAll(staleDispatch, winningDispatch ?? Task.CompletedTask)
-                .WaitAsync(timeout, CancellationToken.None);
-        }
     }
 
     [Fact]
@@ -255,6 +167,92 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(0L, await CountAsync(harness, harness.OutboxTable));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Claim_ContestedByOtherDispatchers_HoldsUntilExpiryAndFencesTheLateOutcome(
+        bool lateFailure
+    )
+    {
+        await using var harness = await HarnessAsync();
+        var message = Message();
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await harness.Outbox.EnqueueAsync(transaction.Transaction, message, Token);
+            await transaction.CommitAsync();
+        }
+
+        var oldConnection = await harness.DispatchConnectionAsync();
+        var newConnection = await harness.DispatchConnectionAsync();
+        var probeConnection = await harness.DispatchConnectionAsync();
+        var old = new BlockedPublisher(lateFailure);
+        var winner = new BlockedPublisher();
+        var probe = new RecordingPublisher();
+        var probeDispatcher = harness.Dispatcher(probe);
+        var timeout = TimeSpan.FromSeconds(10);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        deadline.CancelAfter(timeout);
+        var staleDispatch = harness
+            .Dispatcher(old, new OutboxPolicy<TStore>("billing.publish-failed"))
+            .DispatchNextAsync(oldConnection, deadline.Token);
+        Task<OutboxDispatchResult>? winningDispatch = null;
+        try
+        {
+            Assert.Equal(
+                message.MessageId,
+                (await old.Entered.WaitAsync(deadline.Token)).MessageId
+            );
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+
+            await harness.ExpireOutboxLeaseAsync(message.MessageId);
+            winningDispatch = harness
+                .Dispatcher(winner)
+                .DispatchNextAsync(newConnection, deadline.Token);
+            Assert.Equal(
+                message.MessageId,
+                (await winner.Entered.WaitAsync(deadline.Token)).MessageId
+            );
+
+            // Do this before the winner completes: a completed-row predicate alone cannot fence
+            // the stale publisher while a new lease is active.
+            var winningClaim = await ReadOutboxStateAsync(harness);
+            old.Release();
+            Assert.Equal(OutboxDispatchResult.ClaimLost, await staleDispatch);
+            Assert.Equal(winningClaim, await ReadOutboxStateAsync(harness));
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+
+            winner.Release();
+            Assert.Equal(OutboxDispatchResult.Published, await winningDispatch);
+            Assert.Equal(
+                OutboxDispatchResult.NoWork,
+                await probeDispatcher.DispatchNextAsync(probeConnection, deadline.Token)
+            );
+            Assert.Empty(probe.Messages);
+            Assert.Equal(1L, await CountAsync(harness, harness.OutboxTable));
+            Assert.Equal(
+                1L,
+                await CountAsync(
+                    harness,
+                    harness.OutboxTable,
+                    "dispatched_at IS NOT NULL AND lease_token IS NULL AND attempts = 2 AND failure_count = 0"
+                )
+            );
+        }
+        finally
+        {
+            old.Release();
+            winner.Release();
+            await Task.WhenAll(staleDispatch, winningDispatch ?? Task.CompletedTask)
+                .WaitAsync(timeout, CancellationToken.None);
+        }
+    }
+
     [Fact]
     public async Task Delivery_ReceivedTwice_IsQueuedOnceAndProcessedOnceWithTheHandlersWrite()
     {
@@ -336,115 +334,6 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(incoming.MessageId, Assert.Single(handler.Handled).MessageId);
         Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
         Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
-    }
-
-    // A plain handler that writes, sees its token cancelled and still returns normally has an
-    // outcome: the step completes the delivery with the write. Only EfInboxHandler refuses to
-    // save after cancellation, so only its step rolls back.
-    [Fact]
-    public async Task ProcessingStep_WhenAPlainHandlerReturnsAfterCancellation_CompletesWithItsWrite()
-    {
-        await using var harness = await HarnessAsync();
-        var incoming = Incoming();
-        await using (var transaction = await harness.BeginAsync())
-        {
-            await harness.Inbox.ReceiveAsync(
-                transaction.Transaction,
-                Subscription,
-                incoming,
-                Token
-            );
-            await transaction.CommitAsync();
-        }
-
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        bool observedCancellation = false;
-        var handler = new InvoiceHandler<TStore>(harness)
-        {
-            AfterWrite = async (_, token) =>
-            {
-                await cancellation.CancelAsync();
-                observedCancellation = token.IsCancellationRequested;
-            },
-        };
-        await using (var transaction = await harness.BeginAsync())
-        {
-            Assert.Equal(
-                InboxProcessingResult.Processed,
-                await harness
-                    .Processor()
-                    .ProcessNextAsync(
-                        transaction.Transaction,
-                        Subscription,
-                        handler,
-                        cancellation.Token
-                    )
-            );
-            await transaction.CommitAsync();
-        }
-
-        Assert.True(observedCancellation);
-        Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
-        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable, "processed_at IS NOT NULL"));
-    }
-
-    [Fact]
-    public async Task Redelivery_WithAChangedPayload_ConflictsAndLeavesTheOriginalPending()
-    {
-        await using var harness = await HarnessAsync();
-        var original = Incoming();
-        var changed = new IncomingMessage(
-            original.MessageId,
-            original.ProducerKey,
-            original.MessageName,
-            original.SchemaVersion,
-            JsonSerializer.SerializeToElement(new { amount = 99 }),
-            original.TenantKey
-        );
-        Assert.Equal(InboxReceiveResult.Queued, await ReceiveAsync(original));
-
-        // Deliberately finish this caller-owned transaction. Rolling it back could mask an
-        // incorrect overwrite or second insert made before the conflict was reported.
-        await using (var transaction = await harness.BeginAsync())
-        {
-            var conflict = await Assert.ThrowsAsync<InboxMessageConflictException>(() =>
-                harness.Inbox.ReceiveAsync(transaction.Transaction, Subscription, changed, Token)
-            );
-            Assert.Equal(Subscription, conflict.SubscriptionKey);
-            Assert.Equal(original.MessageId, conflict.MessageId);
-            await transaction.CommitAsync();
-        }
-
-        Assert.Equal(InboxReceiveResult.AlreadyReceived, await ReceiveAsync(original));
-        Assert.Equal(1L, await CountAsync(harness, harness.InboxTable));
-        var handler = new InvoiceHandler<TStore>(harness);
-        await using (var transaction = await harness.BeginAsync())
-        {
-            Assert.Equal(
-                InboxProcessingResult.Processed,
-                await harness
-                    .Processor()
-                    .ProcessNextAsync(transaction.Transaction, Subscription, handler, Token)
-            );
-            await transaction.CommitAsync();
-        }
-
-        var retained = Assert.Single(handler.Handled);
-        Assert.Equal(original.MessageId, retained.MessageId);
-        Assert.Equal(7, retained.Payload.GetProperty("amount").GetInt32());
-
-        async Task<InboxReceiveResult> ReceiveAsync(IncomingMessage message)
-        {
-            await using var transaction = await harness.BeginAsync();
-            var result = await harness.Inbox.ReceiveAsync(
-                transaction.Transaction,
-                Subscription,
-                message,
-                Token
-            );
-            await transaction.CommitAsync();
-            return result;
-        }
     }
 
     [Fact]
@@ -558,79 +447,42 @@ public abstract partial class StorageBehaviour<TStore> : StorageSuite<TStore>
         Assert.Equal(0L, await CountAsync(harness, harness.InboxTable));
     }
 
-    // A store has one inbox failure policy; it tells subscriptions apart by the key it receives.
     [Fact]
-    public async Task InboxFailurePolicy_SharedByTwoSubscriptions_ClassifiesEachByItsSubscriptionKey()
+    public async Task ProcessingStep_CancelledInHandler_StaysUnchargedAndRollsBackWithTheCallerTransaction()
     {
         await using var harness = await HarnessAsync();
-        string[] subscriptions = [Subscription, "billing.audit"];
-        await using (var transaction = await harness.BeginAsync())
+        await ReceiveCommittedAsync(harness, Incoming());
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var handler = new InvoiceHandler<TStore>(harness)
         {
-            foreach (string subscription in subscriptions)
-                await harness.Inbox.ReceiveAsync(
-                    transaction.Transaction,
-                    subscription,
-                    Incoming(),
-                    Token
-                );
-            await transaction.CommitAsync();
-        }
-
-        var processor = harness.Processor(
-            new InboxPolicy<TStore>(failure => new FailureDecision.DeadLetter(
-                $"{failure.SubscriptionKey}.failed"
-            ))
-        );
-        var handler = new InvoiceHandler<TStore>(harness) { Failing = true };
-        foreach (string subscription in subscriptions)
-        {
-            await using var transaction = await harness.BeginAsync();
-            Assert.Equal(
-                InboxProcessingResult.FailureRecorded,
-                await processor.ProcessNextAsync(
-                    transaction.Transaction,
-                    subscription,
-                    handler,
-                    Token
-                )
-            );
-            await transaction.CommitAsync();
-        }
-
-        await using (var transaction = await harness.BeginAsync())
-        {
-            foreach (string subscription in subscriptions)
+            AfterWrite = async (_, token) =>
             {
-                var letter = Assert.Single(
-                    (
-                        await harness.InboxDeadLetters.ListAsync(
-                            transaction.Transaction,
-                            subscription,
-                            Producer,
-                            new(),
-                            Token
-                        )
-                    ).Items
-                );
-                Assert.Equal($"{subscription}.failed", letter.LastFailureCode);
-            }
+                await cancellation.CancelAsync();
+                token.ThrowIfCancellationRequested();
+            },
+        };
+        await using (var transaction = await harness.BeginAsync())
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                harness
+                    .Processor()
+                    .ProcessNextAsync(
+                        transaction.Transaction,
+                        Subscription,
+                        handler,
+                        cancellation.Token
+                    )
+            );
             await transaction.RollbackAsync();
         }
-    }
 
-    private static async Task<object[]> ReadOutboxStateAsync(StorageHarness<TStore> harness)
-    {
-        await using var command = harness.Reads.CreateCommand();
-        command.CommandText = $"""
-            SELECT lease_token, lease_until, attempts, revision, available_at, dispatched_at,
-                dead_lettered_at, failure_count, failures_since_redrive, last_failed_at, last_failure_code
-            FROM {harness.OutboxTable}
-            """;
-        await using var reader = await command.ExecuteReaderAsync(Token);
-        Assert.True(await reader.ReadAsync(Token));
-        var values = new object[reader.FieldCount];
-        reader.GetValues(values);
-        Assert.False(await reader.ReadAsync(Token));
-        return values;
+        await AssertPendingAndUnchargedAsync(harness);
+        Assert.Equal(0L, await CountAsync(harness, harness.InvoiceTable));
+        handler.AfterWrite = null;
+        Assert.Equal(
+            InboxProcessingResult.Processed,
+            await StepAsync(harness, harness.Processor(), handler)
+        );
+        Assert.Equal(1L, await CountAsync(harness, harness.InvoiceTable));
     }
 }

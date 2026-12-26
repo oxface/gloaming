@@ -3,8 +3,8 @@ namespace Gloaming.Messaging.StorageBehaviour;
 // What two writers do to each other while both transactions are open: they skip, wait for or fence
 // one another. Only a database with concurrent writers can run these, so SQL Server's and
 // PostgreSQL's suites derive this class; what a second writer meets on SQLite is in
-// SingleWriterTests. The class stands beside StorageBehaviour instead of deriving from it, so a
-// suite can run it alone in a mode that changes nothing for one session at a time.
+// SingleWriterTests. A suite can run this class alone in a mode that changes nothing for one session
+// at a time.
 public abstract class CompetingWriterBehaviour<TStore> : StorageSuite<TStore>
 {
     // A fresh database with the outbox, inbox and invoices tables.

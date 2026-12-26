@@ -12,7 +12,7 @@ public sealed class SqliteCancellationTests : CancellationBehaviour<SqliteCancel
     public sealed class Billing;
 
     protected override async Task<StorageHarness<Billing>> HarnessAsync() =>
-        await SqliteCaller.CreateAsync<Billing>(deferred: true);
+        await SqliteCaller.CreateAsync<Billing>();
 
     // The driver waits for another writer's lock until the command timeout. The token is cancelled
     // while the operation's first statement is compiled, which is after the driver looked at it.

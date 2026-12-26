@@ -11,11 +11,10 @@ public sealed class TableVerificationCancellationTests(PostgreSqlFixture postgre
     [Fact]
     public async Task TableVerification_CancelledWhileItsStatementWaits_ThrowsOperationCanceled()
     {
-        var (connection, holder) =
-            await NpgsqlHarness<NpgsqlStorageTests.Billing>.CreateDatabaseAsync(
-                postgres,
-                PostgresBilling.Ddl
-            );
+        var (connection, holder) = await NpgsqlHarness<BillingStore>.CreateDatabaseAsync(
+            postgres,
+            PostgresBilling.Ddl
+        );
         await using var held = holder;
         await using var session = new NpgsqlConnection(connection);
         await session.OpenAsync(Token);
