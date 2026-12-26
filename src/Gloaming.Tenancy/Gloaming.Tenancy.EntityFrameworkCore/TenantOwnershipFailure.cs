@@ -1,17 +1,18 @@
 namespace Gloaming.Tenancy.EntityFrameworkCore;
 
-/// <summary>Identifies missing, foreign or changed ownership, or unsupported ownership model configuration.</summary>
+/// <summary>The tenant ownership rule that failed.</summary>
 public enum TenantOwnershipFailure
 {
-    /// <summary>The proposed tenant-scoped row has no valid owner value.</summary>
+    /// <summary>A write of a tenant-owned row has no owner value.</summary>
     MissingOwner = 1,
 
-    /// <summary>The row owner does not match the established operation owner.</summary>
+    /// <summary>The row's owner is not the operation tenant.</summary>
     ForeignOwner = 2,
 
-    /// <summary>A tracked existing row attempts to change its original owner.</summary>
+    /// <summary>A tracked existing row has an owner other than its original one.</summary>
     OwnershipChanged = 3,
 
-    /// <summary>The native model cannot provide the supported ownership contract.</summary>
+    /// <summary>The mapping is unsupported, or the saving context cannot supply the operation
+    /// tenant.</summary>
     InvalidConfiguration = 4,
 }

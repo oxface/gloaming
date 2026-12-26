@@ -15,9 +15,8 @@ internal sealed class OwnershipGuard<TContext> : ISaveCapability<TContext>
 
     public void Run(TContext context) => ValidateTenantChanges(context);
 
-    // Checks the model's ownership once and validates the detected tenant-owned writes against the
-    // operation tenant, which it reads from the context member each entity's ownership filter
-    // compares; it does not fill values, query stored ownership, save, commit or retry.
+    // Validates tenant-owned writes against the operation tenant, read from the context member
+    // that each ownership filter compares. It fills no value and queries no stored owner.
     private static void ValidateTenantChanges(DbContext context)
     {
         var ownerships = TenantOwnershipMetadata.ValidateModel(context.Model);
