@@ -3,19 +3,19 @@ using System.Text;
 
 namespace Gloaming.EventSourcing.Postgres;
 
-/// <summary>Produces reviewed, one-time SQL for a consumer-owned migration, never startup DDL.</summary>
+/// <summary>Writes the SQL that installs a committed feed, for a consumer's migration.</summary>
+/// <remarks>The script runs once. It is not DDL to run at startup.</remarks>
 public static class PostgresEventFeedSchema
 {
     // Correctness: the entries' indexes hold both keys, and PostgreSQL refuses an index entry above
     // 2,704 bytes.
     private const int MaxKeyBytes = 512;
 
-    /// <summary>
-    /// Locks all source tables, checks their shape, copies a synthetic historical baseline and
-    /// installs atomic capture. Execute the complete script in one migration transaction with
-    /// source writers paused. The migration role owns the security-definer functions; runtime
-    /// roles must not own these objects.
-    /// </summary>
+    /// <summary>Returns the script that installs the feed over a set of source tables.</summary>
+    /// <remarks>The script locks the source tables, checks their shape, copies their existing rows
+    /// as the first entries and installs capture. Run the whole script in one migration transaction
+    /// with source writers paused. The migration role owns the security-definer functions; runtime
+    /// roles must not own these objects.</remarks>
     /// <param name="location">The feed's schema, which the consumer created, and identity.</param>
     /// <param name="sources">One to 32 sources with distinct names and tables.</param>
     /// <returns>The installation script.</returns>
@@ -158,10 +158,10 @@ public static class PostgresEventFeedSchema
             );
         }
 
-        // The baseline gives each retained row its own position, in the order readers deliver one
+        // The baseline gives each existing row its own position, in the order readers deliver one
         // position's rows, so a cursor anywhere in it bounds the next read by position. The head
-        // starts at the last baseline position. No retained rows leaves position 1 empty, so Start
-        // can immediately advance past the synthetic empty baseline.
+        // starts at the last baseline position. With no existing rows, position 1 stays empty, so
+        // Start can advance past the empty baseline at once.
         sql.AppendLine(
             CultureInfo.InvariantCulture,
             $"""
