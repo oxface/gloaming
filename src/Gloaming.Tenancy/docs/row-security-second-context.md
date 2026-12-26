@@ -9,7 +9,8 @@ protects:
 - [Tenantless lanes](#tenantless-lanes): a second context works on the rows of all tenants, with a login of
   its own.
 
-The package's README has the setup, the policies and the verification that both build on.
+The package's README has the setup, the policies and the verification that both build on. Follow this guide before
+two contexts share a transaction, and before you deploy a lane.
 
 ## Same-tenant adoption
 
@@ -68,16 +69,18 @@ with `InvalidOperationException`, and the transaction is left as it was:
 - one that was committed, rolled back or disposed, or whose commit or rollback failed;
 - an ambient transaction.
 
-A check that is refused or fails records nothing and never ends the transaction. Cancelling while the check
-runs on the server aborts the transaction, as with any cancelled statement, so the owner can only roll it back.
+A check that is refused, fails or is cancelled records nothing, so the context has not joined, and it never ends
+the transaction. Cancelling while the check runs on the server aborts the transaction, as with any cancelled
+statement, so the owner can only roll it back.
 
 ### Only the owner ends it
 
 - **The adopting context's commit and rollback are refused** before any SQL, whatever transaction ID you passed
   to `UseTransaction`. The transaction stays open for its owner.
 - **Disposing the adopted EF transaction doesn't end the database transaction,** because EF doesn't own it.
-- **After the owner's transaction ends,** the adopting context's commands, saves and savepoints are refused, even
-  when Npgsql reuses the same transaction object for a newer transaction.
+- **After the owner's transaction ends through the owner's context,** the adopting context's commands, saves and
+  savepoints are refused before any SQL, even when Npgsql reuses the same transaction object for a newer
+  transaction.
 - **Savepoints** that the adopting context makes keep the tenant when it rolls back to them.
 
 ### Limits of adoption
@@ -120,8 +123,13 @@ CREATE POLICY gloaming_tenant_exempt ON "workspace"."accounts" FOR ALL TO "accou
 ```
 
 PostgreSQL combines the two with OR. **A session with the privileges of the exempt role reads and writes every
-row,** as far as its grants allow, and every other session gets only what `gloaming_tenant` admits. When you
-remove a table's last exempt role from the model, the next `ApplyAsync` drops the policy.
+row,** as far as its grants and any restrictive policies allow, and every other session gets only what
+`gloaming_tenant` admits. When you remove a table's last exempt role from the model, the next `ApplyAsync` drops the
+policy.
+
+**A restrictive policy of your own limits the lane too,** because PostgreSQL combines it with these by AND. The
+lane then misses rows, and both verifications still pass. Review `TenantRlsTable.RestrictivePolicies`, which
+`VerifyAsync` returns, before you rely on a lane.
 
 ### Map the lane
 
@@ -154,6 +162,7 @@ services.AddDbContext<AccountsLane>(options => options.UseNpgsql(laneConnection)
 
 ```csharp
 tenancy.Initialize(TenantContext.Tenantless());
+var lane = provider.GetRequiredService<AccountsLane>(); // Its constructor checks the context.
 var all = await lane.Accounts.ToListAsync(cancellationToken); // Every tenant's rows.
 ```
 
@@ -163,7 +172,8 @@ tenantless operation they still fail.
 
 ### Create the login
 
-Give the login the exempt role with `INHERIT`, and the grants to the role:
+Create the exempt role before `ApplyAsync` runs. Give the login that role with `INHERIT`, and the grants to the
+role:
 
 ```sql
 CREATE ROLE accounts_lane NOLOGIN;
@@ -196,11 +206,15 @@ every violation in one `InvalidOperationException`:
 - the exempt role doesn't exist;
 - the login doesn't hold the role's privileges, because it was granted the role without `INHERIT` or not at all.
 
+The lane's login needs `SELECT` on `pg_stat_activity`, as the runtime login does for `VerifyAsync`. Every role has
+it unless it was revoked. Without it the call ends with Npgsql's `PostgresException`, code `42501`, before it
+reports any violation.
+
 **`VerifyAsync`**, with the runtime login of the tenant contexts, checks the roles that this context's model
 declares. It returns each table's exempt roles in `TenantRlsTable.ExemptRoles`, and fails when:
 
-- a declared exempt policy is missing, or isn't a permissive policy for all commands, without a condition, to exactly
-  the declared roles;
+- a declared exempt policy is missing, or isn't a permissive policy for all commands to exactly the declared roles;
+- its `USING` or its `WITH CHECK` differs from PostgreSQL's rendering of `true`, or is missing;
 - a table has a permissive `gloaming_tenant_exempt` policy and the model declares no exempt role for it;
 - the runtime login is an exempt role or a member of one, directly or not, even without `INHERIT` or `SET`.
 

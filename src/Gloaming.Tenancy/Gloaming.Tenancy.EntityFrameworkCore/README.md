@@ -1,7 +1,7 @@
 # Gloaming.Tenancy.EntityFrameworkCore
 
-Keeps the rows of tenants apart in EF Core: one declaration on an entity adds a query filter on its owner,
-and a save guard refuses a write that belongs to another tenant.
+Keeps the rows of tenants apart in EF Core, for the entities that you declare: one declaration adds a query
+filter on the owner, and a save guard refuses a write that belongs to another tenant.
 
 ## When to use it
 
@@ -9,9 +9,12 @@ and a save guard refuses a write that belongs to another tenant.
 - You write rows through `SaveChanges`, and want a missing or foreign owner to fail the save.
 
 It is a check in your process, not a boundary of the database:
-[SQL and bulk writes bypass it](#what-it-doesnt-protect). On PostgreSQL,
+[SQL and bulk writes bypass it](#what-it-doesnt-protect). It keeps two tenants apart only while the filter is on,
+and only where the database's own `=` tells their keys apart, which
+[SQL Server's doesn't always](#text-owners-on-sql-server). On PostgreSQL,
 [`Gloaming.Tenancy.EntityFrameworkCore.Postgres`](../Gloaming.Tenancy.EntityFrameworkCore.Postgres/README.md)
-adds row security, which the database applies to every statement of the login.
+adds row security, which the database applies to the reads and writes of a restricted login on the tables that you
+select, raw SQL included.
 
 ## Install
 
@@ -141,12 +144,14 @@ member of the context; reads and the guard then both use that member.
 
 **Change detection** follows [the save
 coordinator](../../Gloaming.EntityFrameworkCore/README.md#change-detection). With automatic detection off, an
-edit that you didn't detect is neither checked nor written.
+edit to an `Unchanged` entry that you didn't detect is neither checked nor written. An entry that is already
+`Added`, `Modified` or `Deleted` is checked with its current owner all the same.
 
 **A row that was not loaded** can claim the current tenant and have the ID of another tenant's row. The guard
-can't see that, but the concurrency token can: the owner is in the `WHERE` of the update or delete, so no
-row matches, and EF throws `DbUpdateConcurrencyException`. The owner detects no competing edits within a
-tenant. For those, add a version of your own.
+can't see that, but the concurrency token can: the owner is in the `WHERE` of the update or delete. Where the
+database's `=` tells the two owners apart, no row matches, and EF throws `DbUpdateConcurrencyException`; on
+[SQL Server](#text-owners-on-sql-server) a text owner can match all the same. The owner detects no competing
+edits within a tenant. For those, add a version of your own.
 
 **An owner that is part of a key** can fail earlier: EF refuses to change a key value during change
 detection, with its own exception.
@@ -212,7 +217,7 @@ EF Core 11 sets these limits:
   your defaults where you create the entity.
 
 Changing the names or the enum format inside a JSON value is a change of stored data, and this package
-converts none.
+converts none. Read the generated migration before you run it on stored data.
 
 ## What it doesn't protect
 

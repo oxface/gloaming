@@ -11,7 +11,8 @@ namespace JsonOwnershipConsumer;
 /// </summary>
 /// <remarks>
 /// EF Core can't bind a complex collection or a complex value to a constructor, so the records that
-/// contain one have a private parameterless constructor.
+/// contain one have a private parameterless constructor. The tests create the table with
+/// <c>EnsureCreated</c> in a database that they throw away; an application uses migrations.
 /// </remarks>
 public class JsonDocumentsContext(DbContextOptions options, string tenant) : DbContext(options)
 {

@@ -78,10 +78,10 @@ apart for you.
   until the request ends.
 - An exception from your resolver propagates unchanged, without a retry. You choose the HTTP response for it and
   for the two exceptions above.
-- Pass the cancellation token on: it is cancelled when the client aborts the request. An aborted request gets no
-  tenant.
-- Don't replace `HttpContext.User`; that fails the request with `InvalidOperationException`. Don't modify the user
-  or change the routing either, which nothing detects.
+- Pass the cancellation token on: it is cancelled when the client aborts the request. A request that is aborted
+  before your resolver runs, or by the time it returns, gets no tenant. An abort after that doesn't clear the tenant.
+- Don't replace `HttpContext.User`; that fails the request with `InvalidOperationException`. Keep the user, the host
+  and the routing as they are for the rest of the operation too: nothing detects a later change.
 
 ## Which endpoints need a tenant
 
@@ -118,8 +118,9 @@ Call one of these once, and `UseHttpTenantContext()` once:
 Each registers the holder of the scope's tenant
 ([`AddTenantContext()`](../Gloaming.Tenancy/README.md#the-holder-of-a-scope)), the options and a check of the
 [pipeline order](#pipeline-order), and the first three a scoped resolver. They register nothing for authentication or
-authorization. A second resolver through the first three, or a second registration that changes the options, throws
-`InvalidOperationException`. To replace a resolver, register an `IHttpTenantContextResolver` after the call.
+authorization. A second resolver through the first three throws `InvalidOperationException`, and so does a later call
+that passes an options callback, whatever the callback does; it isn't run. To replace a resolver, register an
+`IHttpTenantContextResolver` after the call.
 
 `app.UseMiddleware<TenantContextMiddleware>()` does the same as `UseHttpTenantContext()`. Both fail when the pipeline
 is built if none of these methods was called. Constructing the middleware yourself is not supported.
@@ -139,12 +140,14 @@ runs:
   `UseHttpTenantContext()`, and `UseExceptionHandler()` or `UseStatusCodePagesWithReExecute()` after it, which run the
   pipeline again. Register those before `UseRouting()`.
 - **An endpoint that short-circuits and needs a tenant.** `ShortCircuit()` and `MapShortCircuit()` run inside routing,
-  before the middleware. Declare `AllowTenantless()` on such an endpoint. It then runs without a resolver and without a
-  tenant.
+  before the middleware. Declare `AllowTenantless()` on such an endpoint. It then runs without a resolver, and nothing
+  sets a tenant for it. Only as an error page in the same scope can it find the tenant of the
+  [first pass](#error-pages-that-run-the-pipeline-again).
 
 **Nothing reports a middleware that you left out,** or a branch of the pipeline without it. An endpoint there that
-reads the tenant fails, but one that reads none runs without admission. The same is true for an endpoint that is
-selected without routing, by `SetEndpoint()`.
+reads the tenant fails, but one that reads none runs without admission. An endpoint that you select without routing,
+by `SetEndpoint()`, skips the two checks above. Selected before the middleware, it still gets its tenant there;
+selected after it, it runs without admission.
 
 ### Error pages that run the pipeline again
 
@@ -180,7 +183,7 @@ in a resolver of your own.
 - Only the request's `Host` counts, and `X-Forwarded-Host` is never read. Behind a proxy, configure ASP.NET Core's
   forwarded headers for the proxies that you trust.
 
-Host filtering is a call of its own:
+Host filtering is a call of its own. It must run before the tenant is selected:
 
 ```csharp
 services.AddHostFiltering(options => options.UseTenantSubdomainHosts(baseDomain));
