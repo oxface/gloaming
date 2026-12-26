@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Package-free actor and initiator identity values, a single-assignment operation accessor with its native DI registration, and an explicit identified-actor check.</Description>
+    <Description>Who performs an operation, and optionally who caused it: one value for each dependency injection scope, which the host sets once and business code reads.</Description>
     <PackageTags>actor-identity;identity;attribution</PackageTags>
   </PropertyGroup>
 </Project>

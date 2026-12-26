@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Opt-in, model-selected composition of Gloaming save preparation and validation through native EF Core saving.</Description>
+    <Description>The save coordinator: one EF Core interceptor per context, through which Gloaming's save capabilities check, or add to, what a context saves.</Description>
     <PackageTags>efcore;savechanges;interceptors</PackageTags>
   </PropertyGroup>
   <ItemGroup>

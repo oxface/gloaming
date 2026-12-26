@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Optional sequential polling workers for the storage-neutral outbox and inbox roles, with fresh scopes, consumer-registered connection and transaction sources, and native host supervision.</Description>
+    <Description>Two hosted workers for Gloaming.Messaging: one dispatches a module's outbox, one processes a subscription of its inbox.</Description>
     <PackageTags>messaging;outbox;inbox;hosting</PackageTags>
   </PropertyGroup>
   <ItemGroup>

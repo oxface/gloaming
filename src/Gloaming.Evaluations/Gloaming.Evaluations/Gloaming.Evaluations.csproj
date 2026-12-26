@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Typed, versioned evaluation sets across ordinary code, agents and workflows, with native Microsoft.Extensions.AI.Evaluation metrics and bounded execution.</Description>
+    <Description>Runs typed cases against the implementations that you choose, scores each result with your checks as Microsoft.Extensions.AI.Evaluation metrics, and returns a report.</Description>
     <PackageTags>evaluations;ai;agents;workflows</PackageTags>
   </PropertyGroup>
   <ItemGroup>

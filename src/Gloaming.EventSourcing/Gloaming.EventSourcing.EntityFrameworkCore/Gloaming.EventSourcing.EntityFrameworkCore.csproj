@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>EF Core event store with ordered appends, bounded history reads, aggregate rebuild and regeneration, and required inline aggregate state, plus a projection runner that owns a committed feed turn's context, save and commit.</Description>
+    <Description>Stores an aggregate as its events in your EF Core context, with its current state in one row beside them, saved and committed together in your transaction.</Description>
     <PackageTags>event-sourcing;event-store;projections;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

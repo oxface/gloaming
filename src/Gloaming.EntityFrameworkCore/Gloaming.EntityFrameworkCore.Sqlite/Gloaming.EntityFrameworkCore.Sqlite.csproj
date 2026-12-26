@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The one call that lets EF Core migrations create the SQLite tables of Gloaming's mapping packages as STRICT tables.</Description>
+    <Description>One call on a context's options, UseSqliteStrictTables(), with which EF Core migrations create the SQLite tables of Gloaming's mapping packages as STRICT tables.</Description>
     <PackageTags>sqlite;strict;efcore;migrations</PackageTags>
   </PropertyGroup>
   <!-- The provider, because the SQL generator that writes STRICT derives from its generator. Without

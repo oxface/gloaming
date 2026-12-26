@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Establishes Gloaming actor identity in native ASP.NET Core after policy authentication and before consumer authorization handlers.</Description>
+    <Description>Sets the actor of each ASP.NET Core request, from the user that the endpoint's authorization policy authenticated and before authorization handlers run.</Description>
     <PackageTags>actor-identity;identity;aspnetcore;authentication</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Native Microsoft Agent Framework ICheckpointStore that retains opaque workflow checkpoint JSON through EF Core Relational.</Description>
+    <Description>Stores the checkpoints of Microsoft Agent Framework (MAF) workflows through your EF Core context, as MAF's ICheckpointStore&lt;JsonElement&gt;.</Description>
     <PackageTags>agents;agent-framework;workflows;checkpoints;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

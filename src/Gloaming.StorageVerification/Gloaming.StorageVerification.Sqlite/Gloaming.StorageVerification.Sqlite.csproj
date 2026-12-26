@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The comparison of a live SQLite table with a storage package's DDL text, over the caller's ADO.NET connection: columns, keys, checks and indexes, read from the catalog.</Description>
+    <Description>The SQLite part of Gloaming.StorageVerification: compares a live table with a storage package's DDL text by reading SQLite's catalog.</Description>
     <PackageTags>storage-verification;schema;ddl;sqlite;ado.net</PackageTags>
   </PropertyGroup>
   <!-- Base ADO.NET types only: the caller's connection supplies the driver. -->

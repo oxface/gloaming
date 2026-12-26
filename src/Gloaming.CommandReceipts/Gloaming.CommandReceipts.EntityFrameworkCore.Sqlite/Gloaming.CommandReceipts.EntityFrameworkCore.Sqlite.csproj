@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>An EF Core mapping of the SQLite command receipts table, for migrations only: EF creates and alters the STRICT table that Gloaming.CommandReceipts.Sqlite writes with SQL.</Description>
+    <Description>An EF Core mapping of the SQLite command receipts table, for migrations only: your EF migrations create and change the table that Gloaming.CommandReceipts.Sqlite writes.</Description>
     <PackageTags>command-receipts;idempotency;sqlite;efcore;migrations</PackageTags>
   </PropertyGroup>
   <ItemGroup>

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The mapping between Gloaming.Messaging envelopes and Kafka records for the Confluent.Kafka client, with fixed header names.</Description>
+    <Description>KafkaEnvelope maps a Gloaming.Messaging outgoing message to a Confluent.Kafka record, and a record to an incoming message.</Description>
     <PackageTags>messaging;message-envelopes;kafka</PackageTags>
   </PropertyGroup>
   <ItemGroup>

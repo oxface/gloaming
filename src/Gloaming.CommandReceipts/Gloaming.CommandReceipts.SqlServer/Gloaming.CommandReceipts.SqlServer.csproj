@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Logical-command receipts on SQL Server over the caller's ADO.NET transaction: equal retries return the retained result and different input under the same identity conflicts.</Description>
+    <Description>The SQL Server store for command receipts, on the caller's Microsoft.Data.SqlClient transaction: a retried command returns its first result instead of running again.</Description>
     <PackageTags>command-receipts;idempotency;sqlserver</PackageTags>
   </PropertyGroup>
   <!-- Base ADO.NET types only: the caller's SqlClient connection supplies the driver. -->

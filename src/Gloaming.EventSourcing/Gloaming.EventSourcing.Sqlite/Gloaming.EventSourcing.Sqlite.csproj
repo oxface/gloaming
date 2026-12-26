@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>SQLite committed event feed over the caller's ADO.NET connection and transaction: trigger capture with one position per row under the single database writer, bounded multi-stream reads, transactional projection turns and conditional generation cutover.</Description>
+    <Description>The committed event feed of Gloaming.EventSourcing on SQLite, on the caller's Microsoft.Data.Sqlite connection and transaction.</Description>
     <PackageTags>event-sourcing;projections;sqlite;ado.net</PackageTags>
   </PropertyGroup>
   <ItemGroup>

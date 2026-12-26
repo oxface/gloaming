@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>An EF Core mapping of the SQL Server command receipts table, for migrations only: EF creates and alters the table that Gloaming.CommandReceipts.SqlServer writes with SQL.</Description>
+    <Description>An EF Core mapping of the SQL Server command receipts table, for migrations only: your EF migrations create and change the table that Gloaming.CommandReceipts.SqlServer writes.</Description>
     <PackageTags>command-receipts;idempotency;sqlserver;efcore;migrations</PackageTags>
   </PropertyGroup>
   <ItemGroup>

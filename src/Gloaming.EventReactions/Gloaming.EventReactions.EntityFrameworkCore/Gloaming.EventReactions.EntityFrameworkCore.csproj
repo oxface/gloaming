@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Explicit EF Core event sources and reaction dispatch as save preparation before native saving.</Description>
+    <Description>Runs the reactions to the events that your EF Core entities raised as part of SaveChanges, so that both are saved in your transaction or not at all.</Description>
     <PackageTags>events;domain-events;event-reactions;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>

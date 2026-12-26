@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Logical-command receipt key, result and conflict types shared by the PostgreSQL, SQL Server and SQLite receipt stores.</Description>
+    <Description>The base class and types of the PostgreSQL, SQL Server and SQLite command receipt stores: a retried command returns its first result instead of running again.</Description>
     <PackageTags>command-receipts;idempotency</PackageTags>
   </PropertyGroup>
 </Project>

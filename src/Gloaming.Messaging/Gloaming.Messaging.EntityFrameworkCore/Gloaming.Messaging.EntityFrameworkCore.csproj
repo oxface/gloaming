@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>The thin EF Core adapter for the storage-neutral messaging roles: opening a context connection for dispatch, an EF inbox handler base and the Hosting workers' connection and transaction sources, without a database provider.</Description>
+    <Description>The EF Core side of Gloaming.Messaging: a dispatch connection opened through your context, a base class for inbox handlers that save tracked changes, and sources for hosted workers.</Description>
     <PackageTags>messaging;outbox;inbox;efcore</PackageTags>
   </PropertyGroup>
   <ItemGroup>
