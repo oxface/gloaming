@@ -2,15 +2,17 @@ using System.Text;
 using System.Text.Json;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
 namespace Gloaming.Agents.Behaviour;
 
+// The history store's budget in UTF-8 bytes.
 // MAAI001: these proofs drive the native load/store hooks directly to control each snapshot.
 #pragma warning disable MAAI001
-public abstract partial class PersistenceBehaviour
+public abstract class HistoryBudgetBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     private const int DefaultSnapshotBudget = 8 * 1024 * 1024;
 
@@ -300,7 +302,7 @@ public abstract partial class PersistenceBehaviour
     [InlineData(-1)]
     public async Task SnapshotBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxBytes)
     {
-        await using var database = Open(provider.UnreachableConnection);
+        await using var database = Open(Provider.UnreachableConnection);
 
         var rejected = Assert.Throws<ArgumentOutOfRangeException>(() =>
             BudgetedProvider(database, maxBytes, reduced: false)
@@ -324,7 +326,7 @@ public abstract partial class PersistenceBehaviour
             maxSnapshotBytes: maxBytes
         );
 
-    private static int SnapshotBytes(IEnumerable<ChatMessage> messages) =>
+    protected static int SnapshotBytes(IEnumerable<ChatMessage> messages) =>
         Encoding.UTF8.GetByteCount(
             JsonSerializer.Serialize(
                 messages.ToList(),

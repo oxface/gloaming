@@ -1,92 +1,87 @@
-using System.Text.Json;
 using Gloaming.Agents.EntityFrameworkCore;
 using Gloaming.Agents.TestSupport;
 using Gloaming.Agents.Workflows;
 using Gloaming.Agents.Workflows.EntityFrameworkCore;
-using Gloaming.Conversations.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
-using Microsoft.Agents.AI;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.AI;
 using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
-public abstract partial class PersistenceBehaviour
+// Native workflow turns whose checkpoints are read back from the database.
+public abstract class WorkflowBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     [Fact]
-    public async Task TranscriptAppend_WithoutATransaction_IsRejectedAndStoresNoEntry()
-    {
-        await using var database = Open(await DatabaseAsync());
-        var payload = JsonSerializer.SerializeToElement("value");
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            DemoProgram
-                .Transcript(database)
-                .AppendAsync(Guid.NewGuid(), "message", 1, payload, DateTimeOffset.UtcNow, Token)
-        );
-        Assert.Empty(await database.Set<ConversationEntry>().ToArrayAsync(Token));
-    }
-
-    [Fact]
-    public async Task AgentStoreWrites_WithoutATransactionOnADedicatedContext_AreCommitted()
+    public async Task Branch_FromAnEarlierCheckpoint_ExcludesLaterContext()
     {
         var connection = await DatabaseAsync();
-        var payload = JsonSerializer.SerializeToElement(new { state = "checkpointed" });
-        var agent = new ChatClientAgent(new RecordingClient());
-        var session = await agent.CreateSessionAsync(Token);
-        CheckpointInfo checkpoint;
-        await using (var stores = Open(connection))
+        var client = new RecordingClient();
+        CheckpointInfo earlier;
+        string earlierRequest;
+        await using (var database = Open(connection))
         {
-            var checkpoints = new EfCheckpointStore<DemoContext>(
-                stores,
-                stores.Contexts,
-                "demo",
-                "document",
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var head = new DocumentHead();
+            database.Add(head);
+            var events = await NativeWorkflowExecution.StartAsync(
+                DemoWorkflow.Build(database, client),
+                new DraftInput("original-workflow-marker"),
+                DemoProgram.Manager(database, Token),
                 cancellationToken: Token
             );
-            checkpoint = await checkpoints.CreateCheckpointAsync("session", payload);
-            // The parent check and the next sequence read the first checkpoint back at once.
-            await checkpoints.CreateCheckpointAsync("session", payload, checkpoint);
-#pragma warning disable MAAI001 // Native successful-invocation hook stores one snapshot directly.
-            await new EfChatHistoryProvider<DemoContext>(
-                stores,
-                stores.Contexts,
-                "demo",
-                "document",
-                "editor"
-            ).InvokedAsync(
-                new(
-                    agent,
-                    session,
-                    [new(ChatRole.User, "request")],
-                    [new(ChatRole.Assistant, "response")]
-                ),
-                Token
-            );
-#pragma warning restore MAAI001
-            Assert.Null(stores.Database.CurrentTransaction);
+            DemoWorkflow.Capture(head, events);
+            earlier = new(head.SessionId, head.CheckpointId);
+            earlierRequest = head.RequestId;
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
         }
 
-        await using var fresh = Open(connection);
-        var restored = await new EfCheckpointStore<DemoContext>(
-            fresh,
-            fresh.Contexts,
-            "demo",
-            "document",
-            cancellationToken: Token
-        ).RetrieveCheckpointAsync("session", checkpoint);
-        Assert.Equal(payload.GetRawText(), restored.GetRawText());
-#pragma warning disable MAAI001 // Native loading hook restores the committed snapshot.
-        var messages = await new EfChatHistoryProvider<DemoContext>(
-            fresh,
-            fresh.Contexts,
-            "demo",
-            "document",
-            "editor"
-        ).InvokingAsync(new(agent, session, []), Token);
-#pragma warning restore MAAI001
-        Assert.Equal(["request", "response"], messages.Select(x => x.Text));
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var head = await database.Set<DocumentHead>().SingleAsync(Token);
+            var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
+                DemoWorkflow.Build(database, client),
+                earlier,
+                DemoProgram.Manager(database, Token),
+                earlierRequest,
+                new(false, "later-workflow-marker"),
+                cancellationToken: Token
+            );
+            DemoWorkflow.Capture(head, events);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+        }
+
+        await using (var database = Open(connection))
+        {
+            await using var transaction = await database.Database.BeginTransactionAsync(Token);
+            var head = await database.Set<DocumentHead>().SingleAsync(Token);
+            var events = await NativeWorkflowExecution.ResumeAsync<ReviewRequest, ReviewResponse>(
+                DemoWorkflow.Build(database, client),
+                earlier,
+                DemoProgram.Manager(database, Token),
+                earlierRequest,
+                new(false, "independent-branch"),
+                cancellationToken: Token
+            );
+            DemoWorkflow.Capture(head, events);
+            await database.SaveChangesAsync(Token);
+            await transaction.CommitAsync(Token);
+            Assert.Contains(
+                "original-workflow-marker",
+                client.Inputs[^1],
+                StringComparison.Ordinal
+            );
+            Assert.DoesNotContain(
+                "later-workflow-marker",
+                client.Inputs[^1],
+                StringComparison.Ordinal
+            );
+            Assert.Equal(3, await database.Set<AgentHistorySnapshot>().CountAsync(Token));
+        }
     }
 
     [Fact]

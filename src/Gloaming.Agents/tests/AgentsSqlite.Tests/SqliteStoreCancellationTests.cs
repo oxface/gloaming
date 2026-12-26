@@ -1,10 +1,13 @@
+using Gloaming.Agents.Behaviour;
+using Gloaming.Tests.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SQLitePCL;
 
 namespace Gloaming.Agents.Sqlite.Tests;
 
-public sealed partial class SqlitePersistenceTests
+public sealed class SqliteStoreCancellationTests(SqliteFixture sqlite)
+    : StoreCancellationBehaviour(new SqliteDatabase(sqlite))
 {
     // Microsoft.Data.Sqlite doesn't end a wait for the write lock, so the caller receives the cancellation
     // when the command timeout ends it. The token is cancelled while the insert is compiled, which is

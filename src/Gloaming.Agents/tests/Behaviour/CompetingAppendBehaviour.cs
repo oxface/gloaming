@@ -11,10 +11,9 @@ using DemoProgram = Gloaming.Samples.AgentPersistenceDemo.AdoptionJourney;
 
 namespace Gloaming.Agents.Behaviour;
 
-// What only a database with concurrent writers can show: PostgreSQL's and SQL Server's suites
-// derive this class.
-public abstract partial class ServerPersistenceBehaviour(TestDatabase provider)
-    : PersistenceBehaviour(provider)
+// Two appends that take no lock and choose the same sequence. Only a database with concurrent writers
+// lets them overlap.
+public abstract class CompetingAppendBehaviour(TestDatabase provider) : PersistenceProof(provider)
 {
     [Fact]
     public async Task DuplicateCheckpointSequence_FromAnUnlockedWriter_IsRejectedByTheUniqueIndex()
@@ -76,55 +75,6 @@ public abstract partial class ServerPersistenceBehaviour(TestDatabase provider)
         Assert.Equal(winner.Id, retained.Id);
         Assert.Equal(1L, retained.Sequence);
     }
-
-    [Fact]
-    public async Task KeyColumns_InTheProviderSchema_CarryTheLimitWhereTheDatabaseDeclaresLength()
-    {
-        var connection = await DatabaseAsync();
-        await using var database = Open(connection);
-        string sql = Provider.TextColumnLengthsSql(
-            "documents",
-            ["agent_history", "agent_checkpoints", "conversation_entries"]
-        );
-        var columns = await database.Database.SqlQueryRaw<string>(sql).ToArrayAsync(Token);
-        string[] bounded =
-        [
-            "agent_checkpoints.checkpoint_id=200",
-            "agent_checkpoints.conversation_key=200",
-            "agent_checkpoints.parent_id=200",
-            "agent_checkpoints.partition_key=200",
-            "agent_checkpoints.payload=",
-            "agent_checkpoints.session_id=200",
-            "agent_history.agent_key=200",
-            "agent_history.conversation_key=200",
-            "agent_history.id=200",
-            "agent_history.messages=",
-            "agent_history.parent_id=200",
-            "agent_history.partition_key=200",
-            "agent_history.session_key=200",
-            "conversation_entries.conversation_key=200",
-            "conversation_entries.partition_key=200",
-            "conversation_entries.payload=",
-            "conversation_entries.type=100",
-        ];
-
-        Assert.Equal(bounded, columns.Order(StringComparer.Ordinal));
-    }
-
-    // The document lock fails once the second writer's bounded wait elapses.
-    protected override async Task AssertSecondWriterRefusedAsync(string connection)
-    {
-        await using var second = Open(connection);
-        await using var transaction = await second.Database.BeginTransactionAsync(Token);
-        await second.Database.ExecuteSqlRawAsync(Provider.LockWaitSql(100), Token);
-        var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
-            LockDocumentAsync(second, Token)
-        );
-        AssertLockRefused(refused);
-    }
-
-    // How this database reports a lock wait that timed out.
-    protected abstract void AssertLockRefused(Exception refused);
 
     private async Task<TResult> CommitOneOfTwoAppendsAsync<TResult>(
         string connection,
