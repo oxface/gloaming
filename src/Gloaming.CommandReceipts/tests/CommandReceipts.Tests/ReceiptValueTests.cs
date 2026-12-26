@@ -58,6 +58,26 @@ public sealed class ReceiptValueTests
         );
     }
 
+    // PostgreSQL text can't hold NUL, Npgsql refuses an unpaired surrogate, and SqlClient and
+    // Microsoft.Data.Sqlite replace it with U+FFFD, so no store would keep such a result exactly.
+    public static TheoryData<string> UnstorableResult =>
+        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
+
+    [Theory]
+    [MemberData(nameof(UnstorableResult))]
+    public void Result_OutsideTheTextRule_IsRejectedOnConstruction(string name)
+    {
+        string text = name switch
+        {
+            "nul" => "in\0put",
+            "unpaired-high" => "input\uD800",
+            "unpaired-low" => "\uDC00input",
+            _ => "input\uDC00\uD800",
+        };
+
+        Assert.Throws<ArgumentException>("payload", () => new CommandReceiptContent(1, text));
+    }
+
     [Fact]
     public void Result_AsText_NamesItsFormatVersionAndNotItsPayload()
     {
