@@ -10,7 +10,7 @@
     "test": "node --test *.test.ts",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write '*.ts' '*.json' '*.md'",
-    "format:check": "prettier --check '*.ts' '*.json' '*.md' '../../package.json' '../../package-lock.json' '../../nx.json' '../../commitlint.config.mjs' '../../tests/Architecture.Tests/project.json'",
+    "format:check": "prettier --check '*.ts' '*.json' '*.md' '../../package.json' '../../package-lock.json' '../../commitlint.config.mjs'",
     "check": "npm run typecheck && npm run format:check && npm test && npm run links"
   },
   "devDependencies": {
@@ -20,10 +20,5 @@
     "lefthook": "2.3.3",
     "prettier": "3.10.3",
     "typescript": "7.1.2"
-  },
-  "nx": {
-    "includedScripts": [
-      "check"
-    ]
   }
 }

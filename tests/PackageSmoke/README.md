@@ -23,5 +23,5 @@ that `Gloaming.Json` admitted, without EF.
 [Package candidates and smoke](../../docs/development.md#package-candidates-and-smoke) has its two
 commands; run the second alone against archives that are already packed, with
 `-p:GloamingPackageVersion=VERSION` to require another version. A missing package fails the restore
-with `NU1101`, a version that was not packed with `NU1102`. The project is excluded from the Nx
-graph and the solution.
+with `NU1101`, a version that was not packed with `NU1102`. The project is not in the
+solution.

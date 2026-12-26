@@ -6,20 +6,11 @@
     "node": ">=24.21.0 <25"
   },
   "scripts": {
-    "nx": "nx",
-    "graph": "nx graph",
     "build": "dotnet restore Gloaming.slnx && dotnet build Gloaming.slnx --no-restore",
-    "test": "node eng/repository/test-suite.ts fast",
-    "test:integration": "node eng/repository/test-suite.ts library",
-    "test:app": "node eng/repository/test-suite.ts system",
+    "test": "if [ -z \"$CI\" ]; then npm run build; fi && dotnet test --test-modules '**/bin/Debug/net11.0/*.Tests.dll' --max-parallel-test-modules 3 --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed --report-xunit-trx --report-xunit-markdown --results-directory-layout per-module --results-directory \"${CI_REPORTS_DIR:-.artifacts/reports}/fast\"",
+    "test:integration": "if [ -z \"$CI\" ]; then npm run build; fi && dotnet test --test-modules '**/bin/Debug/net11.0/*.IntegrationTests.dll' --max-parallel-test-modules 3 --no-progress --no-ansi --output Normal --show-stdout Failed --show-stderr Failed --report-xunit-trx --report-xunit-markdown --results-directory-layout per-module --results-directory \"${CI_REPORTS_DIR:-.artifacts/reports}/library\"",
+    "test:app": "if [ -z \"$CI\" ]; then npm run build; fi && node eng/repository/test-suite.ts",
     "package": "rm -rf .artifacts/packages && dotnet pack Gloaming.slnx --output .artifacts/packages && dotnet build tests/PackageSmoke --no-incremental && if [ -n \"$CI_PACKAGES_DIR\" ]; then cp -R .artifacts/packages/. \"$CI_PACKAGES_DIR\"; fi",
     "verify": "dotnet tool restore && dotnet csharpier check . --include-generated && npm ci --prefix eng/repository --ignore-scripts --no-audit --no-fund && npm --prefix eng/repository run check"
-  },
-  "devDependencies": {
-    "@nx/dotnet": "24.1.1",
-    "nx": "24.1.1"
-  },
-  "overrides": {
-    "minimatch": "11.0.18"
   }
 }
