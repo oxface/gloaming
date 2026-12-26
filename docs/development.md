@@ -2,8 +2,6 @@
 
 ## Repository layout
 
-New and moved files follow this layout; some older ones predate it.
-
 - Each family has one folder. What proves one family lives in that folder, and what crosses families
   lives at the root.
 - A package's folder, project and root namespace have the package ID as their name. The folder is
@@ -25,6 +23,10 @@ tests/<Suite>/                   suites that cross families, and the package smo
 tests/Support/<Name>/            database, broker and process support for every suite
 ~~~
 
+A new package README has the ID as its title; most of the existing ones have a descriptive title. A
+package without a README of its own is packed with its family's. The Agents suites also hold the
+tests of Conversations.
+
 The [test strategy](../tests/STRATEGY.md#one-suite-per-package-and-database) says how suites are
 named, and the [test guide](../tests/README.md#test-rules) what their helpers and fixtures hold.
 [Wholesale](../samples/Wholesale/README.md) is the reference application, with Access, Sales and
@@ -38,12 +40,7 @@ patch in the same feature band when that version is absent. CI installs the spec
 instead of resolving a moving latest-patch channel. Update the version in global.json to
 change the SDK installed by CI. The SDK major matches the libraries' target framework: the
 net11.0 tests run on the runtime that the .NET 11 SDK installs, so a new SDK major comes with
-the retarget. Renovate proposes the .NET release-train packages (Microsoft.Extensions, ASP.NET
-Core, EF Core, Npgsql and `dotnet-ef`) in one group. Their majors arrive in a separate pull
-request with the SDK major. Renovate changes no target framework or code, so that pull request is
-where the manual retarget is added: the target framework, references that the new shared
-framework contains, and the code fixes ([dependency
-updates](../eng/repository/README.md#dependency-updates)).
+the retarget ([dependency updates](../eng/repository/README.md#dependency-updates)).
 
 The root [NuGet configuration](../nuget.config) clears the package sources that a machine's own
 NuGet configuration adds and restores every solution package from NuGet.org, so an extra or
@@ -60,9 +57,8 @@ dotnet restore Gloaming.slnx
 npm exec --offline --prefix eng/repository -- lefthook install
 ~~~
 
-The last command installs the Git hooks that run before each commit. Staged paths select the
-checks, which then read the working-tree contents, not the staged snapshot; see
-[local commit checks](../eng/repository/README.md#local-commit-checks). Orca runs these commands
+The last command installs the Git hooks that run at each commit
+([local commit checks](../eng/repository/README.md#local-commit-checks)). Orca runs these commands
 when it prepares a new workspace, from [`orca.yaml`](../orca.yaml).
 
 Run the day-to-day commands from the repository root. Test projects belong to a suite by
@@ -94,15 +90,16 @@ can install the version selected by global.json. Keep SDK selection explicit.
 ## CI
 
 [CI](../.github/workflows/ci.yml) calls the shared validation workflow of
-[`oxface/workflows`](https://github.com/oxface/workflows/blob/main/docs/adoption.md), pinned to the
-commit of a release, which runs the repository commands above. It runs on pull requests that are
-ready for review and on every push to `main`. A draft runs nothing: its run reports one skipped
-`ci` check, never the required check, so a pull request's head has no result until it is ready.
-GitHub reads the required check from the newest run of the head and shows "Expected — Waiting
-for status to be reported" until that run's last job, `required`, starts. Editing a pull request
-starts no run: after correcting a title that failed `checks`, rerun the failed jobs, which read
-the current title. A newer push to a pull request cancels its older run; runs of `main` pushes
-are never cancelled, so every merge gets a result of its own.
+[`oxface/workflows`](https://github.com/oxface/workflows/blob/main/docs/adoption.md), pinned to
+the commit of a release, which runs the repository commands above. It runs on pull requests that
+are ready for review and on every push to `main`. A draft runs nothing: its run reports one
+skipped `ci` check, never the required check, so a pull request's head has no result until it is
+ready. GitHub reads the required check from the newest run of the head and shows "Expected —
+Waiting for status to be reported" until that run's last job, `required`, starts. Editing a pull
+request starts no run: after changing its title, rerun `checks`, which reads the current one, also
+when it had passed. A newer push to a pull request cancels its older run; runs of `main` pushes
+are never cancelled, so every merge gets a result of its own. On `main`, `checks` lints the pushed
+commits, which is the only check of a subject edited in the merge dialog.
 
 | Job | Runs | Checks |
 | --- | --- | --- |
@@ -219,16 +216,11 @@ For a new consuming application, start with
 
 `npm run verify` runs the checks of the CI `checks` job except the title and commit-message
 lints: C# formatting, then the
-[repository tooling check](../eng/repository/README.md) of tooling, the suite assignment of
-every test project, image pins and the local links in the repository's Markdown. Ignored local
-notes do not participate in published documentation. Project files are left to the .NET
-restore and build: restore fails on a missing solution project, and the build fails on a
-missing `Import` or `ProjectReference`. Code style and analyzers are the build's: `npm run build`
-fails on them.
+[repository tooling check](../eng/repository/README.md). `npm run build` reports the rest: code
+style, analyzers and a [missing project or import](../eng/repository/README.md#local-links).
 
-CSharpier checks all C# from the root, including the PackageSmoke consumer. Formatter upgrades
-are deliberate: Renovate does not update CSharpier, so a version bump lands with its reformat in
-one PR.
+CSharpier checks all C# from the root, including the PackageSmoke consumer. Its version is
+[raised by hand](../eng/repository/README.md#dependency-updates).
 
 Inspect Nx's MSBuild graph with `npm run graph`. See the
 [Nx task graph](../eng/repository/README.md#nx-task-graph-and-test-selection) for how Nx runs
