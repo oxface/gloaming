@@ -1,107 +1,66 @@
-# Consumer worker recovery and shutdown
+# Process recovery
 
-Gloaming owns retained work, row locks, committed claims and fenced lifecycle writes. The
-consumer owns its publisher/receiver, recovery choice, cancellation and process supervisor.
-Retrying an operation in a fresh database scope cannot repair a permanently closed channel.
+This guide is for the owner of the processes that dispatch, receive and process. It says what is safe when a
+process stops or dies, how to stop when the broker is lost, and what your supervisor must do. The database
+keeps the work; no recovery command is needed after a restart.
 
-The [standalone worker](../samples/Delivery/README.md) selects fail-stop
-using the repository's pinned RabbitMQ.Client and native Generic Host APIs. Optional
-[Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md) supplies shared native
-session/channel ownership, the connection close window, terminal-shutdown waits and cleanup.
-Queue/role, host stop/status and recovery policy stay editable consumer composition. Core/EF remain
-transport-independent; the RabbitMQ package adds no transport manager or publisher/recovery
-interface.
+## What a stop leaves behind
 
-## Terminal sessions and restart
+| The process stops or dies | What remains | What happens next |
+| --- | --- | --- |
+| Before a claim is committed | The message, as it was | It is claimed again |
+| During a publication | A claim without an outcome. The transport may have accepted the message | It is published again after the lease expires, with the same ID |
+| After the publisher returned, before the completion is committed | The same | It is published a second time |
+| Before intake is committed | Nothing in the inbox | The broker delivers an unacknowledged message again |
+| After intake is committed, before the acknowledgement | The delivery in the inbox | The broker's repeat is recognized, as long as [the receipt is kept](inbox-retention.md#what-expiry-means) |
+| During processing, before the commit | The delivery, eligible as before; the handler's local writes are rolled back | It is processed again. An effect outside the database can happen twice |
 
-Dispatch and receive establish one connection/channel with automatic recovery disabled.
-Setup alone declares the durable queue; long-lived roles passively require it. Initial
-connection/declaration failure fails startup without claiming work. Unexpected connection or
-channel destruction logs `Broker session lost`, sets exit code 1 and requests host stop,
-including idle dispatch and intake awaiting PostgreSQL. The session observes from the moment it
-opens, so destruction before the host starts counts. Duplicate losses make one stop decision.
-The package retains the first native reason and logs it through the host's logger, which the sample
-passes to the session; the sample's `BrokerSupervisor` background service awaits the loss, sets exit
-status and calls StopApplication.
+- **A publication that ends because you cancelled it records no failure**, and its claim expires. A
+  publisher's own failure or timeout records one ([what is counted](outbox-recovery.md#what-is-counted)).
+  Neither proves that the transport refused the message.
+- Don't clear a lease or rewrite a message to get going sooner. A process that you believe is dead may still
+  publish.
+- Don't run migrations as part of recovery.
 
-Wholesale's WorkflowBroker uses separate publisher channels and per-route intake channels
-through the same ownership helper while retaining native automatic recovery.
-WaitForTerminalShutdownAsync rejects recovery-enabled sessions, so adopting cleanup does not
-silently turn recoverable native disconnects into fail-stop. Native automatic recovery and
-permanent channel/topology error limits remain RabbitMQ.Client/consumer obligations.
+## When the broker is lost
 
-Intentional ApplicationStopping cancellation ends the wait, and disposal stops observation
-before teardown closes anything, so neither counts as a loss.
-A failure observed before intentional stop retains its nonzero exit decision. A resource
-alarm is different: blocked/unblocked notifications are diagnostics, not terminal session
-failure. Ordinary publisher failures against an open session keep fenced accounting
-and worker retry. An open session is not a health or acceptance guarantee.
+Choose one of two ways, on the connection factory.
 
-Supervise each role and restart it after repair/broker recovery. Configure backoff and restart
-admission outside the library. Restart unexpected exits whatever their status. On .NET 11,
-native BackgroundService StopHost rethrows the worker fault from `RunAsync`. The sample worker
-exits with 1 when the broker session ends and when a hosted worker faulted, using the
-[Hosting recipe](../Gloaming.Messaging.Hosting/README.md#select-a-worker).
-Ignore does not restart a faulted worker.
+**Stop the process.** Turn automatic recovery off, and let the [session of the RabbitMQ
+package](../Gloaming.Messaging.RabbitMQ/README.md#losing-the-broker) report the first unexpected loss of the
+connection or a channel. Set a nonzero exit code and stop the host; a restarted process opens a new session.
+The [Delivery sample](../samples/Delivery/README.md) does this for dispatch and receive, also while they are
+idle. A retry in a new database scope can't repair a channel that is closed for good.
 
-After recovery, launch the same executable/role/settings to obtain a fresh session:
+**Let the client reconnect.** RabbitMQ.Client recovers connections and topology within its own limits, and
+the session then can't be asked to wait for a loss.
+[Wholesale](../../../samples/Wholesale/Worker/Broker/README.md) does this. A channel that the broker closed
+because of an error is still your concern.
 
-```sh
-dotnet run --project src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj -- --role dispatch
-dotnet run --project src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj -- --role receive
-dotnet run --project src/Gloaming.Messaging/samples/Delivery/Worker/Messaging.Worker.csproj -- --role process
-```
+A blocked connection, as under a broker's resource alarm, is not a loss. A publication may wait for it; give
+it a deadline, and the outbox retries it.
 
-See the sample for connection settings. Do not hide setup/migration inside recovery, rewrite
-messages or clear claims to accelerate restart. There is no in-process reconnect/channel
-handoff, automatic recovery worker or deployment supervisor.
+## Restart and supervise
 
-## Cancellation and uncertain outcomes
+Run each role under a supervisor that restarts it, with a delay between restarts, and that restarts an
+unexpected exit whatever its code.
 
-The host stopping token reaches native dispatch/intake. The sample publisher links it to its
-five-second publication timer and awaits RabbitMQ confirms. Requested publication
-cancellation preserves the committed claim for expiry. An ordinary timer/transport exception
-can instead commit a fenced failure observation. Neither establishes rejection. Attempts
-counts committed claims; failure counts describe committed observations, not every disconnect,
-crash, cancellation or delivery.
+- With `BackgroundServiceExceptionBehavior.StopHost`, the host stops when a hosted worker faults, and
+  `RunAsync` rethrows the fault. The [Hosting
+  README](../Gloaming.Messaging.Hosting/README.md#select-a-worker) shows how to exit with a nonzero code.
+- With `Ignore`, a faulted worker stays stopped while the process runs on.
+- A process that runs but gets nothing done needs an alert of your own. The
+  [backlog](outbox-observability.md) shows messages that nobody dispatches.
 
-Publication stays outside the transaction. Replacement respects database-clock expiry and
-claims a fresh token, preserving MessageId and the original envelope. An obsolete publisher
-can still accept externally, but cannot complete/account against a successor's claim. Missing
-confirms or acceptance followed by completion failure can repeat delivery. Intake commits
-before ack; channel closure makes unacknowledged work eligible for redelivery. Retained
-receipts suppress duplicates; [receipt deletion](inbox-retention.md) ends that evidence and
-allows old delivery to execute again. Consumer semantic idempotency remains necessary.
+## Stop in time
 
-## Native cleanup and external supervision
+The host's stopping token reaches the publisher and the handler, and each decides how fast it ends. Nothing
+here aborts code that ignores its token, or takes back an effect outside the database.
 
-Process-owned disposal first calls native connection AbortAsync with a five-second close
-window, then disposes channel/connection resources in exception-safe cleanup. The pinned
-client documents forced socket closure on close timeout. That window alone does not bound
-later connection disposal: the internal channel-zero close can await a separate protocol RPC.
-The sample sets the native factory's ContinuationTimeout and passes a ConnectionCloseTimeout,
-both five seconds. ContinuationTimeout applies to AMQP protocol RPCs such as channel/queue
-declaration and close, including startup/setup;
-it does not replace publisher-confirm cancellation. Cleanup never deletes the durable queue
-or reports publication/acknowledgement success.
-
-These native settings and the five-second attempt timer are separate consumer policies.
-They impose no universal IMessagePublisher deadline. Host cancellation cannot abort arbitrary
-user code or roll back external effects. Noncooperative publishers/handlers/exporters can
-outlive an in-process timeout. The deployment supervisor owns its external grace period and
-eventual force termination; forced death can lose diagnostics and leave acceptance unknown.
-
-## Evidence boundary
-
-Process tests exercise RabbitMQ loss while intake waits on PostgreSQL, retained queues, producer
-commits during the outage and fresh-session progress. An in-process session test raises a resource
-alarm: it is not terminal, cancelling a publication it blocks leaves the channel open, and the same
-channel confirms after the alarm clears. The in-process outbox worker test calls `StopAsync` on the
-worker during a publication and verifies that the lease remains recoverable. It builds no host, and
-no test exercises host shutdown or stops a process during a blocked publication. These are bounded
-tests of the selected composition, not certification of every network blackhole, cluster failover
-or arbitrary cancellation implementation.
-The [session package](../Gloaming.Messaging.RabbitMQ/README.md) defines its own public lifecycle contract.
-
-Export is host configuration, so no test runs a collector: none covers an unreachable collector,
-bounded flushing for arbitrary exporters or diagnostic delivery after process death.
+- Give each publication a deadline of its own, [well below the lease](outbox.md#the-time-a-publication-has).
+- Closing a RabbitMQ session has a close timeout, and the factory's `ContinuationTimeout` bounds its last
+  step ([disposal](../Gloaming.Messaging.RabbitMQ/README.md#disposal)). The sample sets both to five
+  seconds.
+- Your supervisor's grace period must cover the publication, the handler, closing the broker and flushing
+  telemetry. After it, the supervisor kills the process, which can lose the last logs and spans. The table
+  above then says what remains.
