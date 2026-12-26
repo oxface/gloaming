@@ -60,8 +60,13 @@ injection builds for that context, through EF's `ConfigureDbContext`: for `AddDb
 
 The save coordinator discovers nothing. It runs only the capabilities that the context's model declares,
 through the registrations you added for that context type; a registration for another context enables
-nothing here. **A save fails when the model declares a capability that is not registered**: it throws
-before any capability runs, and names the registration to add.
+nothing here.
+
+Where the save coordinator is installed, a save fails when the model declares a capability that is not
+registered: it throws before any capability runs, and names the registration to add. **Where it is not
+installed, nothing reports a missing registration**, and the save succeeds unchecked. That is so for a
+context with no registered capability at all, and for
+[hand-built options or a wrong type argument](#saves-that-no-guard-checks).
 
 EF applies a context's configurations in registration order, so the save coordinator runs among the
 context's interceptors where its first capability registration stands. Register the capabilities
@@ -130,8 +135,8 @@ These mistakes report nothing, and the save succeeds unchecked:
 ## The context factory of a store
 
 Some stores take your context and an `IDbContextFactory<TContext>` for it. Such a store saves its row on a
-context of its own from the factory, on your context's connection and in its open transaction, so that it
-saves nothing else that your context tracks. Register both with one call:
+context of its own from the factory, on your context's connection and in its transaction, if one is open,
+so that it saves nothing else that your context tracks. Register both with one call:
 
 ```csharp
 services.AddDbContextFactory<DocumentsDbContext>(
@@ -187,9 +192,10 @@ internal sealed class ReservationGuard<TContext> : ISaveCapability<TContext>
 - **Construction.** The service provider constructs the capability, so it takes its dependencies through
   its constructor. One that takes scoped services registers with `ServiceLifetime.Scoped`.
 - **Key.** Keys are compared ordinally and stored in the model, so choose a unique one and keep it.
-- **`registration`** names the service-collection call that registers the key. A save without that
-  registration fails with
-  `Register the 'audit' capability for OrdersContext with services.AddAuditSaveGuard.`
+- **`registration`** names the service-collection call that registers the key. If it is missing,
+  a save fails where the save coordinator is installed, with
+  `Register the 'audit' capability for OrdersContext with services.AddAuditSaveGuard.` Elsewhere
+  [the save succeeds unchecked](#saves-that-no-guard-checks).
 - **Registered twice.** The same capability type again for a context is ignored, and with another lifetime
   it throws `InvalidOperationException`. Two capability types with one key for a context, a blank key or
   an undefined phase fail every save of a model that declares a capability.
