@@ -1,19 +1,32 @@
-# Kafka envelope mapping
+# Gloaming.Messaging.Kafka
 
-`KafkaEnvelope` maps an outgoing message to a Kafka record, and a record to an incoming message,
-for an application that produces and consumes through the native client. It is two functions
-without state and nothing to register.
+`KafkaEnvelope` maps an outgoing message to a Kafka record, and a record to an incoming message. It is two
+functions without state and nothing to register.
 
-The package depends on [Confluent.Kafka](https://github.com/confluentinc/confluent-kafka-dotnet),
-whose `Message<byte[], byte[]>` is the record in both signatures, and on
-[Gloaming.Messaging](../Gloaming.Messaging/README.md), whose envelopes it maps. It has no EF, Generic
-Host, DI or schema registry dependency.
+## When to use it
 
-## Use
+Your messages travel over Kafka and you produce and consume with
+[Confluent.Kafka](https://github.com/confluentinc/confluent-kafka-dotnet), whose `Message<byte[], byte[]>`
+is the record in both signatures. The producer, the consumer and the receive loop [stay with
+you](#what-stays-with-you).
+
+## Install
+
+```bash
+dotnet add package Gloaming.Messaging.Kafka
+```
+
+It brings `Gloaming.Messaging` and Confluent.Kafka, and no hosting, storage or schema registry package.
+
+## Example
 
 Create a record with `ToMessage` and produce it:
 
 ```csharp
+using Confluent.Kafka;
+using Gloaming.Messaging;
+using Gloaming.Messaging.Kafka;
+
 var record = KafkaEnvelope.ToMessage(
     message,
     "exports",
@@ -40,22 +53,28 @@ catch (MessageEnvelopeException invalid)
 }
 ```
 
-The complete executable example is the [Delivery sample](../samples/Delivery/README.md#kafka-adapters):
-a publisher for the outbox, and a receiver that commits a record's position after its inbox intake.
+## Guides
+
+- [Delivery sample](../samples/Delivery/README.md#kafka-adapters): a publisher for the outbox, and a
+  receiver that commits a record's position after its inbox intake.
+- [Kafka in the application patterns](../../../modular-monolith-patterns/references/kafka.md): topics, keys,
+  consumer groups and refused records in a modular application.
+- [Inbox intake](../docs/inbox.md#intake-before-acceptance): what a receiver does with the message.
 
 ## Record key
 
-The envelope has no ordering or partition key, so the key is your argument. The record holds the array
-you pass, not a copy, so don't change it before the record is produced. Pass one of these:
+The envelope has no ordering or partition key, so the key is your argument. The record holds the array you
+pass, not a copy, so don't change it before the record is produced. Pass one of these:
 
-- **The message ID,** as above, keeps a repeated publication in the partition of the original.
-- **An entity's key,** such as an order ID, keeps that entity's records in one partition.
+- **The message ID,** as above, keeps a repeated publication in the partition of the original, while the
+  topic's number of partitions stays the same.
+- **An entity's key,** such as an order ID, keeps that entity's records in one partition, on the same
+  condition.
 - **`null`** lets the client choose the partition.
 
-None of them gives order. The outbox promises none, so a later message can reach the partition
-first. Let a message about state carry the entity's version, and let the receiver ignore an older
-one. For the same reason, compaction on an entity's key can keep an older state. `Read` does not
-read the key.
+None of them gives order. The outbox promises none, so a later message can reach the partition first. Let a
+message about state carry the entity's version, and let the receiver ignore an older one. For the same
+reason, compaction on an entity's key can keep an older state. `Read` doesn't read the key.
 
 ## On the wire
 
@@ -74,47 +93,47 @@ The names are fixed. Every header is UTF-8 text:
 | `Payload` | The value, as JSON text in UTF-8 |
 
 An absent optional value writes no header, and the route key is never written. The names that
-[Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md#envelope-mapping) also writes
-as headers are the same there. The activity passed to `ToMessage` replaces the message's retained
-trace context as a whole.
+[Gloaming.Messaging.RabbitMQ](../Gloaming.Messaging.RabbitMQ/README.md#envelope-mapping) also writes as
+headers are the same there. The activity passed to `ToMessage` replaces the message's own trace context as a
+whole.
 
-Headers count toward the record size that the client, topic and broker allow, about 1 MB unless
-configured. An outbox accepts payloads up to 1 MiB unless set, so align the two limits.
+Headers count toward the record size that the client, topic and broker allow, about 1 MB unless configured.
+An outbox accepts payloads up to 1 MiB unless set, so align the two limits.
 
 ## What is refused
 
-`Read` throws `MessageEnvelopeException`, which `Gloaming.Messaging` declares for every transport, for
-a record that is not a valid envelope. Reading it again cannot succeed. Its `Reason` names the invalid
-part:
+`Read` throws `MessageEnvelopeException`, which
+[Gloaming.Messaging](../Gloaming.Messaging/README.md#envelopes) declares for every transport, for a record
+that is not a valid envelope. Reading it again can't succeed. Its `Reason` names the invalid part:
 
 | Reason | The record |
 | --- | --- |
 | `InvalidMessageId` | has no message ID, or one that is not a GUID or is empty |
 | `UnexpectedProducer` | names no producer, or another one than you expect |
 | `InvalidSchemaVersion` | has no version, or one that is not a positive 32-bit integer in decimal digits |
-| `InvalidText` | has no message name, or a name, tenant key, correlation ID or causation ID that `IncomingMessage` does not admit |
+| `InvalidText` | has no message name, or a name, tenant key, correlation ID or causation ID that `IncomingMessage` doesn't admit |
 | `InvalidPayload` | has no value, as a deletion marker has none, or a value that is not JSON that `IncomingMessage` admits |
 
 Kafka's headers add these rules:
 
 - One of the first seven headers that repeats, or is not UTF-8, is refused with the reason of its part.
-- A null value counts as absent; an empty one does not. An empty `tenant-key` is refused, not read as
-  no tenant.
+- A null value counts as absent; an empty one doesn't. An empty `tenant-key` is refused, not read as no
+  tenant.
 - A header with another name is ignored, so you can add your own to the record. Names match exactly:
   `Tenant-Key` is another name.
-- Trace context never refuses a record; if it is not valid, it is dropped. The last one is read,
-  because client instrumentation appends the context of its send span. When `traceparent` repeats, a
-  `tracestate` before the last one belongs to another trace and is dropped.
+- Trace context never refuses a record; if it is not valid, it is dropped. The last one is read, because
+  client instrumentation appends the context of its send span. When `traceparent` repeats, a `tracestate`
+  before the last one belongs to another trace and is dropped.
 
-Whether the message's name, version and tenant are acceptable here is your admission, after `Read`.
-The producer header is a claim, not authentication: broker permissions decide who can produce.
+Whether the message's name, version and tenant are acceptable here is your check, after `Read`. The producer
+header is a claim, not authentication: broker permissions decide who can produce.
 
 ## What stays with you
 
 - The producer and consumer, with their settings, credentials and lifetime.
 - Topics, partitions, consumer groups and retention.
 - Delivery reports: only `Persisted` means that the broker has the record.
-- The receive loop and the position. Commit a record's position only after its inbox intake commits;
-  a committed position moves past every earlier record of the partition.
-- What happens to a refused record. Kafka has no rejection: you stop at the record, or commit a
-  position past it.
+- The receive loop and the position. Commit a record's position only after its inbox intake commits; a
+  committed position moves past every earlier record of the partition.
+- What happens to a refused record. Kafka has no rejection: you stop at the record, or commit a position
+  past it.
