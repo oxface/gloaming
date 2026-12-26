@@ -8,7 +8,7 @@ public enum RecurringIntentState
     /// <summary>Planning is permitted.</summary>
     Active = 1,
 
-    /// <summary>Planning is disabled; a later stopping call still has occurrences to
+    /// <summary>Planning is disabled; pending occurrences may remain for a later stopping call to
     /// suppress.</summary>
     Stopping = 2,
 

@@ -61,9 +61,10 @@ public sealed class SqlServerInboxProcessor<TStore> : InboxProcessor<TStore>
         // step holds its locks while the handler runs (README, "Locking"), so: the inner TOP keeps
         // a sort and the first check below the lock; ix_pending is named because through the
         // primary key a backlog of thousands locks the whole table; the lock is taken through the
-        // clustered index, so that intake, which locks key ranges of the primary key, does not
-        // wait for the handler; the seek gives both clustered keys, because deliveries can share a
-        // received_at; and MAXDOP 1 stops a parallel plan from locking a delivery per thread.
+        // clustered index, the literal 1 in FORCESEEK(1(...)) because that index always has ID 1,
+        // so that intake, which locks key ranges of the primary key, does not wait for the handler;
+        // the seek gives both clustered keys, because deliveries can share a received_at; and
+        // MAXDOP 1 stops a parallel plan from locking a delivery per thread.
         //
         // Other operations lock the primary key entry before the row, so from here on the step
         // never asks for the entry: completion and failure accounting write through the clustered

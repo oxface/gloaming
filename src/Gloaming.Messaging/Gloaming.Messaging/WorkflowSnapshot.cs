@@ -6,7 +6,8 @@ namespace Gloaming.Messaging;
 /// <param name="Key">The workflow's ID and tenant.</param>
 /// <param name="DefinitionVersion">The definition version that wrote the progress.</param>
 /// <param name="Version">The workflow's version, incremented by each accepted turn.</param>
-/// <param name="Status">What the workflow waits for.</param>
+/// <param name="Status">Whether the workflow waits for a reply, waits for input or is
+/// completed.</param>
 /// <param name="ContinuationName">The reply or signal binding that runs next, or null when the
 /// workflow is completed.</param>
 /// <param name="PendingCommandId">The ID of the request awaiting its reply while

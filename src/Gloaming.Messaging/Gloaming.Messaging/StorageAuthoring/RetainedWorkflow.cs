@@ -6,7 +6,8 @@ namespace Gloaming.Messaging.StorageAuthoring;
 /// <param name="TenantKey">The tenant the workflow was started for, or null.</param>
 /// <param name="DefinitionVersion">The version of the definition that started the workflow.</param>
 /// <param name="Version">The number of accepted turns, including the start.</param>
-/// <param name="Status">What the workflow waits for.</param>
+/// <param name="Status">Whether the workflow waits for a reply, waits for input or is
+/// completed.</param>
 /// <param name="ContinuationName">The reply or signal binding that runs next, or null once the workflow is completed.</param>
 /// <param name="PendingCommandId">The message ID of the request awaiting its reply, or null.</param>
 /// <param name="InitialInput">The start input as JSON text, compared with a repeated start's.</param>

@@ -7,7 +7,8 @@ public enum DeadLetterRedriveResult
     /// message.</summary>
     Redriven = 1,
 
-    /// <summary>Nothing changed, because the row is missing or invisible, belongs to another
-    /// subscription, is completed or not dead-lettered, or has changed since it was read.</summary>
+    /// <summary>Nothing changed, because the row is missing or invisible, belongs to another route,
+    /// or to another subscription or producer, is completed or not dead-lettered, or has changed
+    /// since it was read.</summary>
     NotApplied = 2,
 }
