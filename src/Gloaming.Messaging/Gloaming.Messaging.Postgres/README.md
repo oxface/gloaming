@@ -109,7 +109,7 @@ has the complete text.
 ## Verifying the tables
 
 Each DDL method has a `Verify…TableAsync` method beside it, which compares the live table with this version's
-DDL text and throws when it lacks something:
+DDL text and throws when something is missing or different:
 
 ```csharp
 await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
