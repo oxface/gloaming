@@ -41,7 +41,7 @@ branch and one pull request, handled by one chat.
 3. **Agent review.** A fresh reviewer in a separate session reviews the change, never the
    implementer's own chat. Start it in the same workspace, with a brief that names the change, the
    exact head and what to check:
-   `orca orchestration worker-start --worktree current --agent codex --model gpt-6.2-astra --effort
+   `orca orchestration worker-start --worktree current --agent codex --model gpt-6.3-astra --effort
    high --spec-file <brief>`. Fix the findings and have the same reviewer recheck the new head:
    `orca orchestration send --to dispatch:<id> --subject <title> --body <what changed>`.
    When Codex is at its usage limit, start an Opus reviewer at once instead of waiting, even if
