@@ -28,13 +28,15 @@ Library tests:
 - [Tenancy.Tests](tests/Tenancy.Tests/Tenancy.Tests.csproj)
 - [TenancyAspNetCore.Tests](tests/TenancyAspNetCore.Tests/TenancyAspNetCore.Tests.csproj)
 - [TenancyEntityFrameworkCore.Tests](tests/TenancyEntityFrameworkCore.Tests/TenancyEntityFrameworkCore.Tests.csproj):
-  model and write-guard proofs with Npgsql's model conventions, opening no database.
+  model and write-guard proofs with the model conventions of Npgsql and of SQL Server's EF provider,
+  opening no database.
 - [TenancyOwnershipPostgres.Tests](tests/TenancyOwnershipPostgres.Tests/TenancyOwnershipPostgres.Tests.csproj): GUID, JSON and relational
   ownership adopters on PostgreSQL.
 - [TenancySqlite.Tests](tests/TenancySqlite.Tests/TenancySqlite.Tests.csproj) and
   [TenancySqlServer.IntegrationTests](tests/TenancySqlServer.IntegrationTests/TenancySqlServer.IntegrationTests.csproj):
-  the same model and adopter proofs, shared through
-  [Tenancy.Behaviour](tests/Behaviour/Tenancy.Behaviour.csproj), on SQLite and SQL Server.
+  the same adopter proofs, shared through
+  [Tenancy.Behaviour](tests/Behaviour/Tenancy.Behaviour.csproj), on SQLite and SQL Server, and on
+  SQLite the model and write-guard proofs too.
 - [TenancyPostgres.Tests](tests/TenancyPostgres.Tests/TenancyPostgres.Tests.csproj): independent fluent RLS consumer and actual read/write enforcement.
 - [TenancyPostgres.IntegrationTests](tests/TenancyPostgres.IntegrationTests/TenancyPostgres.IntegrationTests.csproj):
   the [PersistenceDemo](samples/PersistenceDemo/README.md) program, run as its own process.
