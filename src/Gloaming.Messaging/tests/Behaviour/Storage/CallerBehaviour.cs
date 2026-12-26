@@ -473,6 +473,8 @@ public abstract class CallerBehaviour<TStore> : StorageSuite<TStore>
                         cancellation.Token
                     )
             );
+            // What the step itself left, before the rollback would hide it.
+            await AssertPendingAndUnchargedAsync(harness, transaction.Transaction);
             await transaction.RollbackAsync();
         }
 

@@ -167,14 +167,17 @@ public abstract class StorageSuite<TStore>
         );
     }
 
-    // Only the harness's quoted table names and the suite's fixed predicates are concatenated.
+    // Counts what is committed, or what the given open transaction sees. Only the harness's quoted
+    // table names and the suite's fixed predicates are concatenated.
     protected static async Task<long> CountAsync(
         StorageHarness<TStore> harness,
         string table,
-        string? where = null
+        string? where = null,
+        DbTransaction? transaction = null
     )
     {
-        await using var command = harness.Reads.CreateCommand();
+        await using var command = (transaction?.Connection ?? harness.Reads).CreateCommand();
+        command.Transaction = transaction;
         command.CommandText =
             "SELECT count(*) FROM " + table + (where is null ? "" : " WHERE " + where);
         return Convert.ToInt64(
@@ -184,13 +187,17 @@ public abstract class StorageSuite<TStore>
     }
 
     // The one retained delivery is as intake left it.
-    protected static async Task AssertPendingAndUnchargedAsync(StorageHarness<TStore> harness) =>
+    protected static async Task AssertPendingAndUnchargedAsync(
+        StorageHarness<TStore> harness,
+        DbTransaction? transaction = null
+    ) =>
         Assert.Equal(
             1L,
             await CountAsync(
                 harness,
                 harness.InboxTable,
-                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0 AND revision = 0"
+                "processed_at IS NULL AND dead_lettered_at IS NULL AND failure_count = 0 AND revision = 0",
+                transaction
             )
         );
 
