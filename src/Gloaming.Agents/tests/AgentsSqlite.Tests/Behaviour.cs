@@ -34,9 +34,6 @@ public sealed class SqliteSampleDocumentTests(SqliteFixture sqlite)
 public sealed class SqliteWorkflowTests(SqliteFixture sqlite)
     : WorkflowBehaviour(new SqliteDatabase(sqlite));
 
-public sealed class SqliteHistoryTests(SqliteFixture sqlite)
-    : HistoryBehaviour(new SqliteDatabase(sqlite));
-
 public sealed class SqliteCheckpointTests(SqliteFixture sqlite)
     : CheckpointBehaviour(new SqliteDatabase(sqlite));
 

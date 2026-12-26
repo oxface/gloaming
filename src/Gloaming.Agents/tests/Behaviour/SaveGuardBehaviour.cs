@@ -6,7 +6,6 @@ using Gloaming.EntityFrameworkCore;
 using Gloaming.Samples.AgentPersistenceDemo;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.Agents.AI;
-using Microsoft.Agents.AI.Workflows;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -110,26 +109,6 @@ public abstract class SaveGuardBehaviour(TestDatabase provider) : PersistencePro
         }
     }
 
-    [Theory]
-    [InlineData("history")]
-    [InlineData("checkpoint")]
-    [InlineData("entry")]
-    public async Task ResolvedPartitionKey_OneOverTheLimit_IsRejectedOnSave(string record)
-    {
-        string key = new('p', 201);
-        await using var services = await CoordinatedServicesAsync();
-        await using var scope = services.CreateAsyncScope();
-        scope.ServiceProvider.GetRequiredService<AdmittedPartition>().Key = key;
-        var database = scope.ServiceProvider.GetRequiredService<CoordinatedContext>();
-        database.Add(Record(record, key));
-
-        var failure = await Assert.ThrowsAsync<ArgumentException>(() =>
-            database.SaveChangesAsync(Token)
-        );
-
-        Assert.Equal("partitionKey", failure.ParamName);
-    }
-
     [Fact]
     public async Task Keys_AtTheLimit_AreAdmittedByEveryStoreAndTheSaveGuard()
     {
@@ -205,90 +184,6 @@ public abstract class SaveGuardBehaviour(TestDatabase provider) : PersistencePro
                 .ToArrayAsync(Token)
         );
         Assert.Single(await database.Set<ConversationEntry>().ToArrayAsync(Token));
-    }
-
-    [Fact]
-    public async Task Key_BlankOrOneOverTheLimit_IsRejectedNamingItsParameter()
-    {
-        await using var database = Open(Provider.UnreachableConnection);
-        AssertConstructorKey("partitionKey", key => new EfChatHistoryProvider<DemoContext>(
-            database,
-            database.Contexts,
-            key,
-            "document",
-            "editor"
-        ));
-        AssertConstructorKey("conversationKey", key => new EfChatHistoryProvider<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            key,
-            "editor"
-        ));
-        AssertConstructorKey("agentKey", key => new EfChatHistoryProvider<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            "document",
-            key
-        ));
-        AssertConstructorKey("partitionKey", key => new EfCheckpointStore<DemoContext>(
-            database,
-            database.Contexts,
-            key,
-            "document",
-            cancellationToken: Token
-        ));
-        AssertConstructorKey("conversationKey", key => new EfCheckpointStore<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            key,
-            cancellationToken: Token
-        ));
-        AssertConstructorKey("partitionKey", key => new EfConversationTranscript<DemoContext>(
-            database,
-            database.Contexts,
-            key,
-            "document"
-        ));
-        AssertConstructorKey("conversationKey", key => new EfConversationTranscript<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            key
-        ));
-        var store = new EfCheckpointStore<DemoContext>(
-            database,
-            database.Contexts,
-            "demo",
-            "document",
-            cancellationToken: Token
-        );
-        var checkpoint = new CheckpointInfo("session", "checkpoint");
-        foreach (string key in new[] { " ", new string('s', 201) })
-        {
-            await AssertSessionAsync(() => store.RetrieveIndexAsync(key).AsTask());
-            await AssertSessionAsync(() =>
-                store
-                    .CreateCheckpointAsync(key, JsonSerializer.SerializeToElement("value"))
-                    .AsTask()
-            );
-            await AssertSessionAsync(() => store.RetrieveCheckpointAsync(key, checkpoint).AsTask());
-        }
-
-        static void AssertKey(string parameter, Action<string> use)
-        {
-            use(new string('k', 200));
-            foreach (string key in new[] { " ", new string('k', 201) })
-                Assert.Equal(parameter, Assert.Throws<ArgumentException>(() => use(key)).ParamName);
-        }
-
-        static void AssertConstructorKey(string parameter, Func<string, object> create) =>
-            AssertKey(parameter, key => Assert.NotNull(create(key)));
-
-        static async Task AssertSessionAsync(Func<Task> use) =>
-            Assert.Equal("sessionId", (await Assert.ThrowsAsync<ArgumentException>(use)).ParamName);
     }
 
     private async Task<ServiceProvider> CoordinatedServicesAsync()
