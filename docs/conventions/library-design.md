@@ -191,9 +191,8 @@ Write every operation that uses a database, with SQL or through EF, to these rul
   `InvalidOperationException`, and name the operation and what it needs.
 - **One check for EF.** Use one shared check in every EF package to decide whether the context's
   transaction is open. A `CurrentTransaction` that is not null does not prove it, because EF keeps its
-  object when the native transaction ends underneath it. The row security package doesn't use it: its
-  interceptor compares the native transaction of each statement itself, and in `TenantRls.ApplyAsync`
-  Npgsql refuses an ended one.
+  object when the native transaction ends underneath it. The row security interceptor doesn't use it:
+  it compares the native transaction of each statement itself, and Npgsql refuses an ended one.
 - **Consumer code.** When an operation that writes with SQL runs consumer code inside the caller's
   transaction, detect that the code ended or replaced that transaction. On PostgreSQL, guard the call
   with a savepoint, because Npgsql can return the same transaction object for the next transaction.

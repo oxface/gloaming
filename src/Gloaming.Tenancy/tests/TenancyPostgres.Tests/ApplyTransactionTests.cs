@@ -4,11 +4,13 @@ using Gloaming.Tenancy.EntityFrameworkCore.Postgres;
 using Gloaming.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace Gloaming.Tenancy.Postgres.Tests;
 
-// The transaction that ApplyAsync begins and commits itself, and an ambient one beside the caller's.
+// The transaction that ApplyAsync begins and commits itself, the caller's ended one, and an ambient
+// one beside the caller's.
 public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -124,6 +126,36 @@ public sealed class ApplyTransactionTests(PostgreSqlFixture postgres)
 
         Assert.Equal(DeploymentDatabase.Unprotected, await ApplyTests.CatalogAsync(proof));
         Assert.IsType<InvalidOperationException>(refusal);
+    }
+
+    // EF keeps its transaction object when the native one ends underneath it.
+    [Theory]
+    [InlineData("commit")]
+    [InlineData("rollback")]
+    [InlineData("dispose")]
+    public async Task PolicyDeployment_OnAnEndedTransaction_IsRefusedByNameWithoutChanges(
+        string end
+    )
+    {
+        await using var proof = await DeploymentDatabase.CreateProofAsync(postgres, Token);
+        await using var deployment = DeploymentDatabase.First(proof.Admin);
+        await using var transaction = await deployment.Database.BeginTransactionAsync(Token);
+        var native = transaction.GetDbTransaction();
+        await (
+            end switch
+            {
+                "commit" => native.CommitAsync(Token),
+                "rollback" => native.RollbackAsync(Token),
+                _ => native.DisposeAsync().AsTask(),
+            }
+        );
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TenantRls.ApplyAsync(deployment, Token)
+        );
+
+        Assert.Contains("Applying tenant row security", refusal.Message, StringComparison.Ordinal);
+        Assert.Equal(DeploymentDatabase.Unprotected, await ApplyTests.CatalogAsync(proof));
     }
 
     // Runs a step just before EF sends a commit, after the server has acknowledged it, or as EF

@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using System.Text;
+using Gloaming.EntityFrameworkCore.CapabilityAuthoring;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -47,8 +48,9 @@ public static class TenantRls
     /// <exception cref="InvalidOperationException">The model selects a table without declaring the
     /// setting or with a policy column or mapping that row security doesn't support, the context's
     /// connection is not an Npgsql connection, the transaction it runs in is not an Npgsql
-    /// transaction, or there is an ambient <c>System.Transactions</c> transaction, which the
-    /// policies would not roll back with.</exception>
+    /// transaction, the context's current transaction has ended, or there is an ambient
+    /// <c>System.Transactions</c> transaction, which the policies would not roll back
+    /// with.</exception>
     /// <exception cref="TenantRlsCommitNotConfirmedException">The commit of its own transaction
     /// began and was not acknowledged: the policies may or may not be deployed. Running it again is
     /// safe. The context's execution strategy doesn't repeat that commit, and the caller's
@@ -76,6 +78,11 @@ public static class TenantRls
         var database = context.Database;
         if (database.CurrentTransaction is { } current)
         {
+            if (CallerTransaction.FindOpen(context) is null)
+                throw new InvalidOperationException(
+                    "Applying tenant row security requires the caller's transaction to be open, or none."
+                );
+
             await ApplyAsync(database, current, sql, cancellationToken);
             return;
         }
