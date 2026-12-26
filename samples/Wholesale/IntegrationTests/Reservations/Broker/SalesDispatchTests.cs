@@ -108,8 +108,57 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         );
     }
 
+    private static readonly string[] QueueRoutes =
+    [
+        "inventory.reserve-stock",
+        "inventory.release-reservation",
+        "inventory.reservation-outcomes",
+    ];
+
+    // The run role's own check, which needs no database. The next case shows that the role runs it
+    // before it claims a message.
+    [Theory(Timeout = 60_000)]
+    [InlineData("inventory.reserve-stock")]
+    [InlineData("inventory.release-reservation")]
+    [InlineData("inventory.reservation-outcomes")]
+    public async Task QueueCheck_WithOneQueueMissing_IsRefused(string route)
+    {
+        var token = TestContext.Current.CancellationToken;
+        string prefix = "proof." + Guid.NewGuid().ToString("N");
+        await using var broker = await WorkflowBroker.OpenAsync(
+            rabbit.ConnectionString,
+            prefix,
+            token
+        );
+        await using var connection = await new ConnectionFactory
+        {
+            Uri = new Uri(rabbit.ConnectionString),
+        }.CreateConnectionAsync(token);
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
+        try
+        {
+            await broker.SetupAsync(token);
+            await broker.RequireQueuesAsync(token);
+            await channel.QueueDeleteAsync(prefix + "." + route, cancellationToken: token);
+
+            var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+                broker.RequireQueuesAsync(token)
+            );
+            Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
+        }
+        finally
+        {
+            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            foreach (string queue in QueueRoutes)
+                await channel.QueueDeleteAsync(
+                    prefix + "." + queue,
+                    cancellationToken: cleanup.Token
+                );
+        }
+    }
+
     [Fact(Timeout = 60_000)]
-    public async Task BrokerRunRole_WithItsQueuesMissing_ExitsWithoutCreatingTheReserveQueueOrClaimingAMessage()
+    public async Task BrokerRunRole_WithItsQueuesMissing_ExitsWithoutCreatingAQueueOrClaimingAMessage()
     {
         var token = TestContext.Current.CancellationToken;
         await using var proof = await WorkflowProof.CreateAsync(postgres, rabbit, token);
@@ -122,14 +171,19 @@ public sealed class SalesDispatchTests(PostgreSqlFixture postgres, RabbitMqFixtu
         {
             Uri = new Uri(rabbit.ConnectionString),
         }.CreateConnectionAsync(token);
-        await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
-        var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
-            channel.QueueDeclarePassiveAsync(
-                proof.Environment["QueuePrefix"] + ".inventory.reserve-stock",
-                token
-            )
-        );
-        Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
+        foreach (string route in QueueRoutes)
+        {
+            // The broker closes a channel that asks for a missing queue.
+            await using var channel = await connection.CreateChannelAsync(cancellationToken: token);
+            var missing = await Assert.ThrowsAsync<OperationInterruptedException>(() =>
+                channel.QueueDeclarePassiveAsync(
+                    proof.Environment["QueuePrefix"] + "." + route,
+                    token
+                )
+            );
+            Assert.Equal((ushort)404, missing.ShutdownReason!.ReplyCode);
+        }
+
         Assert.Equal(1, await CountAsync(proof, "attempts = 0 AND dispatched_at IS NULL", token));
     }
 
