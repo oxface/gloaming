@@ -85,6 +85,10 @@ public static class SqliteBilling
         public override bool IsRefusedWrite(DbException failure) =>
             failure is SqliteException { SqliteExtendedErrorCode: 1811 };
 
+        // SQLITE_CONSTRAINT_PRIMARYKEY (1555) and SQLITE_CONSTRAINT_UNIQUE (2067).
+        public override bool IsUniqueViolation(DbException failure) =>
+            failure is SqliteException { SqliteExtendedErrorCode: 1555 or 2067 };
+
         // SQLite itself refuses the second BEGIN.
         public override Type TextualTransactionRefusal => typeof(SqliteException);
 

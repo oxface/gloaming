@@ -121,12 +121,13 @@ public abstract class IdentityBehaviour<TStore> : StorageSuite<TStore>
 
         await using (var transaction = await harness.BeginAsync())
         {
-            await Assert.ThrowsAnyAsync<DbException>(() =>
+            var failure = await Assert.ThrowsAnyAsync<DbException>(() =>
                 harness.IssueInvoiceAsync(
                     transaction.Transaction,
                     new(original.MessageId, "billing.replaced", Route, 1, Json("8"))
                 )
             );
+            Assert.True(harness.IsUniqueViolation(failure));
             await transaction.RollbackAsync();
         }
 

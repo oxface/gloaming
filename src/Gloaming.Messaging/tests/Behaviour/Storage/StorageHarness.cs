@@ -225,6 +225,9 @@ public abstract class StorageHarness<TStore> : IAsyncDisposable
     // Whether the driver reports that refusal, by the code of the check that raises it.
     public abstract bool IsRefusedWrite(DbException failure);
 
+    // Whether the driver reports a row that a key or a unique index already has.
+    public abstract bool IsUniqueViolation(DbException failure);
+
     // What refuses the dispatcher's own transaction inside one that the caller began with SQL text.
     public virtual Type TextualTransactionRefusal => typeof(InvalidOperationException);
 
