@@ -155,8 +155,12 @@ Add [Nx](https://nx.dev/docs/technologies/dotnet/introduction) when a full check
 every change, or when a second portal arrives. It reads the references in `.csproj` files as well as
 in `package.json`, so it can run only the checks that a change affects, in both languages.
 
-Its cache needs care: a check whose inputs are incomplete is skipped although something changed.
-Gloaming [runs its own .NET tests](https://github.com/oxface/gloaming/blob/main/eng/repository/README.md#nx-task-graph-and-test-selection)
-through Nx without caching their results. Nx can also check imports by project tag, but its rule for
-Oxlint is [experimental](https://nx.dev/docs/features/enforce-module-boundaries), so keep the import
-rule above.
+Measure before you rely on it. On the same commit, time a full run with the plain commands and the
+run that Nx selects, and repeat both, because two runs of the same tests can differ by minutes. Keep
+Nx when it saves more than that difference, and record the numbers with the decision. Measure again
+when the shape of the repository changes.
+
+Its cache needs care: a check whose inputs are incomplete is skipped although something changed. Nx
+can also check imports by project tag, but its rule for Oxlint is
+[experimental](https://nx.dev/docs/features/enforce-module-boundaries), so keep the import rule
+above.
