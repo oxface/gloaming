@@ -67,12 +67,7 @@ public sealed partial class RowSecurityTests
             "ALTER TABLE sales.command_receipts DROP CONSTRAINT ck_command_receipt_format",
             Token
         );
-        await ApiLogins.VerifyAsync(
-            proof.AccessConnection,
-            proof.SalesConnection,
-            proof.InventoryConnection,
-            Token
-        );
+        await proof.VerifyLoginsAsync();
 
         var failure = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
         {
@@ -81,29 +76,49 @@ public sealed partial class RowSecurityTests
         Assert.Contains("sales.command_receipts", failure.Message, StringComparison.Ordinal);
     }
 
-    // Each fault gives Access one right that nothing else in the check refuses.
-    [Theory]
-    [InlineData("GRANT DELETE ON access.users TO")]
-    [InlineData("GRANT USAGE ON SCHEMA inventory TO")]
-    [InlineData("GRANT CREATE ON SCHEMA access TO")]
-    public async Task AccessLogin_WithARightBeyondItsDeclaration_IsRefused(string fault)
+    // Only the check of the declared rights refuses these; a table-wide right is refused for the
+    // table and for its columns. One application takes them in turn. After each one is revoked the
+    // check passes again, so the next right is the only one too many.
+    [Fact]
+    public async Task AccessLogin_WithARightBeyondItsDeclaration_IsRefused()
     {
         await using var proof = await StartRowSecurityAsync();
         using var identifiers = new NpgsqlCommandBuilder();
-        await Sql.ExecuteAsync(
-            proof.OwnerConnection,
-            $"{fault} {identifiers.QuoteIdentifier(proof.AccessRole)}",
-            Token
-        );
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            ApiLogins.VerifyAsync(
-                proof.AccessConnection,
-                proof.SalesConnection,
-                proof.InventoryConnection,
-                Token
+        string role = identifiers.QuoteIdentifier(proof.AccessRole);
+        var undetected = new List<string>();
+        foreach (
+            string right in new[]
+            {
+                "UPDATE ON access.audit_entries",
+                "UPDATE (details) ON access.audit_entries",
+                "DELETE ON access.audit_entries",
+                "TRUNCATE ON access.audit_entries",
+                "SELECT ON access.\"__EFMigrationsHistory\"",
+                "SELECT (\"MigrationId\") ON access.\"__EFMigrationsHistory\"",
+                "INSERT ON access.\"__EFMigrationsHistory\"",
+                "UPDATE ON access.\"__EFMigrationsHistory\"",
+                "DELETE ON access.\"__EFMigrationsHistory\"",
+                "MAINTAIN ON access.\"__EFMigrationsHistory\"",
+                "SELECT ON sales.customer_profiles",
+                "SELECT ON inventory.stock_availability",
+                "DELETE ON access.users",
+                "USAGE ON SCHEMA inventory",
+                "CREATE ON SCHEMA access",
+            }
+        )
+        {
+            await Sql.ExecuteAsync(proof.OwnerConnection, $"GRANT {right} TO {role}", Token);
+            var failure = await Record.ExceptionAsync(proof.VerifyLoginsAsync);
+            if (
+                failure is not InvalidOperationException
+                || !failure.Message.Contains(proof.AccessRole, StringComparison.Ordinal)
             )
-        );
-        Assert.Contains(proof.AccessRole, failure.Message, StringComparison.Ordinal);
+                undetected.Add($"{right}: {failure?.GetType().Name ?? "accepted"}");
+
+            await Sql.ExecuteAsync(proof.OwnerConnection, $"REVOKE {right} FROM {role}", Token);
+            await proof.VerifyLoginsAsync();
+        }
+
+        Assert.True(undetected.Count == 0, string.Join(Environment.NewLine, undetected));
     }
 }
