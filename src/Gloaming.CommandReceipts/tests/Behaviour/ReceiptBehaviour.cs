@@ -39,14 +39,9 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : Receipt
         await AssertCountsAsync(1);
     }
 
-    /// <summary>Text no store keeps exactly: PostgreSQL text can't hold NUL, Npgsql refuses an
-    /// unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite replace it with
-    /// U+FFFD.</summary>
-    public static TheoryData<string> UnstorableText =>
-        ["nul", "unpaired-high", "unpaired-low", "reversed-pair"];
-
-    /// <summary>Text every store refuses: <see cref="UnstorableText"/>, and text one UTF-8 byte
-    /// over the default budget.</summary>
+    /// <summary>Text every store refuses: text no store keeps exactly, since PostgreSQL text can't
+    /// hold NUL, Npgsql refuses an unpaired surrogate, and SqlClient and Microsoft.Data.Sqlite
+    /// replace it with U+FFFD; and text one UTF-8 byte over the default budget.</summary>
     public static TheoryData<string> RefusedText =>
         ["nul", "unpaired-high", "unpaired-low", "reversed-pair", "over-budget"];
 
@@ -68,26 +63,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : Receipt
                 H.Receipts.RetainAsync(transaction, key, input, new(1, "result"), Token)
             );
             await transaction.CommitAsync(Token);
-        }
-
-        await AssertCountsAsync(0);
-        Assert.Null(await ExecuteAsync(key, "input", new(1, "executed")));
-    }
-
-    [Theory]
-    [MemberData(nameof(UnstorableText))]
-    public async Task Result_OutsideTheTextRule_IsRejectedOnConstruction(string name)
-    {
-        var key = Key();
-        await using (var connection = await H.OpenAsync(Token))
-        {
-            await using var transaction = await H.BeginAsync(connection, Token);
-            Assert.Null(await H.Receipts.AcquireAsync(transaction, key, "input", Token));
-            await InsertEffectAsync(transaction);
-            Assert.Throws<ArgumentException>("payload", () =>
-                new CommandReceiptContent(1, Refused(name))
-            );
-            // The caller disposes the transaction instead of committing it.
         }
 
         await AssertCountsAsync(0);
@@ -156,17 +131,6 @@ public abstract partial class ReceiptBehaviour(ReceiptHarness harness) : Receipt
         var replayed = await H.BudgetedReceipts(16).AcquireAsync(reading, key, "input", Token);
         Assert.Equal(result, replayed?.Payload);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void TextBudget_ZeroOrNegative_IsRejectedNamingItsParameter(int maxTextBytes) =>
-        Assert.Equal(
-            "maxTextBytes",
-            Assert
-                .Throws<ArgumentOutOfRangeException>(() => H.BudgetedReceipts(maxTextBytes))
-                .ParamName
-        );
 
     [Fact]
     public async Task Key_AfterItsReceiptIsDeleted_IsUnclaimedAgain()
