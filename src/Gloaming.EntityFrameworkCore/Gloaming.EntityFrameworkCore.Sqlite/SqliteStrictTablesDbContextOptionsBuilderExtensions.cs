@@ -31,7 +31,7 @@ public static class SqliteStrictTablesDbContextOptionsBuilderExtensions
     /// </para>
     /// </remarks>
     /// <param name="options">The options of the context whose migrations own the tables.</param>
-    /// <returns>The same options builder.</returns>
+    /// <returns>The same options builder, for chaining.</returns>
     public static DbContextOptionsBuilder UseSqliteStrictTables(
         this DbContextOptionsBuilder options
     )
@@ -50,7 +50,7 @@ public static class SqliteStrictTablesDbContextOptionsBuilderExtensions
     /// options.</remarks>
     /// <typeparam name="TContext">The context whose migrations own the tables.</typeparam>
     /// <param name="options">The options of that context.</param>
-    /// <returns>The same options builder.</returns>
+    /// <returns>The same options builder, for chaining.</returns>
     public static DbContextOptionsBuilder<TContext> UseSqliteStrictTables<TContext>(
         this DbContextOptionsBuilder<TContext> options
     )

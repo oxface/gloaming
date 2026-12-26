@@ -36,7 +36,7 @@ public static class SaveCoordinatorDbContextOptionsBuilderExtensions
     /// <typeparam name="TContext">The saving context type.</typeparam>
     /// <param name="options">The context's options.</param>
     /// <param name="provider">The provider that the capabilities are resolved from.</param>
-    /// <returns>The same options builder.</returns>
+    /// <returns>The same options builder, for chaining.</returns>
     public static DbContextOptionsBuilder UseGloamingSaveCoordinator<TContext>(
         this DbContextOptionsBuilder options,
         IServiceProvider provider
@@ -66,7 +66,7 @@ public static class SaveCoordinatorDbContextOptionsBuilderExtensions
     /// <typeparam name="TContext">The saving context type.</typeparam>
     /// <param name="options">The context's options.</param>
     /// <param name="provider">The provider that the capabilities are resolved from.</param>
-    /// <returns>The same options builder.</returns>
+    /// <returns>The same options builder, for chaining.</returns>
     public static DbContextOptionsBuilder<TContext> UseGloamingSaveCoordinator<TContext>(
         this DbContextOptionsBuilder<TContext> options,
         IServiceProvider provider

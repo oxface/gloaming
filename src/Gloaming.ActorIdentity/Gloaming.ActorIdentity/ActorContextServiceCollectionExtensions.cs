@@ -17,7 +17,7 @@ public static class ActorContextServiceCollectionExtensions
     /// nothing that a scope resolves.</para>
     /// </remarks>
     /// <param name="services">The service collection.</param>
-    /// <returns>The same service collection.</returns>
+    /// <returns>The same service collection, for chaining.</returns>
     public static IServiceCollection AddActorContext(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);

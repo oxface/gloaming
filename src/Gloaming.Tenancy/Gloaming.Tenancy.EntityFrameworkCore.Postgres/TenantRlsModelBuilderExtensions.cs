@@ -27,7 +27,7 @@ public static class TenantRlsModelBuilderExtensions
     /// <param name="model">The context's model.</param>
     /// <param name="settingName">A qualified lowercase PostgreSQL custom setting name, such as
     /// <c>app.tenant_id</c>.</param>
-    /// <returns>The same model builder.</returns>
+    /// <returns>The same model builder, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="settingName"/> is blank or not such a
     /// name.</exception>
     public static ModelBuilder HasRlsSetting(this ModelBuilder model, string settingName)

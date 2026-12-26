@@ -21,7 +21,7 @@ public static class SaveCapabilityServiceCollectionExtensions
     /// The capability's lifetime: singleton for a stateless capability, scoped for one that takes
     /// scoped services.
     /// </param>
-    /// <returns><paramref name="services"/>.</returns>
+    /// <returns><paramref name="services"/>, for chaining.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime"/> is not a defined
     /// value.</exception>
     /// <exception cref="InvalidOperationException"><typeparamref name="TCapability"/> is already

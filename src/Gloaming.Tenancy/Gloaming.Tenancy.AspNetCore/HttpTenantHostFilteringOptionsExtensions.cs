@@ -11,7 +11,7 @@ public static class HttpTenantHostFilteringOptionsExtensions
     /// configuration stay the application's.</remarks>
     /// <param name="options">The host filtering options to change.</param>
     /// <param name="baseDomain">The base domain, as an ASCII DNS name.</param>
-    /// <returns>The same options.</returns>
+    /// <returns>The same options, for chaining.</returns>
     /// <exception cref="ArgumentException"><paramref name="baseDomain"/> is blank, is an IP address
     /// or is not an ASCII DNS name.</exception>
     public static HostFilteringOptions UseTenantSubdomainHosts(

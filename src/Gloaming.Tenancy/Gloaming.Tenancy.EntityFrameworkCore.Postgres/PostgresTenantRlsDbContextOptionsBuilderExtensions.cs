@@ -31,7 +31,7 @@ public static class PostgresTenantRlsDbContextOptionsBuilderExtensions
     /// <typeparam name="TContext">The context type the options build.</typeparam>
     /// <param name="options">The context's scoped options.</param>
     /// <param name="provider">The operation's scoped service provider.</param>
-    /// <returns>The same options builder.</returns>
+    /// <returns>The same options builder, for chaining.</returns>
     /// <exception cref="InvalidOperationException">Row security is not registered for
     /// <typeparamref name="TContext"/> with <c>AddPostgresTenantRls</c>.</exception>
     public static DbContextOptionsBuilder UseRls<TContext>(

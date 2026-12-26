@@ -25,7 +25,7 @@ public static class TenantOwnershipServiceCollectionExtensions
     /// </remarks>
     /// <typeparam name="TContext">The saving context.</typeparam>
     /// <param name="services">The application's service collection.</param>
-    /// <returns><paramref name="services"/>.</returns>
+    /// <returns><paramref name="services"/>, for chaining.</returns>
     public static IServiceCollection AddTenantOwnershipSaveGuard<TContext>(
         this IServiceCollection services
     )

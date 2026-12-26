@@ -10,7 +10,7 @@ public static class HttpActorContextApplicationBuilderExtensions
     /// <remarks>Place it after <c>UseAuthorization</c> and before endpoints execute. It needs the
     /// registrations of <c>AddHttpActorContext</c>, or equivalent ones of your own.</remarks>
     /// <param name="app">The application's pipeline.</param>
-    /// <returns>The same application builder.</returns>
+    /// <returns>The same application builder, for chaining.</returns>
     public static IApplicationBuilder UseHttpActorContext(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
