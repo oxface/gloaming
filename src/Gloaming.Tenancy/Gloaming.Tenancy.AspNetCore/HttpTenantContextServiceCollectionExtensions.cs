@@ -5,13 +5,17 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.Tenancy.AspNetCore;
 
-/// <summary>Explicit service setup for HTTP tenant establishment.</summary>
+/// <summary>Registers HTTP tenant establishment with dependency injection.</summary>
 public static class HttpTenantContextServiceCollectionExtensions
 {
-    /// <summary>
-    /// Registers the scoped tenant holder, validated HTTP options and the routing guard.
-    /// Call once, instead of a preset, and register a scoped <see cref="IHttpTenantContextResolver"/>.
-    /// </summary>
+    /// <summary>Registers the scoped tenant context, the HTTP options and the routing
+    /// guard.</summary>
+    /// <remarks>Call it once, and register a scoped <see cref="IHttpTenantContextResolver"/>
+    /// yourself; the other registrations of this class call it for their resolver. An undefined
+    /// <see cref="HttpTenantContextOptions.DefaultRequirement"/> fails host startup.</remarks>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Changes the options, or null to keep their defaults.</param>
+    /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException"><paramref name="configure"/> is given and the
     /// HTTP tenant context is already registered.</exception>
     public static IServiceCollection AddHttpTenantContext(
@@ -50,9 +54,15 @@ public static class HttpTenantContextServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers one scoped holder and resolver, plus validated native options. Call once.</summary>
+    /// <summary>Registers HTTP tenant establishment with the application's resolver.</summary>
+    /// <remarks>Call it once.</remarks>
+    /// <typeparam name="TResolver">Resolves the tenant context of a request.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Changes the options, or null to keep their defaults.</param>
+    /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or
-    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
+    /// <paramref name="configure"/> is given and the HTTP tenant context is already
+    /// registered.</exception>
     public static IServiceCollection AddHttpTenantContext<TResolver>(
         this IServiceCollection services,
         Action<HttpTenantContextOptions>? configure = null
@@ -67,9 +77,20 @@ public static class HttpTenantContextServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers named route selection and a scoped consumer lookup/admission resolver. Call once.</summary>
+    /// <summary>Registers HTTP tenant establishment from a named route value.</summary>
+    /// <remarks>Call it once. <typeparamref name="TResolver"/> receives the route value as its
+    /// candidate, or null when the request has none. A value that is blank or not a string fails
+    /// the request with <see cref="HttpTenantResolutionException"/>.</remarks>
+    /// <typeparam name="TResolver">Looks up the candidate's tenant and decides whether the request
+    /// may work in it.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="routeValueName">The name of the route value.</param>
+    /// <param name="configure">Changes the options, or null to keep their defaults.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><paramref name="routeValueName"/> is blank.</exception>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or
-    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
+    /// <paramref name="configure"/> is given and the HTTP tenant context is already
+    /// registered.</exception>
     public static IServiceCollection AddRouteTenancy<TResolver>(
         this IServiceCollection services,
         string routeValueName,
@@ -86,9 +107,23 @@ public static class HttpTenantContextServiceCollectionExtensions
         );
     }
 
-    /// <summary>Registers one-label subdomain selection and consumer lookup/admission. Host filtering is separately configured.</summary>
+    /// <summary>Registers HTTP tenant establishment from the host's subdomain label.</summary>
+    /// <remarks>Call it once. <typeparamref name="TResolver"/> receives the label as its candidate,
+    /// or null for the base domain itself. Any other host fails the request with
+    /// <see cref="HttpTenantResolutionException"/>. Configure host filtering separately, for
+    /// example with
+    /// <see cref="HttpTenantHostFilteringOptionsExtensions.UseTenantSubdomainHosts"/>.</remarks>
+    /// <typeparam name="TResolver">Looks up the candidate's tenant and decides whether the request
+    /// may work in it.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <param name="baseDomain">The base domain, as an ASCII DNS name.</param>
+    /// <param name="configure">Changes the options, or null to keep their defaults.</param>
+    /// <returns>The same service collection.</returns>
+    /// <exception cref="ArgumentException"><paramref name="baseDomain"/> is blank, is an IP address
+    /// or is not an ASCII DNS name.</exception>
     /// <exception cref="InvalidOperationException">A resolver is already registered, or
-    /// <paramref name="configure"/> is given and the HTTP tenant context is.</exception>
+    /// <paramref name="configure"/> is given and the HTTP tenant context is already
+    /// registered.</exception>
     public static IServiceCollection AddSubdomainTenancy<TResolver>(
         this IServiceCollection services,
         string baseDomain,
