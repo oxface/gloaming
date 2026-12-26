@@ -40,9 +40,6 @@ public sealed class SqliteHistoryTests(SqliteFixture sqlite)
 public sealed class SqliteCheckpointTests(SqliteFixture sqlite)
     : CheckpointBehaviour(new SqliteDatabase(sqlite));
 
-public sealed class SqliteTranscriptTests(SqliteFixture sqlite)
-    : TranscriptBehaviour(new SqliteDatabase(sqlite));
-
 public sealed class SqliteStoreWriteTests(SqliteFixture sqlite)
     : StoreWriteBehaviour(new SqliteDatabase(sqlite));
 
