@@ -620,7 +620,7 @@ opened a closed connection themselves, so the open-connection rule rests on the 
 - Messaging storage depends on no EF mapping. Consumers create the tables in their own migrations,
   from the published DDL text or through the optional mapping, and own the EF mappings that they
   write themselves, for read views or policy metadata. The
-  [migration steps](../compatibility.md#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)
+  [migration steps](../upgrading.md#messaging-outbox-and-inbox-move-to-gloamingmessagingpostgres)
   list what an EF consumer changes.
 - Dead-letter reads are SQL under the caller's database visibility: EF query filters don't
   apply, and database grants and row security do. A consumer that scopes tenant recovery
