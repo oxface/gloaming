@@ -83,7 +83,7 @@ Ordinary aggregate loading uses validated inline state at the current head.
 Explicit history reading and complete regeneration are separate operations; production reads
 do not silently rebuild or emit historical side effects. Payload upcasting is independently
 selected. After you raise the definition number, a stream is refused until it is
-[regenerated](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations).
+[regenerated](https://github.com/oxface/gloaming/blob/main/src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream).
 
 Done: native tests prove contiguous facts, consistent event/head/inline-state versions,
 optimistic conflicts, complete rollback and replay of retained literal data when compatibility

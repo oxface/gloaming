@@ -72,7 +72,7 @@ effects. Required inline command aggregates keep the exact-head contract of
 The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),
 the [PostgreSQL](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md) and
 [SQLite](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/README.md) packages and the
-[EF runner](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#committed-feed-projection-runner)
+[EF runner](../../src/Gloaming.EventSourcing/docs/maintenance.md#run-a-projection)
 own supported setup and limits. The [shared feed suite](../../src/Gloaming.EventSourcing/tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj)
-and its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/README.md)
+and its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/FeedConsumer.cs)
 own the executable proofs.

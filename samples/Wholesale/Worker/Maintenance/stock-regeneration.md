@@ -2,7 +2,7 @@
 
 This finite maintenance command rebuilds the inline state of one existing Inventory stock
 position from its event history and commits it. It shows the library's
-[complete regeneration operation](../../../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#complete-regeneration-operations),
+[complete regeneration operation](../../../../src/Gloaming.EventSourcing/docs/maintenance.md#regenerate-one-stream),
 called through Inventory's
 [StockPositionMaintenance](../../modules/Inventory/Inventory/StockPositions/StockPositionMaintenance.cs).
 Ordinary Inventory reads and commands never invoke it.

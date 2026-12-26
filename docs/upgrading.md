@@ -338,6 +338,20 @@ A missing agent checkpoint is still `KeyNotFoundException`, and `FeedCursor.Pars
 the set's `Key` and the `ContributorId`. Code that constructs one, such as a test double, passes
 these to the constructor.
 
+## Event stores with inline state have their own base class
+
+Since 0.4.0 `ConfigureInlineState` is gone. A store that called it:
+
+1. derives from `InlineStateEventStore` instead of `EventStore`, with its state row type as the fifth
+   type argument;
+2. passes the state mapping to the base constructor, between the event mapping and the `TimeProvider`;
+3. removes the call.
+
+A raw store that overrides `LoadAggregateAsync` changes nothing. One that doesn't must now implement it.
+No stored data changes. The
+[store's README](../src/Gloaming.EventSourcing/Gloaming.EventSourcing.EntityFrameworkCore/README.md#load-decide-and-append)
+compares the two base classes.
+
 ## Operations that need a closed connection
 
 Since 0.4.0, the operations below throw `InvalidOperationException` for a context whose connection
