@@ -74,26 +74,29 @@ entry and who may read it is yours to define.
   `db`. You save your own changes on `db` yourself. `db` doesn't track the returned entry; attach it before you relate an
   entity of yours to it. Settings that you make on the `db` instance, such as `SetCommandTimeout`, don't apply to the
   append; set them in the options of the factory.
-- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one, and a
-  unique index refuses the second of two equal ones with `DbUpdateException`. That detects two appends at once and doesn't
-  run them one after the other: on PostgreSQL, the second waits until the transaction of the first has ended, so code that
-  waits for both appends before it commits can hang.
+- **You let one append to a conversation run at a time.** An append takes the highest stored sequence and adds one, so
+  two at once can choose the same sequence. A unique index keeps the conversation from storing it twice, but doesn't run
+  the appends one after the other. On PostgreSQL, the second insert of one sequence waits for the transaction of the first.
+  It fails with `DbUpdateException` if the first commits its row, and can succeed if the first rolls back. Code that waits
+  for both appends before it commits can hang.
 - **An ID that the conversation already has is refused** by the database, with `DbUpdateException`. The transcript doesn't
   treat it as a repeated call that succeeded.
 - **The payload is stored as given, and only its size and encoding are checked.** More than 1 MiB of UTF-8 text, or your
   own `maxPayloadBytes`, and invalid UTF-8 throw `JsonException` before a query runs. The other limits of the
   [admission rule](../../Gloaming.Json/README.md#admission-rule), such as nesting, are not applied. Call
   `JsonAdmission.Admit` first if you need them.
-- **An append is refused while an event reaction is pending.** This concerns a context that also uses
+- **An append is refused while an event is pending that its save can see.** This concerns a context that also uses
   `Gloaming.EventReactions`, which
   [doesn't support context factories](../../Gloaming.EventReactions/Gloaming.EventReactions.EntityFrameworkCore/README.md#registration-and-sources).
-  The transcript needs one, so this is what happens and not a supported combination. While an event waits that was raised
-  through `IEventSink` or in a `CollectSources` source, an append throws `InvalidOperationException` and stores nothing.
-  Save `db` first, in the open transaction, which handles the event. An event of an entity that only `db` tracks, from
-  `CollectFrom`, is not seen by the append's own context: the append goes through, and the event waits for your save.
+  The transcript needs one, so this is what happens and not a supported combination. With the registration above, the save
+  of an append sees the events raised through the operation's `IEventSink`, and those in the buffers that it collects
+  through `CollectSources`, such as the buffer of a scoped object that your code and the source share. While one waits, an
+  append that isn't cancelled throws `InvalidOperationException` and stores nothing. Save `db` first, in the open
+  transaction, which handles the event. An event of an entity that only `db` tracks, from `CollectFrom`, is not seen by
+  the append's own context: the append goes through, and the event waits for your save.
 
-A cancelled append or read throws `OperationCanceledException` with your token, also when the save guard or a pending
-event would have refused the append
+A cancellation that stops an append or a read throws `OperationCanceledException` with your token. It wins over a refusal
+by the save guard or because of a pending event, when the token is cancelled by then
 ([the caller's cancellation](../../Gloaming.EntityFrameworkCore/README.md#the-callers-cancellation-for-capability-authors)).
 After a failure, throw the context away and continue from what is committed. Nothing is retried.
 
