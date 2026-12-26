@@ -7,13 +7,28 @@ namespace Gloaming.Tests.Infrastructure;
 
 // readCommittedSnapshot: false gives SQL Server's default for a new database, where a read waits
 // for a writer's open transaction and one statement reads no snapshot.
-public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommittedSnapshot = true)
-    : TestDatabase
+public sealed class SqlServerDatabase : TestDatabase
 {
+    private readonly SqlServerFixture? _sqlServer;
+    private readonly bool _readCommittedSnapshot;
+
+    public SqlServerDatabase(SqlServerFixture sqlServer, bool readCommittedSnapshot = true)
+    {
+        _sqlServer = sqlServer;
+        _readCommittedSnapshot = readCommittedSnapshot;
+    }
+
+    private SqlServerDatabase() { }
+
+    // The provider and its SQL syntax without a server, for proofs that build models and never
+    // connect.
+    public static SqlServerDatabase ModelOnly { get; } = new();
+
     public override DatabaseProvider Provider => DatabaseProvider.SqlServer;
 
     public override Task<string> CreateDatabaseAsync(CancellationToken cancellationToken) =>
-        sqlServer.CreateDatabaseAsync(readCommittedSnapshot, cancellationToken);
+        _sqlServer?.CreateDatabaseAsync(_readCommittedSnapshot, cancellationToken)
+        ?? throw new InvalidOperationException("The model-only harness creates no database.");
 
     public override DbContextOptionsBuilder Use(
         DbContextOptionsBuilder options,
@@ -40,7 +55,7 @@ public sealed class SqlServerDatabase(SqlServerFixture sqlServer, bool readCommi
 
     public override bool DefaultCollationIgnoresCase => true;
 
-    public override bool ReadsWaitForWriters => !readCommittedSnapshot;
+    public override bool ReadsWaitForWriters => !_readCommittedSnapshot;
 
     public override IServiceCollection AddEntityFramework(IServiceCollection services) =>
         services.AddEntityFrameworkSqlServer();
