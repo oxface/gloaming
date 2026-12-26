@@ -4,9 +4,9 @@ The committed event feed on PostgreSQL 18, on the caller's Npgsql connection and
 
 ## When to use it
 
-A projection needs the events of all streams of a module, in one order and without gaps, on PostgreSQL. Two costs come
-with it: [a slow transaction delays every writer of the feed](#installation-and-write-cost), and
-[no event can be removed](#runtime-grants-and-retention).
+A projection needs the events of all streams of a module on PostgreSQL, in one feed order that leaves no committed
+event out. Two costs come with it: [a slow transaction delays every writer of the feed](#installation-and-write-cost),
+and [no event can be removed](#runtime-grants-and-retention).
 
 ## Install
 
@@ -68,7 +68,9 @@ transaction; nothing installs it at startup.
   `Timestamp` is `timestamptz`, `Json` is `json` or `jsonb`. Key columns and the version are `NOT NULL`. The script
   refuses a source that fails a check; nothing checks it again later.
 - **Stored history starts at version 1 in each stream,** without gaps or duplicates. Afterwards your own constraints
-  must keep the versions valid: capture fails for a repeated version or one below 1, but it doesn't notice a gap.
+  and writers must keep the versions valid. Capture fails for a repeated version or one below 1, but it doesn't notice
+  a gap, and it accepts the missing version later: when versions 1, 3 and 2 are committed in that order, a reducer
+  gets them **in that order**.
 - **The stream key and the event key,** each as a `jsonb` array, are at most 512 bytes by `pg_column_size`.
 - **The installed triggers refuse `UPDATE`, `DELETE` and `TRUNCATE`** on the source tables.
 
