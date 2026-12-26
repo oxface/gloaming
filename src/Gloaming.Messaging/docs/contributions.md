@@ -1,24 +1,20 @@
 # Contribution sets
 
-A contribution set collects named content from expected contributors and enqueues one message when
-enough have arrived, or one other message if it times out first. The contract is
-`IContributionSets<TStore>` in [`Gloaming.Messaging`](../Gloaming.Messaging/README.md);
-[`Gloaming.Messaging.Postgres`](../Gloaming.Messaging.Postgres/README.md) implements it on
-PostgreSQL as `PostgresContributionSets<TStore>`, and
-[`Gloaming.Messaging.Sqlite`](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets)
-on SQLite as `SqliteContributionSets<TStore>`. SQL Server has no implementation.
+This guide is for a module that waits for several named results, such as the answers of three reviewers. A
+contribution set stores what each expected contributor adds, and enqueues one message when enough have
+arrived, or one other message if it times out first.
 
-The required count is technical readiness only. Who may contribute, what a quorum means, approval
-and which generation is current stay with the consumer. There is no worker or clock.
-
-Every operation writes at once on the transaction the caller passes, and never commits.
+The required count says only that enough has arrived. Who may contribute, what a quorum means and which set
+is current are your decisions. It needs the storage package of
+[PostgreSQL](../Gloaming.Messaging.Postgres/README.md) or
+[SQLite](../Gloaming.Messaging.Sqlite/README.md#due-intents-and-contribution-sets); the SQL Server package
+has no contribution sets.
 
 ## Setup
 
-Create both tables from `PostgresMessagingSchema.CreateContributionTablesSql`, copied into a
-migration you own, or from the [EF mapping](../Gloaming.Messaging.EntityFrameworkCore.Postgres/README.md),
-in the same database as the module's outbox and [due-intent](due-intents.md) tables. The due-intent
-table is needed for the timeout signal.
+Create both tables in a migration you own, from `PostgresMessagingSchema.CreateContributionTablesSql` or its
+SQLite counterpart, or from the EF mapping. They belong in the same database as the module's outbox and
+[due-intent](due-intents.md) tables; the due intents hold the timeout signal.
 
 ```csharp
 var sets = new PostgresContributionSets<Work>(
@@ -33,8 +29,8 @@ services.AddPostgresDueIntents<Work>(dueIntentTable, outboxTable);
 services.AddPostgresContributionSets<Work>(setTable, contributionTable, maxExpected: 200);
 ```
 
-On SQLite the same names start with `Sqlite`, and both contribution tables have the same schema:
-`main` or one attached database.
+On SQLite the names start with `Sqlite`, and both contribution tables have the same schema: `main` or one
+attached database.
 
 ## Register
 
@@ -51,91 +47,82 @@ await sets.RegisterAsync(transaction, key, definition, token);
 await transaction.CommitAsync(token);
 ```
 
-An EF caller passes `transaction.GetDbTransaction()` of its context's transaction.
+Every operation writes at once on your transaction, and never commits. An EF caller passes
+`GetDbTransaction()` of its context's transaction.
 
-The definition is stored and never changes: ordinally distinct contributors, a required count from 1
-through their number, and complete envelopes for the notices. A store accepts up to its
-`maxExpected` contributors in one set, 100 by default, and refuses a larger definition with
-`ArgumentException`. The messages need different delivery identities, unused in the module's outbox.
-Scope and contributor keys follow the
-[key rule](../Gloaming.Messaging/README.md#shared-storage-rules).
-
-With a timeout, registration also stages the signal as a due intent under the key
-`(ScopeKey, WorkId, GenerationId)`. That key is reserved for the set. A reused key fails with the
-driver's unique-violation exception. Registering another generation doesn't close an earlier one.
+- The definition is stored and never changes. The contributors differ and follow the [key
+  rule](../Gloaming.Messaging/README.md#shared-storage-rules), and the required count is from 1 through
+  their number.
+- A store accepts up to its `maxExpected` contributors in one set, 100 by default, and refuses more with
+  `ArgumentException`.
+- The three messages need different IDs that the module's outbox doesn't hold.
+- With a timeout, registration also stages the signal as a due intent under the key
+  `(ScopeKey, WorkId, GenerationId)`, which is then taken. A key that is in use fails with the driver's
+  unique violation.
+- Registering another generation doesn't close an earlier one.
 
 ## Add
 
 `AddAsync(transaction, key, contributorId, new ContributionValue(name, schemaVersion, payload), token)`
-locks the set, waiting for another operation on it (on SQLite, for any other writer), and returns:
+locks the set, waits for another operation on it (on SQLite, for any other writer), and returns:
 
 | Result | Meaning |
 | --- | --- |
 | `Accepted` | The content is stored; the set needs more. |
-| `Duplicate` | The contributor already added equal content, whether or not the set has closed. |
-| `Completed` | The content is stored and reached the required count; the completion notice is in the outbox and a pending timeout signal is cancelled. |
-| `AlreadyCompleted`, `AlreadyTimedOut` | The set had closed; the new content is not stored. |
+| `Duplicate` | The contributor has already added equal content, whether or not the set has closed. |
+| `Completed` | The content is stored and reached the required count. The completion notice is in the outbox, and a signal that is still pending is cancelled. |
+| `AlreadyCompleted`, `AlreadyTimedOut` | The set had closed; the new content isn't stored. |
 
-Content is equal when its name, version and JSON value are: object property order and number
-spelling don't matter, array order does. Different content from the same contributor throws
-`ContributionConflictException`, with the set's `Key` and the `ContributorId`, also after the set
-closed. A contributor the set doesn't expect throws `ArgumentException`.
+Content is equal when its name, version and JSON value are, compared as [the inbox compares
+payloads](inbox.md#intake-before-acceptance). Other content from the same contributor throws
+`ContributionConflictException`, also after the set closed. A contributor that the set doesn't expect throws
+`ArgumentException`, and a set that doesn't exist or isn't visible `InvalidOperationException`.
 
 ## Time out
 
-The signal is an ordinary due intent: the module's [release](due-intents.md#release) puts it in the
-outbox when it is due. The signal alone closes nothing. Its receiver checks that the work is still
-relevant and calls `TimeoutAsync(transaction, key, observedAt, token)`:
+The signal is an ordinary due intent: your [release](due-intents.md#release) puts it in the outbox when it
+is due. It closes nothing by itself. Its receiver checks that the work is still relevant and calls
+`TimeoutAsync(transaction, key, observedAt, token)`, with an instant in UTC at whole microseconds:
 
 | Result | Meaning |
 | --- | --- |
-| `TimedOut` | The set closed and its timeout outcome is in the outbox. |
+| `TimedOut` | The set closed, and its timeout outcome is in the outbox. |
 | `NotDue` | `observedAt` is before the due instant; nothing changed. |
 | `AlreadyCompleted`, `AlreadyTimedOut` | The set had already closed. |
 
-A last contribution and a due timeout have one winner, whichever locks the set first. `AddAsync`
-reads no clock, so a contribution can still complete the set after the due instant if no timeout
-closed it. Enforce a strict business deadline before calling it.
+A set without a timeout throws `InvalidOperationException`.
 
-Closing a set doesn't need the signal's row in the due-intent table. A signal deleted while still
-pending is never released, so nothing then prompts the timeout.
+A last contribution and a due timeout have one winner, whichever locks the set first. `AddAsync` reads no
+clock, so a contribution can still complete the set after the due instant as long as no timeout closed it.
+Check a strict deadline before you call it.
+
+Closing a set doesn't need the signal's row. A signal that someone deletes while it is pending is never
+released, so nothing then prompts the timeout.
 
 ## Transactions and failures
 
-- On PostgreSQL `RegisterAsync` accepts any isolation level. `AddAsync` and `TimeoutAsync` require
-  ReadCommitted and throw `InvalidOperationException` otherwise, before any SQL. SQLite transactions
-  are serializable, so nothing is required there. Every operation refuses an ambient
-  `System.Transactions` transaction.
-- Contributions and all three messages are bounded by the store's `maxPayloadBytes` (1 MiB by
-  default) where they enter the database. The outbox applies its own budget when a notice is
-  enqueued, before the closing operation writes anything, and fails the call with `JsonException`.
-  PostgreSQL renders numbers written with an exponent in positional form, up to 320 characters
-  longer each, so give the outbox a budget that allows for them
-  ([size budget](../../Gloaming.Json/README.md#size-budget)).
-- When a call throws, roll the transaction back. After a failed database statement, retry on a new
-  one. An equal `AddAsync` after a lost commit response returns `Duplicate`.
-- `AddAsync` reads the set and the contributor's own earlier contribution, and only counts the
-  others. When the set or that contribution no longer decodes, which only another writer could
-  cause, it throws `InvalidDataException` before any write. Another contributor's unreadable
-  content doesn't stop it. `TimeoutAsync` reads the set and no contributions.
-- Adding and timing out lock the set, which needs the right to update it. When row security lets a
-  role read a set but not update it, PostgreSQL hides the set from the lock, and both throw the
-  `InvalidOperationException` for a missing set before any write.
-- A refused set stalls only itself. If its signal is still pending, it can be suppressed by its
-  due-intent key. Move the consumer's current-generation row to a new generation, or repair the
-  rows with SQL.
+- Adding and timing out refuse some isolation levels; the
+  [PostgreSQL](../Gloaming.Messaging.Postgres/README.md#transactions-and-isolation) and
+  [SQLite](../Gloaming.Messaging.Sqlite/README.md#transactions) packages list them.
+- **Sizes.** Each contribution and each of the three messages must fit the store's `maxPayloadBytes`, and
+  the signal the due intents' budget too; `JsonException` refuses a larger one before any SQL. The outbox
+  checks its own budget when a notice is enqueued, so a set can be registered whose notice the outbox then
+  refuses: the closing call throws `JsonException`, and the set stays open. On PostgreSQL a notice [can have
+  grown](../../Gloaming.Json/README.md#a-value-can-read-back-longer), so give the outbox a larger budget
+  than the set.
+- When a database operation throws, roll the transaction back and try again in a new one. Adding the same
+  content after a lost commit response returns `Duplicate`.
+- **A set that other SQL left unreadable** throws `InvalidDataException` before any write, and so does the
+  contributor's own earlier contribution. The others are only counted, so an unreadable one doesn't stop the
+  set. Move to a new generation, or repair the rows, and suppress a signal that is still pending by its key.
+- Adding and timing out lock the set, which needs the right to update it. When PostgreSQL's row security
+  lets a login read a set but not update it, both throw the `InvalidOperationException` of a missing set.
 
-## Operations
+## Grants and retention
 
-On PostgreSQL a module login needs schema `USAGE`; `SELECT`, `INSERT` and `UPDATE` on the set and
-due-intent tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox.
-These grants are not tenant isolation.
+On PostgreSQL a login needs `USAGE` on the schema; `SELECT`, `INSERT` and `UPDATE` on the set and due-intent
+tables; `SELECT` and `INSERT` on the contribution table; and `INSERT` on the outbox. A scope isolates no
+tenant.
 
-Keep the set and contribution rows for the module's lifetime: deleting them ends the duplicate and
-conflict protection.
-Before 1.0 a release may change the tables without reading rows stored by an earlier version.
-
-The [shared behaviour suite](../tests/Behaviour/Storage/ContributionBehaviour.cs) states
-the contract, with its [races](../tests/Behaviour/Storage/SchedulingCompetitionBehaviour.cs), and
-runs through [plain Npgsql](../tests/MessagingPostgres.Tests/Behaviour.cs) and
-[plain Microsoft.Data.Sqlite](../tests/MessagingSqlite.Tests/SqliteContributionTests.cs).
+There is no retention for sets. Keep the rows for the module's lifetime: without them, a repeat is no longer
+recognized.
