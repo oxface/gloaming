@@ -1,78 +1,66 @@
-# 0028: Explicit committed feed and secondary projection generations
+# 0028: Committed event feed and projection generations
 
 Date: 2026-10-24. Status: Implemented.
 
-## Context and decision
+## Context
 
-Bounded per-stream history and explicit full aggregate replay do not provide a complete cursor
-over multiple streams. Allocated identities, timestamps and transaction-start order can skip a
-late commit or reverse actual stream publication. Two native consumers need retained history,
-atomic projection progress, restart and a separately selected visible generation.
+The history of one stream and the full replay of an aggregate give no complete cursor over many streams.
+Allocated IDs, timestamps and the order in which transactions start can skip a late commit or reverse the
+order in which streams became visible. A secondary projection needs retained history, progress that commits
+with its output, a restart, and a separate choice of the generation that readers see.
 
-The committed feed's contract is database-neutral and lives in the provider-free
-`Gloaming.EventSourcing` package. Inside the EventSourcing family, one optional package per
-database implements it: `Gloaming.EventSourcing.Postgres` and `Gloaming.EventSourcing.Sqlite`,
-each over the caller's ADO.NET connection and transaction and with no EF dependency. As in
-[0050](0050-messaging-storage-seam.md), the read, turn and activation sequences are written once in
-the abstract `EventFeed` base, whose protected steps each database package implements; there is no
-public provider interface and no SQL-dialect layer. SQL Server has no feed.
+## Decision
 
-Capture is a trigger on every database, so no writer bypasses the feed by omitting a call.
-Consumer-reviewed migration SQL checks a fixed source set, copies a synthetic baseline and installs
-the capture triggers. Each source declares its captured columns and their types, and every
-database renders them into one canonical JSON envelope, so a reducer is portable between
-databases. On PostgreSQL this record selects strict feed ordering with its transaction writer-lock
-cost: a transactional head row serializes capturing transactions until commit or rollback, native
-transaction identity groups one transaction's rows at one position, and persisted complete key
-text uses `C` collation, avoiding locale-dependent JSONB comparison. SQLite gets a weaker,
-documented contract for single-node and test use: one position per captured row with no
-transaction grouping, capture that refuses a stream version out of order, and turns and
-activations that hold the single database writer for their whole transaction. Neither feed
-supports row-level security on its sources.
+**The contract is neutral, with one package per database.** The committed feed's contract lives in
+`Gloaming.EventSourcing`. `Gloaming.EventSourcing.Postgres` and `Gloaming.EventSourcing.Sqlite` implement it
+on the caller's ADO.NET connection and transaction, without EF. As in
+[0050](0050-messaging-storage-seam.md#shared-sequences-and-no-provider-interface), the sequences of a read,
+a turn and an activation are written once, in the abstract `EventFeed`. Without that base, each database and
+each style of reducer would repeat the same protocol for commit safety and recovery. A registry of providers
+or handlers would only widen the interface.
 
-The public seam consists of an explicit bounded read, one projection turn and conditional
-activation, each on the caller's transaction; the caller commits only an applied turn or a
-successful activation. A generation lock excludes duplicate workers. The EF package's projection
-runner owns, for EF reducers, a fresh consumer-established scope, a ReadCommitted transaction, the
-reducer's writes, the native save, the exact checkpoint update and the commit. It trusts the
-context's save and reads no output back. It checks only the change tracker, which costs no read,
-so that a save left with a staged insert or update pending or detached, or a staged deletion
-pending, cannot advance the checkpoint silently. A stored read would guard only against the
-consumer's own code ([library test](../conventions/library-design.md#library-test), question 3).
-The runner returns a turn's or activation's outcome and throws failures and cancellation after
-cleanup, also when cancellation is requested before a turn or activation that commits nothing has
-ended. An unacknowledged commit throws `CommitNotConfirmedException` without automatic callback
-retry; fresh retained state determines recovery. Poison input stops progress. A cleanup failure
-never hides an acknowledged commit, whose result carries it.
+**A trigger captures each inserted row**, so no writer can bypass the feed by omitting a call. A script that
+the consumer reviews and runs in its migration checks a fixed set of sources, copies the existing events and
+installs the triggers. Every database renders the declared columns into the same JSON envelope, so a reducer
+that reads only the envelope runs on both.
 
-Activation fences writers and verifies catch-up before changing an expected active pointer.
-Already active is an idempotent observation despite subsequent lag. Consumers qualify output
-rows by generation and ownership; readers join pointer and output in one statement or stable
-snapshot. Original historical cross-stream commit order cannot be reconstructed during populated
-bootstrap.
+**PostgreSQL gets strict order and pays with a writer lock.** One head row serializes the transactions that
+capture events until they end, and the rows of one transaction share a position. Keys are ordered as text in
+`C` collation, because the comparison of JSONB depends on the locale.
 
-## Ownership and consequences
+**SQLite gets a weaker contract** for a single node and for tests: one position per row, no grouping by
+transaction, and a turn or activation that holds the one database writer throughout.
 
-The module owns capture, cursor, checkpoint and activation protocol locality. Consumers own source
-and output migrations, admission, typed readers, reducer meaning, workers, trusted credentials,
-deployment, supervision, mixed-reader migration, draining and retention. Sources are ordinary
-append-only tables without RLS, inheritance, partitioning or rules. On PostgreSQL runtime writers
-do not own feed objects; fixed security-definer capture runs as a restricted migration owner.
-SQLite has no roles, so any connection that writes the file can change the feed. No startup DDL,
-projection fleet, message runtime, automatic source expansion or history deletion is selected.
+**The operations are explicit**: a bounded read, one projection turn, and a conditional activation. The last
+two run on the caller's transaction, and the caller commits only an applied turn or a successful activation.
+A lock on the generation excludes a second worker. An activation holds the writers and checks that the
+generation has caught up before it changes the expected active pointer.
 
-Deleting the neutral base would redistribute the same commit-safety and recovery protocol across
-each database and each reducer style, so the base stays; generic provider or handler registries
-would widen the interface. A slow source transaction deliberately blocks the
-complete selected feed on PostgreSQL, and a slow reducer blocks every writer on SQLite. This is
-measured technical publication order, not domain causality, FIFO delivery or external exactly-once
-effects. Required inline command aggregates keep the exact-head contract of
-[0005](0005-aggregate-writes-and-rebuilding.md).
+**For reducers that write through EF, a runner owns the turn**: a fresh scope, the transaction, the
+reducer's writes, the save, the checkpoint and the commit. It trusts the context's save and reads no output
+back, because a stored read would guard only against the consumer's own code
+([library test](../conventions/library-design.md#library-test), question 3). It checks the change tracker,
+which costs no read, so that a save that left staged writes behind can't advance the checkpoint. A commit
+that isn't acknowledged is not retried, because only the stored state tells what happened. A cleanup failure
+never hides an acknowledged commit.
 
-The [neutral contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),
+## Consequences
+
+- An event that a reducer can't apply stops its projection. Nothing skips it.
+- On PostgreSQL a slow source transaction blocks the whole feed; on SQLite a slow reducer blocks every
+  writer.
+- The feed's order is the order of publication. It is not domain causality and promises no exactly-once
+  effects outside the database. The order across streams from before the installation can't be recovered.
+- Sources are append-only tables without row-level security. On PostgreSQL the writers need no rights on the
+  feed's objects; SQLite has no roles, so any connection that writes the file can change the feed.
+- Consumers own the migrations, reducers, workers, credentials, deployment and retention. Readers join the
+  active generation and its rows in one statement or one stable snapshot.
+- Gloaming adds no DDL at startup, fleet of projections, message runtime, automatic new sources or deletion
+  of history. SQL Server has no feed.
+- The inline state of an aggregate keeps its own contract
+  ([0005](0005-aggregate-writes-and-rebuilding.md)).
+
+The [feed contract](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing/README.md#committed-event-feed-contract),
 the [PostgreSQL](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Postgres/README.md) and
 [SQLite](../../src/Gloaming.EventSourcing/Gloaming.EventSourcing.Sqlite/README.md) packages and the
-[EF runner](../../src/Gloaming.EventSourcing/docs/maintenance.md#run-a-projection)
-own supported setup and limits. The [shared feed suite](../../src/Gloaming.EventSourcing/tests/Behaviour/Feed/EventSourcing.FeedBehaviour.csproj)
-and its [native consumers](../../src/Gloaming.EventSourcing/tests/Fixtures/EventFeed/FeedConsumer.cs)
-own the executable proofs.
+[EF runner](../../src/Gloaming.EventSourcing/docs/maintenance.md#run-a-projection) state setup and limits.
