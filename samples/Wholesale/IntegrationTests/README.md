@@ -50,7 +50,7 @@ them.
 | `Journeys` | Tests | One main path per module, as listed above. |
 | `Api` | Tests | ActorIdentity and Tenancy in the HTTP pipeline, with Auditing, CommandReceipts, EventReactions and tenant RLS for Sales. |
 | `Api` | IntegrationTests | The Api's finite setup command, as a process. |
-| `Domain` | Tests | None: Sales profile and reservation-state rules, in memory. |
+| `Domain` | Tests | EventSourcing inline state with Events serialization, for the replay of a stock position. The other classes compose nothing: Sales profile and reservation-state rules. All run in memory. |
 | `DraftOrders`, `Queries` | Tests | ActorIdentity, Tenancy with RLS and the EntityFrameworkCore save coordinator around draft-order policy. |
 | `Reactions` | Both | EventReactions with the EntityFrameworkCore save coordinator, CommandReceipts, Tenancy ownership validation and RLS. Tests holds the domain rules, IntegrationTests the saves and the crash cuts. |
 | `EventPersistence` | Both | EventSourcing with Events serialization, Tenancy and the Messaging outbox. IntegrationTests holds stock regeneration. |
@@ -71,8 +71,7 @@ injects faults and inspects. A class that inspects process-wide telemetry joins 
 `TestEntryPoint` runs the command-receipt crash cuts as child processes through `--scenario`:
 `receipt-before-commit` and `receipt-after-commit`. They hold the logins in
 `ConnectionStrings__Access`, `ConnectionStrings__Sales` and `ConnectionStrings__Inventory` and have
-a 60-second deadline. Other
-process tests launch the real Api and Worker. Startup refusal tests that must show no connection was
-attempted point the host at a `ConnectionListener` that never answers; a paired control row with
-valid input reaches it. Other refusal tests assert the exit status and unchanged state. The
-[Inventory event literals](../Tests/Fixtures/Inventory/README.md) are Wholesale-owned payload fixtures.
+a 60-second deadline. Other process tests launch the real Api and Worker. Startup refusal tests that
+must show no connection was attempted point the host at a `ConnectionListener` that never answers;
+a paired control row with valid input reaches it. Other refusal tests assert the exit status and
+unchanged state.
