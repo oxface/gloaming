@@ -1,14 +1,10 @@
-# Evaluation sets and execution targets
+# Evaluations family
 
-The optional [Gloaming.Evaluations package](Gloaming.Evaluations/README.md) runs versioned
-typed cases against selected implementations, with native Microsoft evaluation metrics.
-It requires neither agents nor workflows, EF, Hosting or model-vendor clients.
+Runs one set of cases and checks against several implementations and reports what each of them did.
 
-The [document-title consumer](samples/WorkflowEvaluationDemo/README.md) runs the same set
-against a native deterministic workflow, a native agent workflow with a scripted client,
-and previously recorded outcomes. The [tests](tests/Evaluations.Tests/Evaluations.Tests.csproj)
-cover selection, isolation, metrics, reports, budgets, concurrency and cooperative lifecycle.
+| Package | Use it for |
+| --- | --- |
+| [Gloaming.Evaluations](Gloaming.Evaluations/README.md) | Typed cases, checks and targets, a runner with limits, and a report. It references `Microsoft.Extensions.AI.Evaluation` and no agent, workflow, EF Core or vendor package. |
 
-Workflow definitions, dataset content, expected outcomes, evaluation rubrics, provider setup,
-report disclosure and application acceptance remain consumer-owned. This runner executes
-evaluation attempts; it is not a production workflow host or an experiment scheduling service.
+[Workflow evaluations](samples/WorkflowEvaluationDemo/README.md) runs one set against a workflow without an agent, an
+agent and recorded results. The [test guide](../../tests/README.md#maintained-suites) lists the suite.
