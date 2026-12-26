@@ -5,17 +5,22 @@ using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Native loading and metadata validation for an explicitly mapped inline row.</summary>
+/// <summary>Reads a stream's inline state row and checks it against the stream header.</summary>
+/// <typeparam name="TStreamRecord">The mapped stream header.</typeparam>
+/// <typeparam name="TInlineStateRecord">The mapped state row.</typeparam>
 public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     where TStreamRecord : class, IEventStreamRecord
     where TInlineStateRecord : class, IInlineStateRecord
 {
     private readonly DbContext _database;
 
-    // EF relationship metadata maps this state row's foreign-key properties to the stream record's primary key.
+    // The state row's foreign key to the stream's primary key.
     private readonly IForeignKey _streamForeignKey;
 
-    /// <summary>Binds native expression-based inline-state lookup to the provided context.</summary>
+    /// <summary>Binds a reader to a context whose model maps the two row types.</summary>
+    /// <param name="database">The consumer's context.</param>
+    /// <exception cref="InvalidOperationException">The model does not map the row types as the
+    /// reader requires.</exception>
     public InlineStateReader(DbContext database)
     {
         ArgumentNullException.ThrowIfNull(database);
@@ -30,13 +35,22 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
     // The validated relationship, for the writer of the same rows in the same context.
     internal IForeignKey StreamForeignKey => _streamForeignKey;
 
-    /// <summary>Loads the mapped inline state for the captured stream and validates matching identity/version metadata; it does not repair stale state.</summary>
+    /// <summary>Reads the state row of an observed stream and checks that it matches the
+    /// header.</summary>
+    /// <remarks>It repairs nothing, and needs no transaction. A row that has moved past the observed
+    /// header, as after a later append, fails the check.</remarks>
+    /// <param name="observedStream">The stream's header, as read earlier.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The untracked state row.</returns>
+    /// <exception cref="InvalidDataException">The header is not valid, or the row is missing, is
+    /// behind the header or disagrees with its recorded time.</exception>
+    /// <exception cref="StreamVersionMismatchException">The row is ahead of the header.</exception>
     /// <exception cref="InvalidOperationException">The context's transaction was ended underneath
     /// EF.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the read completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception. SQLite doesn't
-    /// interrupt a wait for a lock: there the call ends only when the lock is released or the command
-    /// timeout passes.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the read
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception.
+    /// SQLite doesn't interrupt a wait for a lock: there the call ends only when the lock is
+    /// released or the command timeout passes.</exception>
     public async Task<TInlineStateRecord> ReadAsync(
         TStreamRecord observedStream,
         CancellationToken cancellationToken = default
@@ -91,11 +105,10 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         return row;
     }
 
-    // Reads the filtered header and its inline row in one statement. PostgreSQL, and SQL Server
-    // with READ_COMMITTED_SNAPSHOT on, read both rows from one snapshot. Under SQL Server's locking
-    // read committed the statement has none: it can read the header before an append commits and
-    // the state row after it. So a pair whose versions disagree is read again until two reads
-    // observe the same rows; only an observation that repeats is what the database retains.
+    // Reads the header and its state row in one statement, which is one snapshot on PostgreSQL and
+    // on SQL Server with READ_COMMITTED_SNAPSHOT on. SQL Server's locking read committed can read
+    // the header before an append commits and the state row after it, so a pair whose versions
+    // disagree is read again until two reads see the same rows.
     internal async Task<(TStreamRecord? Stream, TInlineStateRecord? State)> FindWithStreamAsync(
         Guid id,
         CancellationToken cancellationToken
@@ -195,7 +208,13 @@ public sealed class InlineStateReader<TStreamRecord, TInlineStateRecord>
         public TInlineStateRecord? State { get; set; }
     }
 
-    /// <summary>Validates an already fetched native row without another database query.</summary>
+    /// <summary>Checks a state row that was already read against the stream header, without a
+    /// query.</summary>
+    /// <param name="observedStream">The stream's header.</param>
+    /// <param name="row">The state row.</param>
+    /// <exception cref="InvalidDataException">The header is not valid, or the row is of another
+    /// stream, is behind the header or disagrees with its recorded time.</exception>
+    /// <exception cref="StreamVersionMismatchException">The row is ahead of the header.</exception>
     public void Validate(TStreamRecord observedStream, TInlineStateRecord row)
     {
         ArgumentNullException.ThrowIfNull(observedStream);

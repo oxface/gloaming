@@ -2,30 +2,29 @@ using System.Text.Json;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>
-/// Optional default event envelope for ordinary StreamId identities. Each payload retains its
-/// registered event shape; provider JSON mapping, durable encoding and saving are consumer-owned.
-/// </summary>
+/// <summary>A ready-made event row for streams whose key is <c>StreamId</c> alone.</summary>
+/// <remarks>Using it is optional. Map <see cref="Payload"/> to the database's JSON column; encoding
+/// and saving stay the consumer's.</remarks>
 public sealed class StoredEventRecord : IStoredEventRecord
 {
-    /// <summary>Unique identity of the retained event envelope.</summary>
+    /// <inheritdoc />
     public Guid EventId { get; set; }
 
-    /// <summary>The owning stream identity.</summary>
+    /// <inheritdoc />
     public Guid StreamId { get; set; }
 
-    /// <summary>The contiguous position of this event within its stream.</summary>
+    /// <inheritdoc />
     public long StreamVersion { get; set; }
 
-    /// <summary>Stable consumer-selected durable event alias.</summary>
+    /// <inheritdoc />
     public string EventName { get; set; } = null!;
 
-    /// <summary>Positive durable payload schema version.</summary>
+    /// <inheritdoc />
     public int SchemaVersion { get; set; }
 
-    /// <summary>UTC application append time, distinct from commit time.</summary>
+    /// <inheritdoc />
     public DateTimeOffset RecordedAt { get; set; }
 
-    /// <summary>The retained JSON event payload; decoding and evolution remain consumer-owned.</summary>
+    /// <inheritdoc />
     public JsonElement Payload { get; set; }
 }

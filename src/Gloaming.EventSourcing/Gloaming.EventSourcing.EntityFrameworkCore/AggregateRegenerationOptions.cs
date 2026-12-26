@@ -1,19 +1,21 @@
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Consumer-selected finite retry policy. Defaults to one attempt without delay.</summary>
+/// <summary>How often a regeneration retries a lost race, and how long it waits between
+/// attempts.</summary>
+/// <remarks>One attempt and no delay unless set.</remarks>
 public sealed record AggregateRegenerationOptions
 {
-    /// <summary>Positive finite attempt budget for recognized native regeneration conflicts.</summary>
+    /// <summary>The most attempts, at least 1.</summary>
     public int MaxAttempts { get; init; } = 1;
 
-    /// <summary>Nonnegative delay before a recognized conflict is retried in a fresh attempt.</summary>
+    /// <summary>The delay before the next attempt after a lost race.</summary>
+    /// <remarks>It is not negative and at most <c>uint.MaxValue - 1</c> milliseconds.</remarks>
     public TimeSpan RetryDelay { get; init; } = TimeSpan.Zero;
 
-    /// <summary>
-    /// The database's unique-violation rule, which recognizes a lost insert of missing state as
-    /// a conflict. Null recognizes SQLSTATE 23505 only, as Npgsql reports it; set it on SQL
-    /// Server. SQLite needs none: its single writer prevents the race. A classifier that throws
-    /// recognizes nothing: the save's own failure is thrown and the attempt is not retried.
-    /// </summary>
+    /// <summary>The database's rule for a unique violation, which makes a lost insert of missing
+    /// state count as a lost race.</summary>
+    /// <remarks>Null recognizes SQLSTATE 23505 only, as Npgsql reports it; set it on SQL Server.
+    /// SQLite needs none: its single writer prevents the race. A classifier that throws recognizes
+    /// nothing: the save's own failure is thrown and the attempt is not retried.</remarks>
     public IUniqueViolationClassifier? UniqueViolations { get; init; }
 }

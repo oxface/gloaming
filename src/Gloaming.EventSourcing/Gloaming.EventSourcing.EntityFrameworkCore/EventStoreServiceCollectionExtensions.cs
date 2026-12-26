@@ -3,10 +3,20 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Independent scoped writing and maintenance roles, using consumer-typed contexts.</summary>
+/// <summary>Registers a consumer's event store and aggregate rebuilder as scoped
+/// services.</summary>
 public static class EventStoreServiceCollectionExtensions
 {
-    /// <summary>Registers a typed consumer store for ordinary writes only; register maintenance with <see cref="AddAggregateRebuilder{TAggregate, TRebuilder}"/>.</summary>
+    /// <summary>Registers a consumer's store as the <see cref="IEventStore{TAggregate}"/> of an
+    /// aggregate.</summary>
+    /// <remarks>It registers <typeparamref name="TStore"/> as scoped unless it is already
+    /// registered, and <see cref="TimeProvider.System"/> unless a <see cref="TimeProvider"/> is. It
+    /// registers no rebuilder: see
+    /// <see cref="AddAggregateRebuilder{TAggregate, TRebuilder}"/>.</remarks>
+    /// <typeparam name="TAggregate">The aggregate.</typeparam>
+    /// <typeparam name="TStore">The store.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException">A store is already registered for
     /// <typeparamref name="TAggregate"/>.</exception>
     public static IServiceCollection AddEventStore<TAggregate, TStore>(
@@ -26,7 +36,14 @@ public static class EventStoreServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>Registers the consumer full-replay rebuilder as a separately selected maintenance dependency.</summary>
+    /// <summary>Registers a consumer's rebuilder as the
+    /// <see cref="IAggregateRebuilder{TAggregate}"/> of an aggregate.</summary>
+    /// <remarks>It registers <typeparamref name="TRebuilder"/> as scoped unless it is already
+    /// registered.</remarks>
+    /// <typeparam name="TAggregate">The aggregate.</typeparam>
+    /// <typeparam name="TRebuilder">The rebuilder.</typeparam>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same service collection.</returns>
     /// <exception cref="InvalidOperationException">A rebuilder is already registered for
     /// <typeparamref name="TAggregate"/>.</exception>
     public static IServiceCollection AddAggregateRebuilder<TAggregate, TRebuilder>(

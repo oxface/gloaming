@@ -14,8 +14,7 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
     private readonly EventRecordMapping<TEvent, TStreamRecord, TStoredEventRecord> _mapping;
     private readonly TimeProvider _clock;
 
-    // Resolved from the store's own context when the store binds it, never cached beyond that: a
-    // context's model is fixed, and another context or context type brings its own.
+    // Read from the store's own context: another context type has its own model.
     private readonly IForeignKey _streamForeignKey;
     private readonly int _maxPayloadBytes;
 
@@ -128,9 +127,8 @@ internal sealed class EventBatchEncoder<TEvent, TStreamRecord, TStoredEventRecor
             row.StreamId = streamRecord.Id;
             row.StreamVersion = checked(streamRecord.Version + index + 1);
             row.RecordedAt = recordedAt;
-            // Own the JSON lifetime independently of the mapping's originating JsonDocument.
-            // Admission keeps every appended payload readable by the committed feed and other
-            // retained readers; a rejected fact fails the batch before anything is tracked.
+            // Admission copies the payload out of the mapping's JsonDocument and keeps it readable
+            // by the committed feed; a refused event fails the batch before anything is tracked.
             JsonAdmission.AdmitSize(row.Payload, "event payload", _maxPayloadBytes);
             row.Payload = JsonAdmission.Admit(row.Payload, "event payload");
 

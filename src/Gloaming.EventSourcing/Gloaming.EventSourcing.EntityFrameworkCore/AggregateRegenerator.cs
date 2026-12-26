@@ -3,11 +3,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>
-/// Executes one complete regeneration using fresh scopes and native transactions that request read committed.
-/// SQLite runs them serializable, and its BEGIN can wait for another writer and fail before any load.
-/// The supplied scope factory establishes any required authorized context before returning a scope.
-/// </summary>
+/// <summary>Rebuilds one aggregate's inline state and commits it, each attempt in its own scope and
+/// transaction.</summary>
+/// <remarks>Each attempt begins a ReadCommitted transaction. SQLite runs it serializable, and its
+/// <c>BEGIN</c> can wait for another writer and fail before any load. The scope factory returns
+/// scopes in which any operation context that the context needs, such as a tenant, is already
+/// established.</remarks>
+/// <typeparam name="TAggregate">The aggregate, whose <see cref="IAggregateRebuilder{TAggregate}"/>
+/// each scope provides.</typeparam>
+/// <typeparam name="TContext">The context that the rebuilder saves through.</typeparam>
 public sealed class AggregateRegenerator<TAggregate, TContext>
     where TAggregate : class
     where TContext : DbContext
@@ -15,9 +19,10 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _timeProvider;
 
-    /// <summary>Uses native scope creation for independent regeneration attempts with consumer-established context.</summary>
+    /// <summary>Binds the scope factory and the clock that the attempts use.</summary>
     /// <param name="scopes">Creates one scope for each attempt.</param>
-    /// <param name="timeProvider">Times the delay between attempts; the system provider when null.</param>
+    /// <param name="timeProvider">Times the delay between attempts; the system provider when
+    /// null.</param>
     public AggregateRegenerator(IServiceScopeFactory scopes, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(scopes);
@@ -26,24 +31,30 @@ public sealed class AggregateRegenerator<TAggregate, TContext>
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    /// <summary>Executes bounded fresh-scope replay/save/commit attempts and returns completion, absence or exhausted conflicts.</summary>
-    /// <remarks>
-    /// Any other failure is thrown as it occurred, after the attempt's transaction and scope are
-    /// disposed; a cleanup failure never replaces it. When nothing was committed and only cleanup
-    /// failed, that failure is thrown.
-    /// </remarks>
+    /// <summary>Rebuilds a stream's inline state and commits it, retrying a lost race up to
+    /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> attempts in total.</summary>
+    /// <remarks>Any failure other than a lost race is thrown after the attempt's transaction and
+    /// scope are disposed, and a cleanup failure never replaces it. When nothing was committed and
+    /// only cleanup failed, that failure is thrown.</remarks>
     /// <param name="id">The stream to regenerate.</param>
-    /// <param name="options">The attempt budget, retry delay and unique-violation rule.</param>
+    /// <param name="options">The attempt limit, retry delay and unique-violation rule.</param>
     /// <param name="cancellationToken">Cancels the operation before its commit begins.</param>
-    /// <returns>The outcome after transaction and scope cleanup.</returns>
+    /// <returns>The outcome.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The ID is empty, or
+    /// <see cref="AggregateRegenerationOptions.MaxAttempts"/> or
+    /// <see cref="AggregateRegenerationOptions.RetryDelay"/> is outside its range.</exception>
     /// <exception cref="OperationCanceledException">Cancellation stopped the operation before its
     /// commit began, or was requested before a rebuild that commits nothing had ended.</exception>
     /// <exception cref="CommitNotConfirmedException">The commit began and was not
     /// acknowledged.</exception>
-    /// <exception cref="InvalidOperationException">An ambient transaction is current, or the scope's
-    /// context is not fresh: it tracks an entity, has a transaction, or its connection is not
-    /// closed.</exception>
-    /// <exception cref="InvalidDataException">The retained stream or state is corrupt.</exception>
+    /// <exception cref="InvalidOperationException">An ambient transaction is current, the scope's
+    /// context is not fresh (it tracks an entity, has a transaction, or its connection is not
+    /// closed), no rebuilder is registered, or the rebuild refused.</exception>
+    /// <exception cref="InvalidDataException">The stored stream or state is not valid.</exception>
+    /// <exception cref="Gloaming.Events.History.EventHistoryException">The stream's
+    /// events have a gap, a missing or extra version, or recorded times that go back.</exception>
+    /// <exception cref="DbUpdateException">The rebuild's save failed for another reason than a lost
+    /// race.</exception>
     public async Task<AggregateRegenerationResult> RegenerateAsync(
         Guid id,
         AggregateRegenerationOptions options,

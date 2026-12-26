@@ -1,9 +1,11 @@
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>One decoded historical event retaining its validated stream position and append time.</summary>
-/// <param name="StreamVersion">The contiguous position within the captured stream.</param>
-/// <param name="RecordedAt">UTC application append time, independent of commit time.</param>
-/// <param name="Event">The consumer-decoded fact used by deterministic historical evolution.</param>
+/// <summary>One decoded event of a stream, with its version and recorded time.</summary>
+/// <typeparam name="TEvent">The type that the events share.</typeparam>
+/// <param name="StreamVersion">The event's position in its stream.</param>
+/// <param name="RecordedAt">The UTC time of the append that added the event, not its commit
+/// time.</param>
+/// <param name="Event">The decoded event.</param>
 public sealed record ReplayedEvent<TEvent>(
     long StreamVersion,
     DateTimeOffset RecordedAt,

@@ -5,7 +5,14 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Explicit full replay into one inline aggregate, saved in the caller's transaction; commit remains caller-owned.</summary>
+/// <summary>Rebuilds one aggregate's inline state by replaying all its stored events, in the
+/// caller's transaction.</summary>
+/// <remarks>The caller commits.</remarks>
+/// <typeparam name="TAggregate">The aggregate.</typeparam>
+/// <typeparam name="TEvent">The type that its events share.</typeparam>
+/// <typeparam name="TStreamRecord">The mapped stream header.</typeparam>
+/// <typeparam name="TInlineStateRecord">The mapped state row, one per complete stream
+/// key.</typeparam>
 public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInlineStateRecord>
     : IAggregateRebuilder<TAggregate>
     where TAggregate : class, IEventSourcedAggregate<TEvent>
@@ -20,7 +27,16 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
     private readonly InlineStateReader<TStreamRecord, TInlineStateRecord> _reader;
     private readonly InlineStateWriter<TStreamRecord, TInlineStateRecord> _writer;
 
-    /// <summary>Binds native storage, stream discriminator, consumer aggregate mapping and independent history loading; owns no transaction.</summary>
+    /// <summary>Binds the context, stream type, state mapping and history reader of a
+    /// rebuilder.</summary>
+    /// <param name="database">The consumer's context, which maps the header and the state
+    /// row.</param>
+    /// <param name="streamType">The stream type of the streams to rebuild.</param>
+    /// <param name="stateMapping">Converts the rebuilt aggregate to the state row.</param>
+    /// <param name="historyReader">Reads and decodes a stream's events.</param>
+    /// <exception cref="ArgumentException">The stream type is blank.</exception>
+    /// <exception cref="InvalidOperationException">The model does not map the row types as the
+    /// rebuilder requires.</exception>
     protected AggregateRebuilder(
         DbContext database,
         string streamType,
@@ -40,25 +56,43 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
         _writer = new(database, _reader.StreamForeignKey);
     }
 
-    /// <summary>Reconstructs consumer aggregate state from the captured ordered events using deterministic, effect-free historical evolution.</summary>
+    /// <summary>Returns the aggregate that a stream's events produce.</summary>
+    /// <remarks>It is deterministic and has no effects. The result has the stream's ID and the
+    /// header's version and no pending events; otherwise <see cref="RebuildAsync"/> throws
+    /// <see cref="InvalidDataException"/>.</remarks>
+    /// <param name="observedStream">The stream's header.</param>
+    /// <param name="events">All the stream's events, in order.</param>
+    /// <returns>The aggregate.</returns>
     protected abstract TAggregate Rehydrate(
         TStreamRecord observedStream,
         IReadOnlyList<TEvent> events
     );
 
-    /// <summary>Replays one captured stream and saves its inline-state repair in the caller's transaction; the caller commits.</summary>
-    /// <remarks>
-    /// Call in a context that tracks no entities, inside a transaction begun through it. The
-    /// rebuild stages only the stream header and inline state, saves the context, then stops
-    /// tracking both. A failed
-    /// rebuild leaves its rows tracked: discard the context and transaction.
-    /// </remarks>
-    /// <exception cref="InvalidOperationException">The context has no open transaction, or it
-    /// tracks entities; nothing is read.</exception>
-    /// <exception cref="OperationCanceledException">The token was cancelled before the rebuild completed.
-    /// The exception of EF or the driver, if there was one, is the inner exception, and so is a refusal
-    /// of a save guard after the cancellation. SQLite doesn't interrupt a wait for a lock: there the
-    /// call ends only when the lock is released or the command timeout passes.</exception>
+    /// <summary>Replays a stream's events and saves the resulting inline state in the caller's
+    /// transaction.</summary>
+    /// <remarks>Call it in a context that tracks no entities, inside a transaction of that context.
+    /// The rebuild stages only the stream header and the state row, saves the context, then stops
+    /// tracking both. A failed rebuild can leave them tracked: discard the context and the
+    /// transaction. The caller commits.</remarks>
+    /// <param name="id">The stream's ID.</param>
+    /// <param name="cancellationToken">Cancels the rebuild.</param>
+    /// <returns>The version and time of the rebuilt stream, or null when the stream does not
+    /// exist.</returns>
+    /// <exception cref="InvalidOperationException">The context has no open transaction or tracks
+    /// entities, in which case nothing is read; or the state mapping returned a row that is already
+    /// tracked.</exception>
+    /// <exception cref="InvalidDataException">The stream header is not valid, the state row is
+    /// ahead of it, the event times disagree with it, or <see cref="Rehydrate"/> returned an
+    /// aggregate that does not match it.</exception>
+    /// <exception cref="EventHistoryException">The stream's events have a gap, a missing or extra
+    /// version, or recorded times that go back.</exception>
+    /// <exception cref="DbUpdateException">The save failed, as when another writer changed the
+    /// stream; <see cref="EventStreamConflicts"/> recognizes that case.</exception>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the rebuild
+    /// completed. The exception of EF or the driver, if there was one, is the inner exception, and
+    /// so is a refusal of a save guard after the cancellation. SQLite doesn't interrupt a wait for
+    /// a lock: there the call ends only when the lock is released or the command timeout
+    /// passes.</exception>
     public async Task<AggregateRebuildResult?> RebuildAsync(
         Guid id,
         CancellationToken cancellationToken = default
@@ -81,9 +115,8 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             return null;
 
         EventStreamValidation.ValidateExistingStream(observedStream, _streamType);
-        // The reader repeated this observation of the header and the state row's metadata, so no
-        // append committed between them: ahead state is corruption. Repair never decodes the old
-        // body.
+        // The reader saw the same header and state row twice, so no append committed between them
+        // and a row ahead of its stream is corrupt. The old state body is never decoded.
         if (persistedStateRow is not null && persistedStateRow.Version > observedStream.Version)
             throw new InvalidDataException("Rebuild state cannot be ahead of its captured stream.");
 
@@ -97,8 +130,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
             ArgumentNullException.ThrowIfNull(replayedEvent.Event);
         }
 
-        // The built-in reader has validated this prefix; repeat it here because an independently
-        // implemented reader may not have, before consumer evolution sees any facts.
+        // Checked again here, because a consumer's own history reader may not have checked.
         prefix.Validate(
             replayedEvents
                 .Select(replayedEvent => new HistoryPosition(
@@ -108,7 +140,7 @@ public abstract class AggregateRebuilder<TAggregate, TEvent, TStreamRecord, TInl
                 .ToArray()
         );
 
-        // Reuse historical evolution, without producing pending events or re-running command eligibility.
+        // The events are only replayed: no command is checked again.
         var domainEvents = replayedEvents.Select(replayedEvent => replayedEvent.Event).ToArray();
         var rebuiltAggregate = Rehydrate(observedStream, domainEvents);
         if (

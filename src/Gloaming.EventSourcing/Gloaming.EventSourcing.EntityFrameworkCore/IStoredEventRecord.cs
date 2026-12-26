@@ -2,27 +2,32 @@ using System.Text.Json;
 
 namespace Gloaming.EventSourcing.EntityFrameworkCore;
 
-/// <summary>Consumer-populated durable envelope fields; encoding and event meaning stay outside mapping.</summary>
+/// <summary>The columns of a stored event row.</summary>
+/// <remarks>The consumer's
+/// <see cref="EventRecordMapping{TEvent, TStreamRecord, TStoredEventRecord}"/> sets the name,
+/// schema version and payload; the append sets the ID, stream, version and recorded time.</remarks>
 public interface IStoredEventRecord
 {
-    /// <summary>Unique identity of the retained event envelope.</summary>
+    /// <summary>The event's ID, a version 7 UUID that the append assigns.</summary>
     Guid EventId { get; set; }
 
-    /// <summary>The owning stream identity.</summary>
+    /// <summary>The ID of the event's stream.</summary>
     Guid StreamId { get; set; }
 
-    /// <summary>The contiguous position of this event within its stream.</summary>
+    /// <summary>The event's position in its stream; positions start at 1 and have no
+    /// gaps.</summary>
     long StreamVersion { get; set; }
 
-    /// <summary>Stable consumer-selected durable event alias.</summary>
+    /// <summary>The stored name of the event's type, at most 200 characters.</summary>
     string EventName { get; set; }
 
-    /// <summary>Positive durable payload schema version.</summary>
+    /// <summary>The version of the payload's schema, at least 1.</summary>
     int SchemaVersion { get; set; }
 
-    /// <summary>UTC application append time, distinct from commit time.</summary>
+    /// <summary>The UTC time of the append that added the event, not its commit time.</summary>
     DateTimeOffset RecordedAt { get; set; }
 
-    /// <summary>The retained JSON event payload; decoding and evolution remain consumer-owned.</summary>
+    /// <summary>The event as JSON.</summary>
+    /// <remarks>The consumer decodes it.</remarks>
     JsonElement Payload { get; set; }
 }
